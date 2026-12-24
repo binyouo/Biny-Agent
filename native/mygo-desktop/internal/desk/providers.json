@@ -1,0 +1,578 @@
+{
+ "catalog": [
+  {
+   "id": "claude-code-acp",
+   "label": "Claude Code（ACP）",
+   "acpCommand": "claude-agent-acp",
+   "acpSetup": {
+    "installCommand": "npm install -g @agentclientprotocol/claude-agent-acp",
+    "loginCommand": "claude-agent-acp --cli auth login",
+    "docsUrl": "https://github.com/agentclientprotocol/claude-agent-acp"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "iconTone": "compatible",
+   "models": [],
+   "alias": "claude-code-acp"
+  },
+  {
+   "id": "codex-acp",
+   "label": "Codex（ACP）",
+   "acpCommand": "codex-acp",
+   "acpSetup": {
+    "installCommand": "npm install -g @agentclientprotocol/codex-acp",
+    "loginCommand": "codex-acp cli login",
+    "docsUrl": "https://github.com/agentclientprotocol/codex-acp"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "iconTone": "compatible",
+   "models": [],
+   "alias": "codex-acp"
+  },
+  {
+   "id": "custom-acp",
+   "label": "自定义 ACP",
+   "acpCommand": "",
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "iconTone": "compatible",
+   "models": [],
+   "alias": "custom-acp"
+  },
+  {
+   "id": "claude-code",
+   "value": "claude-subscription",
+   "label": "Claude Code",
+   "baseUrl": "https://api.anthropic.com",
+   "requiresApiKey": false,
+   "description": "Claude Pro / Max 订阅账号登录。",
+   "badge": "账号",
+   "connectionMode": "login",
+   "loginProvider": "claude-code",
+   "iconTone": "anthropic",
+   "models": [],
+   "alias": "claude-subscription",
+   "iconId": "Claude",
+   "apiFormat": "anthropic_messages"
+  },
+  {
+   "id": "openai-codex",
+   "value": "openai-codex",
+   "label": "OpenAI Codex",
+   "baseUrl": "https://chatgpt.com/backend-api/codex",
+   "requiresApiKey": false,
+   "description": "ChatGPT Plus / Pro 订阅账号登录。",
+   "badge": "账号",
+   "connectionMode": "login",
+   "loginProvider": "openai-codex",
+   "iconTone": "openai",
+   "models": [
+    {
+     "id": "gpt-5.6-sol",
+     "displayName": "GPT-5.6 Sol",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 372000,
+     "contextWindowIsFallback": false
+    },
+    {
+     "id": "gpt-5.6-terra",
+     "displayName": "GPT-5.6 Terra",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindowIsFallback": true
+    },
+    {
+     "id": "gpt-5.6-luna",
+     "displayName": "GPT-5.6 Luna",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindowIsFallback": true
+    },
+    {
+     "id": "gpt-5.5",
+     "displayName": "GPT-5.5",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 272000,
+     "contextWindowIsFallback": false
+    },
+    {
+     "id": "gpt-5.4",
+     "displayName": "GPT-5.4",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 272000,
+     "contextWindowIsFallback": false
+    },
+    {
+     "id": "gpt-5.4-mini",
+     "displayName": "GPT-5.4 Mini",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 272000,
+     "contextWindowIsFallback": false
+    },
+    {
+     "id": "gpt-5.3-codex",
+     "displayName": "GPT-5.3 Codex",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindowIsFallback": true
+    },
+    {
+     "id": "gpt-5.3-codex-spark",
+     "displayName": "GPT-5.3 Codex Spark",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindowIsFallback": true
+    }
+   ],
+   "alias": "openai-codex",
+   "iconId": "OpenAI",
+   "apiFormat": "responses"
+  },
+  {
+   "description": "Anthropic 官方接入，Claude 系列模型。",
+   "iconTone": "anthropic",
+   "id": "anthropic",
+   "value": "anthropic",
+   "label": "Anthropic",
+   "baseUrl": "https://api.anthropic.com",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "claude-sonnet-4-5",
+     "displayName": "Claude Sonnet 4.5",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 64000
+    }
+   ],
+   "apiKeyUrl": "https://platform.claude.com/settings/keys",
+   "alias": "anthropic",
+   "iconId": "Anthropic",
+   "apiFormat": "anthropic_messages"
+  },
+  {
+   "description": "OpenAI 官方接入，GPT 系列模型。",
+   "iconTone": "openai",
+   "id": "openai",
+   "value": "openai",
+   "label": "OpenAI",
+   "baseUrl": "https://api.openai.com/v1",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "gpt-5.2",
+     "displayName": "GPT-5.2",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 400000,
+     "contextWindowIsFallback": false,
+     "maxInputTokens": 272000,
+     "maxOutputTokens": 128000,
+     "thinkingLevelMap": {
+      "off": "none",
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh"
+     }
+    }
+   ],
+   "apiKeyUrl": "https://platform.openai.com/api-keys",
+   "alias": "openai",
+   "iconId": "OpenAI",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "Google AI Studio 接入，Gemini 系列模型。",
+   "iconTone": "gemini",
+   "id": "google",
+   "value": "gemini",
+   "label": "Google Gemini",
+   "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "gemini-3.5-flash",
+     "displayName": "Gemini 3.5 Flash",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 1048576,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 65536,
+     "thinkingLevelMap": {
+      "minimal": "minimal",
+      "low": "low",
+      "medium": "medium",
+      "high": "high"
+     }
+    }
+   ],
+   "apiKeyUrl": "https://aistudio.google.com/app/apikey",
+   "alias": "gemini",
+   "iconId": "Gemini",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "DeepSeek 官方接入。",
+   "iconTone": "deepseek",
+   "id": "deepseek",
+   "value": "deepseek",
+   "label": "DeepSeek",
+   "baseUrl": "https://api.deepseek.com",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "deepseek-v4-flash",
+     "displayName": "DeepSeek V4 Flash",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 384000,
+     "thinkingLevelMap": {
+      "off": "none",
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "apiKeyUrl": "https://platform.deepseek.com/api_keys",
+   "alias": "deepseek",
+   "iconId": "DeepSeek",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "月之暗面官方接入，Kimi 系列模型。",
+   "iconTone": "moonshot",
+   "id": "moonshot",
+   "value": "kimi",
+   "label": "Moonshot",
+   "baseUrl": "https://api.moonshot.ai/v1",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "kimi-k3",
+     "displayName": "Kimi K3",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 1048576,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 131072,
+     "thinkingLevelMap": {
+      "low": "low",
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "apiKeyUrl": "https://platform.moonshot.ai/console/api-keys",
+   "alias": "kimi",
+   "iconId": "Moonshot",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "Kimi For Coding 订阅 · Anthropic 兼容。",
+   "badge": "订阅",
+   "iconTone": "moonshot",
+   "id": "kimi-coding-plan",
+   "value": "kimi",
+   "label": "Kimi Coding Plan",
+   "baseUrl": "https://api.kimi.com/coding/",
+   "protocol": "anthropic",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "k3-256k",
+     "displayName": "Kimi K3 256K",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 262144,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 131072,
+     "thinkingLevelMap": {
+      "low": "low",
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "alias": "kimi-coding-plan",
+   "iconId": "Kimi",
+   "apiFormat": "anthropic_messages"
+  },
+  {
+   "description": "智谱开放平台普通 API · open.bigmodel.cn。",
+   "iconTone": "zai",
+   "id": "zhipu",
+   "value": "zai",
+   "label": "智谱（国内）",
+   "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "glm-5.2",
+     "displayName": "GLM-5.2",
+     "supportsThinking": true,
+     "supportsVision": false,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 131072,
+     "thinkingLevelMap": {
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "alias": "zhipu",
+   "iconId": "Zhipu",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "智谱国内编程套餐专用接口 · open.bigmodel.cn。",
+   "badge": "订阅",
+   "iconTone": "zai",
+   "id": "zhipu-coding-plan",
+   "value": "zai",
+   "label": "智谱 Coding Plan（国内）",
+   "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "glm-5.2",
+     "displayName": "GLM-5.2",
+     "supportsThinking": true,
+     "supportsVision": false,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 131072,
+     "thinkingLevelMap": {
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "alias": "zhipu-coding-plan",
+   "iconId": "Zhipu",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "智谱国际站普通 API · api.z.ai。",
+   "iconTone": "zai",
+   "id": "zai",
+   "value": "zai",
+   "label": "Z.AI（国际）",
+   "baseUrl": "https://api.z.ai/api/paas/v4",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "glm-5.2",
+     "displayName": "GLM-5.2",
+     "supportsThinking": true,
+     "supportsVision": false,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 131072,
+     "thinkingLevelMap": {
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "alias": "zai",
+   "iconId": "ZAI",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "智谱国际站编程套餐专用接口 · api.z.ai。",
+   "badge": "订阅",
+   "iconTone": "zai",
+   "id": "zai-coding-plan",
+   "value": "zai",
+   "label": "Z.AI Coding Plan（国际）",
+   "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "glm-5.2",
+     "displayName": "GLM-5.2",
+     "supportsThinking": true,
+     "supportsVision": false,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 131072,
+     "thinkingLevelMap": {
+      "high": "high",
+      "max": "max"
+     }
+    }
+   ],
+   "alias": "zai-coding-plan",
+   "iconId": "ZAI",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "阿里云百炼接入，通义千问系列模型。",
+   "iconTone": "qwen",
+   "id": "qwen",
+   "value": "qwen",
+   "label": "Qwen",
+   "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "qwen3.5-plus",
+     "displayName": "Qwen 3.5 Plus",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 65536
+    }
+   ],
+   "apiKeyUrl": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+   "alias": "qwen",
+   "iconId": "Qwen",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "一个密钥接入各大模型厂商。",
+   "badge": "聚合",
+   "iconTone": "openrouter",
+   "id": "openrouter",
+   "value": "openrouter",
+   "label": "OpenRouter",
+   "baseUrl": "https://openrouter.ai/api/v1",
+   "requiresApiKey": true,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "openrouter/auto",
+     "displayName": "OpenRouter Auto",
+     "supportsThinking": true,
+     "supportsVision": true,
+     "contextWindow": 2000000,
+     "contextWindowIsFallback": false,
+     "maxOutputTokens": 2000000
+    }
+   ],
+   "apiKeyUrl": "https://openrouter.ai/settings/keys",
+   "alias": "openrouter",
+   "iconId": "OpenRouter",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "description": "本机运行 · 离线可用。",
+   "badge": "本地",
+   "iconTone": "ollama",
+   "id": "ollama",
+   "value": "ollama",
+   "label": "Ollama",
+   "baseUrl": "http://127.0.0.1:11434/v1",
+   "requiresApiKey": false,
+   "connectionMode": "api",
+   "models": [
+    {
+     "id": "llama3.2",
+     "displayName": "Llama 3.2",
+     "supportsThinking": false,
+     "contextWindowIsFallback": true
+    }
+   ],
+   "alias": "ollama",
+   "iconId": "Ollama",
+   "apiFormat": "chat_completions"
+  },
+  {
+   "id": "openai-compatible",
+   "value": "openai-compatible",
+   "label": "自定义 OpenAI 兼容接口",
+   "description": "中转站、代理服务或自部署网关。",
+   "badge": "自定义",
+   "connectionMode": "api",
+   "baseUrl": "",
+   "requiresApiKey": true,
+   "iconTone": "compatible",
+   "models": [],
+   "alias": "custom",
+   "apiFormat": "chat_completions"
+  }
+ ],
+ "typeLabels": {
+  "claude-subscription": "Claude Code",
+  "openai-codex": "OpenAI Codex",
+  "anthropic": "Anthropic",
+  "openai": "OpenAI",
+  "gemini": "Google Gemini",
+  "deepseek": "DeepSeek",
+  "kimi": "Moonshot",
+  "zai": "Z.AI（国际）",
+  "qwen": "Qwen",
+  "openrouter": "OpenRouter",
+  "ollama": "Ollama"
+ },
+ "apiFormats": [
+  {
+   "id": "chat_completions",
+   "label": "OpenAI Chat Completions",
+   "description": "最常见的兼容格式，中转站与聚合服务默认支持",
+   "protocol": "openai-compatible",
+   "apiBackend": "chat_completions",
+   "baseUrlPlaceholder": "https://api.example.com/v1"
+  },
+  {
+   "id": "responses",
+   "label": "OpenAI Responses",
+   "description": "OpenAI 新一代接口，部分网关仅提供该格式",
+   "protocol": "openai-compatible",
+   "apiBackend": "responses",
+   "baseUrlPlaceholder": "https://api.example.com/v1"
+  },
+  {
+   "id": "anthropic_messages",
+   "label": "Anthropic Messages",
+   "description": "Claude 原生协议，Claude 中转站常用",
+   "protocol": "anthropic",
+   "apiBackend": "anthropic_messages",
+   "baseUrlPlaceholder": "https://api.example.com"
+  },
+  {
+   "id": "google_generative_ai",
+   "label": "Google Gemini",
+   "description": "Gemini 原生 generateContent 协议",
+   "protocol": "openai-compatible",
+   "apiBackend": "google_generative_ai",
+   "baseUrlPlaceholder": "https://generativelanguage.googleapis.com/v1beta",
+   "defaultBaseUrl": "https://generativelanguage.googleapis.com/v1beta"
+  }
+ ]
+}

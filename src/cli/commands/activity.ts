@@ -1,6 +1,7 @@
 import path from "node:path";
 import { updateConfig, createFileConfigStore } from "../../config/store.js";
 import { AGENT_DATABASE_FILE, globalAgentDir } from "../../config/paths.js";
+import { createProviderCredentialPersistence } from "../../llm/modelFactory.js";
 import { resolveToolModel } from "../../llm/toolModel.js";
 import { defaultLocalEmbeddingModel, LocalEmbeddingManager } from "../../llm/embedding/index.js";
 import type { EmbeddingModelRuntime } from "../../llm/embedding/types.js";
@@ -60,7 +61,7 @@ export async function activityStatusCommand(workspaceRoot: string, options: Acti
     else {
       console.log(`Activity: ${config.activity.enabled ? "enabled" : "paused"}`);
       console.log(`Database: ${path.join(globalAgentDir(), AGENT_DATABASE_FILE)}`);
-      console.log(`Snapshots: ${path.join(resolveActivityDirectory(config.activity.outputDirectory), "snapshots")}`);
+      console.log(`Snapshots: ${path.join(resolveActivityDirectory(config.activity.outputDirectory, globalAgentDir()), "snapshots")}`);
       console.log(`Sessions: ${String(result.store.sessions)}  Events: ${String(result.store.events)}  Screenshots: ${String(result.store.fallbackCaptures)}`);
       console.log(`Storage: ${formatBytes(result.store.storageBytes)}`);
     }
@@ -245,8 +246,9 @@ export async function activityDigestCommand(
 }
 
 export async function activityRetryFailedCommand(workspaceRoot: string, options: ActivityOutputOptions = {}): Promise<void> {
-  const config = await createFileConfigStore(workspaceRoot).load();
-  if (!resolveToolModel(config)) throw new Error("暂无可用工具模型，请先选择工具模型。");
+  const configStore = createFileConfigStore(workspaceRoot);
+  const config = await configStore.load();
+  if (!resolveToolModel(config, createProviderCredentialPersistence(configStore))) throw new Error("暂无可用工具模型，请先选择工具模型。");
   const store = await openActivityStore(config.activity);
   try {
     const queued = store.retryFailedAnalysis();
@@ -269,7 +271,7 @@ export async function activityAnalyzeCommand(workspaceRoot: string, sessionId: s
     memoryPipeline = await createCliActivityMemoryPipeline(workspaceRoot, config);
     const result = await analyzeActivitySession({
       store,
-      model: resolveToolModel(config),
+      model: resolveToolModel(config, createProviderCredentialPersistence(configStore)),
       ...operation,
       writeMemories: memoryPipeline.writeMemories
     }, sessionId, true);
@@ -302,7 +304,7 @@ export async function activityReportCommand(
     }, date, { force: options.force, skeletonOnly: options.skeleton });
     const result = await narrateActivityReport(skeleton, {
       store,
-      model: skeleton.cached || options.skeleton ? undefined : resolveToolModel(config),
+      model: skeleton.cached || options.skeleton ? undefined : resolveToolModel(config, createProviderCredentialPersistence(configStore)),
       skeleton: options.skeleton,
       ...operation
     });
@@ -327,7 +329,7 @@ export async function activitySummaryCommand(
     const operation = createActivityOperation(store, config.activity, async () => (await configStore.load()).activity);
     await operation.checkpoint();
     const result = await refreshActivitySummaryWithNarrative(store, kind, dateOrEndDateKey, {
-      model: resolveToolModel(config),
+      model: resolveToolModel(config, createProviderCredentialPersistence(configStore)),
       ...operation,
       withNarrative: options.narrative === true
     });
@@ -352,7 +354,7 @@ export async function createCliActivityMemoryPipeline(
   const memoryRoot = globalAgentDir();
   const manager = new LocalEmbeddingManager(path.join(memoryRoot, "models", "embeddings"));
   const memory = new LocalMemory(workspaceRoot, () => {
-    const model = resolveToolModel(config);
+    const model = resolveToolModel(config, createProviderCredentialPersistence(createFileConfigStore(workspaceRoot)));
     if (!model) throw new Error("没有可用的 Activity 分析模型。");
     return model;
   });

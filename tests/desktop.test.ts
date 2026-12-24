@@ -1213,6 +1213,14 @@ async function testWorkspaceDirectoryListing(): Promise<void> {
     await assert.rejects(projects.listWorkspaceDirectory(project, ".git"), /ignored by workspace policy/);
     await symlink(outsideRoot, path.join(workspaceRoot, "outside-link"), "dir");
     await assert.rejects(projects.listWorkspaceDirectory(project, "outside-link"), /symbolic link/);
+    // 指向工作区内目录的链接可以展开，条目留在链接名下；指到外面的打不开，按文件列出。
+    await symlink(path.join(workspaceRoot, "src"), path.join(workspaceRoot, "current"), "dir");
+    assert.deepEqual((await projects.listWorkspaceDirectory(project, ".")).entries.map((entry) => `${entry.name}:${entry.kind}`), [
+      "current:directory", "src:directory", "outside-link:file", "README.md:file"
+    ]);
+    const linked = await projects.listWorkspaceDirectory(project, "current");
+    assert.deepEqual([linked.path, ...linked.entries.map((entry) => entry.path)], ["current", "current/index.ts"]);
+    assert.equal((await projects.readWorkspaceFile(project, "current/index.ts")).path, "src/index.ts");
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     await rm(desktopRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -3272,7 +3280,7 @@ async function testDesktopOAuthCommitSurvivesCatalogFailure(): Promise<void> {
     const configured = await configStore.load(project.path);
     assert.equal(configured.providers["openai-codex"]?.type, "openai-codex");
     assert.equal(snapshot.models.connections.find((connection) => connection.providerAlias === "openai-codex")?.authMode, "oauth-bearer");
-    assert.match(configured.defaultModel, /^openai-codex-/u);
+    assert.equal(configured.defaultModel, "test-model", "登录另一个账号不改变仍可用的默认模型");
     assert.deepEqual(
       Object.values(configured.models)
         .filter((model) => model.provider === "openai-codex")

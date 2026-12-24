@@ -457,6 +457,7 @@ async function runShellCommandWithCompletionEvidence(
       }
       windowsTreeKillPending = true;
       windowsTreeKill = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        cwd: process.env.SystemRoot,
         windowsHide: true,
         stdio: "ignore"
       });

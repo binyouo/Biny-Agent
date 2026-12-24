@@ -32,20 +32,27 @@ class OwnerMarkerChangedError extends Error {
 
 export interface LocalFileWriteLockOptions {
   unownedLegacyMarkerGraceMs?: number;
+  /** 默认等 5 秒；持有者要等网络时放宽。 */
+  waitMs?: number;
+  signal?: AbortSignal;
+  /** 锁放在项目里。移动硬盘可能没有访问权限可设，也可能换到别的电脑用，Windows 上不把目录收紧给当前用户。 */
+  inProject?: boolean;
 }
 
 export async function withLocalFileWriteLock<T>(root: string, lockFileName: string, operation: () => Promise<T>, options: LocalFileWriteLockOptions = {}): Promise<T> {
   const legacyGraceMs = options.unownedLegacyMarkerGraceMs ?? 0;
   if (!Number.isSafeInteger(legacyGraceMs) || legacyGraceMs < 0) throw new Error("Legacy lock grace must be a non-negative integer.");
   if (!lockFileName || lockFileName === "." || lockFileName === ".." || path.basename(lockFileName) !== lockFileName) throw new Error("Lock name must be a file name.");
-  await ensureRealDirectory(root);
+  const restrict = process.platform === "win32" && !options.inProject;
+  await ensureRealDirectory(root, restrict);
   const directory = await fs.realpath(path.resolve(root));
   const directoryIdentity = await fs.lstat(directory);
   const lockPath = path.join(directory, lockFileName);
-  const deadline = Date.now() + lockTimeoutMs;
+  const deadline = Date.now() + (options.waitMs ?? lockTimeoutMs);
   let authority: LockAuthority | undefined;
   while (!authority) {
-    authority = await tryAcquireAuthority(lockPath, directoryIdentity);
+    options.signal?.throwIfAborted();
+    authority = await tryAcquireAuthority(lockPath, directoryIdentity, restrict);
     if (!authority) await waitForLock(deadline);
   }
 
@@ -60,6 +67,7 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
         if (!isAlreadyExists(error)) throw error;
         if (await removeDeadOwnerLock(lockPath, authority, legacyGraceMs)) continue;
         await waitForLock(deadline);
+        options.signal?.throwIfAborted();
       }
     }
     // 锁标记只在当前进程存活期间存在，并在释放时立即 unlink；写入 OS 页缓存后同机进程立即可见，
@@ -88,7 +96,7 @@ async function waitForLock(deadline: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, lockPollMs));
 }
 
-async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIdentity): Promise<LockAuthority | undefined> {
+async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIdentity, restrict: boolean): Promise<LockAuthority | undefined> {
   const directory = path.dirname(lockPath);
   const databasePath = `${lockPath}.authority.sqlite`;
   const assertDirectory = (): void => {
@@ -103,11 +111,11 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   } catch (error) {
     if (!isAlreadyExists(error)) throw error;
   }
-  const identityAtPath = (): FileIdentity => {
+  const identityAtPath = (): FileIdentity & { size: number } => {
     assertDirectory();
     const stat = lstatSync(databasePath);
     const uid = process.getuid?.();
-    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1 || stat.size !== 0
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1 || stat.size > (process.platform === "darwin" ? 1 : 0)
       || (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || (uid !== undefined && stat.uid !== uid)))) {
       throw new Error("Local file lock authority must be an empty, private, owned single-link file.");
     }
@@ -118,18 +126,21 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
       }
       throw new Error("Local file lock authority has an unexpected SQLite side file.");
     }
-    return { dev: stat.dev, ino: stat.ino };
+    return { dev: stat.dev, ino: stat.ino, size: stat.size };
   };
-  const identity = identityAtPath();
+  let identity = identityAtPath();
   const assertBinding = (): void => {
     if (!sameIdentity(identity, identityAtPath())) throw new Error("Local file lock authority changed during access.");
   };
-  if (process.platform === "win32") {
-    await restrictWindowsPathAccess(databasePath, "file");
+  if (restrict) {
+    await restrictOnce(databasePath, "file", identity);
     assertBinding();
   }
   const database = new DatabaseSync(databasePath, { timeout: 0 });
   try {
+    // macOS 的 exFAT、FAT32 上，空文件没有固定编号，SQLite 打开时会先写入一个字节，此后才固定。
+    const opened = identityAtPath();
+    if (identity.size === 0 && opened.size === 1 && identity.dev === opened.dev) identity = opened;
     assertBinding();
     database.exec("PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE");
     assertBinding();
@@ -140,7 +151,7 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   }
   let closed = false;
   return {
-    identity,
+    identity: { dev: identity.dev, ino: identity.ino },
     assertBinding,
     close(): void {
       if (closed) return;
@@ -150,7 +161,7 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   };
 }
 
-async function ensureRealDirectory(root: string): Promise<void> {
+async function ensureRealDirectory(root: string, restrict: boolean): Promise<void> {
   try {
     const stat = await fs.lstat(root);
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error("Local storage root must be a real directory.");
@@ -162,8 +173,22 @@ async function ensureRealDirectory(root: string): Promise<void> {
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error("Local storage root must be a real directory.");
   }
-  if (process.platform === "win32") await restrictWindowsPathAccess(root, "directory");
-  else await fs.chmod(root, 0o700);
+  if (restrict) await restrictOnce(root, "directory", stat);
+  else if (process.platform !== "win32") await fs.chmod(root, 0o700);
+}
+
+const restrictedPaths = new Map<string, { identity: FileIdentity; done: Promise<void> }>();
+/** 设置 Windows 权限要启动一次 PowerShell。同一进程里每个目录和锁库只设一次，路径换成别的文件后重新设置。 */
+async function restrictOnce(target: string, kind: "directory" | "file", identity: FileIdentity): Promise<void> {
+  let restricted = restrictedPaths.get(target);
+  if (!restricted || !sameIdentity(restricted.identity, identity)) {
+    restricted = { identity: { dev: identity.dev, ino: identity.ino }, done: restrictWindowsPathAccess(target, kind) };
+    restrictedPaths.set(target, restricted);
+  }
+  try { await restricted.done; } catch (error) {
+    if (restrictedPaths.get(target) === restricted) restrictedPaths.delete(target);
+    throw error;
+  }
 }
 
 async function removeDeadOwnerLock(lockPath: string, authority: LockAuthority, legacyGraceMs: number): Promise<boolean> {
@@ -222,9 +247,9 @@ async function assertOwnerNonce(lockPath: string, nonce: string): Promise<void> 
 
 function parseIdentity(value: unknown): FileIdentity | undefined {
   if (typeof value !== "object" || value === null || !("dev" in value) || !("ino" in value)) return undefined;
-  if (typeof value.dev !== "number" || !Number.isSafeInteger(value.dev)
-    || typeof value.ino !== "number" || !Number.isSafeInteger(value.ino)) return undefined;
-  return { dev: value.dev, ino: value.ino };
+  // NTFS 的文件编号常超过 2^53。写入和读取时舍入一致，仍可比较。
+  if (!Number.isInteger(value.dev) || !Number.isInteger(value.ino)) return undefined;
+  return { dev: value.dev as number, ino: value.ino as number };
 }
 
 async function safeLockStat(lockPath: string): Promise<Stats | undefined> {

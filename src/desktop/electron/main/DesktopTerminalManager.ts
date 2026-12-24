@@ -16,7 +16,7 @@ interface TerminalSession {
   shell: ShellPlan;
 }
 
-type PreviewStatus = { kind: "starting"; terminalId: string } | { kind: "running"; terminalId: string; url: string } | { kind: "failed"; error: string } | { kind: "stopped" };
+type PreviewStatus = { kind: "starting"; terminalId: string; message?: string } | { kind: "running"; terminalId: string; url: string } | { kind: "failed"; error: string } | { kind: "stopped" };
 interface PreviewLaunch { terminalId: string; status: "starting" | "running"; url?: string; candidate?: string; timer?: ReturnType<typeof setTimeout>; deadline: number }
 
 export interface DesktopTerminalCreation {
@@ -35,7 +35,8 @@ export class DesktopTerminalManager {
   private readonly previewFailures = new Map<string, string>();
   private readonly previews = new Map<string, PreviewLaunch>();
 
-  constructor(private readonly emit: (event: DesktopTerminalEvent) => void) {}
+  /** emit 返回承诺表示界面还没读完，期间暂停终端，大量输出才不会全堆在内存里。 */
+  constructor(private readonly emit: (event: DesktopTerminalEvent) => void | Promise<void>) {}
 
   async startPreview(projectId: string, cwd: string, command: string): Promise<DesktopTerminalCreation> {
     const pending = this.pendingPreviews.get(projectId);
@@ -51,7 +52,8 @@ export class DesktopTerminalManager {
       }
       if (!existing) {
         const shell = this.sessions.get(handle.terminalId)!.shell;
-        this.write(handle.terminalId, `${command}${shell.kind === "cmd" ? " & exit" : "; exit"}\r`);
+        // PowerShell 的 exit 不带参数时总是返回 0，服务器崩溃会被当成正常结束。
+        this.write(handle.terminalId, `${command}${shell.kind === "cmd" ? " & exit" : shell.kind === "posix" ? "; exit" : "; exit $LASTEXITCODE"}\r`);
       }
       return handle;
     };
@@ -65,23 +67,20 @@ export class DesktopTerminalManager {
     const launch = this.previews.get(projectId);
     if (launch) return launch.status === "running" && launch.url
       ? { kind: "running", terminalId: launch.terminalId, url: launch.url }
-      : { kind: "starting", terminalId: launch.terminalId };
+      : { kind: "starting", terminalId: launch.terminalId,
+        message: Date.now() >= launch.deadline ? "60 秒内没有检测到本地地址，服务器仍在运行，可以查看终端输出。" : undefined };
     const error = this.previewFailures.get(projectId);
     return error ? { kind: "failed", error } : { kind: "stopped" };
   }
 
   private schedulePreviewProbe(projectId: string, launch: PreviewLaunch): void {
-    launch.timer = setTimeout(() => { void this.probePreview(projectId, launch); }, 250);
+    // 首次安装依赖或编译可能要好几分钟，也有服务从不打印地址。超过一分钟只放慢检查，不结束用户的服务器。
+    launch.timer = setTimeout(() => { void this.probePreview(projectId, launch); }, Date.now() >= launch.deadline ? 2_000 : 250);
     launch.timer.unref?.();
   }
 
   private async probePreview(projectId: string, launch: PreviewLaunch): Promise<void> {
     if (this.previews.get(projectId) !== launch || launch.status === "running") return;
-    if (Date.now() >= launch.deadline) {
-      this.dispose(launch.terminalId);
-      this.previewFailures.set(projectId, "开发服务器在 60 秒内未提供可访问的本地地址，请检查终端输出。");
-      return;
-    }
     const candidate = launch.candidate;
     if (candidate) {
       try {
@@ -126,7 +125,7 @@ export class DesktopTerminalManager {
     const { spawn } = await import("node-pty");
     if (generation !== this.generation) throw new Error("终端创建已取消：窗口正在关闭。");
     const shell = defaultShell();
-    const invocation = interactiveShellInvocation(shell);
+    const invocation = interactiveShellInvocation(shell, slotId === "preview");
     const pty = spawn(invocation.executable, invocation.args, {
       name: "xterm-256color",
       cwd,
@@ -156,9 +155,13 @@ export class DesktopTerminalManager {
           }
         }
       }
-      this.emit({ terminalId: session.id, type: "data", data, sequence: ++session.sequence });
+      const drained = this.emit({ terminalId: session.id, type: "data", data, sequence: ++session.sequence });
+      if (drained) { pty.pause(); void drained.then(() => { pty.resume(); }); }
     });
     pty.onExit(({ exitCode }) => {
+      // node-pty 在 Windows 上只在主动结束终端时才释放输出线程，程序自己退出后会一直留着。
+      // 这时也不能补调 kill：它会按已经失效、可能分给别人的进程号结束进程。上游修复后移除。
+      (pty as { _agent?: { _conoutSocketWorker?: { dispose(): void } } })._agent?._conoutSocketWorker?.dispose();
       const launchAtExit = slotId === "preview" ? this.previews.get(projectId) : undefined;
       if (slotId === "preview") {
         const launch = this.previews.get(projectId);
@@ -170,7 +173,7 @@ export class DesktopTerminalManager {
       }
       this.sessions.delete(session.id);
       if (this.byProject.get(key) === session.id) this.byProject.delete(key);
-      this.emit({ terminalId: session.id, type: "exit", exitCode, sequence: ++session.sequence });
+      void this.emit({ terminalId: session.id, type: "exit", exitCode, sequence: ++session.sequence });
     });
     return { terminalId: session.id, replay: "", sequence: 0 };
   }
@@ -202,6 +205,13 @@ export class DesktopTerminalManager {
     const key = JSON.stringify([session.projectId, session.slotId]);
     if (this.byProject.get(key) === terminalId) this.byProject.delete(key);
     session.pty.kill();
+  }
+
+  /** 项目名下的独立工作树以“项目:会话”为编号，移除项目时一起结束。 */
+  disposeCheckout(id: string): void {
+    for (const session of [...this.sessions.values()]) {
+      if (session.projectId === id || session.projectId.startsWith(`${id}:`)) this.dispose(session.id);
+    }
   }
 
   disposeAll(): void {

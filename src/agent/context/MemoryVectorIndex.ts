@@ -9,6 +9,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { getLoadablePath } from "sqlite-vec";
 import { normalizeEmbedding } from "../../llm/embedding/vector.js";
 import { AGENT_DATABASE_FILE } from "../../config/paths.js";
+import { enableWal } from "../../utils/sqlite.js";
 
 const sqliteBusyTimeoutMs = 5_000;
 const maxSearchLimit = 100;
@@ -313,7 +314,8 @@ export class MemoryVectorIndex {
   }
 
   private migrate(): void {
-    this.database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    enableWal(this.database);
+    this.database.exec("PRAGMA synchronous = NORMAL;");
     this.transaction(() => {
       this.database.exec(`
         CREATE TABLE IF NOT EXISTS memory_metadata (

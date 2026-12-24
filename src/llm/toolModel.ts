@@ -1,7 +1,9 @@
 import { anthropicVersionedBaseUrl, mergeProviderHeaders, normalizeBaseUrl, providerAuthHeaders } from "../ai/providerRules.js";
 import type { AgentModel } from "../agent/core/types.js";
 import type { AgentConfig, ModelAliasConfig } from "../config/schema.js";
+import type { AgentConfigStore } from "../config/store.js";
 import { createHash } from "node:crypto";
+import { createProviderCredentialPersistence } from "./modelFactory.js";
 import { ModelRegistry } from "./ModelRegistry.js";
 import { ProviderRegistry, type ProviderCredentialPersistence, type ProviderRuntime } from "./ProviderRuntime.js";
 import { resolveProviderRequestRoute } from "./providerRequest.js";
@@ -125,7 +127,13 @@ function toolModelAliases(config: AgentConfig): string[] {
   return [...dynamic, ...configured.map((candidate) => candidate.alias)];
 }
 
-export function resolveToolModel(config: AgentConfig, credentials?: ProviderCredentialPersistence): AgentModel | undefined {
+/** 读取配置并解析工具模型。 */
+export async function loadToolModel(store: AgentConfigStore, workspaceRoot?: string): Promise<AgentModel | undefined> {
+  return resolveToolModel(await store.load(workspaceRoot), createProviderCredentialPersistence(store, workspaceRoot));
+}
+
+/** 账号登录会在请求时续期并换发凭据，`credentials` 负责保存；不保存会让已有的登录失效。 */
+export function resolveToolModel(config: AgentConfig, credentials: ProviderCredentialPersistence): AgentModel | undefined {
   const ref = resolveToolModelAlias(config);
   if (!ref) return undefined;
   try {

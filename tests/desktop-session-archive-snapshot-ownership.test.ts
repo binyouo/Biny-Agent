@@ -198,18 +198,18 @@ async function fixture(t: TestContext, ids = ["a", "b", "c"]) {
     async unmount(){if(resources.root){await React.act(()=>resources.root!.unmount());resources.root=undefined;}},
     archives, deletions, refreshes, pages, removals, selections, sends, slashes, actions, commitments, api, click, emit,
     async sessionMenu(id: string, label: string) {
-      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); assert.ok(row, `Session ${id}`);
+      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); assert.ok(row, `Session ${id}`);
       await React.act(async () => row.dispatchEvent(new window.MouseEvent("contextmenu", {bubbles:true, clientX:100, clientY:100})));
       await React.act(() => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback(performance.now())); });
       const button = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"]:not([inert]) [role="menuitem"]')].find(item => item.textContent === label);
       assert.ok(button, `Session action ${label}`); await React.act(async () => button.click());
     },
-    async chooseSession(id: string) { await click(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); },
+    async chooseSession(id: string) { await click(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); },
     async expandSession(id: string) {
-      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[title="Conversation ${id}"]`)?.closest('.biny-sidebar-session-tree-row');
+      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`)?.closest('.biny-sidebar-session-tree-row');
       const button = row?.querySelector<HTMLButtonElement>('.biny-sidebar-session-toggle'); assert.ok(button); await React.act(async () => button.click());
     },
-    hasSession: (id: string) => Boolean(document.querySelector(`button.biny-sidebar-session-item[title="Conversation ${id}"]`)),
+    hasSession: (id: string) => Boolean(document.querySelector(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`)),
     async submit(kind: "send" | "slash", input = kind === "send" ? "Source action input" : "/tasks") {
       const textarea = document.querySelector<HTMLTextAreaElement>(".biny-chat-composer textarea"); assert.ok(textarea);
       await React.act(async () => {
@@ -304,7 +304,7 @@ async function acceptCurrentCatalog(h:Awaited<ReturnType<typeof fixture>>, snaps
 }
 
 function archivedSnapshot(id='a'): DesktopWorkspaceSnapshot { const snapshot=workspace(id); snapshot.sessions=snapshot.sessions.map(item=>item.id===`session-${id}`?{...item,archived:true,metadataRevision:`revision:${item.id}:archived`}:item); return withPage(snapshot,'catalog:archived'); }
-function archived(h:Awaited<ReturnType<typeof fixture>>,id='session-a'):boolean {const row=h.document.querySelector(`button.biny-sidebar-session-item[title="Conversation ${id}"]`);assert.ok(row);return Boolean(row.closest('.biny-sidebar-session-entry.is-archived'));}
+function archived(h:Awaited<ReturnType<typeof fixture>>,id='session-a'):boolean {const row=h.document.querySelector(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`);assert.ok(row);return Boolean(row.closest('.biny-sidebar-session-entry.is-archived'));}
 type View=Awaited<ReturnType<typeof fixture>>;
 async function finishArchive(h:View,index:number,result:DesktopWorkspaceSnapshot,fresh=result,beforeRead?:()=>void):Promise<void>{
  const start=h.refreshes.length;await h.React.act(async()=>h.archives[index]!.gate.resolve(result));beforeRead?.();await h.tick(260);
@@ -333,7 +333,7 @@ test('later committed unarchive survives old archive response and any reconcilia
  await finishArchive(h,1,fresh);assert.equal(archived(h),false);await finishArchive(h,0,archivedSnapshot(),fresh,()=>assert.equal(archived(h),false));assert.equal(archived(h),false);
 });
 for(const kind of ['pin','new-session'] as const)test(`archive preserves newer accepted ${kind}`,async t=>{
- const h=await fixture(t);await h.sessionMenu('session-a','归档');const fresh=archivedSnapshot();fresh.sessions=fresh.sessions.map(x=>x.id==='second-a'?{...x,pinned:true,metadataRevision:'revision:second-a:pinned'}:x);fresh.sessions.push(session('a','new-a'));const current=withPage(fresh,'catalog:pinned');await acceptCurrentCatalog(h,current);const pinned=()=>Boolean(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation second-a"]'));assert.equal(pinned(),true);assert.equal(h.hasSession('new-a'),true);
+ const h=await fixture(t);await h.sessionMenu('session-a','归档');const fresh=archivedSnapshot();fresh.sessions=fresh.sessions.map(x=>x.id==='second-a'?{...x,pinned:true,metadataRevision:'revision:second-a:pinned'}:x);fresh.sessions.push(session('a','new-a'));const current=withPage(fresh,'catalog:pinned');await acceptCurrentCatalog(h,current);const pinned=()=>Boolean(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation second-a"]'));assert.equal(pinned(),true);assert.equal(h.hasSession('new-a'),true);
  const check=()=>assert.equal(kind==='pin'?pinned():h.hasSession('new-a'),true);await finishArchive(h,0,archivedSnapshot(),current,check);check();
 });
 test('archive rejection preserves newer catalog and does not start a replacement read',async t=>{
@@ -352,7 +352,7 @@ test('replacement-read failure reports saved archive, stops, and manual refresh 
 });
 test('newer accepted pin supersedes an archive reread and coalesces one delayed replacement',async t=>{
  const h=await fixture(t);await h.sessionMenu('session-a','归档');await h.React.act(async()=>h.archives[0]!.gate.resolve(archivedSnapshot()));await h.tick(260);assert.equal(h.refreshes.length,1);const fresh=archivedSnapshot();fresh.sessions=fresh.sessions.map(x=>x.id==='second-a'?{...x,pinned:true}:x);const current=withPage(fresh,'catalog:pinned');await acceptCurrentCatalog(h,current);
- await h.React.act(async()=>h.refreshes[0]!.gate.resolve(archivedSnapshot()));const pinned=()=>Boolean(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation second-a"]'));assert.equal(pinned(),true,'Stale reread cannot undo newer pin');assert.equal(h.refreshes.length,1);await h.tick(259);assert.equal(h.refreshes.length,1);await h.tick(1);assert.equal(h.refreshes.length,2);await h.React.act(async()=>h.refreshes[1]!.gate.resolve(current));await h.tick(1040);assert.equal(h.refreshes.length,2);assert.equal(pinned(),true);
+ await h.React.act(async()=>h.refreshes[0]!.gate.resolve(archivedSnapshot()));const pinned=()=>Boolean(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation second-a"]'));assert.equal(pinned(),true,'Stale reread cannot undo newer pin');assert.equal(h.refreshes.length,1);await h.tick(259);assert.equal(h.refreshes.length,1);await h.tick(1);assert.equal(h.refreshes.length,2);await h.React.act(async()=>h.refreshes[1]!.gate.resolve(current));await h.tick(1040);assert.equal(h.refreshes.length,2);assert.equal(pinned(),true);
 });
 test('later successful unarchive invalidates an in-flight archive reread without overlapping reads',async t=>{
  const h=await fixture(t);await h.sessionMenu('session-a','归档');await h.React.act(async()=>h.archives[0]!.gate.resolve(archivedSnapshot()));await h.tick(260);assert.equal(h.refreshes.length,1);const intermediate=archivedSnapshot();intermediate.sessions=intermediate.sessions.map(x=>x.id==='pin-a'?{...x,pinned:false}:x);await acceptCurrentCatalog(h,withPage(intermediate,'catalog:intermediate'));await h.sessionMenu('session-a','取消归档');const fresh=withPage({...intermediate,sessions:intermediate.sessions.map(x=>x.id==='session-a'?{...x,archived:false,metadataRevision:'revision:session-a:unarchived'}:x)},'catalog:unarchived');await h.React.act(async()=>h.archives[1]!.gate.resolve(fresh));await h.tick(1040);assert.equal(h.refreshes.length,1,'Successful second write cannot overlap an in-flight read');

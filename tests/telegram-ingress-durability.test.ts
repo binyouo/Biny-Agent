@@ -29,7 +29,7 @@ const serialization = extract(channel, channelPath.pathname, node =>
 
 function load(handoff: (updates: Update[]) => Promise<void>): { bridge: Bridge; Store: new (root: string) => Store } {
   const sandbox = {
-    fs, path, randomUUID, z,
+    fs, moveIntoPlace: fs.rename, path, randomUUID, z,
     workspaceAgentDir: (root: string) => path.join(root, ".biny-test"),
     telegramMediaGroupDebounceMs: 800,
     processTelegramUpdate: handoff,

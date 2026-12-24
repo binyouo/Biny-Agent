@@ -22,7 +22,7 @@ test("工具摘要默认收起，命令详情分区展示参数和结果并保�
   try { assert.equal(dom.window.document.querySelector(".chat-tool-row")?.getAttribute("aria-expanded"), "false"); }
   finally { dom.window.close(); }
   const html = renderToStaticMarkup(React.createElement(ToolActivityDetail, { ...callbacks, tool }));
-  assert.match(html, /aria-label="参数 command"/);
+  assert.match(html, /aria-label="命令"/);
   assert.match(html, /command-result-summary/);
   assert.match(html, /line 29/);
   assert.doesNotMatch(html, /markdown-code-block|command-log-expand|chat-command-input/);
@@ -231,12 +231,13 @@ test("运行日志尊重向上阅读，工具行 Escape 收起后焦点返回摘
       { kind: "tool", id: "t1", tool },
       { kind: "reasoning", id: "r1", content: "下一步", completed: true }
     ] })));
-    const phaseButtons = document.querySelectorAll<HTMLButtonElement>('.chat-phase-avatar');
-    await React.act(() => phaseButtons[0]!.click());
-    await React.act(() => (document.querySelector('.chat-tool-row') as HTMLButtonElement).click());
-    await React.act(() => phaseButtons[1]!.click());
-    await React.act(() => phaseButtons[0]!.click());
-    assert.equal(document.querySelector('.chat-tool-row')?.getAttribute('aria-expanded'), 'true', '切换阶段保留工具展开选择');
+    const summary = document.querySelector<HTMLButtonElement>('.chat-activity-summary')!;
+    await React.act(() => summary.click());
+    await React.act(() => document.querySelector<HTMLButtonElement>('.chat-tool-row')!.click());
+    await React.act(() => summary.click());
+    assert.equal(document.querySelector('.chat-tool-row'), null);
+    await React.act(() => summary.click());
+    assert.equal(document.querySelector('.chat-tool-row')?.getAttribute('aria-expanded'), 'true', '重开组保留工具展开选择');
   } finally {
     await React.act(() => root.unmount());
     dom.window.close();

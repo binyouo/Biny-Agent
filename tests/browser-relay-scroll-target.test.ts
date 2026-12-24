@@ -3,6 +3,7 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { performBrowserCommand } from "../src/browser-extension/commands.js";
 import { pageOperation } from "../src/browser-extension/page.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 function fixture(childFrame = false) {
   const dom = new JSDOM('<div id="panel">Panel</div><div id="cover">Cover</div>', { url: "https://fixture.invalid/", runScripts: "outside-only" });
@@ -24,10 +25,11 @@ function fixture(childFrame = false) {
   let clock = 0;
   window.Date.now = () => clock;
   window.setTimeout = ((callback: () => void) => { clock += 80; queueMicrotask(callback); return 1; }) as unknown as typeof window.setTimeout;
-  const state = { connected: () => connected, attached: new Set([1]), dialogs: new Set<number>(), contexts: new Map([[1, new Map([[childFrame ? "child" : "main", { frameId: childFrame ? "child" : "main", documentId: "a", contextId: 1, url: window.location.href }]])]]) };
+  const state = { operated() {}, connected: () => connected, attached: new Set([1]), dialogs: new Set<number>(), contexts: new Map([[1, new Map([[childFrame ? "child" : "main", { frameId: childFrame ? "child" : "main", documentId: "a", contextId: 1, url: window.location.href }]])]]) };
   const api = {
     tabs: { get: async () => ({ id: 1, url: window.location.href }) },
     debugger: { sendCommand: async (_target: unknown, method: string, params: Record<string, unknown>) => {
+      if (preparesPage(method, params)) return {};
       if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
       if (method === "DOM.getFrameOwner") return { backendNodeId: 10 };
       if (method === "DOM.getBoxModel") return { model: { content: [50, 60, 450, 60, 450, 360, 50, 360] } };

@@ -80,7 +80,12 @@ test("外部图标先读取为净化静态 SVG，脚本、事件、CSS URL 与�
   try {
     const { renderInfographic, sanitizeInfographicSvg } = await import("../src/desktop/renderer/src/components/infographicRendering.js");
     const source = "infographic list-row-horizontal-icon-arrow\ndata\n  items\n    - label icon\n      icon ref:url:svg:https://example.com/icon.svg";
-    const output = await renderInfographic(source, 600, theme, new AbortController().signal);
+    for (const icon of ["ref:url:svg:https://example.com/icon.svg", "ref:search:svg:server", "server"]) {
+      const offline = await renderInfographic(source.replace("ref:url:svg:https://example.com/icon.svg", icon), 600, theme, new AbortController().signal);
+      assert.deepEqual([offline.remoteResources, offline.resourceErrors, requests.length], [1, 0, 0], "没有用户同意时不联网，只说明还有图标没加载");
+    }
+    const output = await renderInfographic(source, 600, theme, new AbortController().signal, true);
+    assert.equal(output.remoteResources, 0);
     assert.deepEqual(requests, [{ url: "https://example.com/icon.svg", credentials: "omit", redirect: "error" }]);
     assert.match(output.svg, /<circle/);
     assert.doesNotMatch(output.svg, /<script|onload=|javascript:|https:\/\/evil|@import/i);
@@ -92,12 +97,33 @@ test("外部图标先读取为净化静态 SVG，脚本、事件、CSS URL 与�
     assert.match(text, /foreignObject/);
     assert.match(text, /font-size:\s*14px/);
     assert.doesNotMatch(text, /iframe|<script|onclick|onerror|evil\.example|url\(|position|background-image/);
-    const failed = await renderInfographic(source.replace("ref:url:svg:https://example.com/icon.svg", "javascript:alert(1)"), 600, theme, new AbortController().signal);
+    const failed = await renderInfographic(source.replace("ref:url:svg:https://example.com/icon.svg", "javascript:alert(1)"), 600, theme, new AbortController().signal, true);
     assert.equal(failed.resourceErrors, 1, "资源拒绝有可见的失败结果");
     assert.equal(requests.length, 1, "主动地址不会转为网络探测");
-    const prefixed = await renderInfographic(source.replace("https://example.com/icon.svg", "javascript:alert(1)"), 600, theme, new AbortController().signal);
+    const prefixed = await renderInfographic(source.replace("https://example.com/icon.svg", "javascript:alert(1)"), 600, theme, new AbortController().signal, true);
     assert.equal(prefixed.resourceErrors, 1);
     assert.equal(requests.length, 1, "远程资源前缀不能将主动地址转为图标检索");
+    const plain = await renderInfographic(source.replace("https://example.com", "http://192.168.1.1"), 600, theme, new AbortController().signal, true);
+    assert.deepEqual([plain.resourceErrors, requests.length], [1, 1], "只允许 https，不去访问本地网络里的设备");
+  } finally { globalThis.fetch = originalFetch; dom.window.close(); }
+});
+
+test("按名称找图标使用当前的图标服务，再读取它返回的图片", async () => {
+  const dom = setupDom();
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    requests.push(url);
+    return url.startsWith("https://www.weavefox.cn/") ? Response.json({ success: true, data: ["https://icons.example/server.svg"] })
+      : new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg>', { headers: { "content-type": "image/svg+xml" } });
+  };
+  try {
+    const { renderInfographic } = await import("../src/desktop/renderer/src/components/infographicRendering.js");
+    const output = await renderInfographic("infographic list-row-horizontal-icon-arrow\ndata\n  items\n    - label 服务器\n      icon ref:search:svg:server", 600, theme, new AbortController().signal, true);
+    assert.deepEqual(requests, ["https://www.weavefox.cn/api/v1/infographic/icon?text=server&topK=1", "https://icons.example/server.svg"]);
+    assert.deepEqual([output.remoteResources, output.resourceErrors], [0, 0]);
+    assert.match(output.svg, /<circle/);
   } finally { globalThis.fetch = originalFetch; dom.window.close(); }
 });
 
@@ -166,7 +192,7 @@ test("信息图在资源读取取消后拒绝旧结果，不留下原始渲染�
   try {
     const { renderInfographic } = await import("../src/desktop/renderer/src/components/infographicRendering.js");
     const controller = new AbortController();
-    const pending = renderInfographic("infographic list-row-horizontal-icon-arrow\ndata\n  items\n    - label old\n      icon ref:url:https://example.com/icon.svg", 600, theme, controller.signal);
+    const pending = renderInfographic("infographic list-row-horizontal-icon-arrow\ndata\n  items\n    - label old\n      icon ref:url:https://example.com/icon.svg", 600, theme, controller.signal, true);
     const rejected = assert.rejects(pending, error => error instanceof Error && error.name === "AbortError");
     await until(() => entered);
     controller.abort();

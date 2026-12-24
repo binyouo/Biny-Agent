@@ -10,6 +10,7 @@ import path from "node:path";
 import { z } from "zod";
 import { globalAgentDir } from "../config/paths.js";
 import { agentDir, sessionFilePath } from "../session/store.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 const sessionIdPattern = /^[A-Za-z0-9._-]{1,200}$/u;
 const absolutePath = z.string().min(1).refine(value => path.isAbsolute(value));
@@ -51,7 +52,7 @@ export async function writePersonalMainPointer(persistenceRoot: string, sessionI
     const temporary = `${target}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporary, content, { mode: 0o600, flag: "wx" });
-      await fs.rename(temporary, target);
+      await moveIntoPlace(temporary, target);
     } finally {
       await fs.rm(temporary, { force: true });
     }

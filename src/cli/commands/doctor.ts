@@ -1,5 +1,3 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import os from "node:os";
 import path from "node:path";
 import { CONFIG_FILE, loadConfig } from "../../config/loader.js";
@@ -7,14 +5,13 @@ import { untrustedProjectMaterial } from "../../config/projectTrust.js";
 import { globalAgentDir, globalConfigDir, globalConfigPath, projectSettingsPath } from "../../config/paths.js";
 import { providerDefinition } from "../../ai/provider.js";
 import { pathExists } from "../../utils/fs.js";
-
-const execFileAsync = promisify(execFile);
+import { spawnProgramSync } from "../../utils/programs.js";
 
 export async function doctorCommand(workspaceRoot: string): Promise<void> {
   const checks = [
     ["node", process.version],
-    ["pnpm", await commandVersion("pnpm", ["--version"])],
-    ["git", await commandVersion("git", ["--version"])],
+    ["pnpm", commandVersion("pnpm")],
+    ["git", commandVersion("git")],
     [globalConfigPath(), (await pathExists(globalConfigPath())) ? "found" : "missing"],
     [projectSettingsPath(workspaceRoot), (await pathExists(projectSettingsPath(workspaceRoot))) ? "found" : "missing"],
     ["ignored legacy config", await legacyConfigStatus(workspaceRoot)],
@@ -108,10 +105,10 @@ async function legacyConfigStatus(workspaceRoot: string): Promise<string> {
   return "none";
 }
 
-async function commandVersion(command: string, args: string[]): Promise<string> {
+function commandVersion(command: string): string {
   try {
-    const result = await execFileAsync(command, args);
-    return result.stdout.trim();
+    const { status, stdout } = spawnProgramSync(command, ["--version"], { encoding: "utf8" });
+    return status === 0 ? String(stdout).trim() : "not available";
   } catch {
     return "not available";
   }

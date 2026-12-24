@@ -235,12 +235,12 @@ test("TUI serializes admissions, queues follow-ups and preserves the next draft"
       const events = await readSessionEventsIfStable(app.tuiState.sessionFile);
       if (events === undefined) return false;
       stored = events;
-      return stored.filter((event) => event.type === "user_message").length === 2
+      return stored.filter((event) => event.type === "user_message" && !event.auditOnly).length === 2
         && stored.filter((event) => event.type === "turn_status" && event.status === "completed").length === 2;
     }).catch((error) => {
-      assert.fail(`${String(error)}\n${JSON.stringify(stored.filter((event) => event.type === "user_message").map((event) => event.content))}\n${JSON.stringify(app.tuiState.transcript.committed.filter((item) => item.kind === "error" || item.kind === "notification"))}`);
+      assert.fail(`${String(error)}\n${JSON.stringify(stored.filter((event) => event.type === "user_message" && !event.auditOnly).map((event) => event.content))}\n${JSON.stringify(app.tuiState.transcript.committed.filter((item) => item.kind === "error" || item.kind === "notification"))}`);
     });
-    assert.deepEqual(stored.filter((event) => event.type === "user_message").map((event) => event.content), [
+    assert.deepEqual(stored.filter((event) => event.type === "user_message" && !event.auditOnly).map((event) => event.content), [
       "tui-send-probe first message", "tui-send-probe follow-up one\n\ntui-send-probe follow-up two"
     ], JSON.stringify(app.tuiState.transcript.committed.filter((item) => item.kind === "error")));
     assert.equal(preservedDraft, "next draft", "startup and admission must preserve the next draft");
@@ -259,8 +259,8 @@ test("TUI serializes admissions, queues follow-ups and preserves the next draft"
       if (events === undefined) return false;
       stored = events;
       return stored.filter((event) => event.type === "turn_status" && event.status === "completed").length === 4;
-    }).catch((error) => assert.fail(`${String(error)}\n${JSON.stringify(stored.filter((event) => event.type === "user_message").map((event) => event.content))}\n${JSON.stringify(app.tuiState.transcript.committed.filter((item) => item.kind === "error" || item.kind === "notification"))}`));
-    assert.deepEqual(stored.filter((event) => event.type === "user_message").slice(-2).map((event) => event.content), [
+    }).catch((error) => assert.fail(`${String(error)}\n${JSON.stringify(stored.filter((event) => event.type === "user_message" && !event.auditOnly).map((event) => event.content))}\n${JSON.stringify(app.tuiState.transcript.committed.filter((item) => item.kind === "error" || item.kind === "notification"))}`));
+    assert.deepEqual(stored.filter((event) => event.type === "user_message" && !event.auditOnly).slice(-2).map((event) => event.content), [
       "tui-send-probe rapid one", "tui-send-probe rapid two"
     ]);
     assert.deepEqual(app.tuiState.transcript.committed.filter((item) => item.kind === "error"), []);

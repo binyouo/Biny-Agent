@@ -84,7 +84,7 @@ node scripts/ci-test-plan.mjs --full
 
 计划记录基准、head、选择原因、测试文件和历史耗时；运行器只执行标准测试或 E2E，计划中要求的其他检查仍需单独运行。`--shard` 从 1 开始；所有分片覆盖计划选择的完整标准测试集且没有重复。`--report` 记录测试执行、清理和总耗时及退出码；失败时保留已执行结果并停止该分片，清理失败不能报告成功。PR 中一个分片失败后，取消尚未完成的其他标准测试分片；push、定时和手动运行保留其他分片继续诊断。已启动分片通过 `always()` 尝试上传已有报告，取消的分片不视为通过。最终 Validate 要求所有选中的任务通过，仅接受计划明确不需要的任务为 skipped；失败、取消、缺失均不算通过。
 
-Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows lane 执行的测试或全量验证时运行；无关的纯测试变更不启动 Windows 构建。类型检查统一在静态门禁执行，Windows 不重复运行。完整 NSIS/ZIP 打包只在全量验证时运行，所有打包配置、依赖、资源和脚本变更都属于全量触发范围。CI 的 ZIP/NSIS 测试包使用压缩级别 1，仍执行完整打包和压缩流程；发布配置不变。已压缩的安装包上传时不再重复压缩。Windows 只额外缓存锁文件及准备脚本匹配的 Electron PTY 构建结果，在 Node 平台测试之后恢复，避免影响 Node/Electron ABI 边界。Renderer 记忆设置夹具只在其运行依赖受影响或全量验证时启动；未知动态依赖仍保守保留。Linux 构建由 Desktop 构建统一包含 CLI。测试运行器、计划器、模型元数据及 Code Mode runtime 的前置回归在静态任务运行一次，不在四个分片重复。
+Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows lane 执行的测试或全量验证时运行；无关的纯测试变更不启动 Windows 构建。类型检查统一在静态门禁执行，Windows 不重复运行。完整 NSIS/ZIP 打包只在全量验证时运行，所有打包配置、依赖、资源和脚本变更都属于全量触发范围。MyGo 受影响时另有 `MyGo Windows package` 任务构建安装程序，并实际安装、启动、卸载一遍；全量验证时上传安装包 `windows-mygo-x64`，不随 Release 公开发布。CI 的 ZIP/NSIS 测试包使用压缩级别 1，仍执行完整打包和压缩流程；发布配置不变。已压缩的安装包上传时不再重复压缩。Windows 只额外缓存锁文件及准备脚本匹配的 Electron PTY 构建结果，在 Node 平台测试之后恢复，避免影响 Node/Electron ABI 边界。Renderer 记忆设置夹具只在其运行依赖受影响或全量验证时启动；未知动态依赖仍保守保留。Linux 构建由 Desktop 构建统一包含 CLI。测试运行器、计划器、模型元数据及 Code Mode runtime 的前置回归在静态任务运行一次，不在四个分片重复。
 
 `pnpm test:runner` 验证影响选择、累计比较基准、全量回退、门禁、分片覆盖、失败传播和进程目录隔离，并在隔离夹具中实际执行选中测试与全量测试，确认两者都捕获注入的运行行为与文件输入错误。当前选择器对动态读取采取保守范围；受影响测试通过不等于所有未运行的行为都已验证。
 
@@ -100,9 +100,9 @@ Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows 
 
 Beta 使用 `<major>.<minor>.<patch>-beta.N`，同一版本线每次新发布递增 `N`；已有 tag 不覆盖。工作流或验证环境故障可修复后按原 tag 重试；标签内的应用源码需要修改时创建新版本。进入稳定版或调整主版本时另行确定版本。发布前收齐本次范围内的并行改动，确认对应源码的 CI、构建和产物检查结果；安装、首次启动及界面交互的人工验收结果单独说明。
 
-桌面版公开下载只提供 macOS Apple Silicon 的 DMG；TUI 与 CLI 使用同一个 npm 包，在 macOS 和 Windows 安装。`pnpm build:desktop` 先从应用原稿生成平台图标，打包使用同一批资源。发布工作流只构建、上传 DMG，不额外提供 ZIP 或校验和文件。
+桌面版公开下载只提供 macOS Apple Silicon 的 DMG，包括正式版 `Biny-<版本>-arm64.dmg` 和原生界面测试版 `biny-mygo-beta-<版本>-arm64.dmg`；TUI 与 CLI 使用同一个 npm 包，在 macOS 和 Windows 安装。`pnpm build:desktop` 先从应用原稿生成平台图标，打包使用同一批资源。发布工作流只构建、上传 DMG，不额外提供 ZIP 或校验和文件。
 
-版本来源为 `package.json`。通过 [Prepare release](.github/workflows/prepare-release.yml) 手动输入新版本，工作流提交版本、创建 `v<version>` tag，再启动 [Release Desktop and TUI](.github/workflows/release-desktop.yml)。后者并行执行标签源码的静态检查、12 片标准测试、运行时及产物校验和 Apple Silicon 构建；审计、类型检查、lint 和前置测试只在独立 Ubuntu 任务中执行一次，macOS 只承担原生构建和安装验证。全部校验与 TUI 安装验证通过后才能创建 GitHub Release；已有标签的失败构建可通过其 `tag` 输入重试。只有 Actions 成功且 Release 安装包实际上传完成，才算发布完成。
+版本来源为 `package.json`。通过 [Prepare release](.github/workflows/prepare-release.yml) 手动输入新版本，工作流提交版本、创建 `v<version>` tag，再启动 [Release Desktop and TUI](.github/workflows/release-desktop.yml)。后者并行执行标签源码的静态检查、12 片标准测试、运行时及产物校验、Apple Silicon 构建和 MyGo 安装包构建；审计、类型检查、lint 和前置测试只在独立 Ubuntu 任务中执行一次，macOS 只承担原生构建和安装验证。全部校验与 TUI 安装验证通过后才能创建 GitHub Release；已有标签的失败构建可通过其 `tag` 输入重试。只有 Actions 成功且 Release 安装包实际上传完成，才算发布完成。
 
 TUI 与 CLI 发布同一份 npm 包：桌面构建生成 `tui-npm` 工作流产物，并在 macOS 与 Windows 安装验证。发布完成后下载该产物，使用 `npm publish <包文件> --tag latest --ignore-scripts` 发布；确认 npm 账号已登录且版本与 Git 标签一致。
 
@@ -122,7 +122,7 @@ TUI 与 CLI 发布同一份 npm 包：桌面构建生成 `tui-npm` 工作流产�
 
 例如通过 `base64 < DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_BASE64` 写入证书，其余值可用 `gh secret set <名称>` 交互录入。私钥和密码保留在钥匙串或 GitHub Secrets，不加入仓库或发布说明。
 
-凭据配置后，发版时保持 `unsigned=false`；electron-builder 导入证书、签署 App 及嵌套组件，启用 Hardened Runtime 并执行公证。签名、公证失败会阻止发布。下载产物后用 `codesign --verify --deep --strict --verbose=2 Biny.app`、`spctl --assess --verbose --type exec Biny.app` 和 `xcrun stapler validate Biny.app` 核验，安装与系统权限仍需人工验收。
+凭据配置后，发版时保持 `unsigned=false`；electron-builder 导入证书、签署 App 及嵌套组件，启用 Hardened Runtime 并执行公证。签名、公证失败会阻止发布。MyGo 使用同一组凭据，由 `scripts/sign-mygo-app.mjs` 从内到外签署包内程序并提交公证，所需权限写在 `native/mygo-desktop/entitlements`；`scripts/verify-mygo-dmg.mjs` 从安装包复制出应用，检查签名后实际启动界面和后台进程。下载产物后用 `codesign --verify --deep --strict --verbose=2 Biny.app`、`spctl --assess --verbose --type exec Biny.app` 和 `xcrun stapler validate Biny.app` 核验，安装与系统权限仍需人工验收。
 
 当前无 Apple 凭据时可显式选择 `unsigned=true`，适用于 Beta 或稳定版；该模式使用 ad-hoc 签名并关闭 Hardened Runtime、公证与 Gatekeeper 构建评估，发布说明保留安装限制。版本是否为稳定版不代表安装包已通过 Apple 签名或公证。
 

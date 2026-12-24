@@ -129,7 +129,7 @@ function fixture(gate: Gate = "rename", activityPending = false) {
     ({session, scheduler, fire() {const [handle, callback] = timers.entries().next().value; timers.delete(handle); callback();}, timerCount() {return timers.size;}});
   `;
   const harness = runInNewContext(`${selectedJs}\n${setup}`, {
-    z, Promise, AbortController, AbortSignal, Date, Set, Map, Math, JSON, Error, AggregateError, path, fs, log,
+    z, Promise, AbortController, AbortSignal, Date, Set, Map, Math, JSON, Error, AggregateError, path, fs, moveIntoPlace: fs.rename, log,
     activityPending, activity: activity.promise,
     randomUUID: () => `inert-${++nextId}`, autoEmotionSystemPrompt: "inert prompt", DEFAULT_EMOTION_STATE: { energy: 5 },
     generateNativeText: async () => ({ text: '{"mood":"happy","valence":8,"reason":"success"}' })

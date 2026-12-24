@@ -9,8 +9,9 @@ import { createSessionId } from "../../../session/recorder.js";
 import { createSessionFile, listSessionFiles } from "../../../session/store.js";
 import { writePersonalMainPointer } from "../../../runtime/personalMain.js";
 import {
-  defaultPersonalRunSettings, personalEmojiSchema, personalPermissionsSchema, personalQuietHoursSchema, storedReceiptEmojiSchema, writePersonalRunSettings, type PersonalRunSettings
+  defaultPersonalRunSettings, isPersonalQuietTime, personalEmojiSchema, personalPermissionsSchema, personalQuietHoursSchema, storedReceiptEmojiSchema, writePersonalRunSettings, type PersonalRunSettings
 } from "../../../runtime/personalPolicy.js";
+import { moveIntoPlace } from "../../../utils/fs.js";
 import type { DesktopPersonalPastMain, DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../protocol.js";
 
 /** 个人助手的名字：工作区名、主对话标题和手机主页显示的都是它。 */
@@ -155,6 +156,16 @@ export class DesktopPersonalService {
   }
 
   /** 只读状态文件，不为查看设置创建主对话。 */
+  /** 这个项目是个人助手的工作区，而且现在是安静时段。读不到设置时按不安静处理，通知照常发。 */
+  async isQuiet(projectId: string): Promise<boolean> {
+    try {
+      if (!(await this.workspaces()).some(workspace => workspace.id === projectId)) return false;
+      return isPersonalQuietTime((await this.settings()).quietHours);
+    } catch {
+      return false;
+    }
+  }
+
   async settings(): Promise<DesktopPersonalSettings> {
     const state = await this.read();
     return { checkIn: state?.checkIn === true, ...runSettings(state) };
@@ -175,10 +186,10 @@ export class DesktopPersonalService {
   /** 修改后台规则：先落状态文件，再同步给个人助手 Host 读取的副本。 */
   updateSettings(patch: DesktopPersonalSettingsPatch): Promise<DesktopPersonalSettings> {
     return this.serialize(async () => {
-      const main = await this.main();
+      const { sessionId } = await this.current() ?? await this.main();
       const state = await this.read();
       const next: PersonalState = {
-        ...state, version: 1, mainSessionId: state?.mainSessionId ?? main.sessionId,
+        ...state, version: 1, mainSessionId: state?.mainSessionId ?? sessionId,
         reportResults: patch.reportResults ?? state?.reportResults,
         permissions: patch.permissions ? { ...state?.permissions, ...patch.permissions } : state?.permissions,
         quietHours: patch.quietHours === undefined ? state?.quietHours : patch.quietHours,
@@ -205,7 +216,8 @@ export class DesktopPersonalService {
   /** 设为主对话：之前的主对话进「过去的主对话」，主动问候改到新主对话所在的项目。 */
   setMain(projectId: string, sessionId: string): Promise<PersonalMain> {
     return this.serialize(async () => {
-      const current = await this.main();
+      // 原主对话打不开时也能换走，所以这里不要求它可读。
+      const current = await this.current() ?? await this.main();
       const project = this.projects.requireProject(projectId);
       const dataRoot = await this.projects.dataRoot(project);
       if (!sessionIdSchema.safeParse(sessionId).success || !(await listSessionFiles(dataRoot)).includes(`${sessionId}.jsonl`)) throw new Error("这条会话已经不在了。");
@@ -218,7 +230,7 @@ export class DesktopPersonalService {
   /** 在「个人」工作区新建一条空会话作为主对话；之前的主对话进「过去的主对话」。 */
   newMain(): Promise<PersonalMain> {
     return this.serialize(async () => {
-      const current = await this.main();
+      const current = await this.current() ?? await this.main();
       const home = await this.workspace();
       const sessionId = await this.createMainSession(home.dataRoot);
       await this.switchMain(current, { projectId: home.id, sessionId }, home.dataRoot);
@@ -258,7 +270,8 @@ export class DesktopPersonalService {
     try {
       if (state?.checkIn && current.projectId !== next.projectId) {
         await this.reconcile(next, true);
-        await this.pauseCheckIn(current.projectId);
+        // 原项目已移除或文件夹打不开时没有 Host 可停；它以后再运行时，会自己停掉这项问候。
+        if (await this.locate(current.projectId).catch(() => undefined)) await this.pauseCheckIn(current.projectId);
       }
     } finally {
       // 指针已落盘，问候调度失败也不能让手机继续向旧主对话发送消息。
@@ -321,7 +334,9 @@ export class DesktopPersonalService {
     // 每次进入都对齐副本：被改动或缺失的副本在这里恢复成状态文件里的设置。
     await writePersonalRunSettings(runSettings(saved));
     if (saved) {
-      const located = await this.locate(saved.mainProjectId ?? home.id).catch(() => undefined);
+      const located = await this.locate(saved.mainProjectId ?? home.id).catch((error: unknown) => {
+        throw new Error("主对话所在的文件夹暂时打不开。接回磁盘后重试，或在「设置 → 个人助手」换一条主对话。", { cause: error });
+      });
       if (located && (await listSessionFiles(located.dataRoot)).includes(`${saved.mainSessionId}.jsonl`)) {
         await writePersonalMainPointer(located.dataRoot, saved.mainSessionId, home.dataRoot);
         if (located.projectId === home.id) await this.renameLegacyMain(home.dataRoot, saved.mainSessionId);
@@ -339,8 +354,11 @@ export class DesktopPersonalService {
     return { projectId: home.id, sessionId };
   }
 
-  private async locate(projectId: string): Promise<{ projectId: string; dataRoot: string }> {
-    return { projectId, dataRoot: await this.projects.dataRoot(this.projects.requireProject(projectId)) };
+  /** 项目已移除时返回 undefined；文件夹读不到（例如外置磁盘没接上）时抛错，不能当成主对话已删除。 */
+  private async locate(projectId: string): Promise<{ projectId: string; dataRoot: string } | undefined> {
+    let project: ReturnType<PersonalProjects["requireProject"]>;
+    try { project = this.projects.requireProject(projectId); } catch { return undefined; }
+    return { projectId, dataRoot: await this.projects.dataRoot(project) };
   }
 
   /**
@@ -388,6 +406,6 @@ export class DesktopPersonalService {
     await fs.mkdir(path.dirname(this.statePath), { recursive: true });
     const temporary = `${this.statePath}.${process.pid}.tmp`;
     await fs.writeFile(temporary, `${JSON.stringify(stateSchema.parse(state))}\n`, { mode: 0o600 });
-    await fs.rename(temporary, this.statePath);
+    await moveIntoPlace(temporary, this.statePath);
   }
 }

@@ -14,7 +14,9 @@ export async function openDesktopSession(workspaceRoot: string, sessionId: strin
   }
   if (process.platform !== "darwin") throw new Error("`/app` requires an installed Biny Desktop on macOS or Windows.");
   const applicationName = process.env.BINY_DESKTOP_APP?.trim() || "Biny";
+  // 应用已经运行时，open 只有带 -n 才会传递参数；第二个实例把参数交给已打开的窗口后退出。
   await execFileAsync("/usr/bin/open", [
+    "-n",
     "-a",
     applicationName,
     "--args",

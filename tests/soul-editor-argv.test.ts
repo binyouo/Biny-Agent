@@ -15,7 +15,7 @@ assert.equal(selected.filter(node => node.name?.text === "editSoulCommand").leng
 assert.ok(selected.filter(node => node.name?.text === "parseEditorCommand").length <= 1);
 const calls = new Set(["storage.ensureEditable", "process.env.VISUAL?.trim", "process.env.EDITOR?.trim",
   "configuredEditor.split", "configuredEditor.split(/\\s+/u).slice", "parseEditorCommand", "editor.slice",
-  "console.log", "spawnSync", "String", "args.push", "Math.floor", '"\\\\".repeat', "/\\s/u.test"]);
+  "console.log", "spawnProgramSync", "String", "args.push", "Math.floor", '"\\\\".repeat', "/\\s/u.test"]);
 function audit(node: ts.Node): void {
   assert.ok(!ts.isImportDeclaration(node) && !ts.isImportEqualsDeclaration(node)
     && !ts.isExportDeclaration(node) && !ts.isTaggedTemplateExpression(node));
@@ -56,7 +56,7 @@ function invoke(options: Options = {}): Outcome {
         return Object.freeze({ path: settings.file ?? "/synthetic/My Soul/SOUL.md" });
       }
     }
-    function spawnSync(command, args, options) {
+    function spawnProgramSync(command, args, options) {
       output.calls.push({ command, args, options });
       return { status: settings.status === undefined ? 0 : settings.status,
         error: settings.spawnError ? new Error("synthetic spawn failure") : undefined };

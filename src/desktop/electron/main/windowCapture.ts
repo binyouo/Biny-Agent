@@ -2,11 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage } from "electron";
 import { z } from "zod";
 import { drawCapturePrivacy, captureRegion, windowCaptureIpc, type WindowCaptureImage } from "../../windowCapture.js";
-
-const optionsSchema = z.object({
-  scope: z.enum(["window", "content"]).default("window"), privacy: z.boolean().default(true),
-  rect: z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().positive().finite(), height: z.number().positive().finite() }).strict().optional()
-}).strict();
+import { windowCaptureOptionsSchema } from "../../windowCaptureOptions.js";
 
 export function createWindowCaptureService(getWindow: () => BrowserWindow | undefined) {
   let capturing = false;
@@ -16,7 +12,7 @@ export function createWindowCaptureService(getWindow: () => BrowserWindow | unde
     return window;
   };
   const capture = async (input: unknown): Promise<WindowCaptureImage> => {
-    const options = optionsSchema.parse(input);
+    const options = windowCaptureOptionsSchema.parse(input);
     if (capturing) throw new Error("A window capture is already in progress");
     const window = requireWindow();
     const contents = window.webContents;
@@ -143,7 +139,7 @@ export function createWindowCaptureService(getWindow: () => BrowserWindow | unde
   return {
     capture,
     exportFile: async (input: unknown) => {
-      const args = z.object({ options: optionsSchema, outputPath: z.string().min(1) }).strict().parse(input);
+      const args = z.object({ options: windowCaptureOptionsSchema, outputPath: z.string().min(1) }).strict().parse(input);
       const image = await capture(args.options);
       await writeFile(args.outputPath, decode(image.dataUrl).toPNG(), { flag: "wx", mode: 0o600 });
       return { path: args.outputPath, width: image.width, height: image.height };

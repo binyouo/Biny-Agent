@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { moveIntoPlace } from "../utils/fs.js";
 import { agentDir, ensureAgentDirs } from "./store.js";
 
 export type TodoStatus = "pending" | "in_progress" | "completed";
@@ -87,7 +88,7 @@ export class TodoStore {
     try {
       await fs.writeFile(temporary, `${JSON.stringify({ version: 1, items })}\n`, { encoding: "utf8", mode: 0o600 });
       const commit = this.commitQueue.then(async () => {
-        await fs.rename(temporary, target);
+        await moveIntoPlace(temporary, target);
         this.projectionRevision++;
         this.items = items;
       });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { performBrowserCommand } from "../src/browser-extension/commands.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 function fixture() {
   const calls: string[] = [];
@@ -17,7 +18,7 @@ function fixture() {
   let pendingOpenUrl = "";
   const updatedListeners = new Set<(tabId: number, changeInfo: Record<string, string>, tab: unknown) => void>();
   const removedListeners = new Set<(tabId: number) => void>();
-  const state = { attached: new Set<number>(), dialogs: new Set<number>(), connected: () => true };
+  const state = { attached: new Set<number>(), dialogs: new Set<number>(), operated() {}, connected: () => true };
   const api = {
     tabs: {
       query: async () => [{ id: 1, windowId: 2, url: currentUrl, title: "Page", active: true }, { id: 2, url: "chrome://settings" }],
@@ -73,7 +74,7 @@ test("extension only lists ordinary web tabs and refuses privileged targets", as
 test("failed selector never dispatches physical input; dialogs are not accepted", async () => {
   const { api, state, calls } = fixture();
   await assert.rejects(performBrowserCommand(api, { method: "click", args: { tabId: 1, selector: "#send" } }, state), /不可操作/);
-  assert.deepEqual(calls, ["attach", "Page.enable", "Runtime.enable", "Target.setAutoAttach", "Page.getFrameTree", "Runtime.evaluate"]);
+  assert.deepEqual(calls, ["attach", "Page.enable", "Runtime.enable", "Target.setAutoAttach", "Emulation.setFocusEmulationEnabled", "Runtime.evaluate", "Page.getFrameTree", "Runtime.evaluate"]);
   calls.length = 0;
   state.dialogs.add(1);
   await assert.rejects(performBrowserCommand(api, { method: "press", args: { tabId: 1, key: "Enter" } }, state), /确认框/);
@@ -204,6 +205,28 @@ test("scroll uses bounded wheel input and refuses excessive distances", async ()
   assert.deepEqual(inputs, [{ type: "mouseWheel", x: 100, y: 100, deltaX: 0, deltaY: 600 }]);
   await assert.rejects(performBrowserCommand(api, { method: "scroll", args: { tabId: 1, deltaY: 100001 } }, state));
   assert.equal(inputs.length, 1);
+});
+
+test("input runs in a page kept visible even if waiting for a frame is interrupted; reading leaves the page as it is", async () => {
+  const { api, state } = fixture();
+  const steps: string[] = [];
+  state.operated = () => { steps.push("operated"); };
+  api.debugger.sendCommand = async (_target, method, params) => {
+    if (preparesPage(method, params)) {
+      steps.push(method === "Runtime.evaluate" ? "painted" : `visible ${String((params as { enabled: boolean }).enabled)}`);
+      if (method === "Runtime.evaluate") throw new Error("Inspected target navigated or closed");
+    } else if (method.startsWith("Input.")) steps.push("input");
+    if (method === "Page.captureScreenshot") return { data: "iVBORw0KGgo=" };
+    return method === "Runtime.evaluate" ? { result: { value: { x: 100, y: 100 } } } : {};
+  };
+  for (const [method, args, inputs] of [["click", { selector: "#send" }, 2], ["fill", { selector: "#send", value: "text" }, 1], ["press", { key: "Enter" }, 2], ["scroll", { deltaY: 100 }, 1]] as const) {
+    await performBrowserCommand(api, { method, args: { tabId: 1, ...args } }, state);
+    assert.deepEqual(steps.splice(0), ["visible true", "operated", "painted", ...Array<string>(inputs).fill("input")], method);
+  }
+  for (const [method, args] of [["screenshot", {}], ["evaluate", { code: "document.title" }], ["wait", { selector: "#send" }]] as const) {
+    await performBrowserCommand(api, { method, args: { tabId: 1, ...args } }, state);
+    assert.deepEqual(steps, [], method);
+  }
 });
 
 test("frame routing uses the selected execution context and refuses stale documents", async () => {

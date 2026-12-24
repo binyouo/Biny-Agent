@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import {
   PERMISSION_OVERLAY_HEIGHT,
   PERMISSION_OVERLAY_WIDTH,
@@ -52,19 +51,6 @@ test("the target row prefers the app that asked for the grant", () => {
   assert.ok(fallback.y < 100, "标题在页面顶部");
 
   assert.equal(findTargetRow(parseOcrLines("1,1,1,1\tSomething Else"), "Biny"), undefined);
-});
-
-test("the guide window is an unfocusable floating panel", async () => {
-  const source = await readFile(new URL("../src/desktop/electron/main/ComputerPermissionOverlay.ts", import.meta.url), "utf8");
-  assert.match(source, /PERMISSION_OVERLAY_WIDTH as WIDTH/, "尺寸要来自几何模块，别两处各写一份");
-  assert.match(source, /focusable: false/, "引导窗绝不能抢焦点——用户正要去操作系统设置");
-  assert.match(source, /alwaysOnTop: true/);
-  assert.match(source, /type: "panel"/, "mac 上要取 floating 层级");
-  assert.match(source, /setOpacity\(0\.9\)/, "引导窗保持 0.9 透明度，看得见又不压住系统设置");
-  assert.match(source, /showInactive\(\)/, "显示时不能激活自己");
-  assert.match(source, /TRACK_INTERVAL_MS = 250/, "引导窗以 250ms 节奏跟随目标控件");
-  assert.match(source, /let running = false/, "跟踪必须防重入");
-  assert.match(source, /辅助功能/);
 });
 
 test("the ocr binary is located beside the daemon in both layouts", () => {

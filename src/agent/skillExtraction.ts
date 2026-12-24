@@ -10,6 +10,7 @@ import { diagnoseSkill } from "../extensions/skillDiagnostics.js";
 import { defaultManagedSkillRoot } from "../extensions/managedSkillSources.js";
 import { redactSecrets } from "../utils/secrets.js";
 import type { SessionEvent } from "../session/recorder.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 export type SkillExtractionStage = "analyzing" | "extracting" | "saving" | "done" | "skipped" | "failed";
 
@@ -96,7 +97,7 @@ export async function runSkillExtraction(input: SkillExtractionInput): Promise<S
       input.onNotice?.({ stage: "saving", skillName: name, skillDescription: description, updated });
       const temporary = path.join(skillDirectory, `.skill-write-${process.pid}-${randomBytes(6).toString("hex")}.md`);
       await fs.writeFile(temporary, document.raw, "utf8");
-      await fs.rename(temporary, documentPath);
+      await moveIntoPlace(temporary, documentPath);
       return { updated };
     });
     if (!saved) {
@@ -124,14 +125,15 @@ interface TurnMaterial {
 }
 
 function collectTurnMaterial(events: readonly SessionEvent[], messageId: string): TurnMaterial | undefined {
-  const start = events.findIndex(event => event.type === "user_message" && event.messageId === messageId);
+  // 排过队的消息在上一轮里有一条同编号的收件凭据，正式消息在后面。
+  const start = events.findLastIndex(event => event.type === "user_message" && event.messageId === messageId);
   if (start < 0) return undefined;
   const next = events.findIndex((event, index) => index > start && event.type === "user_message" && !event.auditOnly);
   const bounded = events.slice(0, next < 0 ? events.length : next);
   const messages: Array<{ role: string; text: string; tools: string[] }> = [];
   let toolCalls = 0;
   let analyzedToolCalls = 0;
-  const messageIds = new Set(bounded.flatMap(event => event.type === "user_message" && event.messageId ? [event.messageId] : []));
+  const messageIds = new Set(bounded.flatMap(event => event.type === "user_message" && !event.auditOnly && event.messageId ? [event.messageId] : []));
   for (const event of events) {
     if (event.type === "message_metadata" && messageIds.has(event.messageId) && event.metadata.skillExtractionAnalyzed === true) {
       const count = event.metadata.skillExtractionToolCallCount;

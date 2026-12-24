@@ -124,9 +124,8 @@ for (const ok of [true, false]) test(`successful save clears completed ${ok ? "s
   assert.ok(h.result());
   const saving = h.save(); h.saves[0]!.resolve({ status: "committed" }); await saving;
   assert.equal(h.result(), undefined);
-  const write = h.state.writes[0] as { upserts: Array<{ apiBackend: string; providerApiBackend?: string }> };
+  const write = h.state.writes[0] as { upserts: Array<{ apiBackend: string }> };
   assert.equal(write.upserts[0]!.apiBackend, "responses");
-  assert.equal(write.upserts[0]!.providerApiBackend, undefined);
 });
 
 for (const outcome of ["rolled_back", "cancelled", "reject"] as const) test(`unsuccessful save ${outcome} retains completed card`, { timeout: 2000 }, async () => {

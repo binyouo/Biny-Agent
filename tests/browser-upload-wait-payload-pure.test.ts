@@ -4,13 +4,15 @@ import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { paintedExpression } from "../src/browser-extension/page.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 type Data = Record<string, unknown>;
 type Input = Data & { tabId: number; selector?: string; timeoutMs?: number; files?: ReadonlyArray<Readonly<{ name: string; mimeType: string; data: string }>> };
 type Frame = { frameId: string; contextId: number; documentId: string; sessionId?: string; url: string };
 type Call = { method: string; target: Data; params: Data };
 type PageCall = { operation: string; input: Data; target: Data; method: string; contextId?: unknown };
-type State = { attached: Set<number>; dialogs: Set<number>; contexts: Map<number, Map<string, Frame>>; connected(): boolean };
+type State = { attached: Set<number>; dialogs: Set<number>; contexts: Map<number, Map<string, Frame>>; operated(tabId: number): void; connected(): boolean };
 type Api = {
   tabs: { get(id: number): Promise<Data>; query(): Promise<Data[]>; update(id: number, input: Data): Promise<Data> };
   debugger: { attach(target: Data, version: string): Promise<void>; detach(target: Data): Promise<void>; sendCommand(target: Data, method: string, params: Data): Promise<Data> };
@@ -61,7 +63,7 @@ function fixture(options: { frame?: Frame; frameCost?: number; disconnected?: bo
   const pages: PageCall[] = [];
   const serializedFileCharacters: number[] = [];
   const contexts = new Map<number, Map<string, Frame>>([[1, new Map(options.frame ? [[options.frame.frameId, { ...options.frame }]] : [])]]);
-  const state: State = { attached: new Set([1]), dialogs: new Set(), contexts, connected: () => connected };
+  const state: State = { attached: new Set([1]), dialogs: new Set(), contexts, operated() {}, connected: () => connected };
   const hooks: { page?: (call: PageCall) => void; frame?: () => void; failWait?: Error; pageException?: string; failUpload?: Error } = {};
   const api: Api = {
     tabs: {
@@ -73,6 +75,7 @@ function fixture(options: { frame?: Frame; frameCost?: number; disconnected?: bo
       attach: async () => { throw new Error("fixture forbids native attachment"); },
       detach: async () => { throw new Error("fixture forbids native detachment"); },
       sendCommand: async (target, method, params) => {
+        if (preparesPage(method, params)) return {};
         calls.push({ method, target, params });
         if (method === "Page.getFrameTree") { clock += options.frameCost ?? 0; hooks.frame?.(); return { frameTree: { frame: { id: "main" } } }; }
         if (method === "DOM.resolveNode") return { object: { objectId: "object-42" } };
@@ -115,6 +118,7 @@ function fixture(options: { frame?: Frame; frameCost?: number; disconnected?: bo
       return JSON.stringify(value);
     } },
     pageOperation: { toString: () => pageSentinel },
+    paintedExpression,
     setTimeout: () => { throw new Error("fixture forbids real timers"); }
   }, { codeGeneration: { strings: false, wasm: false } });
   const command = vm.runInContext(`${commandText}\nperformBrowserCommand;`, context, { timeout: 1000 }) as Command;

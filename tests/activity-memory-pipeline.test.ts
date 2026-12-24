@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import { AGENT_DATABASE_FILE, BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
-import { createActivityMemoryPipeline } from "../src/activity/memoryPipeline.js";
+import { createActivityMemoryPipeline, matchActivityProject } from "../src/activity/memoryPipeline.js";
 import { MemoryStorage } from "../src/agent/context/memoryStorage.js";
 import type { AgentModel } from "../src/agent/core/types.js";
 import { ActivityStore } from "../src/activity/store.js";
@@ -86,10 +86,22 @@ try {
   await testSkippedProjectDoesNotDropLaterUserMemories();
   await testDeferredCandidateDoesNotBlockLaterCandidate();
   await testStorageFailureIsReportedAfterLaterCandidates();
+  testProjectNamesMatchOneProjectOnly();
 } finally {
   if (previousAgentDir === undefined) delete process.env[BINY_AGENT_DIR_ENV];
   else process.env[BINY_AGENT_DIR_ENV] = previousAgentDir;
   await rm(root, { recursive: true, force: true });
+}
+
+function testProjectNamesMatchOneProjectOnly(): void {
+  const project = (name: string, folder: string, missing = false) => ({ name, path: path.resolve("/work", folder), missing });
+  const site = project("Website", "site"), docs = project("Docs", "docs"), other = project("Other", "elsewhere/docs");
+  const projects = [site, docs, other, project("API", "api-old", true), project("API", "api"), project("Twin", "one"), project("twin", "two")];
+  for (const [name, expected] of [
+    ["website", site], [" Website ", site], ["SITE", site], [path.resolve("/work/site"), site], [path.resolve("/WORK/Site/"), site],
+    ["docs", docs], ["api", projects[4]], ["one", projects[5]],
+    ["twin", undefined], ["api-old", undefined], [path.resolve("/elsewhere/site"), undefined], ["unknown", undefined], [" ", undefined], [undefined, undefined]
+  ] as const) assert.equal(matchActivityProject(name, projects), expected, `project named ${JSON.stringify(name)}`);
 }
 
 async function testDeferredCandidatesRecover(): Promise<void> {

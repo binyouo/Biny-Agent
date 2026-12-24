@@ -104,13 +104,14 @@ try {
     };
     const configStore = { load: async () => ({ ...defaultConfig, providers: {}, models: {}, activity: settings }) } as AgentConfigStore;
     let captureNow = Date.now();
+    let shade = 0;
     const service = new ActivityRecorderService({
       agentDir: root, configStore, inputMonitorPath,
       now: () => captureNow,
       readFrontmostBundle: async () => "test.activity.editor",
       hasScreenRecordingPermission: async () => true,
       captureDesktopScreen: async () => Buffer.from("synthetic-fallback-jpeg"),
-      encodeFrame: async jpeg => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([0, 0, 0, 255]) }),
+      encodeFrame: async jpeg => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([shade, shade, shade, 255]) }),
       captureTimers: {
         setInterval: ((callback: () => void, ms: number) => {
           const handle = { unref() {} } as ReturnType<typeof setInterval>;
@@ -173,6 +174,7 @@ try {
     };
     return { service, store, historyId, request, marker, hits, enterOcr, savedOcr,
       release: async () => { await writeFile(releasePath, "release"); },
+      changeScreen: () => { shade = 255 - shade; },
       closeIdleSession: async () => {
         assert.equal(idleTimers.size, 1);
         const [handle, callback] = [...idleTimers.entries()][0]!;
@@ -196,6 +198,8 @@ try {
     assert.ok(f.store.getSessionRecord(first.sessionId), "Deletion must leave the active capture session intact");
     const second = await f.savedOcr(2);
     await f.closeIdleSession();
+    // 输入监听已退出，只有画面变化能说明有人回来；不变的画面不会开始新的会话。
+    f.changeScreen();
     const third = await f.savedOcr(3);
     assert.notEqual(third.sessionId, second.sessionId);
     assert.equal(f.store.getSessionRecord(f.historyId), undefined);

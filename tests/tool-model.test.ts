@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { resolveMemoryModelAlias, resolveToolModel, resolveToolModelAlias, resolveToolModelCandidates } from "../src/llm/toolModel.js";
 
+const credentials = { write: () => { throw new Error("API key 连接不续期。"); } };
 const config = configSchema.parse({
   ...defaultConfig,
   defaultModel: "chat",
@@ -22,12 +23,12 @@ assert.deepEqual(resolveToolModelCandidates(config).map((candidate) => candidate
 assert.deepEqual(resolveToolModelCandidates({ ...config, toolModel: "chat" }).map((candidate) => candidate.model.modelId), ["chat-test"], "显式选择只保留指定候选");
 assert.deepEqual(resolveToolModelCandidates({ ...config, toolModel: "unavailable" }), []);
 assert.deepEqual(resolveToolModelCandidates({ ...config, toolModel: "missing-model" }), []);
-assert.equal(resolveToolModel(config)?.modelId, "chat-test");
+assert.equal(resolveToolModel(config, credentials)?.modelId, "chat-test");
 assert.equal(resolveToolModelAlias({ ...config, defaultModel: "unknown" }), "unknown", "无预设辅助型号时自动选择跟随当前默认模型");
 assert.equal(resolveToolModelAlias({ ...config, toolModel: "chat" }), "chat", "显式选择优先");
 assert.equal(resolveToolModelAlias({ ...config, toolModel: "test/chat-test" }), "chat");
-assert.equal(resolveToolModel({ ...config, toolModel: "missing-model" }), undefined, "未知配置不能静默改用其他模型");
-assert.equal(resolveToolModel({ ...config, toolModel: "unavailable" }), undefined, "缺失凭据时不切换模型");
+assert.equal(resolveToolModel({ ...config, toolModel: "missing-model" }, credentials), undefined, "未知配置不能静默改用其他模型");
+assert.equal(resolveToolModel({ ...config, toolModel: "unavailable" }, credentials), undefined, "缺失凭据时不切换模型");
 assert.equal(resolveToolModelAlias({ ...config, models: { unavailable: config.models.unavailable! } }), undefined);
 const unpriced = { ...config, models: { unknown: config.models.unknown!, chat: { ...config.models.chat!, pricing: undefined } } };
 assert.equal(resolveToolModelAlias(unpriced), "chat");
@@ -60,7 +61,7 @@ assert.equal(resolveToolModelAlias(probed), "live/gpt-4o-mini", "自动探测 pr
 assert.deepEqual(resolveToolModelCandidates(probed).map((candidate) => candidate.model.modelId),
   ["gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4o", "gpt-4o-2024-11-20", "chat-test"],
   "探测候选按型号偏好排列，已配置别名追加在后");
-assert.equal(resolveToolModel(probed)?.modelId, "gpt-4o-mini", "动态引用可直接构建可执行模型");
+assert.equal(resolveToolModel(probed, credentials)?.modelId, "gpt-4o-mini", "动态引用可直接构建可执行模型");
 const deduped = configSchema.parse({ ...probed, models: { mini: { provider: "live", model: "gpt-4o-mini" }, chat: probed.models.chat! } });
 assert.deepEqual(resolveToolModelCandidates(deduped).map((candidate) => candidate.model.modelId),
   ["gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4o", "gpt-4o-2024-11-20", "chat-test"],
@@ -68,7 +69,7 @@ assert.deepEqual(resolveToolModelCandidates(deduped).map((candidate) => candidat
 assert.equal(resolveToolModelAlias({ ...probed, providers: { dead: probed.providers.dead! } }), undefined,
   "供应商未配置凭据时不探测也不回落到其别名");
 assert.equal(resolveToolModelAlias({ ...probed, toolModel: "chat" }), "chat", "显式选择覆盖自动探测");
-assert.equal(resolveToolModel({ ...probed, toolModel: "gone" }), undefined, "显式选择失效供应商不静默改用探测候选");
+assert.equal(resolveToolModel({ ...probed, toolModel: "gone" }, credentials), undefined, "显式选择失效供应商不静默改用探测候选");
 const multiType = configSchema.parse({
   ...config,
   providers: {

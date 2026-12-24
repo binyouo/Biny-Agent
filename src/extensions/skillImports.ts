@@ -5,7 +5,7 @@ import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
 import { withGlobalConfigWriteLock } from "../config/versioned.js";
 import { scanSkillCatalog, type SkillCatalogEngine, type SkillCatalogEntry, type SkillCatalogSnapshot } from "./skillCatalog.js";
-import { isAlreadyExists, isNotFound } from "../utils/fs.js";
+import { isAlreadyExists, isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 const maxImportedFileCount = 1_024;
 const maxImportedBytes = 32 * 1024 * 1024;
@@ -55,11 +55,15 @@ export async function importUnmanagedSkills(options: {
     const candidates = listUnmanagedSkillCandidates(snapshot).filter((candidate) => selected.has(candidate.id));
     await ensureManagedRoot(managedRoot);
     const results: SkillImportResult[] = [];
+    const failures: string[] = [];
     for (const candidate of candidates) {
       const entry = snapshot.inventory.find((item) => item.id === candidate.id);
       if (!entry) continue;
-      results.push(await importSkillDirectory(entry, managedRoot));
+      // 一个技能不合规不影响其余的，最后一起说明。
+      try { results.push(await importSkillDirectory(entry, managedRoot)); }
+      catch (error) { failures.push(`${entry.name}：${error instanceof Error ? error.message : String(error)}`); }
     }
+    if (failures.length) throw new Error(`以下技能没有导入：\n${failures.join("\n")}`);
     return results;
   });
 }
@@ -76,7 +80,7 @@ async function importSkillDirectory(entry: SkillCatalogEntry, managedRoot: strin
   try {
     await fs.mkdir(temporary, { recursive: false, mode: 0o755 });
     await copySkillDirectory(entry.absolutePath, temporary);
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
     return { id: entry.id, name: entry.name, installedPath: target, alreadyInstalled: false };
   } catch (error) {
     await fs.rm(temporary, { recursive: true, force: true }).catch(() => undefined);

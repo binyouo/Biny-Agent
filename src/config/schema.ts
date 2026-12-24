@@ -82,6 +82,8 @@ export const chatResponseSettingsSchema = z.object({
   markdown: z.boolean().optional(),
   singleDollarMath: z.boolean().optional(),
   collapseThinking: z.boolean().optional(),
+  toolDetailExpansion: z.enum(["auto", "always", "never"]).optional(),
+  showEditDiffPreview: z.boolean().optional(),
   openLinksInBrowser: z.boolean().optional()
 }).strict();
 export type ChatResponseSettings = z.infer<typeof chatResponseSettingsSchema>;

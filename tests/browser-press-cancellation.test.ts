@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registerHooks } from "node:module";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 const hooks = registerHooks({ load(url, context, next) {
   if (/\/electron\/index\.js$/u.test(url)) return { format: "module", shortCircuit: true,
@@ -63,6 +64,7 @@ function fixture(options: Options = {}) {
       events.push("attach"); close();
     },
     async sendCommand(method, params) {
+      if (preparesPage(method, params)) return { result: {} };
       commands.push({ method, params });
       if (method === "Runtime.evaluate") {
         assert.equal(typeof params.expression, "string");
@@ -151,7 +153,7 @@ for (const target of ["automation", "environment"] as const) {
 
 for (const selector of [true, false]) {
   test(`guard after artificial keyDown ensureContents wait, selector=${selector}`, testOptions, async () => {
-    const f = fixture({ pauseEnsureCall: selector ? 5 : 2 });
+    const f = fixture({ pauseEnsureCall: selector ? 7 : 4 });
     const run = selector ? f.request() : f.noSelectorRequest();
     await f.reached.promise;
     assert.deepEqual(f.events, selector ? ["reveal", "wait", "focus"] : []);
@@ -163,7 +165,7 @@ for (const selector of [true, false]) {
 }
 
 test("guard after artificial focus ensureContents wait prevents focus dispatch", testOptions, async () => {
-  const f = fixture({ pauseEnsureCall: 4 }); const run = f.request();
+  const f = fixture({ pauseEnsureCall: 6 }); const run = f.request();
   await f.reached.promise;
   assert.deepEqual(f.events, ["reveal", "wait"]);
   f.close(); f.release.resolve(); await run;
@@ -247,6 +249,7 @@ function ownershipFixture(stage: PressStage, separateEnvironment: boolean) {
         attach() { assert.fail("already attached inert debugger"); },
         async sendCommand(method: string, params: Record<string, unknown>) {
           assert.equal(destroyed, false, "never dispatch to destroyed contents");
+          if (preparesPage(method, params)) return { result: {} };
           let action: PressStage | "state" | "reveal" | "wait";
           if (method === "Runtime.evaluate") {
             assert.equal(typeof params.expression, "string");

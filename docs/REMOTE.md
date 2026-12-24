@@ -128,7 +128,7 @@ JPEG 画面由 computer-use 守护进程截取，经端到端加密通道推送�
 
 桌面端和 CLI 可以把另一台机器上的目录当作项目打开：文件读写、搜索和命令经 SSH 在那台主机上执行，会话、设置、记忆和工具结果归档留在本机。与前面的中继配对不同，这里由本机主动登录主机，主机上不需要安装 Biny。
 
-在「设置 → 远程访问 → 远程主机」添加主机：填写 `~/.ssh/config` 里的别名、`user@host` 或 `ssh://user@host:port`，也可以从 `~/.ssh/config` 列出的主机里直接选择。Biny 调用本机的 `ssh`，以 `BatchMode` 运行，不弹密码、使用你已有的密钥和 ssh-agent；第一次连接自动接受主机密钥，之后密钥变化即失败。同一主机的命令复用一条 ControlMaster 连接。「测试连接」显示延迟，失败时说明原因（无法解析、拒绝连接、认证失败、主机密钥变化等）。登记清单只保存别名或 `user@host` 和显示名，不保存密钥或密码。
+在「设置 → 远程访问 → 远程主机」添加主机：填写 `~/.ssh/config` 里的别名、`user@host` 或 `ssh://user@host:port`，也可以从 `~/.ssh/config` 列出的主机里直接选择。Biny 调用本机的 `ssh`，以 `BatchMode` 运行，不弹密码、使用你已有的密钥和 ssh-agent；第一次连接自动接受主机密钥，之后密钥变化即失败。同一主机的命令复用一条 ControlMaster 连接；停止或超时只结束那一条命令，连接留给其他命令继续用。「测试连接」显示延迟，失败时说明原因（无法解析、拒绝连接、认证失败、主机密钥变化等）。登记清单只保存别名或 `user@host` 和显示名，不保存密钥或密码。
 
 在侧栏的新建项目菜单选「远程主机上的文件夹」，选择主机后逐级浏览或直接输入目录，点「打开这个目录」。Biny 在本机数据目录下为这个远程目录建一个项目目录（同一主机的同一目录总是对应同一项目），里面的 `.biny/remote-workspace.json` 记录主机和远端路径。打开后：
 
@@ -174,7 +174,7 @@ biny://connect?v=1&e2e=1&u=<编码后的中继 origin>&k=<连接码>
 - 附件分块上传到所选会话所在项目的附件存储：`upload.begin` 携带 `name`、`mimeType` 和 `size`（1 字节到 50 MiB；图片只接受 `image/png`、`image/jpeg`、`image/gif`、`image/webp`），返回 `uploadId` 和每块字节上限 `chunkBytes`（384 KiB）；`upload.chunk` 按 `index` 从 0 依次发送 base64 的 `data`；`upload.commit` 携带整个文件的 `sha256`（十六进制），主机核对大小、校验和与图片文件头后写入附件存储，返回附件引用 `{ name, mimeType, path, size }`；`upload.cancel` 丢弃进行中的上传。每条通道同时只有一个上传，未提交的数据只在内存中：块序号错乱、超出声明大小、校验失败、取消、新的 `upload.begin`、切换到其它会话和断开连接都会丢弃它。`send` 可以携带最多 8 个 `attachments`（附件引用，路径必须是 `@attachments/` 下的文件），有附件时 `text` 可以为空；主机按引用读出附件，与桌面端发送附件走同一条 Host 链路，读不到时拒绝发送。
 - `attachment.thumbnail` 携带所选会话的 `sessionId` 和附件 `path`（必须是 `@attachments/` 下的文件），只在所选会话所在项目的附件存储里读取，路径解析、软链接与越界检查和发送附件相同；文件头是 PNG、JPEG、GIF 或 WebP 时，主机缩成长边不超过 512 像素的 JPEG，返回 `{ mimeType: "image/jpeg", data, width, height }`（`data` 为 base64，JPEG 不超过 512 KiB）。不是这几种图片、文件不存在、超过 50 MiB 或无法解码时返回错误。缩略图由宿主提供：桌面端在主进程里用与聊天附件缩略图相同的 sharp 解码与缩放（按 EXIF 方向摆正，动图取第一帧，透明部分铺白底），CLI 不支持；支持时 `identify` 的结果带 `attachmentThumbnails: true`，客户端只在看到它时才发这个请求（旧版主机收到不认识的请求会关闭通道）。
 - `permission` 可以携带 `action`（`allow_once`、`allow_always`、`deny`、`deny_with_reason`）、`scope` 和拒绝理由 `message`，必须与 `approved` 一致；只有 `allow_always` 可以带非 `once` 的记住范围。确认词与是否允许记住仍由主机权限链路校验。`answer` 回答 agent 的提问，格式与桌面端相同。
-- 断线和重连不得自动重发消息或授权答复；操作结果未知时先读取会话确认。`send` 的请求 `id` 同时用作消息 ID 和运行 ID，客户端可以在时间线（`userMessageId`）或 `queued` 里核对，用同一 `id` 重发时主机不会再执行一次。
+- 断线和重连不得自动重发消息或授权答复；操作结果未知时先读取会话确认。`send` 的请求 `id` 同时用作消息 ID 和运行 ID，客户端可以在时间线（`userMessageId`）或 `queued` 里核对；几条排队消息合成一轮发出时，`userMessageId` 是第一条的编号，全部编号列在这一轮的 `queuedMessageIds` 里。用同一 `id` 重发时主机不会再执行一次。
 - 隧道按到达顺序逐个处理业务请求，但会立即回复 `projects`，客户端用它探测通道，不会被冷启动项目之类的慢请求挡住；`identify` 的结果带 `immediateProbe: true` 表示支持。取消携带 run ID；需要完整确认的操作须携带 `yes`。
 
 [client.ts](../src/remote/client.ts) 是基于 WebSocket 与 WebCrypto 的参考客户端，线路选择在 [router.ts](../src/remote/router.ts)；桌面接力窗口直接使用两者，iOS App 把它打包成协议引擎，在后台 WKWebView 中运行（页面以 https 基址加载，处于安全上下文，WebCrypto 可用）。其他原生实现可以不依赖 Web Crypto，但必须保持相同的字节编码与认证规则。目前测试只用 Node 与桌面客户端验证过协议，尚未验收 Swift/CryptoKit 的互通性。

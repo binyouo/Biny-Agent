@@ -198,18 +198,18 @@ async function fixture(t: TestContext, ids = ["a", "b", "c"]) {
     async unmount(){if(resources.root){await React.act(()=>resources.root!.unmount());resources.root=undefined;}},
     archives, deletions, refreshes, pages, removals, selections, sends, slashes, actions, commitments, api, click, emit,
     async sessionMenu(id: string, label: string) {
-      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); assert.ok(row, `Session ${id}`);
+      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); assert.ok(row, `Session ${id}`);
       await React.act(async () => row.dispatchEvent(new window.MouseEvent("contextmenu", {bubbles:true, clientX:100, clientY:100})));
       await React.act(() => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback(performance.now())); });
       const button = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"]:not([inert]) [role="menuitem"]')].find(item => item.textContent === label);
       assert.ok(button, `Session action ${label}`); await React.act(async () => button.click());
     },
-    async chooseSession(id: string) { await click(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); },
+    async chooseSession(id: string) { await click(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); },
     async expandSession(id: string) {
-      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[title="Conversation ${id}"]`)?.closest('.biny-sidebar-session-tree-row');
+      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`)?.closest('.biny-sidebar-session-tree-row');
       const button = row?.querySelector<HTMLButtonElement>('.biny-sidebar-session-toggle'); assert.ok(button); await React.act(async () => button.click());
     },
-    hasSession: (id: string) => Boolean(document.querySelector(`button.biny-sidebar-session-item[title="Conversation ${id}"]`)),
+    hasSession: (id: string) => Boolean(document.querySelector(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`)),
     async submit(kind: "send" | "slash", input = kind === "send" ? "Source action input" : "/tasks") {
       const textarea = document.querySelector<HTMLTextAreaElement>(".biny-chat-composer textarea"); assert.ok(textarea);
       await React.act(async () => {
@@ -304,10 +304,10 @@ async function acceptCurrentCatalog(h:Awaited<ReturnType<typeof fixture>>, snaps
 }
 
 function archivedSnapshot(id='a'): DesktopWorkspaceSnapshot { const snapshot=workspace(id); snapshot.sessions=snapshot.sessions.map(item=>item.id===`session-${id}`?{...item,archived:true,metadataRevision:`revision:${item.id}:archived`}:item); return withPage(snapshot,'catalog:archived'); }
-function archived(h:Awaited<ReturnType<typeof fixture>>,id='session-a'):boolean {const row=h.document.querySelector(`button.biny-sidebar-session-item[title="Conversation ${id}"]`);assert.ok(row);return Boolean(row.closest('.biny-sidebar-session-entry.is-archived'));}
+function archived(h:Awaited<ReturnType<typeof fixture>>,id='session-a'):boolean {const row=h.document.querySelector(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`);assert.ok(row);return Boolean(row.closest('.biny-sidebar-session-entry.is-archived'));}
 test('unarchive success alone invalidates a running reconciliation read',async t=>{
  const h=await fixture(t);await h.sessionMenu('session-a','归档');await h.React.act(async()=>h.archives[0]!.gate.resolve(archivedSnapshot()));const intermediate=archivedSnapshot();intermediate.sessions=intermediate.sessions.map(x=>x.id==='pin-a'?{...x,pinned:false,metadataRevision:'revision:pin-a:unpinned'}:x);await acceptCurrentCatalog(h,withPage(intermediate,'catalog:intermediate'));await h.tick(260);assert.equal(h.refreshes.length,1);assert.equal(h.refreshes[0]!.kind,'catalog','Archive reconciliation uses the narrow catalog read');
- await h.sessionMenu('session-a','取消归档');const fresh=withPage({...intermediate,sessions:intermediate.sessions.map(x=>x.id==='session-a'?{...x,archived:false,metadataRevision:'revision:session-a:unarchived'}:x)},'catalog:unarchived');await h.React.act(async()=>h.archives[1]!.gate.resolve(fresh));await h.tick(1040);assert.equal(h.refreshes.length,1,'No concurrent read');await h.React.act(async()=>h.refreshes[0]!.gate.resolve(withPage(intermediate,'catalog:intermediate')));assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation pin-a"]')),false,'Unpinned state remains intact');await h.tick(260);assert.equal(h.refreshes.length,2,'Successful unarchive demands a post-write read');await h.React.act(async()=>h.refreshes[1]!.gate.resolve(fresh));await h.tick(1040);assert.equal(h.refreshes.length,2);assert.equal(archived(h),false);
+ await h.sessionMenu('session-a','取消归档');const fresh=withPage({...intermediate,sessions:intermediate.sessions.map(x=>x.id==='session-a'?{...x,archived:false,metadataRevision:'revision:session-a:unarchived'}:x)},'catalog:unarchived');await h.React.act(async()=>h.archives[1]!.gate.resolve(fresh));await h.tick(1040);assert.equal(h.refreshes.length,1,'No concurrent read');await h.React.act(async()=>h.refreshes[0]!.gate.resolve(withPage(intermediate,'catalog:intermediate')));assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation pin-a"]')),false,'Unpinned state remains intact');await h.tick(260);assert.equal(h.refreshes.length,2,'Successful unarchive demands a post-write read');await h.React.act(async()=>h.refreshes[1]!.gate.resolve(fresh));await h.tick(1040);assert.equal(h.refreshes.length,2);assert.equal(archived(h),false);
 });
 test('delete success invalidates an already-running archive reconciliation',async t=>{
  const h=await fixture(t);await h.sessionMenu('second-a','删除');await h.sessionMenu('session-a','归档');await h.React.act(async()=>h.archives[0]!.gate.resolve(archivedSnapshot()));await h.tick(260);assert.equal(h.refreshes.length,1);assert.equal(h.refreshes[0]!.kind,'catalog','Archive reconciliation uses the narrow catalog read');await h.React.act(async()=>h.deletions[0]!.gate.resolve({cancelled:false,deleted:h.deletions[0]!.targets,failures:[]}));assert.equal(h.refreshes.length,2,'Ordinary deletion refresh is held independently');assert.equal(h.hasSession('second-a'),false);await h.React.act(async()=>h.refreshes[0]!.gate.resolve(archivedSnapshot()));assert.equal(h.hasSession('second-a'),false,'Deletion success retires the earlier captured catalog');await h.tick(260);assert.equal(h.refreshes.length,3);

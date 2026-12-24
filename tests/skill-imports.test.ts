@@ -43,7 +43,19 @@ async function main(): Promise<void> {
     await symlink(unsafeSource, path.join(agentsRoot, "unsafe-skill"), "dir");
     const unsafe = listUnmanagedSkillCandidates(await scanSkillCatalog({ homeDir })).find(candidate => candidate.name === "unsafe-skill");
     assert.ok(unsafe);
-    await assert.rejects(importUnmanagedSkills({ homeDir, ids: [unsafe.id] }), /资源不能是符号链接/u);
+    // 排在后面的技能不受前一个影响，提示里只列出没有导入的。
+    const laterSource = path.join(homeDir, ".claude", "skills", "zz-later");
+    await mkdir(laterSource);
+    await writeFile(path.join(laterSource, "SKILL.md"), "---\nname: zz-later\ndescription: Imported after a failure\n---\n");
+    await symlink(laterSource, path.join(agentsRoot, "zz-later"), "dir");
+    const later = listUnmanagedSkillCandidates(await scanSkillCatalog({ homeDir })).find(candidate => candidate.name === "zz-later");
+    assert.ok(later);
+    await assert.rejects(importUnmanagedSkills({ homeDir, ids: [unsafe.id, later.id] }), (error: Error) => {
+      assert.match(error.message, /^以下技能没有导入：\nunsafe-skill：Skill 资源不能是符号链接/u);
+      assert.doesNotMatch(error.message, /zz-later/u);
+      return true;
+    });
+    assert.ok((await lstat(path.join(homeDir, ".config", "biny", "skills", "zz-later", "SKILL.md"))).isFile());
     await assert.rejects(lstat(path.join(homeDir, ".config", "biny", "skills", "unsafe-skill")), { code: "ENOENT" });
     assert.equal(await readFile(path.join(unsafeSource, "SKILL.md"), "utf8"), unsafeDocument);
     assert.equal(await readFile(externalFile, "utf8"), "External source bytes.\n");

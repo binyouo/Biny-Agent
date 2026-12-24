@@ -75,6 +75,8 @@ export interface RuntimeHostFactoryOptions {
   readonly isolation?: RuntimeIsolation;
   readonly resourceRegistry?: RuntimeHostResourceRegistry;
   readonly resourceBoot?: "blocking" | "background";
+  /** 重建前留着的排队消息。 */
+  readonly heldQueue?: import("../InteractiveAgentRuntime.js").HeldQueue;
 }
 
 export interface HostClientOptions {

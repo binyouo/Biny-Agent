@@ -2,13 +2,13 @@ import type { AgentSessionEvent } from "../agent/types.js";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { SubagentTaskIncompleteError } from "../runtime/SubagentTaskManager.js";
+import { killWindowsProgram, spawnProgram } from "../utils/programs.js";
 
 export async function findClaudeSubagentCli(): Promise<string | undefined> {
   for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
     if (!path.isAbsolute(directory)) continue;
-    for (const name of process.platform === "win32" ? ["claude.exe", "claude"] : ["claude"]) {
+    for (const name of process.platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"]) {
       const executable = path.join(directory, name);
       try {
         if (!(await stat(executable)).isFile()) continue;
@@ -36,13 +36,14 @@ export async function runSubagentCli(options: {
   if (options.model) args.push("--model", options.model);
   if (codex) args.push("-");
   const env: NodeJS.ProcessEnv = {};
-  for (const key of ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "TERM", "SystemRoot", "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"]) {
+  for (const key of ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "TERM", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"]) {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   }
-  const child = spawn(options.command ?? (codex ? "codex" : "claude"), args, { cwd: options.cwd, env, stdio: "pipe", shell: false, detached: process.platform !== "win32", windowsHide: true });
+  const child = spawnProgram(options.command ?? (codex ? "codex" : "claude"), args, { cwd: options.cwd, env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const kill = (signal: NodeJS.Signals) => {
-    try { if (process.platform !== "win32" && child.pid) process.kill(-child.pid, signal); else child.kill(signal); }
+    if (process.platform === "win32") { killWindowsProgram(child); return; }
+    try { if (child.pid) process.kill(-child.pid, signal); else child.kill(signal); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill(signal); }
   };
   const stop = () => {

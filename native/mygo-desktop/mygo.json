@@ -1,0 +1,25 @@
+{
+  "name": "Biny MyGo Beta",
+  "slug": "biny-mygo-beta",
+  "identifier": "com.biny.mygo-beta",
+  "version": "0.1.0",
+  "icon": "resources/icon.png",
+  "urlSchemes": ["biny"],
+  "out": "../../out/mygo/app",
+  "resources": ["../../out/mygo/runtime"],
+  "resourcesExclude": ["icon.png"],
+  "macos": {
+    "minimumSystemVersion": "13.5",
+    "signingIdentity": "-",
+    "signCommand": "node ../../scripts/sign-mygo-app.mjs %1",
+    "infoPlist": {
+      "CFBundleDevelopmentRegion": "zh-Hans",
+      "LSApplicationCategoryType": "public.app-category.developer-tools",
+      "NSAppleEventsUsageDescription": "Biny 在你开启相关功能后，读取浏览器当前页面，或把要操作的窗口提到前面。",
+      "NSCalendarsFullAccessUsageDescription": "Biny 只在你要求查看某段日期的安排时读取日历。",
+      "NSCalendarsUsageDescription": "Biny 只在你要求查看某段日期的安排时读取日历。",
+      "NSCameraUsageDescription": "你允许共享浏览器里的网页使用摄像头后，Biny 才会使用。",
+      "NSMicrophoneUsageDescription": "你允许共享浏览器里的网页使用麦克风后，Biny 才会使用。"
+    }
+  }
+}

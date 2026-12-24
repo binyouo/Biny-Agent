@@ -4,6 +4,8 @@ import { LoadAPIKeyError } from "@ai-sdk/provider";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { runSubagentTask } from "../src/extensions/subagent.js";
+import { ToolRegistry } from "../src/tools/registry.js";
 import type { AgentConfig, ProviderConfig } from "../src/config/schema.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore, updateConfig } from "../src/config/store.js";
@@ -12,7 +14,7 @@ import { generateNativeText } from "../src/llm/nativeJson.js";
 import { ProviderRegistry } from "../src/llm/ProviderRuntime.js";
 import { ModelManager } from "../src/llm/ModelManager.js";
 import { CODEX_OAUTH_TOKEN_ENDPOINT } from "../src/llm/subscriptionAuth.js";
-import { resolveToolModelCandidates } from "../src/llm/toolModel.js";
+import { loadToolModel, resolveToolModelCandidates } from "../src/llm/toolModel.js";
 import { generateToolModelText, toolModelFailureScope } from "../src/llm/toolModelRequest.js";
 
 const accessToken = "fixture-access-token";
@@ -284,4 +286,95 @@ test("辅助任务复用聊天模型时仍持久化续期，主请求随后读�
   assert.equal(primary.getInfo().modelAlias, "subscription");
   await primary.preparePrompt();
   assert.equal(primary.getInfo().modelAlias, "other", "聊天续期同样不能提前确认后续模型选择的配置版本");
+});
+
+/** 换发令牌时旧的刷新令牌立即作废，和真实服务一样；同时记录请求用的访问令牌。 */
+function rotatingLogin() {
+  const state = { current: refreshToken, renewals: 0, used: [] as Array<string | null> };
+  const fetcher: typeof globalThis.fetch = async (input, init) => {
+    if (String(input) !== CODEX_OAUTH_TOKEN_ENDPOINT) {
+      state.used.push(new Headers(init?.headers).get("authorization"));
+      return textResponse("ready");
+    }
+    const sent = new URLSearchParams(String(init?.body)).get("refresh_token");
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    if (sent !== state.current) return Response.json({ error: { code: "refresh_token_reused" } }, { status: 401 });
+    state.renewals++;
+    state.current = `fixture-refresh-${String(state.renewals)}`;
+    return Response.json({ access_token: `fixture-access-${String(state.renewals)}`, refresh_token: state.current, expires_in: 3600 });
+  };
+  return { state, fetcher };
+}
+
+async function savedLogin(t: { after(fn: () => unknown): void }) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-oauth-renewal-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const values = new Map<string, string>();
+  const store = createFileConfigStore(root, { globalDir: root, credentialStore: {
+    persistent: true, get: async (account) => values.get(account),
+    set: async (account, value) => { values.set(account, value); }, delete: async (account) => { values.delete(account); }
+  } });
+  await store.save(configuration());
+  return { root, store };
+}
+
+test("几处同时发现登录过期时只续期一次，其余直接使用新凭据", async (t) => {
+  const { root, store } = await savedLogin(t);
+  const { state, fetcher } = rotatingLogin();
+  const config = await store.load();
+  await Promise.all([1, 2, 3].map(async () => {
+    const model = createModelSettings(config, "subscription", fetcher, createProviderCredentialPersistence(store, root)).model;
+    assert.equal((await generateNativeText(model, [{ role: "user", content: "fixture" }])).text, "ready");
+  }));
+  assert.equal(state.renewals, 1);
+  assert.deepEqual(state.used, Array.from({ length: 3 }, () => "Bearer fixture-access-1"));
+  assert.equal((await store.load()).providers.subscription?.oauth?.refreshToken, state.current);
+
+  const waiting = new AbortController();
+  await createProviderCredentialPersistence(store, root).exclusive!(async () => {
+    await updateConfig(store, root, (current) => ({ ...current, providers: { subscription: { ...current.providers.subscription!, oauth: { ...current.providers.subscription!.oauth!, expiresAt: 1 } } } }));
+    const model = createModelSettings(await store.load(), "subscription", fetcher, createProviderCredentialPersistence(store, root)).model;
+    const pending = generateNativeText(model, [{ role: "user", content: "fixture" }], { signal: waiting.signal, awaitModelSettlementOnAbort: true });
+    setTimeout(() => waiting.abort(new Error("stopped")), 60);
+    await assert.rejects(pending, /stopped/u, "等待别处续期时可以停止");
+  });
+  assert.equal(state.renewals, 1);
+});
+
+test("后台任务和读取模型列表续期后也保存新凭据", async (t) => {
+  const { root, store } = await savedLogin(t);
+  const { state, fetcher } = rotatingLogin();
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = fetcher;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const saved = async () => (await store.load()).providers.subscription?.oauth?.refreshToken;
+  const expire = async () => { await updateConfig(store, root, (current) => ({ ...current, providers: { subscription: { ...current.providers.subscription!, oauth: { ...current.providers.subscription!.oauth!, expiresAt: 1 } } } })); };
+
+  assert.equal((await generateNativeText((await loadToolModel(store))!, [{ role: "user", content: "fixture" }])).text, "ready");
+  assert.equal(await saved(), state.current);
+
+  await expire();
+  const headers: Array<string | null> = [];
+  const catalog = new ProviderRegistry(await store.load(), [], undefined, undefined, async (input, init) => {
+    if (String(input) === CODEX_OAUTH_TOKEN_ENDPOINT) return await fetcher(input, init);
+    headers.push(new Headers(init?.headers).get("authorization"));
+    return Response.json({ models: [{ slug: "fixture-model" }], data: [{ id: "fixture-model" }] });
+  }, createProviderCredentialPersistence(store, root));
+  await catalog.refreshModels("subscription");
+  assert.deepEqual(headers, ["Bearer fixture-access-2"], "过期的登录先续期再读取列表");
+  assert.equal(await saved(), state.current);
+});
+
+test("子任务用账号登录的模型时，每一步都使用有效的凭据", async (t) => {
+  const { root, store } = await savedLogin(t);
+  const { state, fetcher } = rotatingLogin();
+  const config = await store.load();
+  config.permission = { ...config.permission, mode: "full-access" };
+  const output = await runSubagentTask({
+    workspaceRoot: root, config, toolRegistry: new ToolRegistry(),
+    getModelSettings: () => createModelSettings(config, "subscription", fetcher, createProviderCredentialPersistence(store, root))
+  }, "fixture task", undefined, "read-only");
+  assert.equal(output, "ready");
+  assert.deepEqual(state.used, ["Bearer fixture-access-1"]);
+  assert.equal((await store.load()).providers.subscription?.oauth?.refreshToken, state.current);
 });

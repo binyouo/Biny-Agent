@@ -135,7 +135,7 @@ export function SettingsDraftProvider({
   }, [active, cacheKey]);
   const activityUpdateTailRef = useRef(Promise.resolve());
 
-  const adoptSnapshot = useCallback((next: DesktopSettingsSnapshot, submittedDraft?: DesktopSettingsDraft, refreshing = false): void => {
+  const adoptSnapshot = useCallback((next: DesktopSettingsSnapshot, submittedDraft?: DesktopSettingsDraft): void => {
     snapshotRef.current = next;
     setSnapshot(next);
     writePersistedSnapshot(window.biny, cacheKeyRef.current, next);
@@ -148,12 +148,17 @@ export function SettingsDraftProvider({
       earlyAppearance.current = undefined;
       setEarlyAppearanceState(undefined);
     }
-    setDraft((current) => current && submittedDraft ? {
-      ...rebaseUneditedFields(current, submittedDraft, nextDraft),
-      models: refreshing && !sameJson(current.models, submittedDraft.models) ? current.models : nextDraft.models
-    } : nextDraft);
+    setDraft((current) => current && submittedDraft ? rebaseDraft(current, submittedDraft, nextDraft) : nextDraft);
     setSaveError(undefined);
     setSaveState(next.pendingRecovery ? "recovery_required" : "clean");
+  }, []);
+
+  // 换上在别处改过的快照，草稿里没动过的设置随之更新，之后保存才不会写回旧值。
+  const followSnapshot = useCallback((next: DesktopSettingsSnapshot): void => {
+    const before = snapshotRef.current;
+    snapshotRef.current = next;
+    setSnapshot(next);
+    if (before) setDraft((current) => current && rebaseDraft(current, draftFromSnapshot(before), draftFromSnapshot(next)));
   }, []);
 
   const { themePreference: draftTheme, fontPreference: draftFont } = draft ?? appearanceDraft ?? {};
@@ -193,7 +198,7 @@ export function SettingsDraftProvider({
     warmed.delete(cacheKey);
     const request = projectId
       ? (pending ?? window.biny.settingsSnapshot(projectId, sessionId)).then((next) => {
-        if (!cancelled && snapshotRef.current === refreshBase) adoptSnapshot(next, refreshBase ? draftFromSnapshot(refreshBase) : undefined, reusable);
+        if (!cancelled && snapshotRef.current === refreshBase) adoptSnapshot(next, refreshBase ? draftFromSnapshot(refreshBase) : undefined);
       })
       : window.biny.activitySettings().then((next) => {
         if (cancelled) return;
@@ -259,7 +264,7 @@ export function SettingsDraftProvider({
     const operation = activityUpdateTailRef.current.then(async () => {
       const current = snapshotRef.current ?? globalActivityRef.current;
       if (!current) throw new Error("Activity 设置尚未加载完成。");
-      const result = await window.biny.updateActivitySettings(patch, current.configRevision);
+      const result = await window.biny.updateActivitySettings(patch, current.configRevision, snapshotRef.current?.projectId);
       const projectSnapshot = snapshotRef.current;
       if (projectSnapshot && projectSnapshot === current) {
         const nextSnapshot = { ...projectSnapshot, ...result };
@@ -518,7 +523,7 @@ export function SettingsDraftProvider({
         setSnapshot(nextSnapshot);
         setSaveState(nextSnapshot.pendingRecovery ? "recovery_required" : pendingModelSavesRef.current > 1 ? "saving" : "clean");
         if (!result.modelSelection) setDraft((current) => current ? {
-          ...rebaseUneditedFields(current, draftFromSnapshot(snapshotNow), draftFromSnapshot(nextSnapshot)),
+          ...rebaseDraft(current, draftFromSnapshot(snapshotNow), draftFromSnapshot(nextSnapshot)),
           models: modelSelectionOnly ? current.models : {
             upserts: [],
             removeAliases: [],
@@ -529,9 +534,7 @@ export function SettingsDraftProvider({
         } : current);
         onCommitted(nextSnapshot, modelSelectionOnly ? "models" : "model-config");
       } else if (result.status === "rolled_back") {
-        const nextSnapshot = result.snapshot ?? { ...(snapshotRef.current ?? snapshotNow), ...(result.settings ?? result.preferences) };
-        setSnapshot(nextSnapshot);
-        snapshotRef.current = nextSnapshot;
+        followSnapshot(result.snapshot ?? { ...(snapshotRef.current ?? snapshotNow), ...(result.settings ?? result.preferences) });
         setSaveState(pendingModelSavesRef.current > 1 ? "saving" : dirtyCount > 0 ? "dirty" : "clean");
         if (!modelSelectionOnly) onNotify(result.message ?? (result.conflicts?.length ? "模型设置已在其他位置更改，请重试" : "模型设置保存失败，已恢复原设置"));
       } else {
@@ -556,7 +559,7 @@ export function SettingsDraftProvider({
       if (selectionOnly) pendingModelSelectionSavesRef.current -= 1;
       setModelSelectionSaving(pendingModelSavesRef.current > 0 && pendingModelSelectionSavesRef.current === pendingModelSavesRef.current);
     }
-  }, [dirtyCount, onCommitted, onNotify, saveState]);
+  }, [dirtyCount, followSnapshot, onCommitted, onNotify, saveState]);
 
   const saveAll = useCallback(async (): Promise<DesktopSettingsSaveResult | undefined> => {
     if (!snapshot || !draft || runtimeBlocked || invalid || dirtyCount === 0 || saveState === "recovery_required" || saveState === "saving" || saveState === "rolling_back") return undefined;
@@ -579,8 +582,7 @@ export function SettingsDraftProvider({
         onCommitted(nextSnapshot, result.preferences ? "preferences" : result.settings ? "settings" : undefined, result.appliedFields);
       } else if (result.status === "rolled_back") {
         const nextSnapshot = result.snapshot ?? { ...(snapshotRef.current ?? snapshot), ...(result.settings ?? result.preferences) };
-        setSnapshot(nextSnapshot);
-        snapshotRef.current = nextSnapshot;
+        followSnapshot(nextSnapshot);
         onThemePreview(nextSnapshot.themePreference);
         onFontPreview(nextSnapshot.fontPreference);
         setSaveState("dirty");
@@ -604,7 +606,7 @@ export function SettingsDraftProvider({
       if (watchdog !== undefined) clearTimeout(watchdog);
       if (manualSaveRequestRef.current === manualSaveRequest) setManualSaving(false);
     }
-  }, [adoptSnapshot, dirtyCount, draft, invalid, onCommitted, onFontPreview, onNotify, onThemePreview, runtimeBlocked, saveState, snapshot]);
+  }, [adoptSnapshot, dirtyCount, draft, followSnapshot, invalid, onCommitted, onFontPreview, onNotify, onThemePreview, runtimeBlocked, saveState, snapshot]);
 
   const value = useMemo<SettingsDraftContextValue>(() => ({
     snapshot,
@@ -721,13 +723,22 @@ function draftFromSnapshot(snapshot: DesktopSettingsSnapshot): DesktopSettingsDr
   };
 }
 
-function rebaseUneditedFields(current: DesktopSettingsDraft, before: DesktopSettingsDraft, after: DesktopSettingsDraft): DesktopSettingsDraft {
-  const rebased = { ...current };
-  const rebaseField = <K extends keyof DesktopSettingsDraft>(key: K): void => {
-    if (key !== "models" && sameJson(current[key], before[key])) rebased[key] = after[key];
-  };
-  for (const key of Object.keys(before) as (keyof DesktopSettingsDraft)[]) rebaseField(key);
-  return rebased;
+/** 没改过的值跟随 after，改过的保留。逐项比较到最内层，列表当作一个整体。内容没变的部分沿用原对象，不触发外观重新预览。 */
+function rebaseDraft(current: DesktopSettingsDraft, before: DesktopSettingsDraft, after: DesktopSettingsDraft): DesktopSettingsDraft {
+  return rebaseValue(current, before, after) as DesktopSettingsDraft;
+}
+
+function rebaseValue(current: unknown, before: unknown, after: unknown): unknown {
+  if (sameJson(current, before)) return sameJson(current, after) ? current : after;
+  if (!isRecord(current) || !isRecord(before) || !isRecord(after)) return current;
+  return Object.fromEntries([...new Set([...Object.keys(after), ...Object.keys(current)])].flatMap((key) => {
+    const value = rebaseValue(current[key], before[key], after[key]);
+    return value === undefined ? [] : [[key, value]];
+  }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function webSearchInput(value: DesktopWebSearchSettings): DesktopWebSearchSettingsInput {
@@ -782,10 +793,10 @@ function validDraft(draft: DesktopSettingsDraft): boolean {
     || activity.idleTimeoutMs < 0 || activity.idleTimeoutMs > 600_000
     || activity.inputPauseMs < 0 || activity.inputPauseMs > 5_000
     || activity.visualPollMs < 0 || activity.visualPollMs > 30_000
-    || activity.browserPollIntervalMs < 0 || activity.browserPollIntervalMs > 30_000
+    || activity.browserPollIntervalMs < 0 || activity.browserPollIntervalMs > 600_000
     || activity.jpegQuality < 0 || activity.jpegQuality > 100
     || activity.ocrEveryNFrames < 0 || activity.ocrEveryNFrames > 20
-    || activity.ocrLanguages.length === 0 || activity.maxStorageMb < 256
+    || activity.ocrLanguages.length === 0 || !Number.isInteger(activity.maxStorageMb) || activity.maxStorageMb < 100 || activity.maxStorageMb > 200_000
     || activity.outputDirectory.trim() === "") return false;
   return true;
 }

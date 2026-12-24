@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { access, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
   cookieHeaderFor,
   parseCookieJar,
   readCookieJar,
+  sharedCookieJar,
   summarizeCookieJar,
   writeCookieJar,
   type StoredCookie
@@ -16,6 +17,7 @@ async function main(): Promise<void> {
   testCookieMatching();
   await testCookieJarPersistence();
   await testConcurrentWritesDoNotCorruptJar();
+  await testJarIsSharedOnlyWhenAllowed();
   console.log("cookie jar tests passed");
 }
 
@@ -78,6 +80,25 @@ async function testConcurrentWritesDoNotCorruptJar(): Promise<void> {
       "the persisted jar must be one complete write, not an interleaving"
     );
     assert.deepEqual((await readdir(directory)).filter((entry) => entry !== "cookies.json"), []);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function testJarIsSharedOnlyWhenAllowed(): Promise<void> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "biny-cookie-jar-share-"));
+  const jarPath = path.join(directory, "cookies.json");
+  const own = path.join(directory, "own.json");
+  const exists = async (file: string): Promise<boolean> => await access(file).then(() => true, () => false);
+  try {
+    await writeFile(jarPath, "[]");
+    await writeFile(own, "[]");
+    assert.equal(await sharedCookieJar({ enabled: true }, jarPath), jarPath);
+    assert.equal(await sharedCookieJar({ enabled: true, path: own }, jarPath), undefined, "the user's own jar is never overwritten");
+    assert.equal(await exists(jarPath), true);
+    assert.equal(await sharedCookieJar({ enabled: false, path: own }, jarPath), undefined);
+    assert.equal(await exists(jarPath), false, "turning sharing off removes the plain-text copy");
+    assert.equal(await exists(own), true);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

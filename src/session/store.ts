@@ -11,7 +11,9 @@ const sessionMetadataConcurrency = 8;
 const sessionDirectoryScanConcurrency = 8;
 
 export function isHeartbeatSessionId(sessionId: string): boolean {
-  return /^heartbeat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
+  // 早期版本用固定 id `heartbeat` 存心跳，保留隐藏；带后缀的普通会话（如 heartbeat-discussion）仍可见。
+  return sessionId === "heartbeat"
+    || /^heartbeat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
 }
 
 const managedStateDirectories = ["attachments", "logs", "runs", "processes", "tool-results", "todos", "turns", "evals"] as const;
@@ -210,6 +212,28 @@ export async function createSessionFile(
   } finally {
     await handle?.close().catch(() => undefined);
     if (!completed && identity) await removeBoundSessionFile(location, targetPath, identity);
+  }
+}
+
+/** 把整理好的记录接到会话末尾。大小和读取时不同，说明期间有别的写入，不再追加；写到一半失败时退回原样。 */
+export async function appendSessionFile(workspaceRoot: string, session: string, expectedSize: number, bytes: Uint8Array): Promise<void> {
+  const location = await resolveSessionStorage(workspaceRoot);
+  const filePath = await resolveSessionFileAt(location, session);
+  const handle = await openSessionHandle(location, filePath, true);
+  try {
+    const { size } = await assertSessionBinding(location, filePath, handle);
+    if (size !== expectedSize) throw new Error(`Session changed before the update: ${path.basename(filePath)}`);
+    try {
+      for (let offset = 0; offset < bytes.byteLength;) {
+        offset += (await handle.write(bytes, offset, bytes.byteLength - offset, size + offset)).bytesWritten;
+      }
+      await handle.sync();
+    } catch (error) {
+      await handle.truncate(size);
+      throw error;
+    }
+  } finally {
+    await handle.close();
   }
 }
 

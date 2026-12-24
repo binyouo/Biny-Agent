@@ -364,13 +364,13 @@ async function fixture(context: TestContext) {
     const target = summary(targetId);
     const title = target.title;
     const folder = [...dom.window.document.querySelectorAll<HTMLElement>(".biny-project-row")]
-      .find(item => item.title === projectFor(target.projectId).path);
+      .find(item => item.getAttribute("data-project-path") === projectFor(target.projectId).path);
     assert.ok(folder);
     if (folder.getAttribute("aria-expanded") === "false") {
       await React.act(async () => { folder.click(); });
     }
     const button = [...dom.window.document.querySelectorAll<HTMLButtonElement>(".biny-sidebar-session-item")]
-      .find(item => item.title === title);
+      .find(item => item.getAttribute("data-session-title") === title);
     assert.ok(button, `Missing sidebar row: ${title}`);
     await React.act(async () => { button.dispatchEvent(new dom.window.MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 20 })); });
     await tick(16);
@@ -587,7 +587,7 @@ for (const pinned of [true, false]) {
     assert.equal(view.summary().pinned, pinned, "the delayed old snapshot must not roll back a confirmed pin change");
     assert.equal(view.summary().metadataRevision, confirmed.metadataRevision);
     const pinnedRow = [...view.document.querySelectorAll<HTMLButtonElement>('section[aria-label="置顶"] .biny-sidebar-session-item')]
-      .find(row => row.title === "Generated title");
+      .find(row => row.getAttribute("data-session-title") === "Generated title");
     assert.equal(Boolean(pinnedRow), pinned, "the visible pinned section must match the confirmed state");
     await view.tick(260);
     assert.equal(view.refreshes.length, 2, "the pin-invalidated read must schedule a real replacement");

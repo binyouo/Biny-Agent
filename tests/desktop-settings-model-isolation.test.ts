@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
-import { createFileConfigStore } from "../src/config/store.js";
+import { createFileConfigStore, updateConfig } from "../src/config/store.js";
 import { DesktopAgentManager } from "../src/desktop/electron/main/DesktopAgentManager.js";
 import { DesktopProjectService } from "../src/desktop/electron/main/DesktopProjectService.js";
 import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStore.js";
@@ -12,6 +13,7 @@ import { DesktopSettingsTransaction } from "../src/desktop/electron/main/Desktop
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
 import { settingsSaveInputSchema } from "../src/desktop/electron/main/settingsSaveInputSchema.js";
 import { InMemoryModelsStore, modelCatalogCacheKey } from "../src/llm/ModelsStore.js";
+import { CODEX_OAUTH_TOKEN_ENDPOINT } from "../src/llm/subscriptionAuth.js";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 
 async function createFixture(fetcher?: typeof fetch) {
@@ -22,8 +24,10 @@ async function createFixture(fetcher?: typeof fetch) {
   await state.load();
   const storage = new DesktopUserDataStore(path.join(root, "desktop"));
   await storage.initialize();
+  const credentials = new Map<string, string>();
   const store = createFileConfigStore(workspace, { globalDir: path.join(root, "config"), credentialStore: {
-    persistent: false, get: async () => undefined, set: async () => {}, delete: async () => {}
+    persistent: false, get: async (account) => credentials.get(account),
+    set: async (account, value) => { credentials.set(account, value); }, delete: async (account) => { credentials.delete(account); }
   } });
   store.supportsDetachedRuntimeHost = false;
   const config = configSchema.parse({ ...defaultConfig, defaultModel: "chat",
@@ -294,6 +298,11 @@ test("tool and vision saves return confirmed selections without loading unrelate
     const conflict = await transaction.save(h.project.id, input);
     assert.equal(conflict.status, "rolled_back");
     assert.equal(conflict.snapshot?.models.visionModel, "vision", "conflict recovery still returns full current settings");
+    const stale = await transaction.save(h.project.id, {
+      expectedPreferenceRevision: base.preferenceRevision, expectedConfigRevision: base.configRevision, chatParams: base.chatParams
+    });
+    assert.equal(stale.status, "rolled_back");
+    assert.equal(stale.snapshot?.models.visionModel, "vision", "a fresh revision always comes with the models it covers");
     assert.equal((await h.store.load()).visionModel, "vision");
 
     const disabled = await transaction.save(h.project.id, { ...input,
@@ -306,6 +315,99 @@ test("tool and vision saves return confirmed selections without loading unrelate
     assert.equal(persisted.visionModel, undefined, "显式清空选择仍可移除已保存的视觉模型");
     assert.equal(persisted.toolModel, "tool");
     assert.equal(persisted.defaultModel, "chat");
+  } finally { await h.close(); }
+});
+
+/** 配置落盘时省略没有值的字段，按落盘后的内容比较。 */
+const stored = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function accountLogin(h: Awaited<ReturnType<typeof createFixture>>, models: Array<{ id: string; displayName: string; supportsThinking: boolean }>): string {
+  const handle = randomUUID();
+  const internals = h.manager as unknown as { stagedSettingsCredentials: Map<string, unknown> };
+  internals.stagedSettingsCredentials.set(handle, { kind: "oauth-login", projectId: h.project.id, expiresAt: Date.now() + 60_000, authenticated: {
+    provider: "openai-codex", accessToken: "renewed-access", refreshToken: "renewed-refresh", expiresAt: 1_900_000_000_000, accountId: "account", models
+  } });
+  return handle;
+}
+
+async function prepareModels(h: Awaited<ReturnType<typeof createFixture>>, models: Parameters<typeof h.manager.prepareSettingsConfig>[1]["models"]) {
+  const input = settingsSaveInputSchema.parse({
+    expectedPreferenceRevision: h.state.settingsPreferences().revision,
+    expectedConfigRevision: await h.manager.settingsConfigRevision(h.project.id),
+    models
+  });
+  return (await h.manager.prepareSettingsConfig(h.project.id, input)).after;
+}
+
+test("signing in again keeps the account's models, their options, the default model and the connection's own settings", async () => {
+  const h = await createFixture();
+  try {
+    const base = await h.store.load();
+    const main = { provider: "openai-codex", model: "gpt-main", displayName: "我的主力", headers: { "X-Team": "biny" }, contextWindow: 200_000 };
+    await h.store.save(configSchema.parse({ ...base,
+      defaultModel: "main", thinking: { enabled: true, effort: "medium" },
+      providers: { ...base.providers, "openai-codex": { type: "openai-codex", baseUrl: "https://chatgpt.com/backend-api/codex", apiKey: "old-access", authMode: "oauth-bearer",
+        oauth: { provider: "openai-codex", refreshToken: "old-refresh", expiresAt: 1, accountId: "account" },
+        displayName: "我的账号", headers: { "X-Proxy": "1" }, timeoutMs: 90_000, retry: { maxRetries: 5 },
+        modelProfiles: { "gpt-main": { maxOutputTokens: 8_000 } } } },
+      models: { ...base.models, main, "openai-codex-gpt-retired": { provider: "openai-codex", model: "gpt-retired" },
+        "openai-codex-gpt-new": { provider: "chat-provider", model: "taken-alias" } }
+    }));
+    const before = await h.store.load();
+    const after = await prepareModels(h, { upserts: [], removeAliases: [], oauthCredentialHandles: [accountLogin(h, [
+      { id: "gpt-new", displayName: "GPT-new", supportsThinking: true }, { id: "gpt-main", displayName: "GPT-main", supportsThinking: true }
+    ])] });
+    assert.equal(after.defaultModel, "main");
+    assert.deepEqual(after.thinking, before.thinking);
+    const { "openai-codex-gpt-new-2": added, ...kept } = after.models;
+    assert.deepEqual(stored(kept), stored(before.models), "已有模型连同参数和名称都保持原样");
+    assert.equal(added?.model, "gpt-new", "账号新增的模型换一个没被占用的名称");
+    const { apiKey, oauth, ...connection } = after.providers["openai-codex"]!;
+    const { apiKey: oldKey, oauth: oldOauth, ...previous } = before.providers["openai-codex"]!;
+    assert.deepEqual(stored(connection), stored(previous));
+    assert.notEqual(apiKey, oldKey);
+    assert.equal(apiKey, "renewed-access");
+    assert.equal(oauth?.refreshToken, "renewed-refresh");
+    assert.notEqual(oauth?.expiresAt, oldOauth?.expiresAt);
+  } finally { await h.close(); }
+});
+
+test("signing in switches the default only when the current one cannot be used", async () => {
+  const h = await createFixture();
+  try {
+    const models = [{ id: "gpt-first", displayName: "GPT-first", supportsThinking: true }, { id: "gpt-second", displayName: "GPT-second", supportsThinking: true }];
+    const usable = await prepareModels(h, { upserts: [], removeAliases: [], oauthCredentialHandles: [accountLogin(h, models)] });
+    assert.equal(usable.defaultModel, "chat");
+    const base = await h.store.load();
+    await h.store.save(configSchema.parse({ ...base, thinking: { enabled: true, effort: "medium" },
+      providers: { ...base.providers, "chat-provider": { type: "openai-compatible", baseUrl: "https://chat-provider.invalid/v1", requiresApiKey: true, apiKeyEnv: "BINY_TEST_MISSING_KEY" } } }));
+    const switched = await prepareModels(h, { upserts: [], removeAliases: [], oauthCredentialHandles: [accountLogin(h, models)] });
+    assert.equal(switched.defaultModel, "openai-codex-gpt-first");
+    assert.deepEqual(switched.thinking, { enabled: false, effort: "high" });
+  } finally { await h.close(); }
+});
+
+test("saving a model's options changes the model and leaves its connection alone", async () => {
+  const h = await createFixture();
+  try {
+    const base = await h.store.load();
+    await h.store.save(configSchema.parse({ ...base, providers: { ...base.providers, "chat-provider": {
+      type: "openai-compatible", protocol: "anthropic", baseUrl: "https://gateway.invalid/anthropic", requiresApiKey: false,
+      headers: { "X-Proxy": "1" }, retry: { maxRetries: 5 }, modelProfiles: { other: { contextWindow: 64_000 } }
+    } } }));
+    const before = await h.store.load();
+    // 界面按地址猜出的类型、协议和地址都与保存的连接不同。
+    const options = { alias: "chat", providerAlias: "chat-provider", providerType: "deepseek", displayName: "chat", protocol: "openai-compatible" as const,
+      baseUrl: "https://api.deepseek.com", requiresApiKey: true, model: "chat", supportsTools: true, apiBackend: "responses" as const,
+      headers: { "X-Custom-Header": "1234567" }, modelProfile: { maxOutputTokens: 4_000 } };
+    const after = await prepareModels(h, { upserts: [options], removeAliases: [] });
+    assert.deepEqual(stored(after.providers["chat-provider"]),
+      { ...stored(before.providers["chat-provider"]), modelProfiles: { other: { contextWindow: 64_000 }, chat: { maxOutputTokens: 4_000 } } });
+    assert.equal(after.models.chat?.apiBackend, "responses");
+    assert.deepEqual(after.models.chat?.headers, { "X-Custom-Header": "1234567" });
+    await h.store.save(after);
+    const cleared = await prepareModels(h, { upserts: [{ ...options, headers: {} }], removeAliases: [] });
+    assert.deepEqual(cleared.models.chat?.headers, {});
   } finally { await h.close(); }
 });
 
@@ -362,6 +464,40 @@ test("refreshing one Provider does not restore the other Provider catalogs", asy
     assert.ok(requested[0]!.startsWith("https://tool-provider.invalid/"));
     assert.ok(readMany.mock.calls.flatMap(call => call.arguments[0]).every(key => key === "tool-provider" || key.startsWith("tool-provider::")),
       "refreshing a single Provider cannot read unrelated Provider catalogs");
+  } finally { await h.close(); }
+});
+
+test("an expired account login is renewed and saved before a model test or a catalog refresh", async () => {
+  let current = "refresh-0", renewals = 0;
+  const used: Array<string | null> = [];
+  const h = await createFixture(async (input, init) => {
+    if (String(input) === CODEX_OAUTH_TOKEN_ENDPOINT) {
+      if (new URLSearchParams(String(init?.body)).get("refresh_token") !== current) return Response.json({ error: "refresh_token_reused" }, { status: 401 });
+      current = `refresh-${String(++renewals)}`;
+      return Response.json({ access_token: `access-${String(renewals)}`, refresh_token: current, expires_in: 3600 });
+    }
+    used.push(new Headers(init?.headers).get("authorization"));
+    if (!init?.body) return Response.json({ models: [{ slug: "fixture-model" }], data: [{ id: "fixture-model" }] });
+    const message = { id: "m", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: "pong", annotations: [] }] };
+    const response = { id: "r", created_at: 1, model: "fixture-model", status: "completed", output: [message], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } };
+    return JSON.parse(String(init.body)).stream !== true ? Response.json(response) : new Response(
+      [{ type: "response.created", response: { ...response, status: "in_progress", output: [] } }, { type: "response.completed", response }]
+        .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+  });
+  const expired = { type: "openai-codex" as const, baseUrl: "https://account.invalid/v1", authMode: "oauth-bearer" as const, requiresApiKey: false };
+  const expire = async () => { await updateConfig(h.store, undefined, (config) => configSchema.parse({ ...config,
+    providers: { ...config.providers, account: { ...expired, ...config.providers.account, apiKey: config.providers.account?.apiKey ?? "access-0", oauth: { provider: "openai-codex", refreshToken: current, expiresAt: 1 } } },
+    models: { ...config.models, account: { provider: "account", model: "fixture-model" } } })); };
+  const saved = async () => (await h.store.load()).providers.account?.oauth?.refreshToken;
+  try {
+    await expire();
+    const tested = await h.manager.testModelConfiguration(h.project.id, { alias: "account", displayName: "Account", model: "fixture-model", providerAlias: "account", providerType: "openai-codex", supportsTools: true });
+    assert.equal(tested.ok, true, tested.message);
+    assert.equal(await saved(), "refresh-1");
+    await expire();
+    await h.manager.fetchModelCatalog(h.project.id, "account", true);
+    assert.equal(await saved(), "refresh-2");
+    assert.deepEqual(used, ["Bearer access-1", "Bearer access-2"]);
   } finally { await h.close(); }
 });
 

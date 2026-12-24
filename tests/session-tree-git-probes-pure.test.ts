@@ -39,7 +39,7 @@ function method(file: string, className: string, name: string, calls: readonly s
 }
 
 const inspectText = method("src/desktop/electron/main/DesktopProjectService.ts", "DesktopProjectService", "inspectProject", [
-  "directoryExists", "Promise.all", "gitOutput", "branch?.trim", "Boolean", "status?.trim"
+  "directoryExists", "Promise.all", "runGit", "branch.stdout.trim", "Boolean", "status.stdout.trim", "isGitRepositoryMissing"
 ]);
 const servicePageText = method("src/desktop/electron/main/DesktopProjectService.ts", "DesktopProjectService", "listSessionTreePage", [
   "this.storage.ensureProjectData", "ensureAgentDirs", "listSessionCatalog", "querySessionCatalogItems", "catalog.filter",
@@ -50,7 +50,7 @@ const managerText = method("src/desktop/electron/main/DesktopAgentManager.ts", "
   "this.projects.inspectProject", "this.projects.requireProject", "this.projects.listSessionTreePage", "this.runtimeSnapshots", "this.projectEvents"
 ]);
 
-function fixture(input: { exists?: boolean; storedMissing?: boolean; items?: Item[]; pinned?: Item[]; nextCursor?: string; revisionChanged?: boolean; gitUnavailable?: boolean } = {}) {
+function fixture(input: { exists?: boolean; storedMissing?: boolean; items?: Item[]; pinned?: Item[]; nextCursor?: string; revisionChanged?: boolean; gitFailure?: string } = {}) {
   const project: Project = Object.freeze({ id: "project", path: "/space 名/worktree ", name: "Project", branch: "saved", dirty: true, missing: input.storedMissing ?? false });
   const existence: string[] = [];
   const probes: { cwd: string; args: string[] }[] = [];
@@ -65,10 +65,12 @@ function fixture(input: { exists?: boolean; storedMissing?: boolean; items?: Ite
   let exists = input.exists ?? true;
   const context = vm.createContext({
     directoryExists: async (cwd: string) => { existence.push(cwd); if (failures.directory) throw failures.directory; return exists; },
-    gitOutput: async (cwd: string, args: string[]) => {
+    runGit: async (cwd: string, args: string[]) => {
       probes.push({ cwd, args: Array.from(args) });
-      return input.gitUnavailable ? undefined : args[0] === "branch" ? "fresh\n" : " M changed.txt\n";
+      if (input.gitFailure) throw new Error(input.gitFailure);
+      return { stdout: args[0] === "branch" ? "fresh\n" : " M changed.txt\n" };
     },
+    isGitRepositoryMissing: (error: Error) => error.message === "not a git repository",
     ensureAgentDirs: async (root: string) => { assert.equal(root, project.path); },
     listSessionCatalog: async (root: string) => { assert.equal(root, project.path); if (failures.catalog) throw failures.catalog; return catalog; },
     querySessionCatalogItems: (received: Item[], options: Options) => {
@@ -156,7 +158,7 @@ test("each page rechecks directory existence, including recovery, without stale 
 });
 
 test("non-repository helper results are unnecessary to session paging", async () => {
-  const f = fixture({ gitUnavailable: true });
+  const f = fixture({ gitFailure: "not a git repository" });
   assert.equal(JSON.stringify(await f.page()), expectedPage()); assert.equal(f.probes.length, 0);
 });
 
@@ -177,6 +179,13 @@ test("inspection default and explicit refresh retain both probes and normal Git 
     ]);
     assert.equal(f.project.branch, "saved"); assert.equal(f.existence.length, 1);
   }
+});
+
+test("a folder without a repository has no Git state, a probe that failed keeps the last known one", async () => {
+  const plain = fixture({ gitFailure: "not a git repository" });
+  assert.equal(JSON.stringify(await plain.service.inspectProject(plain.project)), JSON.stringify({ ...plain.project, branch: undefined, dirty: false }));
+  const slow = fixture({ gitFailure: "timed out" });
+  assert.equal(JSON.stringify(await slow.service.inspectProject(slow.project)), JSON.stringify(slow.project));
 });
 
 test("explicit lightweight inspection preserves saved Git facts and does not mutate input", async () => {

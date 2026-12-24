@@ -30,7 +30,8 @@ async function main(): Promise<void> {
 
     const projectSkill = path.join(projectRoot, ".agents", "skills", "project-skill");
     await mkdir(projectSkill, { recursive: true });
-    await writeFile(path.join(projectSkill, "SKILL.md"), "---\nname: project-skill\ndescription: Project skill\n---\n\nProject body\n");
+    const projectDescription = "项目技能说明".repeat(150);
+    await writeFile(path.join(projectSkill, "SKILL.md"), `---\nname: project-skill\ndescription: ${projectDescription}\n---\n\nProject body\n`);
     const globalProjectCopy = path.join(homeDir, ".agents", "skills", "project-skill");
     await mkdir(globalProjectCopy, { recursive: true });
     await writeFile(path.join(globalProjectCopy, "SKILL.md"), "---\nname: project-skill\ndescription: Global copy\n---\n\nGlobal body\n");
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
     const snapshot = await scanSkillCatalog({ homeDir, projectRoots: [projectRoot] });
     assert.equal(snapshot.warnings.length, 0);
     assert.deepEqual(snapshot.skills.filter((skill) => skill.scope !== "builtin").map((skill) => skill.name), ["biny-only", "shared-skill", "project-skill"]);
-    assert.equal(snapshot.inventory.length, 28);
+    assert.equal(snapshot.inventory.length, 29);
     assert.deepEqual(snapshot.skills.filter((skill) => skill.scope === "builtin").map((skill) => skill.name), [
       "browser",
       "computer-use",
@@ -48,6 +49,7 @@ async function main(): Promise<void> {
       "memory-management",
       "notebook",
       "plan-weave",
+      "programmatic-tools",
       "references",
       "scheduler",
       "self-reflection", "selfie",
@@ -61,6 +63,7 @@ async function main(): Promise<void> {
       "web-search",
       "xiaohongshu-cli"
     ]);
+    assert.equal(snapshot.skills.find((skill) => skill.name === "project-skill")?.description, projectDescription);
     const projectCopy = snapshot.inventory.find((skill) => skill.name === "project-skill" && skill.scope === "global");
     assert.ok(projectCopy?.shadowedBy);
     assert.equal(snapshot.skills.find((skill) => skill.name === "project-skill")?.scope, "project");
@@ -107,8 +110,8 @@ async function main(): Promise<void> {
     await writeFile(path.join(externalSkill, "SKILL.md"), "---\nname: external-skill\ndescription: External\n---\n");
     await symlink(externalSkill, path.join(agentsSkillRoot, "external-skill"), "dir");
     const withExternalLink = await scanSkillCatalog({ homeDir });
-    assert.match(withExternalLink.warnings.join(" "), /非受支持根目录/);
-    assert.equal(withExternalLink.skills.some((skill) => skill.name === "external-skill"), false);
+    assert.equal(withExternalLink.warnings.some((warning) => /非受支持根目录/u.test(warning)), false);
+    assert.equal(withExternalLink.skills.some((skill) => skill.name === "external-skill"), true);
 
     const projectExternalLink = path.join(root, "project-external-skill");
     await mkdir(projectExternalLink, { recursive: true });

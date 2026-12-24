@@ -13,6 +13,7 @@ export function InfographicBlock({ code, isStreaming = false }: { code: string; 
   const [state, setState] = useState<RenderedInfographic>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [network, setNetwork] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const theme = useInfographicTheme();
 
@@ -30,7 +31,7 @@ export function InfographicBlock({ code, isStreaming = false }: { code: string; 
     const controller = new AbortController();
     const render = () => {
       lastRender.current = performance.now();
-      void renderInfographic(code, width, theme, controller.signal).then(result => {
+      void renderInfographic(code, width, theme, controller.signal, network).then(result => {
         if (!controller.signal.aborted) { setState(result); setError(undefined); }
       }).catch(() => {
         if (!controller.signal.aborted && !isStreaming) setError("信息图未能渲染，请检查源码或重试");
@@ -39,11 +40,12 @@ export function InfographicBlock({ code, isStreaming = false }: { code: string; 
     const timer = isStreaming ? setTimeout(render, Math.max(0, 260 - (performance.now() - lastRender.current))) : undefined;
     if (!isStreaming) render();
     return () => { controller.abort(); if (timer !== undefined) clearTimeout(timer); };
-  }, [code, isStreaming, width, theme, attempt]);
+  }, [code, isStreaming, width, theme, attempt, network]);
 
   return <>
     <InfographicView diagram={state} code={code} bodyRef={body} onExpand={() => setExpanded(true)}>
       {error ? <div className="markdown-infographic-error" role="alert">{error}<button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></div> : null}
+      {state?.remoteResources && !isStreaming ? <div className="markdown-infographic-error" role="status">图标和图片需要联网加载<button type="button" title="会把图标名称发给图标服务，并访问回复里写的图片地址" onClick={() => setNetwork(true)}>加载</button></div> : null}
       {state?.resourceErrors ? <div className="markdown-infographic-error" role="status">部分图标或图片未能加载<button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></div> : null}
     </InfographicView>
     {expanded && state ? <Dialog isOpen onOpenChange={setExpanded} width="calc(100vw - 48px)" className="markdown-infographic-dialog">

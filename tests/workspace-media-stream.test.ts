@@ -140,7 +140,8 @@ test("媒体 preload 到 IPC 只允许主窗口并重新检查当前项目路径
   try {
     await writeFile(path.join(workspace, "play.mp4"), "media");
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ projects, staticPreview: preview, getWindow: () => host, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, projects, staticPreview: preview, getWindow: () => host, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     const api = exposed.biny as DesktopApi;
     assert.equal(typeof api.getWorkspaceMediaUrl, "function", "preload 必须暴露媒体 URL 桥");

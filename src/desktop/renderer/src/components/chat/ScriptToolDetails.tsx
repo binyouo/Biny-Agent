@@ -1,6 +1,7 @@
 import React, { useId, useRef, useState } from "react";
 import { formatDuration } from "../../chatModel.js";
 import type { TimelineTool } from "../../sessionTimeline.js";
+import { toolIcon } from "../../toolIcon.js";
 import { Icon } from "../Icon.js";
 import { textLanguage } from "../../syntaxHighlight.js";
 import { ToolCodeBlock } from "./ToolCodeBlock.js";
@@ -8,7 +9,8 @@ import { ToolExecutionStatus } from "./ToolExecutionStatus.js";
 import { ToolParameters } from "./ToolParameters.js";
 
 export function ScriptToolDetails({ tool }: { tool: TimelineTool }): React.JSX.Element {
-  const [showCalls, setShowCalls] = useState(false);
+  const [callChoice, setShowCalls] = useState<boolean>();
+  const showCalls = callChoice ?? tool.status === "running";
   const callsId = useId();
   const result = tool.modelResult ?? tool.result;
   const envelope = result !== null && typeof result === "object" && "ok" in result && typeof result.ok === "boolean" && "childCalls" in result && Array.isArray(result.childCalls) ? result : undefined;
@@ -23,8 +25,8 @@ export function ScriptToolDetails({ tool }: { tool: TimelineTool }): React.JSX.E
     <section className="script-result" aria-label="脚本结果">
       <div className="script-result-summary">
         <h4 className="tool-section-label">结果</h4>
-        <ToolExecutionStatus status={tool.status} />
-        {count > 0 ? <button type="button" className="script-calls-toggle" aria-expanded={showCalls} aria-controls={callsId} onClick={() => setShowCalls(current => !current)}>
+        <ToolExecutionStatus status={tool.status} hideFailed />
+        {count > 0 ? <button type="button" className="script-calls-toggle" aria-expanded={showCalls} aria-controls={callsId} onClick={() => setShowCalls(!showCalls)}>
           <Icon name="chevron" size={12} />{count} tool {count === 1 ? "call" : "calls"}
         </button> : null}
         {tool.optimization ? <span title="工具结果估算，不代表账单节省">{tool.optimization.savedTokens >= 0 ? `~${tool.optimization.savedTokens.toLocaleString()} tokens saved` : `~${Math.abs(tool.optimization.savedTokens).toLocaleString()} extra tokens`}</span> : null}
@@ -53,10 +55,9 @@ function ScriptChildCall({ tool }: { tool: TimelineTool }): React.JSX.Element {
     if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); button.current?.focus(); }
   }}>
     <button type="button" ref={button} aria-expanded={open} aria-controls={detailId} onClick={() => setOpen(value => !value)}>
-      <ToolExecutionStatus status={tool.status} compact />
+      <Icon name={toolIcon(tool.tool)} size={13} />
       <span className="script-child-name" title={tool.tool}>{tool.tool}</span>
       {tool.durationMs !== undefined ? <span className="script-child-duration">{tool.durationMs < 1000 ? `${tool.durationMs}ms` : formatDuration(tool.durationMs)}</span> : null}
-      {!open && tool.error ? <span className="script-child-error-preview" title={tool.error}>{tool.error}</span> : null}
       <span className="script-child-chevron"><Icon name="chevron" size={12} /></span>
     </button>
     {open ? <div className="script-child-detail" id={detailId}>

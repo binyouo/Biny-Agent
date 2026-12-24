@@ -229,11 +229,14 @@ export class DesktopMcpService {
     return await this.savedSnapshot(projectId, changedMcpServers(current.config, next));
   }
 
-  async testServer(projectId: string | undefined, draft: DesktopMcpServerDraft): Promise<DesktopMcpTestResult> {
+  /** 用表单里的内容试连接。编辑已有服务器时，留空的密钥沿用保存的值；登录凭据按服务器编号存放，换用临时编号，避免与正在使用它的连接争用。 */
+  async testServer(projectId: string | undefined, draft: DesktopMcpServerDraft, originalName?: string): Promise<DesktopMcpTestResult> {
     let host: McpToolHost | undefined;
+    let server: McpServerConfig | undefined;
     try {
       const serverName = normalizeServerName(draft.name || "test-server");
-      const server = buildServerConfig(undefined, { ...draft, name: serverName });
+      const saved = originalName === undefined ? undefined : (await this.loadVersioned(this.workspaceRoot(projectId))).config.extensions.mcp[normalizeServerName(originalName)];
+      server = { ...buildServerConfig(saved, { ...draft, name: serverName }), id: randomUUID(), enabled: true };
       const config = configSchema.parse({
         ...defaultConfig,
         extensions: { ...defaultConfig.extensions, mcp: { [serverName]: server } }
@@ -266,7 +269,7 @@ export class DesktopMcpService {
         toolNames: [],
         promptNames: [],
         hasResources: false,
-        error: errorText(error)
+        error: server ? redactMcpError(error, [server]) : errorText(error)
       };
     } finally {
       await host?.close();
@@ -373,17 +376,12 @@ function buildServerConfig(existing: McpServerConfig | undefined, draft: Desktop
     type: transport === "remote" ? "http" : "stdio",
     transportProtocol: transport === "remote" ? draft.remoteProtocol ?? "streamable-http" : undefined,
     command: transport === "stdio" ? requiredText(draft.command, "Stdio 命令") : undefined,
-    args: transport === "stdio" ? draft.args.map((arg) => arg.trim()).filter(Boolean) : [],
+    args: transport === "stdio" ? [...draft.args] : [],
     env: Object.keys(env.values).length ? env.values : undefined,
     credentialRefs: hasCredentialRefs ? credentialRefs : undefined,
     cwd: transport === "stdio" ? optionalText(draft.cwd) : undefined,
     stderr: transport === "stdio" ? draft.stderr ?? "ignore" : "ignore",
-    url: transport === "remote"
-      ? requiredText(
-          existing?.url && optionalText(draft.url) === redactEndpoint(existing.url) ? existing.url : draft.url,
-          "Remote URL"
-        )
-      : undefined,
+    url: transport === "remote" ? restoreEndpoint(existing?.url, requiredText(draft.url, "Remote URL")) : undefined,
     headers: Object.keys(headers.values).length ? headers.values : undefined,
     oauth: transport === "remote" ? draft.oauth : undefined,
     startupTimeoutMs: draft.startupTimeoutMs,
@@ -612,16 +610,36 @@ function textArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim()) : [];
 }
 
+const hiddenValue = "***";
+const queryPairs = (url: URL): string[] => url.search.slice(1).split("&").filter(Boolean);
+const queryKey = (pair: string): string => pair.split("=", 1)[0]!;
+
+/** 地址里的账号、密码和查询参数可能是密钥，界面只看到占位符。 */
 function redactEndpoint(value: string): string {
-  try {
-    const url = new URL(value);
-    url.username = "";
-    url.password = "";
-    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, "[REDACTED]");
-    return url.toString();
-  } catch {
-    return value;
-  }
+  if (!URL.canParse(value)) return value;
+  const url = new URL(value);
+  if (url.username) url.username = hiddenValue;
+  if (url.password) url.password = hiddenValue;
+  url.search = queryPairs(url).map((pair) => `${queryKey(pair)}=${hiddenValue}`).join("&");
+  return url.toString();
+}
+
+/** 编辑后仍是占位符的部分换回保存的值。换了服务器就不能沿用原来的密钥，需要重新填写。 */
+function restoreEndpoint(saved: string | undefined, draft: string): string {
+  if (saved !== undefined && draft === redactEndpoint(saved)) return saved;
+  if (!URL.canParse(draft)) return draft;
+  const url = new URL(draft);
+  const source = saved !== undefined && URL.canParse(saved) && new URL(saved).origin === url.origin ? new URL(saved) : undefined;
+  const missing = (name: string): never => { throw new Error(`服务器地址里的「${name}」已隐藏，请重新填写完整的值。`); };
+  if (url.username === hiddenValue) url.username = source?.username || missing("用户名");
+  if (url.password === hiddenValue) url.password = source?.password || missing("密码");
+  const available = source ? queryPairs(source) : [];
+  url.search = queryPairs(url).map((pair) => {
+    if (!pair.endsWith(`=${hiddenValue}`)) return pair;
+    const index = available.findIndex((item) => queryKey(item) === queryKey(pair));
+    return index < 0 ? missing(queryKey(pair)) : available.splice(index, 1)[0]!;
+  }).join("&");
+  return url.toString();
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

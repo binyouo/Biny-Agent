@@ -1,0 +1,9 @@
+{
+  "width": 1180, "height": 760, "theme": "light", "font": 13, "family": "system",
+  "sidebarWidth": 260, "filePanelWidth": 460,
+  "project": {"id":"p1","name":"示例项目","path":"/work/示例项目","branch":"main","pinned":false},
+  "session": {"id":"s1","projectId":"p1","title":"检查会话恢复","status":"completed","updatedAt":"2026-01-01T08:00:00.000Z","createdAt":"2026-01-01T08:00:00.000Z"},
+  "model": {"alias":"mock/a","displayName":"演示模型 A","provider":"mock","model":"演示模型 A","capabilities":{"tools":true,"reasoning":true},"thinkingLevelMap":{"off":"off","high":"high"},"efforts":["high"],"defaultThinking":"off","available":true,"source":"configured"},
+  "user": "恢复对话后，如何确认没有重复发送？",
+  "assistant": "先检查 **会话记录**，再核对本轮的 `messageId`。\n\n1. 读取本地记录。\n2. 对照请求次数。\n\n| 状态 | 请求次数 |\n| --- | ---: |\n| 恢复前 | 1 |\n| 恢复后 | 1 |"
+}

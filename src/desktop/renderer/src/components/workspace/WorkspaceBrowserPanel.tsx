@@ -151,6 +151,7 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
         setServerId(status.kind === "script" || status.kind === "starting" ? status.terminalId : undefined);
         setStaticUrl(status.kind === "static" ? status.url : undefined);
         setServerStarting(status.kind === "starting");
+        if (status.kind === "starting" && status.message) setServerNotice(status.message);
         if (status.kind === "failed") { setPreviewFailure(status.error); openedPreviewUrls.current.clear(); }
         if (status.kind === "failed") setServerNotice(undefined);
         if (status.kind === "script" || status.kind === "static") {

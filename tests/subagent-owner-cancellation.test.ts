@@ -109,6 +109,23 @@ if (process.argv[2] === "crash-worker") {
     });
   });
 
+  test("cache pressure keeps an idle session whose background child is still running", { timeout: 15_000 }, async (t) => {
+    const entered = deferred(); const release = deferred(); let signal: AbortSignal | null | undefined;
+    await fixture(t, ownerConfig(), async (_input, init) => { signal = init?.signal; entered.resolve(); await release.promise; return textResponse("finished child"); }, async ({ secondary, registry }) => {
+      const child = secondary.commands.startSubagentTask("long child");
+      try {
+        await entered.promise;
+        assert.equal(secondary.runtime.getSnapshot().state.kind, "idle");
+        assert.deepEqual(await registry.evictIdle(), []);
+        assert.equal(signal?.aborted, false);
+        release.resolve();
+        assert.equal(await child.completion, "finished child");
+        await settle(() => !secondary.commands.hasBackgroundWork());
+        assert.deepEqual(await registry.evictIdle(), ["secondary"]);
+      } finally { release.resolve(); await child.completion.catch(() => undefined); }
+    });
+  });
+
   test("queue rejection and pre-aborted input create no ghost TaskRun", { timeout: 15_000 }, async (t) => {
     const entered = deferred(); const release = deferred(); const config = ownerConfig();
     config.extensions.subagent.maxConcurrentSubagents = 1; config.extensions.subagent.maxPendingSubagents = 0;
@@ -265,7 +282,7 @@ function ownerConfig(): AgentConfig {
   return config;
 }
 function configStore(config: AgentConfig) { return { load: async () => structuredClone(config), save: async () => undefined }; }
-async function fixture(t: TestContext, config: AgentConfig, fetch: (_input: unknown, init?: RequestInit) => Promise<Response>, run: (f: { primary: Host; secondary: Host; root: string; rpc: (operation: string, payload: Record<string, unknown>) => Promise<unknown> }) => Promise<void>, existingRoot?: string): Promise<void> {
+async function fixture(t: TestContext, config: AgentConfig, fetch: (_input: unknown, init?: RequestInit) => Promise<Response>, run: (f: { primary: Host; secondary: Host; root: string; registry: SessionRuntimeRegistry; rpc: (operation: string, payload: Record<string, unknown>) => Promise<unknown> }) => Promise<void>, existingRoot?: string): Promise<void> {
   const root = existingRoot ?? await mkdtemp(path.join(os.tmpdir(), "biny-subagent-owner-"));
   const network = t.mock.method(globalThis, "fetch", fetch);
   const primary = await createInteractiveAgentHost(root, { sessionId: "primary", configStore: configStore(config) });
@@ -278,7 +295,7 @@ async function fixture(t: TestContext, config: AgentConfig, fetch: (_input: unkn
   let request = 0;
   try {
     await host.registry.ensure("secondary");
-    await run({ primary, secondary, root, rpc: async (operation, payload) => await host.execute({ surface: "cli" }, { kind: "request", requestId: `owner-${++request}`, operation, payload }) });
+    await run({ primary, secondary, root, registry: host.registry, rpc: async (operation, payload) => await host.execute({ surface: "cli" }, { kind: "request", requestId: `owner-${++request}`, operation, payload }) });
   } finally { await server.close(); await secondary.runtime.close(); network.mock.restore(); if (!existingRoot) await rm(root, { recursive: true, force: true }); }
 }
 function assertNoReport(init?: RequestInit): void {

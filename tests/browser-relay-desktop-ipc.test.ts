@@ -42,8 +42,9 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
   try {
     const { DesktopBrowserService } = await import("../src/desktop/electron/main/DesktopBrowserService.js");
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
     const service = new DesktopBrowserService(async () => "/unused"); browser = service;
-    registerDesktopIpc({ browser: service, getWindow: () => host, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, browser: service, getWindow: () => host, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     const api = exposed.biny as DesktopApi;
     assert.deepEqual(await api.browserRelayStatus(), { running: false, connected: false, browsers: [] });

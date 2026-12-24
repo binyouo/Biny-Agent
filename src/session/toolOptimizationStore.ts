@@ -7,6 +7,7 @@ import { sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerp
 import { readToolOptimizationEntries, type IndexedOptimizationEntry } from "./toolOptimizationIndex.js";
 import { buildToolOptimizationOverview, type ToolOptimizationOverview } from "./toolOptimizationOverview.js";
 import type { ToolOptimizationEntry } from "./toolOptimization.js";
+import { enableWal } from "../utils/sqlite.js";
 
 export interface ToolOptimizationScope {
   days: number | "all";
@@ -36,11 +37,10 @@ export class ToolOptimizationStore {
 
   constructor(file: string) {
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    this.database = new DatabaseSync(file);
+    this.database = new DatabaseSync(file, { timeout: 5_000 });
     chmodSync(file, 0o600);
-    this.database.exec(`PRAGMA busy_timeout=5000;
-      PRAGMA journal_mode=WAL;
-      CREATE TABLE IF NOT EXISTS sessions (source TEXT PRIMARY KEY, workspace TEXT NOT NULL, fingerprint TEXT NOT NULL, entries TEXT NOT NULL);
+    enableWal(this.database);
+    this.database.exec(`CREATE TABLE IF NOT EXISTS sessions (source TEXT PRIMARY KEY, workspace TEXT NOT NULL, fingerprint TEXT NOT NULL, entries TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS sessions_workspace ON sessions(workspace);
       CREATE TABLE IF NOT EXISTS snapshots (scope TEXT PRIMARY KEY, overview TEXT NOT NULL, updated_at INTEGER NOT NULL);`);
   }

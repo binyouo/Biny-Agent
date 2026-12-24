@@ -29,7 +29,7 @@ export function createSubagentTimelineProjector(): { update(inspection: TaskInsp
       for (let index = processed; index < activity.length; index += 1) {
         const entry = activity[index]!;
         const time = entry.createdAt;
-        if (entry.kind === "tool_call" && entry.tool) events.push({ type: "tool_call", tool: entry.tool, toolCallId: entry.toolCallId ?? entry.id, args: entry.args, time });
+        if (entry.kind === "tool_call" && entry.tool) events.push({ type: "tool_call", tool: entry.tool, toolCallId: entry.toolCallId ?? entry.id, parentToolCallId: entry.parentToolCallId, args: entry.args, time });
         if (entry.kind === "tool_result" && entry.tool) events.push({ type: "tool_result", tool: entry.tool, toolCallId: entry.toolCallId, result: entry.result, operationId: entry.operationId,
           executionStatus: entry.status === "succeeded" || entry.status === "failed" || entry.status === "cancelled" || entry.status === "unknown" ? entry.status : undefined, time });
         if (entry.kind === "tool_execution" && entry.status === "side_effect_committed" && entry.tool && entry.toolCallId && entry.operationId && entry.change) {

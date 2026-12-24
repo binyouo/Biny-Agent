@@ -19,6 +19,7 @@ export class Appshots {
   private readonly contexts = new Map<string, Capture>();
   private readonly earlyContexts = new Map<string, z.infer<typeof contextSchema>>();
   private readonly requests = new Map<string, AppshotsSettings["target"]>();
+  private readonly excludedApps: readonly string[];
   private readonly unsubscribe: () => void;
   private heartbeat?: ReturnType<typeof setInterval>;
   private monitorGeneration = 0;
@@ -29,7 +30,8 @@ export class Appshots {
   private monitorKey?: string;
   private closed = false;
   private events: Promise<void> = Promise.resolve();
-  constructor(private readonly driver: NativeProcessDriver, private readonly store: AgentConfigStore, private readonly emit: (event: AppshotEvent, feedback?: AppshotFeedback) => void) {
+  constructor(private readonly driver: NativeProcessDriver, private readonly store: AgentConfigStore, private readonly emit: (event: AppshotEvent, feedback?: AppshotFeedback) => void, extraExcluded: readonly string[] = []) {
+    this.excludedApps = [...ownBundles, ...extraExcluded];
     this.unsubscribe = driver.onNativeEvent((event, raw) => { if (event === "appshot") this.events = this.events.then(() => this.receive(raw)); });
   }
   async state(): Promise<AppshotsState> { this.snapshot.settings = (await this.store.load()).appshots; return { ...this.snapshot, settings: { ...this.snapshot.settings } }; }
@@ -74,7 +76,7 @@ export class Appshots {
           try {
             if (!config.appshots.hotkey) { if (this.snapshot.active) await this.driver.daemonCommand("appshot_monitor_stop"); this.snapshot.active = false; }
             else {
-              const reply = await this.driver.daemonCommand("appshot_monitor_start", { hotkey: config.appshots.hotkey, emit_events: true, include_ax: true, async_context: true, exclude_bundles: [...ownBundles, ...config.activity.sensitiveApplications] });
+              const reply = await this.driver.daemonCommand("appshot_monitor_start", { hotkey: config.appshots.hotkey, emit_events: true, include_ax: true, async_context: true, exclude_bundles: [...this.excludedApps, ...config.activity.sensitiveApplications] });
               if (this.closed) { await this.driver.daemonCommand("appshot_monitor_stop"); this.snapshot.active = false; return { ...this.snapshot }; }
               if (reply.data.armed !== true) throw new Error("appshot_monitor_not_armed: 热键监听未启动");
               this.snapshot.active = true;
@@ -133,7 +135,7 @@ export class Appshots {
       if (this.closed) throw new Error("appshots_closed");
       this.snapshot.settings = config.appshots;
       this.starting(id, config.appshots.target);
-      const reply = await this.driver.daemonCommand("appshot_capture", { include_ax: true, async_context: true, appshot_id: id, wait_frontmost: true, exclude_bundles: [...ownBundles, ...config.activity.sensitiveApplications] });
+      const reply = await this.driver.daemonCommand("appshot_capture", { include_ax: true, async_context: true, appshot_id: id, wait_frontmost: true, exclude_bundles: [...this.excludedApps, ...config.activity.sensitiveApplications] });
       await this.accept(id, reply.data);
     } catch (error) { this.failed(id, error); }
     finally { this.snapshot.capturing = false; }
@@ -172,7 +174,7 @@ export class Appshots {
     if (!target) { bytes.fill(0); return; }
     const config = await this.store.load();
     if (this.closed) { bytes.fill(0); return; }
-    if ([...ownBundles, ...config.activity.sensitiveApplications].includes(data.bundleId)) { bytes.fill(0); throw new Error("appshot_application_excluded"); }
+    if ([...this.excludedApps, ...config.activity.sensitiveApplications].includes(data.bundleId)) { bytes.fill(0); throw new Error("appshot_application_excluded"); }
     for (const [key, value] of this.pending) if (Date.now() - value.at > 300_000 || this.pending.size >= 8) this.discard(key, value);
     for (const [key, value] of this.contexts) if (Date.now() - value.at > 300_000 || this.contexts.size >= 8) this.contexts.delete(key);
     const source = { appName: data.appName, bundleId: data.bundleId, pid: data.pid, windowId: data.windowId, title: data.title };

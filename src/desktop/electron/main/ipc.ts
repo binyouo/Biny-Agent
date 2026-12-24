@@ -7,17 +7,7 @@ import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { interactiveShellInvocation } from "../../../tools/shell/shell.js";
 import { launchDetached } from "../../../utils/launchDetached.js";
-import {
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  nativeTheme,
-  shell,
-  systemPreferences,
-  type MessageBoxOptions,
-  type OpenDialogOptions,
-  type SaveDialogOptions
-} from "electron";
+import type { BrowserWindow, IpcMain, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from "electron";
 import { z } from "zod";
 import { localEmbeddingModelIds } from "../../../llm/embedding/types.js";
 import type { DesktopThreadBriefService } from "./DesktopThreadBriefService.js";
@@ -71,15 +61,20 @@ import { globalAgentDir } from "../../../config/paths.js";
 import { DateReferenceDetailService } from "../../../session/dateReferenceDetail.js";
 import { readNativeCalendar } from "../../../session/nativeCalendar.js";
 import { parseLocalReferenceUri } from "../../../session/localReferences.js";
-import { createFileConfigStore } from "../../../config/store.js";
-import { resolveToolModel } from "../../../llm/toolModel.js";
+import type { AgentConfigStore } from "../../../config/store.js";
+import { ConfigRevisionConflictError } from "../../../config/versioned.js";
+import { loadToolModel } from "../../../llm/toolModel.js";
 import { createTemporalModelExtractor } from "../../../session/temporalModelExtractor.js";
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
 import type { DesktopPersonalService } from "./DesktopPersonalService.js";
+import type { DesktopShell } from "./desktopShell.js";
 import type { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
 
 interface IpcContext {
+  /** 原生窗口经专用管道调用，事件对象只由适配器创建，不从请求反序列化。 */
+  nativeWindowEvent?: Electron.IpcMainInvokeEvent;
+  host: DesktopShell;
   remoteAccess: RemoteAccess;
   personal: DesktopPersonalService;
   personalOverview: DesktopPersonalOverview;
@@ -88,12 +83,13 @@ interface IpcContext {
   applicationImports: DesktopApplicationImports;
   appearance: AppearancePreviewCoordinator;
   threadBriefs: DesktopThreadBriefService;
+  configStore: AgentConfigStore;
   state: DesktopStateStore;
   projects: DesktopProjectService;
   agents: DesktopAgentManager;
   settings: DesktopSettingsTransaction;
   activity: ActivityRecorderService;
-  getActivityPermissions(): ActivityPermissionStatus;
+  getActivityPermissions(): ActivityPermissionStatus | Promise<ActivityPermissionStatus>;
   terminals: DesktopTerminalManager;
   preview: DesktopPreviewService;
   staticPreview: StaticPreviewServer;
@@ -136,6 +132,13 @@ const sessionTreePageOptionsSchema = z.object({
 const permissionModeSchema = z.enum(["ask", "read-only", "auto", "full-access"]);
 const activeViewSchema = z.enum(["chat", "runtime"]);
 const systemSettingsPaneSchema = z.enum(["screen-recording", "accessibility"]);
+const goalSettingsSchema = z.object({
+  isolated: z.boolean().optional(),
+  personalization: chatPersonalizationSchema.optional(),
+  toolSelection: sessionToolSelectionSchema.optional(),
+  fastMode: z.boolean().optional()
+}).strict();
+
 const quickChatSettingsSchema = z.object({
   autoHideOnBlur: z.boolean(),
   injectScreenContext: z.boolean(),
@@ -259,11 +262,16 @@ function settingsSaveRequiresIdleRuntime(input: DesktopSettingsSaveInput): boole
 }
 
 export function registerDesktopIpc(context: IpcContext): void {
+  const { dialog, ipc: ipcMain, nativeTheme, shell, systemPreferences } = context.host;
+  const handle = (channel: string, listener: Parameters<IpcMain["handle"]>[1]): void => {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, listener);
+  };
   const referenceIndexRequests = new Map<string, AbortController>();
   const settings = context.settings;
   const handleRecoveryGated = (
     channel: string,
-    listener: Parameters<typeof ipcMain.handle>[1]
+    listener: Parameters<IpcMain["handle"]>[1]
   ): void => {
     handle(channel, async (event, ...args) => context.applicationImports.withRuntimeAdmission(async () => {
       await settings.assertRuntimeReady();
@@ -356,6 +364,7 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.removeProject, async (_event, projectId: unknown) => {
     const id = idSchema.parse(projectId);
     await context.agents.removeProject(id);
+    await context.preview.dispose(id);
     return await context.bootstrap();
   });
 
@@ -363,18 +372,23 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.agents.workspaceSnapshot(idSchema.parse(projectId), true);
   });
 
-  handle(desktopIpc.projectGitStatus, async (_event, projectId: unknown) => await context.projects.projectGitStatus(idSchema.parse(projectId)));
+  handle(desktopIpc.projectGitStatus, async (_event, projectId: unknown, sessionId: unknown) => (
+    await context.projects.projectGitStatus(idSchema.parse(projectId), idSchema.optional().parse(sessionId))
+  ));
   handle(desktopIpc.initializeProjectGit, async (_event, projectId: unknown) => {
-    context.agents.assertNoRunningTasks("任务运行期间不能初始化 Git 仓库。");
-    return await context.projects.initializeProjectGit(idSchema.parse(projectId));
+    const id = idSchema.parse(projectId);
+    context.agents.assertProjectSettingsIdle(id, "这个项目有任务在运行，不能初始化 Git 仓库。");
+    return await context.projects.initializeProjectGit(id);
   });
-  handle(desktopIpc.commitProjectFiles, async (_event, projectId: unknown, input: unknown) => {
-    context.agents.assertNoRunningTasks("任务运行期间不能提交项目文件。");
-    return await context.projects.commitProjectFiles(idSchema.parse(projectId), z.object({ message: z.string().trim().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).min(1).max(10_000), revision: z.string().length(64) }).strict().parse(input));
+  handle(desktopIpc.commitProjectFiles, async (_event, projectId: unknown, input: unknown, sessionId: unknown) => {
+    const id = idSchema.parse(projectId);
+    context.agents.assertProjectSettingsIdle(id, "这个项目有任务在运行，不能提交文件。");
+    return await context.projects.commitProjectFiles(id, z.object({ message: z.string().trim().min(1).max(10_000), paths: z.array(z.string().min(1).max(4096)).min(1).max(10_000), revision: z.string().length(64) }).strict().parse(input), idSchema.optional().parse(sessionId));
   });
-  handle(desktopIpc.projectGitRemote, async (_event, projectId: unknown, action: unknown) => {
-    context.agents.assertNoRunningTasks("任务运行期间不能同步 Git 远程。");
-    return await context.projects.projectGitRemote(idSchema.parse(projectId), z.enum(["pull", "push"]).parse(action));
+  handle(desktopIpc.projectGitRemote, async (_event, projectId: unknown, action: unknown, sessionId: unknown) => {
+    const id = idSchema.parse(projectId);
+    context.agents.assertProjectSettingsIdle(id, "这个项目有任务在运行，不能同步 Git 远程。");
+    return await context.projects.projectGitRemote(id, z.enum(["pull", "push"]).parse(action), idSchema.optional().parse(sessionId));
   });
 
   handle(desktopIpc.listProjectBranches, async (_event, projectId: unknown) => {
@@ -405,12 +419,13 @@ export function registerDesktopIpc(context: IpcContext): void {
     child.unref();
   });
 
-  handle(desktopIpc.listTerminals, async (_event, projectId: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    return context.terminals.list(project.id);
+  // 独立工作树会话操作的是自己的检出，不是项目目录。
+  const checkout = async (projectId: unknown, sessionId: unknown) => await context.projects.checkout(idSchema.parse(projectId), idSchema.optional().parse(sessionId));
+  handle(desktopIpc.listTerminals, async (_event, projectId: unknown, sessionId: unknown) => {
+    return context.terminals.list((await checkout(projectId, sessionId)).id);
   });
-  handle(desktopIpc.createTerminal, async (_event, projectId: unknown, cols: unknown, rows: unknown, slotId: unknown, expectedTerminalId: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
+  handle(desktopIpc.createTerminal, async (_event, projectId: unknown, cols: unknown, rows: unknown, slotId: unknown, expectedTerminalId: unknown, sessionId: unknown) => {
+    const project = await checkout(projectId, sessionId);
     if (project.missing) throw new Error("项目目录不可用，无法打开终端。");
     return await context.terminals.create(project.id, project.path, terminalSizeSchema.parse(cols), terminalSizeSchema.parse(rows),
       z.string().min(1).max(100).optional().parse(slotId), idSchema.optional().parse(expectedTerminalId));
@@ -660,13 +675,14 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
 
-  handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown) => {
+  handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown, draftSettings: unknown) => {
     const operation = typeof command === "string" ? runtimeCommandOperation(command) : undefined;
     if (!["session.goal.get", "session.goal.pause", "session.goal.clear"].includes(operation ?? "")) await settings.assertRuntimeReady();
     return await context.agents.runSlashCommand(
       idSchema.parse(projectId),
       sessionId === undefined ? undefined : idSchema.parse(sessionId),
-      z.string().trim().min(1).max(operation === "session.goal.set" ? 21_000 : 200).parse(command)
+      z.string().trim().min(1).max(operation === "session.goal.set" ? 21_000 : 200).parse(command),
+      goalSettingsSchema.optional().parse(draftSettings)
     );
   });
 
@@ -760,11 +776,13 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.runtimeMutation, async (_event, projectId: unknown, operation: unknown, payload: unknown) => {
     const parsedOperation = runtimeMutationSchema.parse(operation);
     if (runtimeMutationStartsWork(parsedOperation)) await settings.assertRuntimeReady();
-    return await context.agents.runtimeMutation(
-      idSchema.parse(projectId),
-      parsedOperation,
-      runtimePayloadSchema.parse(payload) ?? {}
-    );
+    const id = idSchema.parse(projectId);
+    const input = runtimePayloadSchema.parse(payload) ?? {};
+    const worktree = /^worktree\./u.test(parsedOperation) ? await context.projects.checkout(id, idSchema.parse(input.sessionId)) : undefined;
+    const result = await context.agents.runtimeMutation(id, parsedOperation, input);
+    // 工作树目录已经删除，留在里面的终端和预览只会报错。
+    if (worktree && worktree.id !== (await context.projects.checkout(id, idSchema.parse(input.sessionId))).id) await context.preview.dispose(worktree.id);
+    return result;
   });
 
   handleRecoveryGated(desktopIpc.runtimeEvents, async (_event, projectId: unknown, afterSequence: unknown, limit: unknown) => {
@@ -776,24 +794,25 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
   const assertBrowserSender = (event: Electron.IpcMainInvokeEvent): void => {
+    if (context.nativeWindowEvent && event === context.nativeWindowEvent) return;
     const host = context.getWindow();
     if (!host || event.sender !== host.webContents || event.senderFrame !== host.webContents.mainFrame) throw new Error("浏览器面板只接受主窗口请求。");
   };
-  handle(desktopIpc.startProjectPreview, async (event, projectId: unknown, entry: unknown) => {
+  handle(desktopIpc.startProjectPreview, async (event, projectId: unknown, entry: unknown, sessionId: unknown) => {
     assertBrowserSender(event);
-    return await context.preview.start(idSchema.parse(projectId), z.string().min(1).max(2_000).optional().parse(entry));
+    return await context.preview.start(idSchema.parse(projectId), z.string().min(1).max(2_000).optional().parse(entry), idSchema.optional().parse(sessionId));
   });
-  handle(desktopIpc.projectPreviewAvailability, async (event, projectId: unknown) => {
+  handle(desktopIpc.projectPreviewAvailability, async (event, projectId: unknown, sessionId: unknown) => {
     assertBrowserSender(event);
-    return await context.projects.projectPreviewAvailability(idSchema.parse(projectId));
+    return await context.projects.projectPreviewAvailability(idSchema.parse(projectId), idSchema.optional().parse(sessionId));
   });
-  handle(desktopIpc.projectPreviewStatus, (event, projectId: unknown) => {
+  handle(desktopIpc.projectPreviewStatus, async (event, projectId: unknown, sessionId: unknown) => {
     assertBrowserSender(event);
-    return context.preview.status(idSchema.parse(projectId));
+    return await context.preview.status(idSchema.parse(projectId), idSchema.optional().parse(sessionId));
   });
-  handle(desktopIpc.stopProjectPreview, async (event, projectId: unknown) => {
+  handle(desktopIpc.stopProjectPreview, async (event, projectId: unknown, sessionId: unknown) => {
     assertBrowserSender(event);
-    await context.preview.stop(idSchema.parse(projectId));
+    await context.preview.stop(idSchema.parse(projectId), idSchema.optional().parse(sessionId));
   });
   handle(desktopIpc.browserSnapshot, (event, projectId: unknown) => {
     assertBrowserSender(event); const project = context.projects.requireProject(idSchema.parse(projectId));
@@ -1112,18 +1131,22 @@ export function registerDesktopIpc(context: IpcContext): void {
     );
   });
 
-  const referenceService = (): LocalReferenceService => new LocalReferenceService({ projects: context.state.projects(),
+  const referenceService = (sessionId?: string): LocalReferenceService => new LocalReferenceService({ projects: context.state.projects(),
+    sessionRoot: id => context.projects.dataRoot(context.projects.requireProject(id)),
+    fileRoot: async id => (await context.projects.checkout(id, sessionId)).path,
     runtimeEntries: async (id, kind) => await context.agents.referenceEntries(id, kind) });
   handleRecoveryGated(desktopIpc.referenceKinds, async () => localReferenceKinds);
-  handleRecoveryGated(desktopIpc.referenceSearch, async (_event, projectId: unknown, query: unknown, kind: unknown, timeZone: unknown, scope: unknown) => {
-    const service = referenceService();
+  // scope 把消息和工具调用限制在一个会话里；sessionId 只决定文件按哪个会话的目录搜索。
+  handleRecoveryGated(desktopIpc.referenceSearch, async (_event, projectId: unknown, query: unknown, kind: unknown, timeZone: unknown, scope: unknown, sessionId: unknown) => {
+    const selectedScope = z.object({ sessionId: idSchema.optional() }).optional().parse(scope);
+    const service = referenceService(idSchema.optional().parse(sessionId) ?? selectedScope?.sessionId);
     const selectedKind = z.enum(["date", "project", "file", "thread", "message", "memory", "snippet", "scratch", "skill", "agent", "mcp", "model", "provider", "tool", "tool-call", "task", "cron", "plan"]).optional().parse(kind);
     return await service.search(z.string().max(128).parse(query), idSchema.parse(projectId), selectedKind, 30,
       z.string().min(1).max(100).optional().parse(timeZone),
-      z.object({ sessionId: idSchema.optional() }).optional().parse(scope));
+      selectedScope);
   });
-  handleRecoveryGated(desktopIpc.referenceResolve, async (_event, projectId: unknown, uri: unknown) => {
-    const service = referenceService();
+  handleRecoveryGated(desktopIpc.referenceResolve, async (_event, projectId: unknown, uri: unknown, sessionId: unknown) => {
+    const service = referenceService(idSchema.optional().parse(sessionId));
     return await service.resolve(z.string().min(1).max(4096).parse(uri), idSchema.parse(projectId));
   });
   handleRecoveryGated(desktopIpc.referenceBacklinks, async (_event, projectId: unknown, uri: unknown) => {
@@ -1159,7 +1182,7 @@ export function registerDesktopIpc(context: IpcContext): void {
     if (parsed.kind !== "date") throw new Error("Reference is not a date.");
     const runtime = await context.agents.runtimeProjection(id);
     const service = new DateReferenceDetailService(globalAgentDir());
-    try { return await service.query(parsed.range, [project], runtime); }
+    try { return await service.query(parsed.range, [{ id, path: await context.projects.dataRoot(project) }], runtime); }
     finally { service.close(); }
   });
   handleRecoveryGated(desktopIpc.referenceDateCalendar, async (_event, projectId: unknown, uri: unknown) => {
@@ -1179,10 +1202,9 @@ export function registerDesktopIpc(context: IpcContext): void {
     const controller = new AbortController();
     referenceIndexRequests.set(request, controller);
     try {
-      const config = await createFileConfigStore(project.path).load();
-      const model = resolveToolModel(config);
+      const model = await loadToolModel(context.configStore, project.path);
       if (!model) throw new Error("No configured tool model is available for dated work facts.");
-      const file = await resolveSessionFile(project.path, threadId);
+      const file = await resolveSessionFile(await context.projects.dataRoot(project), threadId);
       const index = new TemporalMemoryIndex(globalAgentDir(), createTemporalModelExtractor(model));
       try { return { indexedMessages: (await index.indexSessionFile(threadId, file, controller.signal)).length }; }
       finally { index.close(); }
@@ -1236,16 +1258,18 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.activitySettings, async () => context.activity.settingsSnapshot());
   handle(desktopIpc.activityApplications, async () => context.activity.applications());
 
-  handle(desktopIpc.activityUpdateSettings, async (_event, patch: unknown, expectedConfigRevision: unknown) => (
-    await context.activity.updateSettings(
-      activitySettingsPatchSchema.parse(patch),
-      configRevisionSchema.parse(expectedConfigRevision)
-    )
-  ));
+  handle(desktopIpc.activityUpdateSettings, async (_event, patch: unknown, expectedConfigRevision: unknown, projectId: unknown) => {
+    const project = projectId === undefined ? undefined : context.projects.requireProject(idSchema.parse(projectId));
+    try {
+      return await context.activity.updateSettings(activitySettingsPatchSchema.parse(patch), configRevisionSchema.parse(expectedConfigRevision), project?.path);
+    } catch (error) {
+      throw error instanceof ConfigRevisionConflictError ? new Error("设置刚在别处更改过，这次修改没有保存，请再试一次。") : error;
+    }
+  });
 
   handle(desktopIpc.activityRequestPermission, async (_event, pane: unknown) => {
     const selected = systemSettingsPaneSchema.parse(pane) as DesktopSystemSettingsPane;
-    if (selected === "accessibility" && process.platform === "darwin") {
+    if (selected === "accessibility" && process.platform === "darwin" && systemPreferences) {
       systemPreferences.isTrustedAccessibilityClient(true);
       return;
     }
@@ -1295,10 +1319,10 @@ export function registerDesktopIpc(context: IpcContext): void {
       || snapshot.themePreference !== previousPreferences.themePreference
       || !isDeepStrictEqual(snapshot.fontPreference, previousPreferences.fontPreference))) {
       const preference = snapshot.themePreference;
-      applyNativeThemePreference(preference);
+      nativeTheme.themeSource = preference;
       const window = context.getWindow();
       if (window && !window.isDestroyed()) {
-        window.setBackgroundColor(themeBackgroundColor(preference));
+        window.setBackgroundColor(themeBackgroundColor(preference, nativeTheme.shouldUseDarkColors));
       }
       context.appearance.committed();
     }
@@ -1453,42 +1477,42 @@ export function registerDesktopIpc(context: IpcContext): void {
     );
   });
 
-  handle(desktopIpc.readWorkspaceFile, async (_event, projectId: unknown, relativePath: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    return await context.projects.readWorkspaceFile(project, z.string().min(1).max(2_000).parse(relativePath));
+  handle(desktopIpc.readWorkspaceFile, async (_event, projectId: unknown, relativePath: unknown, sessionId: unknown) => {
+    const { project, path: root } = await checkout(projectId, sessionId);
+    return await context.projects.readWorkspaceFile(project, z.string().min(1).max(2_000).parse(relativePath), root);
   });
 
-  handle(desktopIpc.htmlPreviewUrl, async (event, projectId: unknown, relativePath: unknown) => {
+  handle(desktopIpc.htmlPreviewUrl, async (event, projectId: unknown, relativePath: unknown, sessionId: unknown) => {
     assertBrowserSender(event);
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    return await context.staticPreview.htmlPreviewUrl(project.id, project.path, z.string().min(1).max(2_000).parse(relativePath));
+    const { id, path: root } = await checkout(projectId, sessionId);
+    return await context.staticPreview.htmlPreviewUrl(id, root, z.string().min(1).max(2_000).parse(relativePath));
   });
 
-  handle(desktopIpc.getWorkspaceMediaUrl, async (event, projectId: unknown, relativePath: unknown) => {
+  handle(desktopIpc.getWorkspaceMediaUrl, async (event, projectId: unknown, relativePath: unknown, sessionId: unknown) => {
     assertBrowserSender(event);
-    const id = idSchema.parse(projectId);
+    const { id, path: root, project } = await checkout(projectId, sessionId);
     const requestedPath = z.string().min(1).max(2_000).parse(relativePath);
-    return await context.staticPreview.getWorkspaceMediaUrl(id, requestedPath, () => context.projects.workspaceFile(context.projects.requireProject(id), requestedPath));
+    return await context.staticPreview.getWorkspaceMediaUrl(id, requestedPath, () => context.projects.workspaceFile(context.projects.requireProject(project.id), requestedPath, root));
   });
 
-  handle(desktopIpc.readInlineImage, async (_event, projectId: unknown, relativePath: unknown, thumbnail: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    return await context.projects.readInlineImage(project, z.string().min(1).max(2_000).parse(relativePath), z.boolean().optional().parse(thumbnail));
+  handle(desktopIpc.readInlineImage, async (_event, projectId: unknown, relativePath: unknown, thumbnail: unknown, sessionId: unknown) => {
+    const { project, path: root } = await checkout(projectId, sessionId);
+    return await context.projects.readInlineImage(project, z.string().min(1).max(2_000).parse(relativePath), z.boolean().optional().parse(thumbnail), root);
   });
 
-  handle(desktopIpc.listWorkspaceDirectory, async (_event, projectId: unknown, relativePath: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    return await context.projects.listWorkspaceDirectory(project, z.string().min(1).max(2_000).parse(relativePath));
+  handle(desktopIpc.listWorkspaceDirectory, async (_event, projectId: unknown, relativePath: unknown, sessionId: unknown) => {
+    const { project, path: root } = await checkout(projectId, sessionId);
+    return await context.projects.listWorkspaceDirectory(project, z.string().min(1).max(2_000).parse(relativePath), root);
   });
 
-  handle(desktopIpc.workspaceFileIndex, async (_event, projectId: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    return await context.projects.workspaceFileIndex(project);
+  handle(desktopIpc.workspaceFileIndex, async (_event, projectId: unknown, sessionId: unknown) => {
+    const { project, path: root } = await checkout(projectId, sessionId);
+    return await context.projects.workspaceFileIndex(project, root);
   });
 
-  handle(desktopIpc.openWorkspaceFile, async (_event, projectId: unknown, relativePath: unknown) => {
-    const project = context.projects.requireProject(idSchema.parse(projectId));
-    const filePath = context.projects.workspaceFile(project, z.string().min(1).max(2_000).parse(relativePath));
+  handle(desktopIpc.openWorkspaceFile, async (_event, projectId: unknown, relativePath: unknown, sessionId: unknown) => {
+    const { project, path: root } = await checkout(projectId, sessionId);
+    const filePath = context.projects.workspaceFile(project, z.string().min(1).max(2_000).parse(relativePath), root);
     const error = await shell.openPath(filePath);
     if (error) throw new Error(error);
   });
@@ -1498,6 +1522,9 @@ export function registerDesktopIpc(context: IpcContext): void {
   ));
 
   handle(desktopIpc.skillSettings, async (_event, projectId: unknown) => await context.skills.settings(idSchema.parse(projectId)));
+  handle(desktopIpc.activitySummary, async (_event, projectId: unknown, sessionId: unknown, anchor: unknown) => await context.agents.activitySummary(
+    idSchema.parse(projectId), idSchema.parse(sessionId), z.string().min(1).max(512).parse(anchor)
+  ));
   handle(desktopIpc.recipeSuggestions, async (_event, projectId: unknown, sessionId: unknown) => await context.agents.recipeSuggestions(
     idSchema.parse(projectId),
     idSchema.parse(sessionId)
@@ -1599,8 +1626,8 @@ export function registerDesktopIpc(context: IpcContext): void {
     );
   });
 
-  handleRecoveryGated(desktopIpc.mcpTestServer, async (_event, projectId: unknown, draft: unknown) => {
-    return await context.mcp.testServer(mcpProjectIdSchema.parse(projectId), mcpDraftSchema.parse(draft));
+  handleRecoveryGated(desktopIpc.mcpTestServer, async (_event, projectId: unknown, draft: unknown, originalName: unknown) => {
+    return await context.mcp.testServer(mcpProjectIdSchema.parse(projectId), mcpDraftSchema.parse(draft), idSchema.optional().parse(originalName));
   });
 
   handleRecoveryGated(desktopIpc.mcpReconnect, async (_event, projectId: unknown, name: unknown) => {
@@ -1649,10 +1676,10 @@ export function registerDesktopIpc(context: IpcContext): void {
   handleRecoveryGated(desktopIpc.setThemePreference, async (_event, theme: unknown) => {
     const preference = themePreferenceSchema.parse(theme);
     await context.state.setThemePreference(preference);
-    applyNativeThemePreference(preference);
+    nativeTheme.themeSource = preference;
     const window = context.getWindow();
     if (window && !window.isDestroyed()) {
-      window.setBackgroundColor(themeBackgroundColor(preference));
+      window.setBackgroundColor(themeBackgroundColor(preference, nativeTheme.shouldUseDarkColors));
     }
     context.appearance.committed();
     return preference;
@@ -1728,16 +1755,7 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 }
 
-function applyNativeThemePreference(preference: DesktopThemePreference): void {
-  nativeTheme.themeSource = preference;
-}
-
-function themeBackgroundColor(preference: DesktopThemePreference): string {
-  const dark = preference === "dark" || (preference === "system" && nativeTheme.shouldUseDarkColors);
+function themeBackgroundColor(preference: DesktopThemePreference, systemDark: boolean): string {
+  const dark = preference === "dark" || (preference === "system" && systemDark);
   return dark ? "#1a1a1a" : "#f5f5f5";
-}
-
-function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
-  ipcMain.removeHandler(channel);
-  ipcMain.handle(channel, listener);
 }

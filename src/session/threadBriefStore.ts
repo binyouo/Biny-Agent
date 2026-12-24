@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { globalAgentDir } from "../config/paths.js";
 import { defaultThreadBriefSettings, type BriefProjectCard, type BriefProjectSuggestion, type ThreadBriefRecord, type ThreadBriefSettings, type ThreadBriefSnapshot } from "./threadBriefTypes.js";
+import { enableWal } from "../utils/sqlite.js";
 
 export const threadBriefSettingsSchema = z.object({
   enabled: z.boolean(), autoTodo: z.boolean(), projectSuggestions: z.boolean(),
@@ -20,9 +21,9 @@ export class ThreadBriefStore {
     if (this.database) return;
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const file = path.join(this.directory, "thread-briefs.sqlite");
-    this.database = new DatabaseSync(file);
-    this.database.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
-      CREATE TABLE IF NOT EXISTS brief_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    this.database = new DatabaseSync(file, { timeout: 5_000 });
+    enableWal(this.database);
+    this.database.exec(`CREATE TABLE IF NOT EXISTS brief_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thread_briefs (id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS brief_suggestions (id TEXT PRIMARY KEY, signature TEXT UNIQUE NOT NULL, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS brief_projects (id TEXT PRIMARY KEY, value TEXT NOT NULL);`);

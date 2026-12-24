@@ -1012,11 +1012,11 @@ function SessionTreeRow({
           aria-label={accessibleLabel}
           className="biny-sidebar-session-item"
           onClick={() => actions.selection ? actions.toggle(session) : onSelect(projectId ?? session.projectId, session.id)}
+          data-session-title={title}
           onContextMenu={(event) => {
             event.preventDefault();
             onContextMenu(session, { x: event.clientX, y: event.clientY });
           }}
-          title={session.title}
           type="button"
         >
           <span className="biny-sidebar-session-line">
@@ -1109,7 +1109,7 @@ const ProjectRow = memo(function ProjectRow({
           event.preventDefault();
           onSelect(project.id);
         }}
-        title={project.path}
+        data-project-path={project.path}
         role="button"
         tabIndex={0}
       >

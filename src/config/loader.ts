@@ -6,7 +6,7 @@ import { configSchema, defaultConfig, type AgentConfig } from "./schema.js";
 import { assertTestStatePathIsolated, globalConfigDir } from "./paths.js";
 import { loadProjectSettings, type ProjectSettings } from "./projectSettings.js";
 import { trustedProjectSettings } from "./projectTrust.js";
-import { isAlreadyExists, isNotFound, isSymbolicLinkError, noFollowFlag } from "../utils/fs.js";
+import { isAlreadyExists, isNotFound, isSymbolicLinkError, moveIntoPlace, noFollowFlag } from "../utils/fs.js";
 
 export const CONFIG_FILE = "config.json";
 export const maxConfigFileBytes = 1024 * 1024;
@@ -162,7 +162,7 @@ async function writeConfigDocumentFile(root: string, settings: AgentConfig): Pro
     await assertTemporaryConfigBinding(location, temporaryPath, handle);
     await assertConfigRoot(location);
     await validateOptionalExistingConfig(location, false);
-    await fs.rename(temporaryPath, location.filePath);
+    await moveIntoPlace(temporaryPath, location.filePath);
     parsedConfigCache.delete(location.filePath);
     await assertConfigBinding(location, handle);
     await tightenConfigMode(handle);

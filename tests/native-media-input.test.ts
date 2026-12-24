@@ -43,6 +43,7 @@ function fixture(busy = false) {
       agent: {
         getInfo: () => ({ sessionId }),
         queueSteering: async (_id: string, input: string, attachments: AgentAttachment[]) => { steered.push({ input, attachments }); },
+        saveQueuedMessage: async () => undefined,
         recordError: () => undefined
       },
       refreshSkills: async () => undefined

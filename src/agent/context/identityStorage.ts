@@ -13,7 +13,7 @@ import {
   type IdentityDocument,
   type IdentityDocumentKind
 } from "./identityTypes.js";
-import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { isAlreadyExists, isNotFound, moveIntoPlace } from "../../utils/fs.js";
 
 const identityVersion = 1;
 const stateFileName = ".identity-state.json";
@@ -201,7 +201,7 @@ export class IdentityStorage {
       await handle.sync();
       await handle.close();
       handle = undefined;
-      await fs.rename(temporary, filePath);
+      await moveIntoPlace(temporary, filePath);
     } finally {
       await handle?.close().catch(() => undefined);
       await fs.unlink(temporary).catch(() => undefined);

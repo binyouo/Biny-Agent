@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { globalAgentDir } from "../../config/paths.js";
 import { withGlobalConfigWriteLock } from "../../config/versioned.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 
 const twoHoursMs = 2 * 60 * 60 * 1_000;
 export type FatigueLevel = "awake" | "tired" | "sleepy" | "sleeping";
@@ -128,7 +129,7 @@ export class FatigueService {
     let renamed = false;
     try {
       await fs.writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-      await fs.rename(temporary, this.filePath);
+      await moveIntoPlace(temporary, this.filePath);
       renamed = true;
     } finally {
       if (!renamed) await fs.unlink(temporary).catch(() => undefined);

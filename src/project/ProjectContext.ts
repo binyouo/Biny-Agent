@@ -4,9 +4,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { isIgnoredPath } from "../workspace/ignore.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath } from "../workspace/resolvePath.js";
-import { gitInspectionEnvironment } from "../tools/git/environment.js";
+import { gitUserEnvironment } from "../tools/git/environment.js";
 import { openBoundRegularFile } from "../tools/file/safeFileIo.js";
 import { pathExists } from "../utils/fs.js";
+import { programPath } from "../utils/programs.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -194,7 +195,7 @@ async function readSrcTree(workspaceRoot: string, ignore: string[], limit: numbe
 async function readGitStatus(workspaceRoot: string, signal?: AbortSignal): Promise<string> {
   try {
     signal?.throwIfAborted();
-    const result = await execFileAsync("git", [
+    const result = await execFileAsync(programPath("git"), [
       "--no-pager",
       "--no-optional-locks",
       "-c",
@@ -202,7 +203,7 @@ async function readGitStatus(workspaceRoot: string, signal?: AbortSignal): Promi
       "status",
       "--short",
       "--ignore-submodules=all"
-    ], { cwd: workspaceRoot, env: gitInspectionEnvironment(), timeout: 10_000, signal });
+    ], { cwd: workspaceRoot, env: gitUserEnvironment(), timeout: 10_000, signal });
     signal?.throwIfAborted();
     return result.stdout.replace(/\r?\n$/u, "");
   } catch {

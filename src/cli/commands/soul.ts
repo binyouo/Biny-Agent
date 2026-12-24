@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
 import type { Command } from "commander";
 import type { SoulStorage } from "../../agent/context/soulStorage.js";
+import { spawnProgramSync } from "../../utils/programs.js";
 
 export function registerSoulCommands(program: Command): void {
   const command = program.command("soul").description("Show and evolve the persistent Soul");
@@ -49,7 +49,7 @@ async function editSoulCommand(storage: Pick<SoulStorage, "ensureEditable">): Pr
   const editor = configuredEditor ? parseEditorCommand(configuredEditor) : ["open", "-e"];
   const command = editor[0]!;
   const args = [...editor.slice(1), snapshot.path];
-  const result = spawnSync(command, args, { stdio: "inherit", shell: false });
+  const result = spawnProgramSync(command, args, { stdio: "inherit", shell: false });
   if (result.error) throw result.error;
   if (result.status !== null && result.status !== 0) {
     throw new Error("Soul editor exited with status " + String(result.status) + ".");

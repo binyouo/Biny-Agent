@@ -24,7 +24,7 @@ const findRuntime = [
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }
 
 /**
- * 每台远程主机一个常驻文件助手进程，请求按 id 复用一条 SSH 会话。超时时结束进程并重置共享连接，
+ * 每台远程主机一个常驻文件助手进程，请求按 id 复用一条 SSH 会话。超时时结束进程，共享连接没有回应才重置，
  * 下一次调用重新启动；远端没有 Node/Bun 时报错说明，命令类工具不受影响。
  */
 export class RemoteDaemon {
@@ -73,7 +73,8 @@ export class RemoteDaemon {
 
   private restart(): void {
     this.stop(new SshConnectionError("与远程文件助手的连接已重置。", "remote helper reset"));
-    void this.ssh.resetControl(this.host);
+    // 其他会话也在用这条共享连接：用一条空命令试一下，没有回应时 run 会关闭它。
+    void this.ssh.run(this.host, ":", { timeoutMs: 5_000 }).catch(() => undefined);
   }
 
   private stop(reason: Error): void {
@@ -115,7 +116,7 @@ export class RemoteDaemon {
     await this.upload();
     this.assertActive();
     const script = `${findRuntime}; [ -n "$RUNTIME" ] || { echo __BINY_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${daemonPath} --stdio`;
-    const child = spawn(this.ssh.binary, [...this.ssh.args(this.host), this.host.sshTarget, `sh -lc ${shellQuote(script)}`], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(this.ssh.binary, [...this.ssh.args(this.host), this.host.sshTarget, `sh -lc ${shellQuote(script)}`], { cwd: process.env.SystemRoot, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child = child;
     this.stderrTail = "";
     child.stderr.on("data", (chunk: Buffer) => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-4000); });

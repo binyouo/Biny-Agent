@@ -293,7 +293,7 @@ function closure(seeds, dependents) {
 export async function createPlan(root, changedFiles, { full = false } = {}) {
   const tests = readdirSync(path.join(root, "tests")).filter(file => file.endsWith(".test.ts")).sort();
   const all = reason => ({ full: true, reasons: [reason], standard: tests.filter(file => !file.endsWith("-e2e.test.ts")),
-    e2e: tests.filter(file => file.endsWith("-e2e.test.ts")), build: true, renderer: true, windows: true, windowsPackage: true });
+    e2e: tests.filter(file => file.endsWith("-e2e.test.ts")), build: true, renderer: true, mygo: true, windows: true, windowsPackage: true });
   if (full) return all("explicit full validation");
   const changed = [...new Set(changedFiles)];
   for (const file of changed) {
@@ -301,7 +301,7 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
     if ((!sourcePath.test(file) && !testPath.test(file)) || !existsSync(path.join(root, file))) return all(`unknown, shared, or removed input: ${file}`);
   }
   const code = changed.filter(file => !documentation.test(file));
-  if (!code.length) return { full: false, reasons: ["documentation only or unchanged tree"], standard: [], e2e: [], build: false, renderer: false, windows: false, windowsPackage: false };
+  if (!code.length) return { full: false, reasons: ["documentation only or unchanged tree"], standard: [], e2e: [], build: false, renderer: false, mygo: false, windows: false, windowsPackage: false };
   const graph = await dependencyGraph(root);
   if (graph.unresolved.length) return all(`unresolved dependencies: ${graph.unresolved.slice(0, 5).join("; ")}`);
   const affected = closure(code, graph.dependents);
@@ -317,6 +317,7 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
     standard: selected.filter(file => !file.endsWith("-e2e.test.ts")),
     e2e: (sources.length ? tests : selected).filter(file => file.endsWith("-e2e.test.ts")),
     build: sources.length > 0, renderer: affected.has("tests/fixtures/memory-disclosure/main.tsx"),
+    mygo: [...affected].some(file => file.startsWith("src/desktop/") || file.startsWith("tests/mygo-bridge-")),
     windows: sources.length > 0 || selected.some(file => /^(?:windows|runtime-host-(?:lock|connection-options|lifecycle)|desktop-host-startup-e2e)/u.test(file)),
     windowsPackage: false
   };
@@ -324,7 +325,7 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
 
 export function checkResults(plan, needs) {
   const required = { plan: true, static: plan.documentationOnly !== true, test: plan.standard.length > 0, e2e: plan.e2e.length > 0,
-    build: plan.build, renderer: plan.renderer, windows: plan.windows };
+    build: plan.build, renderer: plan.renderer, mygo: plan.mygo, mygo_windows: plan.mygo, windows: plan.windows };
   for (const [lane, selected] of Object.entries(required)) {
     const expected = selected ? "success" : "skipped";
     if (needs[lane]?.result !== expected) throw new Error(`${lane}: expected ${expected}, received ${needs[lane]?.result ?? "missing"}`);
@@ -393,7 +394,7 @@ async function main() {
   writeFileSync(values.output, JSON.stringify(output, null, 2) + "\n");
   console.log(JSON.stringify({ ...output, standard: output.standard.length, e2e: output.e2e.length, timings: Object.keys(timings).length }, null, 2));
   if (process.env.GITHUB_OUTPUT) {
-    const lanes = { static: !docsOnly, standard: plan.standard.length > 0, e2e: plan.e2e.length > 0, build: plan.build, renderer: plan.renderer, windows: plan.windows };
+    const lanes = { static: !docsOnly, standard: plan.standard.length > 0, e2e: plan.e2e.length > 0, build: plan.build, renderer: plan.renderer, mygo: plan.mygo, windows: plan.windows };
     appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(lanes).map(([key, value]) => `${key}=${value}\n`).join(""));
     const maxShards = plan.standard.length >= 1000 ? 12 : plan.standard.length >= 400 ? 8 : 4;
     const shards = Array.from({ length: Math.max(1, Math.min(maxShards, plan.standard.length)) }, (_, index) => index + 1);

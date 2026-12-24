@@ -5,8 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { agentDir, ensureAgentDirs } from "./store.js";
-import { gitInspectionEnvironment } from "../tools/git/environment.js";
+import { gitUserEnvironment } from "../tools/git/environment.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
+import { programPath } from "../utils/programs.js";
 
 const run = promisify(execFile);
 const checkpointRefPrefix = "refs/biny/checkpoints";
@@ -38,7 +40,7 @@ export class CheckpointStore {
 
   static async open(workspaceRoot: string): Promise<CheckpointStore | undefined> {
     try {
-      const { stdout } = await run("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspaceRoot, env: gitInspectionEnvironment() });
+      const { stdout } = await run(programPath("git"), ["rev-parse", "--absolute-git-dir"], { cwd: workspaceRoot, env: gitUserEnvironment() });
       return new CheckpointStore(path.resolve(workspaceRoot), stdout.trim());
     } catch {
       return undefined;
@@ -49,7 +51,7 @@ export class CheckpointStore {
     const temporaryIndex = path.join(this.gitDir, `biny-checkpoint-index-${process.pid}-${Date.now().toString(36)}-${randomUUID()}`);
     const temporaryPaths = `${temporaryIndex}.paths`;
     try {
-      const env = { ...gitInspectionEnvironment(), GIT_INDEX_FILE: temporaryIndex };
+      const env = { ...gitUserEnvironment(), GIT_INDEX_FILE: temporaryIndex };
       const indexPath = (await this.git(["rev-parse", "--git-path", "index"])).trim();
       try {
         await fs.copyFile(path.resolve(this.workspaceRoot, indexPath), temporaryIndex);
@@ -82,7 +84,7 @@ export class CheckpointStore {
       if (presentSkipped.length) await this.git(["update-index", "--no-skip-worktree", "-z", "--stdin"], env, `${presentSkipped.join("\0")}\0`);
       if (updatedFiles.length) {
         await fs.writeFile(temporaryPaths, `${updatedFiles.join("\0")}\0`, { mode: 0o600 });
-        await this.git(["--literal-pathspecs", "add", "-A", "--sparse", `--pathspec-from-file=${temporaryPaths}`, "--pathspec-file-nul"], env);
+        await this.git(["--literal-pathspecs", "-c", "core.safecrlf=false", "add", "-A", "--sparse", `--pathspec-from-file=${temporaryPaths}`, "--pathspec-file-nul"], env);
       }
       const tree = (await this.git(["write-tree"], env)).trim();
       const commit = (await this.git([
@@ -134,7 +136,7 @@ export class CheckpointStore {
         const destination = path.join(this.workspaceRoot, trashDirectory, file);
         await fs.mkdir(path.dirname(destination), { recursive: true });
         try {
-          await fs.rename(path.join(this.workspaceRoot, file), destination);
+          await moveIntoPlace(path.join(this.workspaceRoot, file), destination);
           movedAside.push(file);
         } catch (error) {
           if (isMissingFile(error)) continue;
@@ -145,9 +147,11 @@ export class CheckpointStore {
 
     const restoreIndex = path.join(os.tmpdir(), `biny-restore-index-${process.pid}-${Date.now().toString(36)}-${randomUUID()}`);
     try {
-      const env = { ...gitInspectionEnvironment(), GIT_INDEX_FILE: restoreIndex };
+      const env = { ...gitUserEnvironment(), GIT_INDEX_FILE: restoreIndex };
       await this.git(["read-tree", checkpoint.commit], env);
       await this.git(["rm", "-r", "--cached", "-f", "--ignore-unmatch", "--sparse", "--", ...statePaths], env);
+      // 先对一遍内容，检查点之后没变过的文件就不会被重写，修改时间和换行符保持原样。
+      await this.git(["update-index", "-q", "--refresh"], env);
       await this.git(["checkout-index", "-a", "-f"], env);
     } finally {
       await fs.rm(restoreIndex, { force: true });
@@ -208,7 +212,7 @@ export class CheckpointStore {
   }
 
   private async gitPaths(args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
-    const { stdout } = await run("git", args, { cwd: this.workspaceRoot, env: env ?? gitInspectionEnvironment(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
+    const { stdout } = await run(programPath("git"), args, { cwd: this.workspaceRoot, env: env ?? gitUserEnvironment(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
     return stdout.toString("utf8").split("\0").filter(Boolean);
   }
 
@@ -228,7 +232,7 @@ export class CheckpointStore {
       const temporary = `${target}.${randomUUID()}.tmp`;
       try {
         await fs.writeFile(temporary, `${JSON.stringify({ version: 1, checkpoints: retained })}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-        await fs.rename(temporary, target);
+        await moveIntoPlace(temporary, target);
       } finally {
         await fs.rm(temporary, { force: true }).catch(() => undefined);
       }
@@ -257,9 +261,9 @@ export class CheckpointStore {
   }
 
   private async git(args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string> {
-    const invocation = run("git", args, {
+    const invocation = run(programPath("git"), args, {
       cwd: this.workspaceRoot,
-      env: env ?? gitInspectionEnvironment(),
+      env: env ?? gitUserEnvironment(),
       maxBuffer: 64 * 1024 * 1024
     });
     let inputError: Error | undefined;

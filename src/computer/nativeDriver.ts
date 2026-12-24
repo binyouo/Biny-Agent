@@ -570,9 +570,10 @@ export class NativeProcessDriver implements ComputerDriver {
     return this.input(action, { ...params, pid: target, client_id: this.clientId, capture_id: this.lastCapture?.id, window_id: params.window_id ?? this.lastCapture?.windowId }, signal);
   }
 
-  async captureScreen(): Promise<DriverReply> {
+  /** 截取主屏幕。给出 pid 时画面里只有这个应用的窗口。 */
+  async captureScreen(pid?: number): Promise<DriverReply> {
     const out = path.join(os.tmpdir(), `biny-cu-screen-${Date.now()}.jpg`);
-    const reply = await this.call("capture_screen", { out });
+    const reply = await this.call("capture_screen", { out, pid });
     const image = this.readImage(out);
     return { data: reply.data, images: image ? [image] : [] };
   }

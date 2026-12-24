@@ -165,7 +165,7 @@ async function fixture(t: TestContext, includeHistory = false) {
     await React.act(async () => (target as HTMLElement).click());
   };
   const group = (id = "a"): Element => {
-    const target = document.querySelector(`.biny-project-row[title="/synthetic/${id}"]`)?.closest(".biny-project-group");
+    const target = document.querySelector(`.biny-project-row[data-project-path="/synthetic/${id}"]`)?.closest(".biny-project-group");
     assert.ok(Boolean(target), `Sidebar contains project ${id}`); return target!;
   };
   const button = (text: string, parent: ParentNode = document): HTMLButtonElement | undefined => [...parent.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent?.trim() === text);
@@ -209,8 +209,8 @@ async function fixture(t: TestContext, includeHistory = false) {
   };
   return { document, window, React, pages, refreshes, removals, opened, commitments, listeners, scans,
     click, group, button, expand, load, settle, emit, menu, refresh, search, unmount,
-    rowTitles: (id = "a") => [...group(id).querySelectorAll('.biny-sidebar-session-item')].map(row => row.getAttribute("title")),
-    selectedTitles: () => [...document.querySelectorAll('.biny-sidebar-session-item[aria-current="page"]')].map(row => row.getAttribute("title")),
+    rowTitles: (id = "a") => [...group(id).querySelectorAll('.biny-sidebar-session-item')].map(row => row.getAttribute("data-session-title")),
+    selectedTitles: () => [...document.querySelectorAll('.biny-sidebar-session-item[aria-current="page"]')].map(row => row.getAttribute("data-session-title")),
     projectName: () => document.querySelector('button[title="选择项目"]')?.textContent,
     searchTitles: () => [...document.querySelectorAll('.command-palette-row strong')].map(row => row.textContent),
     text: () => document.body.textContent ?? ""

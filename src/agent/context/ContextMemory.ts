@@ -20,6 +20,8 @@ import type { PersonalizationMetadata } from "../../session/metadata.js";
 import { canonicalToolSchemaHash, type PromptEpochReason } from "../../llm/promptCache.js";
 import type { MemoryRecallReport } from "./memoryTypes.js";
 import { memoryVisibleInWorkspace } from "./memoryFormat.js";
+import { preparedFileChange } from "../../tools/file/fileChange.js";
+import { slashedPath } from "../../workspace/resolvePath.js";
 import type { SemanticMemoryRetriever } from "./SemanticMemoryRetriever.js";
 import type { PromptBundle } from "../prompts.js";
 import { retainEmotionHistory } from "./emotionHistory.js";
@@ -1166,15 +1168,7 @@ function appendFileOperationSummary(
   for (const filePath of summaryFileList(previousSummary ?? "", "modified-files")) modifiedFiles.add(filePath);
   for (const filePath of summaryFileList(summary, "read-files")) readFiles.add(filePath);
   for (const filePath of summaryFileList(summary, "modified-files")) modifiedFiles.add(filePath);
-  for (const message of messages) {
-    if (message.role !== "assistant") continue;
-    for (const part of message.content) {
-      if (part.type !== "toolCall") continue;
-      const target = modifiedToolNames.has(part.name) ? modifiedFiles : readToolNames.has(part.name) ? readFiles : undefined;
-      if (!target) continue;
-      for (const filePath of extractSummaryPaths(part.arguments)) target.add(filePath);
-    }
-  }
+  for (const { kind, filePath } of fileOperations(messages)) (kind === "read" ? readFiles : modifiedFiles).add(filePath);
   if (!readFiles.size && !modifiedFiles.size) return summary;
   return [
     summary.replace(/\n*<read-files>[\s\S]*?<\/read-files>\s*<modified-files>[\s\S]*?<\/modified-files>/gu, "").trimEnd(),
@@ -1194,12 +1188,25 @@ function summaryFileList(summary: string, tag: "read-files" | "modified-files"):
   return match[1].split("\n").map((line) => line.replace(/^\s*-\s*/u, "").trim()).filter(Boolean);
 }
 
-const readToolNames = new Set(["Read", "Glob", "Grep"]);
-const modifiedToolNames = new Set(["Write", "Edit"]);
+interface FileOperation {
+  kind: "read" | "modified";
+  filePath: string;
+  evidence: CompactionEvidenceDraft;
+}
 
-function extractSummaryPaths(value: unknown): string[] {
-  const serialized = safeJson(value);
-  return [...new Set(serialized.match(/[A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|yml|yaml|css|html|py|rs|go|java|kt|swift|sh)(?![A-Za-z0-9_/\\-]|\.+[A-Za-z0-9_/\\-])/gu) ?? [])].slice(0, 32);
+/** 成功的调用读过、改过哪些文件。只看目标参数：正文、补丁和搜索词里提到的文件没有被读过或改过。 */
+function fileOperations(messages: AgentMessage[]): FileOperation[] {
+  const failed = new Set(messages.flatMap((message) => message.role === "toolResult" && message.isError ? [message.toolCallId] : []));
+  return messages.flatMap((message, relativeMessageIndex) => message.role !== "assistant" ? [] : message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || failed.has(part.id)) return [];
+    const change = preparedFileChange(part.name, part.arguments);
+    const paths = change ? [change.path, change.destinationPath] : part.name === "Read" ? [part.arguments.path] : [];
+    return paths.flatMap((filePath): FileOperation[] => typeof filePath !== "string" || /\p{Cc}/u.test(filePath) ? [] : [{
+      kind: change ? "modified" : "read",
+      filePath: slashedPath(filePath),
+      evidence: { kind: "tool_call", relativeMessageIndex, toolCallId: part.id, tool: part.name }
+    }]);
+  }));
 }
 
 function safeJson(value: unknown): string {
@@ -1465,18 +1472,11 @@ function fileOperationClaims(
 ): { state: SessionContextCheckpointState; evidence: CompactionClaimEvidenceDraft[] } {
   const next = cloneCheckpointState(state);
   const evidence: CompactionClaimEvidenceDraft[] = [];
+  const operations = fileOperations(messages);
   const add = (kind: "read" | "modified", filePath: string): void => {
     const text = `${kind === "read" ? "Read" : "Modified"} file: ${filePath}`;
     if (next.criticalContext.includes(text)) return;
-    const tools = kind === "read" ? readToolNames : modifiedToolNames;
-    const references: CompactionEvidenceDraft[] = [];
-    for (const [relativeMessageIndex, message] of messages.entries()) {
-      if (message.role !== "assistant") continue;
-      for (const part of message.content) {
-        if (part.type !== "toolCall" || !tools.has(part.name) || !extractSummaryPaths(part.arguments).includes(filePath)) continue;
-        references.push({ kind: "tool_call", relativeMessageIndex, toolCallId: part.id, tool: part.name });
-      }
-    }
+    const references = operations.filter((operation) => operation.kind === kind && operation.filePath === filePath).map((operation) => operation.evidence);
     if (!references.length && previousCheckpoint?.state) {
       const previousIndex = previousCheckpoint.state.criticalContext.indexOf(text);
       if (previousIndex >= 0) references.push(...persistedClaimReferences(previousCheckpoint, "criticalContext", previousIndex));

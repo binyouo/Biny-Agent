@@ -38,15 +38,36 @@ test("a runtime request waiting for initialization fences imports synchronously 
   await controller.close();
 });
 
-test("an import waiting for runtime readiness rejects new runtime admission before dispatch", { timeout: 2_000 }, async () => {
+test("runtime requests wait for an import in progress instead of failing", { timeout: 2_000 }, async () => {
+  const readiness = deferred<void>();
+  const { controller, writes } = fixture(async () => await readiness.promise);
+  const importing = controller.run(input);
+  let writesAtDispatch = 0;
+  const waiting = controller.withRuntimeAdmission(async () => { writesAtDispatch = writes(); return "accepted"; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(writesAtDispatch, 0, "the request is not dispatched while the import runs");
+  readiness.resolve();
+  assert.equal(await waiting, "accepted");
+  assert.equal(writesAtDispatch, 1);
+  await importing;
+
+  const failing = fixture(async () => { throw new Error("runtime busy"); }).controller;
+  const rejected = assert.rejects(failing.run(input), /runtime busy/u);
+  assert.equal(await failing.withRuntimeAdmission(async () => "accepted"), "accepted", "a failed import does not fail the request behind it");
+  await rejected;
+  await controller.close();
+});
+
+test("requests still waiting when the import service closes are not dispatched", { timeout: 2_000 }, async () => {
   const readiness = deferred<void>();
   const { controller } = fixture(async () => await readiness.promise);
   const importing = controller.run(input);
   let dispatched = false;
-  try {
-    await assert.rejects(controller.withRuntimeAdmission(async () => { dispatched = true; }), /导入正在进行/u);
-    assert.equal(dispatched, false);
-  } finally { readiness.resolve(); await importing; await controller.close(); }
+  const waiting = assert.rejects(controller.withRuntimeAdmission(async () => { dispatched = true; }), /已关闭/u);
+  const closing = controller.close();
+  readiness.resolve();
+  await Promise.all([importing, waiting, closing]);
+  assert.equal(dispatched, false);
 });
 
 test("every admission releases on success, rejection and synchronous throw without releasing another request", { timeout: 2_000 }, async () => {

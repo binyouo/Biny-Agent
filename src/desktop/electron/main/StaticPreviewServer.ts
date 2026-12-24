@@ -45,7 +45,7 @@ export class StaticPreviewServer {
     if (!inside(realRoot, realEntry) || !(await fs.stat(realEntry)).isFile()) throw new Error("预览入口不在项目目录内。");
     const server = await this.start(`file:${projectId}`, realRoot, entry);
     const url = new URL(server.url);
-    url.pathname = `/${entry.split("/").map(encodeURIComponent).join("/")}`;
+    url.pathname = `/${path.normalize(entry).split(path.sep).map(encodeURIComponent).join("/")}`;
     return { url: url.href };
   }
 
@@ -201,6 +201,16 @@ export class StaticPreviewServer {
     } catch (error) { server.close(); throw error; }
   }
 
+  /** 结束一个检出的全部预览和媒体。项目移除时，它名下的独立工作树也一起结束。 */
+  async dispose(id: string): Promise<void> {
+    const keys = new Set([...this.running.keys(), ...this.pending.keys(),
+      ...[...this.media.values(), ...this.mediaStreams.values(), ...this.mediaRequests].map((entry) => entry.projectId)]);
+    await Promise.all([...keys].filter((key) => {
+      const owner = key.replace(/^file:/u, "");
+      return owner === id || owner.startsWith(`${id}:`);
+    }).map(async (key) => { await this.stop(key); }));
+  }
+
   async stop(projectId: string): Promise<void> {
     for (const request of this.mediaRequests) if (request.projectId === projectId) request.cancelled = true;
     for (const [token, media] of this.media) if (media.projectId === projectId) this.media.delete(token);
@@ -214,6 +224,11 @@ export class StaticPreviewServer {
       host.server.closeAllConnections();
       await new Promise<void>(resolve => host.server.close(() => resolve()));
     }
+    await this.stopPage(projectId);
+  }
+
+  /** 只停网页预览，对话里正在播放的音视频不受影响。 */
+  async stopPage(projectId: string): Promise<void> {
     const pending = this.pending.get(projectId);
     if (pending) await pending.catch(() => undefined);
     const current = this.running.get(projectId);

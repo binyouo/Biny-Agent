@@ -281,7 +281,8 @@ export class SessionLeaseStore {
     const stat = lstatSync(databasePath);
     assertSafeLeaseFile(stat, path.basename(databasePath));
     const uid = process.getuid?.();
-    if (stat.size !== 0 || (stat.mode & 0o077) !== 0 || (uid !== undefined && stat.uid !== uid)) {
+    // Windows 的权限位恒为 0666，访问范围由数据目录的访问控制决定。
+    if (stat.size !== 0 || (process.platform !== "win32" && (stat.mode & 0o077) !== 0) || (uid !== undefined && stat.uid !== uid)) {
       throw new Error("Session lease authority must be an empty, private, owned file.");
     }
     for (const suffix of ["-journal", "-wal", "-shm"]) {
@@ -446,9 +447,9 @@ function sameIdentity(left: FileIdentity, right: FileIdentity): boolean {
 
 function parseFileIdentity(value: unknown): FileIdentity | undefined {
   if (typeof value !== "object" || value === null || !("device" in value) || !("inode" in value)) return undefined;
-  if (typeof value.device !== "number" || !Number.isSafeInteger(value.device)
-    || typeof value.inode !== "number" || !Number.isSafeInteger(value.inode)) return undefined;
-  return { device: value.device, inode: value.inode };
+  // NTFS 的文件编号常超过 2^53。写入和读取时舍入一致，仍可比较。
+  if (!Number.isInteger(value.device) || !Number.isInteger(value.inode)) return undefined;
+  return { device: value.device as number, inode: value.inode as number };
 }
 
 function isSqliteBusy(error: unknown): boolean {

@@ -44,7 +44,7 @@ const subjects: Subject[] = [
   }
 ];
 
-const initPragmas = "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON";
+const initPragmas = "PRAGMA journal_mode = WAL";
 
 async function fixture(t: TestContext, subject: Subject, seed: "healthy" | "corrupt" | "incompatible", run: (f: {
   createOwner(): Owner;

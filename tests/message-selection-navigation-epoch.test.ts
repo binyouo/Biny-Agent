@@ -317,7 +317,7 @@ async function setupFixture(t: TestContext, gate: Gate) {
     const messageId = sessionId === SESSION ? MESSAGE : MESSAGE_B;
     const title = sessionId === SESSION ? TITLE_A : TITLE_B;
     assert.equal(Boolean(document.querySelector(`article[data-message-id="${messageId}"] .markdown-body`)), true);
-    assert.equal(document.querySelector('.biny-sidebar-session-item[aria-current="page"]')?.getAttribute("title"), title);
+    assert.equal(document.querySelector('.biny-sidebar-session-item[aria-current="page"]')?.getAttribute("data-session-title"), title);
     assert.equal(Boolean(document.querySelector(".biny-workspace-chat .biny-composer .biny-prompt-editor")), true);
     assert.equal(input().disabled, false);
     assert.equal(input().closest("[inert]") === null, true, "The committed conversation must no longer be loading");
@@ -414,7 +414,7 @@ async function setupFixture(t: TestContext, gate: Gate) {
   const clickSession = async (sessionId: string): Promise<void> => {
     const title = sessionId === SESSION ? TITLE_A : TITLE_B;
     const targets = [...document.querySelectorAll<HTMLButtonElement>(".biny-sidebar-session-item")]
-      .filter(target => target.getAttribute("title") === title);
+      .filter(target => target.getAttribute("data-session-title") === title);
     assert.equal(targets.length, 1, `Expected one actual sidebar button for ${title}`);
     assert.equal(targets[0]!.disabled, false);
     assert.equal(targets[0]!.closest("[inert]") === null, true);

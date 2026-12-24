@@ -333,7 +333,7 @@ async function setupFixture(t: TestContext, twoTurns: boolean) {
   const assertCurrent = (sessionId: string): void => {
     const info = sessionInfo(sessionId);
     assert.ok(document.querySelector('article[data-message-id="' + info.messageId + '"] .markdown-body'));
-    assert.equal(document.querySelector('.biny-sidebar-session-item[aria-current="page"]')?.getAttribute("title"), info.title);
+    assert.equal(document.querySelector('.biny-sidebar-session-item[aria-current="page"]')?.getAttribute("data-session-title"), info.title);
     assert.ok(document.querySelector(".biny-workspace-chat .biny-composer .biny-prompt-editor"));
     assert.equal(input().disabled, false);
     assert.equal(input().closest("[inert]") === null, true, "The committed conversation must be usable");
@@ -418,13 +418,13 @@ async function setupFixture(t: TestContext, twoTurns: boolean) {
   };
   const clickSession = async (sessionId: string): Promise<void> => {
     const info = sessionInfo(sessionId);
-    const projectRow = one<HTMLElement>('.biny-project-row[title="/synthetic/' + info.projectId + '"]');
+    const projectRow = one<HTMLElement>('.biny-project-row[data-project-path="/synthetic/' + info.projectId + '"]');
     if (projectRow.getAttribute("aria-expanded") !== "true") {
       await act(() => projectRow.click());
       assert.equal(projectRow.getAttribute("aria-expanded"), "true", "Expand the real project row before choosing its session");
     }
     const targets = [...document.querySelectorAll<HTMLButtonElement>(".biny-sidebar-session-item")]
-      .filter(target => target.getAttribute("title") === info.title);
+      .filter(target => target.getAttribute("data-session-title") === info.title);
     assert.equal(targets.length, 1, "Expected one actual sidebar button for " + info.title);
     assert.equal(targets[0]!.disabled, false);
     assert.equal(targets[0]!.closest("[inert]") === null, true);
@@ -551,7 +551,7 @@ test("current edit succeeds once, disables repeated submission, and restores the
   assert.equal(h.document.querySelector(".composer-edit-banner") === null, true);
   assert.equal(h.input().value, "Ordinary draft to preserve");
   assert.equal(h.input().disabled, false);
-  assert.equal(h.document.querySelector('.biny-sidebar-session-item[aria-current="page"]')?.getAttribute("title"), sessionInfo(SESSION).title);
+  assert.equal(h.document.querySelector('.biny-sidebar-session-item[aria-current="page"]')?.getAttribute("data-session-title"), sessionInfo(SESSION).title);
   assert.equal(h.warning(), ""); assert.deepEqual(h.calls.network, []);
 });
 

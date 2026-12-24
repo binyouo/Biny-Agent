@@ -5,8 +5,18 @@ import ApplicationServices
 func emit(_ value: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: value), let text = String(data: data, encoding: .utf8) { print(text); fflush(stdout) }
 }
+func requestPermission(_ permission: String) {
+    if permission == "screen-recording" { _ = CGRequestScreenCaptureAccess() }
+    if permission == "accessibility" { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+}
+// 设置页可在未启用记录时查询权限，不启动事件监听，也不请求授权。
+if CommandLine.arguments.contains("--permissions") {
+    emit(["screenRecordingGranted": CGPreflightScreenCaptureAccess(), "accessibilityGranted": AXIsProcessTrusted()])
+    exit(0)
+}
 if CommandLine.arguments.contains("--request-permission") {
-    _ = CGRequestScreenCaptureAccess(); exit(0)
+    requestPermission(CommandLine.arguments.last ?? "")
+    exit(0)
 }
 var settings: [String: Any] = [:]
 var monitors: [Any] = []
@@ -66,8 +76,7 @@ DispatchQueue.global().async {
             case "start": settings = command["settings"] as? [String: Any] ?? [:]; start()
             case "stop": exit(0)
             case "request_permission":
-                if command["permission"] as? String == "screen-recording" { _ = CGRequestScreenCaptureAccess() }
-                else { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+                requestPermission(command["permission"] as? String ?? "")
                 status()
             default: break
             }

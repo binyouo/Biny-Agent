@@ -187,7 +187,11 @@ export function phaseThinkingSeconds(phase: ActivityPhase): number | undefined {
       found = true;
     }
   }
-  return found ? Math.max(1, Math.round(ms / 1000)) : undefined;
+  return found ? ms / 1000 : undefined;
+}
+
+export function thinkingDuration(seconds?: number): string {
+  return seconds && seconds > 0 ? `${String(Math.max(1, Math.round(seconds)))} 秒` : "";
 }
 
 export interface ActivityPhaseLabel {
@@ -200,7 +204,7 @@ export function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?
   switch (phase.kind) {
     case "thinking":
       if (live) return { verb: "思考中", rest: "" };
-      return { verb: "已思考", rest: thinkingSeconds ? `${String(thinkingSeconds)} 秒` : "" };
+      return { verb: "已思考", rest: thinkingDuration(thinkingSeconds) };
     case "exploring": {
       const reads = phase.items.filter(({ step }) => step.kind === "tool" && step.tool.tool === "Read").length;
       const rest = reads === n ? `${String(n)} 个文件` : `${String(n)} 处`;
@@ -231,6 +235,11 @@ export function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?
   }
 }
 
+export const toolStatusLabels: Record<TimelineTool["status"], string> = {
+  success: "成功", running: "运行中", waiting: "等待中", failed: "失败", denied: "已拒绝",
+  aborted: "已中止", cancelled: "已取消", skipped: "已跳过", unknown: "结果未知"
+};
+
 export interface ActivityToolRowModel {
   verb: string;
   object: string;
@@ -256,6 +265,27 @@ function stringArg(tool: TimelineTool, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
+const activeToolVerbs: Record<string, string> = {
+  Bash: "运行", run_script: "运行脚本", exec: "运行脚本", Read: "读取", Glob: "查找", Grep: "搜索",
+  Edit: "编辑", Write: "写入", apply_patch: "修改", Skill: "使用技能", skill_call: "使用技能",
+  WebSearch: "网上搜索", WebFetch: "获取", KillShell: "停止", ProcessStatus: "查看"
+};
+
+export function toolActivityVerb(tool: TimelineTool, verb: string): string {
+  const active = activeToolVerbs[tool.tool] ?? verb;
+  if (tool.permission && !tool.permission.resolved) return active;
+  if (tool.status === "running") return active ? `正在${active}` : "执行中";
+  return ["Bash", "run_script", "exec"].includes(tool.tool) && verb === "运行" ? "执行" : verb;
+}
+
+export function toolDetailDefaultOpen(name: string, mode: NonNullable<import("../../../config/schema.js").ChatResponseSettings["toolDetailExpansion"]>): boolean {
+  return mode === "always" || mode === "auto" && ["Bash", "Edit", "Write", "apply_patch"].includes(name);
+}
+
+export function toolDescription(tool: TimelineTool): string | undefined {
+  return stringArg(tool, "description")?.trim() || tool.description?.trim();
+}
+
 export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
   const display = tool.display?.kind === "file_io" ? tool.display : undefined;
   const args = typeof tool.args === "object" && tool.args !== null ? tool.args as Record<string, unknown> : undefined;
@@ -265,14 +295,16 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
   const error = tool.status === "failed" || tool.status === "denied" || tool.status === "unknown";
   const row: ActivityToolRowModel = { verb: "", object: "", running, error };
   switch (tool.tool) {
+    case "exec":
     case "run_script":
-      row.verb = stringArg(tool, "description")?.trim() || "运行代码";
+      row.verb = "运行";
+      row.object = toolDescription(tool) || "运行代码";
       return row;
     case "Read":
     case "read_skill_resource":
     case "mcp_read_resource":
       row.verb = "读取";
-      row.object = filePath || display?.detail || stringArg(tool, "uri") || stringArg(tool, "name") || "…";
+      row.object = toolDescription(tool) || filePath || display?.detail || stringArg(tool, "uri") || stringArg(tool, "name") || "…";
       return row;
     case "Glob":
       row.verb = "匹配";
@@ -313,8 +345,8 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
       row.object = "待办事项";
       return row;
     case "Bash": {
-      row.verb = args?.background === true ? "启动" : "执行";
-      row.object = stringArg(tool, "description")?.trim() || tool.description?.trim() || (stringArg(tool, "command") ?? tool.command?.command ?? "").trim().slice(0, 80) || "Shell 命令";
+      row.verb = args?.background === true ? "启动" : "运行";
+      row.object = toolDescription(tool) || (stringArg(tool, "command") ?? tool.command?.command ?? "").trim().slice(0, 80) || "Shell 命令";
       return row;
     }
     case "KillShell":
@@ -417,6 +449,14 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
       return row;
     }
   }
+}
+
+/** 工具有没有生效不确定时回合会停下，先让用户核对实际结果，再决定要不要重试。 */
+export function unknownToolOutcome(turn: TimelineTurn | undefined): string | undefined {
+  if (turn?.status !== "failed") return undefined;
+  const tool = turn.tools.find((candidate) => candidate.executionStatus === "unknown" && candidate.operationId && candidate.error
+    && turn.error?.trim() === `Cannot continue: tool ${candidate.tool} (${candidate.operationId}) has an unknown side effect. Inspect its outcome before retrying.`);
+  return tool && `工具 ${toolDisplayName(tool.tool)} 的执行结果未知，请先检查实际结果，再决定是否重试。\n原因：${tool.error}`;
 }
 
 export function generationErrorSummary(error: string): string {

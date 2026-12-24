@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import type { AgentMessage } from "../src/agent/core/types.js";
+import { globalConfigDir } from "../src/config/paths.js";
 import {
   appendExternalTurnContext,
   buildPromptBundle,
@@ -28,6 +30,9 @@ for (const command of ["biny memory search", "biny memory add", "biny history se
 }
 assert.doesNotMatch(bundle.systemPrompt, /recall_memory|save_memory|search_history|skill_lookup|skill_search|skill_install/u);
 assert.match(bundle.systemPrompt, /save it as a reusable Skill/u);
+// 测试进程的数据目录已重定向，提示必须指向它而不是日常配置目录。
+assert.ok(bundle.systemPrompt.includes(`${path.join(globalConfigDir(), "skills")}/<name>/SKILL.md`));
+assert.ok(!bundle.systemPrompt.includes("~/.config/biny/skills"));
 assert.doesNotMatch(bundle.systemPrompt, /private daily note|private activity|Current emotion/u);
 assert.match(bundle.dateContext ?? "", /Authoritative local date:/u);
 assert.doesNotMatch(bundle.turnContext, /Authoritative Local DateTime|biny_date_context/u);

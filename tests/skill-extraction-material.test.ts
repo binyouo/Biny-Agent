@@ -30,6 +30,13 @@ assert.match(requests[0]!, /FINAL_CONSTRAINT/u, "the end of the newest message m
 assert.match(requests[0]!, /累计工具调用：1/u);
 assert.doesNotMatch(requests[0]!, /OLDEST_CONTEXT|FUTURE_TURN/u);
 assert.match(systems[0]!, /EXISTING_ROUTE/u, "existing skill routing descriptions are not independently truncated");
+const receipt: SessionEvent = { type: "user_message", messageId: "queued", auditOnly: true, content: "QUEUED_TASK", metadata: { queuedDelivery: "queue" } };
+await runSkillExtraction({ messageId: "queued", installedSkills: [], minToolCalls: 1, model, events: [
+  { type: "user_message", messageId: "previous", content: "PREVIOUS_TASK" }, receipt, { type: "assistant_message", content: "PREVIOUS_ANSWER" },
+  { type: "user_message", messageId: "queued", content: "QUEUED_TASK" }, { type: "tool_call", tool: "Read", toolCallId: "read", args: {} },
+  { type: "assistant_message", content: "QUEUED_ANSWER" }
+] });
+assert.match(requests[1]!, /QUEUED_ANSWER/u, "a queued message is analyzed from the turn that delivered it");
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-extraction-material-"));
 const authorRequests: string[] = [];
 const answers = [

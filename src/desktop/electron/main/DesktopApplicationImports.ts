@@ -14,11 +14,12 @@ export class DesktopApplicationImports {
   private onChanged?: (effects: ApplicationImportSyncOutcome["effects"]) => Promise<void>;
   constructor(private readonly service: ImportService, private readonly assertReady: () => Promise<void>, private readonly afterMcpImport?: () => Promise<void>) {}
   assertIdle(): void {
-    if (this.operation) throw new Error("导入正在进行，请等待完成后再启动任务。");
+    if (this.operation) throw new Error("导入正在进行，请等待完成。");
   }
+  /** 用户的操作排在正在进行的导入后面，不因为后台检查而失败。 */
   async withRuntimeAdmission<T>(operation: () => Promise<T>): Promise<T> {
+    while (this.operation) await this.operation.catch(() => undefined);
     if (this.closed) throw new Error("导入服务已关闭。");
-    this.assertIdle();
     this.pendingAdmissions += 1;
     try { return await operation(); }
     finally { this.pendingAdmissions -= 1; }
@@ -45,9 +46,9 @@ export class DesktopApplicationImports {
   }
   async configureSyncSelection(input: Parameters<ImportService["configureSyncSelection"]>[0]) { return await this.track(() => this.service.configureSyncSelection(input)); }
   async setSyncEnabled(enabled: boolean) { return await this.track(() => this.service.setSyncEnabled(enabled)); }
-  async sync() {
+  async sync(automatic = false) {
     const result = await this.mutate(async () => {
-      const { snapshot, effects } = await this.service.syncWithEffects();
+      const { snapshot, effects } = await this.service.syncWithEffects(automatic);
       if (effects.mcpImported) await this.refreshMcp();
       if (effects.stateChanged) await this.onChanged?.(effects);
       return snapshot;
@@ -62,7 +63,7 @@ export class DesktopApplicationImports {
       if (this.operation || this.pendingAdmissions > 0) return;
       void this.snapshot().then(async snapshot => {
         if (!snapshot.sync.enabled || this.closed || this.operation || this.pendingAdmissions > 0) return;
-        await this.sync();
+        await this.sync(true);
       }).catch(() => { this.syncError = "自动同步暂未完成。可在导入设置中立即检查或重试。"; });
     }, 60_000);
     this.timer.unref();

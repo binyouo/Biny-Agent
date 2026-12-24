@@ -204,6 +204,15 @@ for (const later of [
   assert.equal(pausedTurnAvailable(originalCheckpoint, { events: [...originalPause, freshCall(), conflict] }), true);
 }
 
+{
+  // 点暂停的同时又排了一条消息：凭据晚于暂停记录落盘，任务仍可继续。
+  const queued: SessionEvent = { type: "user_message", messageId: "queued", content: "之后再做", auditOnly: true,
+    metadata: { queuedDelivery: "queue" }, runtime: pauseRuntime(3) };
+  const edited: SessionEvent = { type: "message_metadata", messageId: "queued", metadata: { queuedContent: "之后再说" }, runtime: pauseRuntime(4) };
+  assert.equal(pausedTurnAvailable(originalCheckpoint, { events: [...originalPause, queued, edited] }), true);
+  assert.equal(resolveContinuationPlan(interruptedTurn({ turnId: undefined }), replay([...originalPause, queued]), 10).action, "continue");
+}
+
 const imported = { format: "codex", record: 1 } as const;
 for (const events of [
   [{ ...pauseFact(2), importSource: imported }, freshCall()],

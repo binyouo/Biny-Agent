@@ -327,12 +327,15 @@ function SettingsOverlayContent({
     else onClose();
   };
   const requestCancel = async (): Promise<void> => {
-    if (settingsDraft.flushModelEdits && !await settingsDraft.flushModelEdits()) {
+    const flushed = !settingsDraft.flushModelEdits || await settingsDraft.flushModelEdits();
+    const current = settingsDraftRef.current;
+    // 密钥或地址写不进去时也要能放弃并关闭。
+    const stuck = !flushed && current.pendingModelEdits;
+    if (!flushed && !stuck) {
       if (closeRequest) await onResolveCloseRequest(closeRequest.requestId, "cancelled");
       return;
     }
-    const current = settingsDraftRef.current;
-    if (current.dirtyCount > 0 || current.saveState === "saving" || current.saveState === "rolling_back" || current.saveState === "recovery_required") setCloseGuardOpen(true);
+    if (stuck || current.dirtyCount > 0 || current.saveState === "saving" || current.saveState === "rolling_back" || current.saveState === "recovery_required") setCloseGuardOpen(true);
     else void discardAndClose();
   };
   const requestCancelRef = useRef(requestCancel);

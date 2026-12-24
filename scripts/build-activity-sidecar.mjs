@@ -12,7 +12,7 @@ if (process.platform !== "darwin") {
 
 rmSync(path.join(root, "out/native/activity-recorder"), {force:true});
 
-for (const name of ["activity-input-monitor", "activity-ocr"]) {
+for (const name of ["activity-input-monitor", "activity-ocr", "focused-window-probe"]) {
   const source = path.join(root, "native", name, "main.swift");
   const output = path.join(root, "out/native", name);
   mkdirSync(path.dirname(output), { recursive: true });

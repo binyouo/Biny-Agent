@@ -29,7 +29,8 @@ test("native pairing IPC and preload reject untrusted frames and validate scope 
   } : next(url, context); } });
   try {
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ remoteAccess: access, remoteClient, getWindow: () => host, settings: { assertRuntimeReady: async () => undefined }, applicationImports: { withRuntimeAdmission: async (work: () => Promise<unknown>) => await work() } } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, remoteAccess: access, remoteClient, getWindow: () => host, settings: { assertRuntimeReady: async () => undefined }, applicationImports: { withRuntimeAdmission: async (work: () => Promise<unknown>) => await work() } } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     assert.equal((await api!.remoteAccessStatus()).state, "disabled");
     sender = { sender: host.webContents, senderFrame: {} };

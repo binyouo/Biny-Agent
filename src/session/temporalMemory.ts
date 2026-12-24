@@ -9,6 +9,7 @@ import { dateReferenceKeyFingerprint } from "./dateReference.js";
 import { activeSessionMessageIds } from "./messageTree.js";
 import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
 import type { SessionEvent } from "./events.js";
+import { enableWal } from "../utils/sqlite.js";
 
 export interface DatedWorkFact {
   title: string;
@@ -424,9 +425,10 @@ export class TemporalMemoryIndex {
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
-    const db = new DatabaseSync(databasePath);
+    const db = new DatabaseSync(databasePath, { timeout: 5_000 });
     try {
-      db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
+      enableWal(db);
+      db.exec("PRAGMA foreign_keys=ON");
       db.exec(`
         CREATE TABLE IF NOT EXISTS temporal_sources(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,message_id TEXT NOT NULL,source_path TEXT,source_hash TEXT NOT NULL,sent_at TEXT,time_zone TEXT,facts_indexed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS temporal_session_files(session_id TEXT PRIMARY KEY,file_path TEXT NOT NULL);

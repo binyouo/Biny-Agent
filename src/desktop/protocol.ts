@@ -331,6 +331,7 @@ export const desktopIpc = {
   terminalEvent: "desktop:terminal:event",
   event: "desktop:agent:event",
   menuAction: "desktop:menu:action",
+  activitySummary: "desktop:activity:summary",
   recipeSuggestions: "desktop:recipe:suggestions",
   recipeState: "desktop:recipe:state",
   skillCatalog: "desktop:skill:catalog",
@@ -566,7 +567,8 @@ export interface DesktopSessionDocument {
 }
 
 export interface DesktopRuntimeError {
-  kind: "startup_timeout" | "startup_failed" | "protocol_mismatch" | "host_unavailable";
+  /** session_failed 只属于一个会话，其他几种影响整个项目。 */
+  kind: "startup_timeout" | "startup_failed" | "protocol_mismatch" | "host_unavailable" | "session_failed";
   message: string;
   retryable: boolean;
 }
@@ -1028,7 +1030,6 @@ export interface DesktopModelConfigurationInput {
   maxOutputTokens?: number;
   limits?: ModelLimits;
   apiBackend?: ModelApiBackend;
-  providerApiBackend?: ModelApiBackend;
   thinkingLevelMap?: ThinkingLevelMap;
   modelProfile?: ModelProfile;
   compatibility?: ModelCompatibility;
@@ -1535,6 +1536,14 @@ export type DesktopSlashCommand = SlashCommandDefinition;
 
 export const DESKTOP_SLASH_COMMANDS: DesktopSlashCommand[] = slashCommandsForSurface("desktop");
 
+/** 输入框里选好的设置。目标会自动续跑，后续回合没有输入框可读，所以执行前先写进会话。isolated 只用于新任务。 */
+export interface DesktopGoalSettings {
+  isolated?: boolean;
+  personalization?: DesktopChatPersonalizationOverride;
+  toolSelection?: SessionToolSelection;
+  fastMode?: boolean;
+}
+
 export interface DesktopSlashResult {
   command: string;
   title: string;
@@ -1624,6 +1633,10 @@ export interface DesktopWorktreeStatus {
   exists: boolean;
   dirty: boolean;
   mergedIntoBase: boolean;
+  /** 分支还停在创建时的提交。旧版后台不提供。 */
+  unchanged?: boolean;
+  /** 目录还在，但 Git 读不了它，或者它已经不在登记的分支上。 */
+  problem?: "unreadable" | "off-branch";
 }
 
 export type DesktopRuntimeMutation =
@@ -1874,7 +1887,7 @@ export interface DesktopApi {
   retryPrompt(projectId: string, sessionId: string, targetMessageId: string, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
   switchMessageVersion(projectId: string, sessionId: string, messageId: string, direction: "prev" | "next"): Promise<DesktopSessionDocument>;
   cancelRun(projectId: string, runId: string): Promise<void>;
-  runSlashCommand(projectId: string, sessionId: string | undefined, command: string): Promise<DesktopSlashResult>;
+  runSlashCommand(projectId: string, sessionId: string | undefined, command: string, settings?: DesktopGoalSettings): Promise<DesktopSlashResult>;
   runInspectorCommand(projectId: string, owner: string, kind: "review" | "side-chat", input: string, history: import("./inspectorTask.js").InspectorMessage[]): Promise<DesktopSlashResult>;
   resolvePermission(projectId: string, requestId: string, result: PermissionResult): Promise<void>;
   answerUserInput(projectId: string, sessionId: string, runId: string, toolCallId: string, response: UserInputResponse): Promise<void>;
@@ -1898,7 +1911,7 @@ export interface DesktopApi {
   openBrowser(url?: string, purpose?: "google" | "xiaohongshu" | "webfetch"): Promise<void>;
   startProjectPreview(projectId: string, entry?: string): Promise<{ kind: "script"; terminalId: string; replay: string; sequence: number; command: string } | { kind: "static"; url: string }>;
   projectPreviewAvailability(projectId: string): Promise<{ available: true; command: string } | { available: true; kind: "static"; entry: string; entries: string[] } | { available: false; reason: string }>;
-  projectPreviewStatus(projectId: string): Promise<{ kind: "starting"; terminalId: string } | { kind: "script"; terminalId: string; url: string } | { kind: "static"; url: string } | { kind: "failed"; error: string } | { kind: "stopped" }>;
+  projectPreviewStatus(projectId: string): Promise<{ kind: "starting"; terminalId: string; message?: string } | { kind: "script"; terminalId: string; url: string } | { kind: "static"; url: string } | { kind: "failed"; error: string } | { kind: "stopped" }>;
   stopProjectPreview(projectId: string): Promise<void>;
   browserSnapshot(projectId: string): Promise<DesktopBrowserSnapshot>;
   browserEnvironments(): Promise<DesktopBrowserEnvironment[]>;
@@ -1906,7 +1919,7 @@ export interface DesktopApi {
   updateBrowserEnvironment(id: string, input: DesktopBrowserEnvironmentInput): Promise<DesktopBrowserEnvironment>;
   deleteBrowserEnvironment(id: string): Promise<void>;
   clearBrowserEnvironment(id: string): Promise<void>;
-  importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number }>;
+  importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number; failed: number }>;
   browserInspect(projectId: string, tabId: string, enabled: boolean): Promise<DesktopBrowserSnapshot>;
   browserCapture(projectId: string, tabId: string, selection?: boolean): Promise<LocalReferenceResult>;
   browserRelayStatus(): Promise<{ running: boolean; connected: boolean; browsers: Array<{ browserId: string; browserName: string }> }>;
@@ -1930,8 +1943,9 @@ export interface DesktopApi {
   memoryStats(projectId: string): Promise<DesktopMemoryStats>;
   memoryEntries(projectId: string, offset: number, limit: number, includeArchived?: boolean): Promise<DesktopMemoryEntriesPage>;
   referenceKinds(): Promise<Array<{ kind: LocalReferenceKind; label: string }>>;
-  referenceSearch(projectId: string, query: string, kind?: LocalReferenceKind, timeZone?: string, scope?: LocalReferenceSearchScope): Promise<LocalReferenceResult[]>;
-  referenceResolve(projectId: string, uri: string): Promise<LocalReferenceResult>;
+  referenceSearch(projectId: string, query: string, kind?: LocalReferenceKind, timeZone?: string, scope?: LocalReferenceSearchScope, sessionId?: string): Promise<LocalReferenceResult[]>;
+  /** sessionId 是引用所在的会话，独立工作树的会话按自己的目录读取文件。 */
+  referenceResolve(projectId: string, uri: string, sessionId?: string): Promise<LocalReferenceResult>;
   referenceBacklinks(projectId: string, uri: string): Promise<LocalReferenceLink[]>;
   referenceCaptureSnippet(projectId: string, sourceUri: string, start: number, end: number): Promise<LocalReferenceResult>;
   referenceCaptureQuote(projectId: string, sourceUri: string, quote: string): Promise<LocalReferenceResult>;
@@ -1953,7 +1967,8 @@ export interface DesktopApi {
   activityPermissions(): Promise<ActivityPermissionStatus>;
   activitySettings(): Promise<DesktopActivitySettingsUpdate>;
   activityApplications(): Promise<DesktopActivityApplication[]>;
-  updateActivitySettings(patch: DesktopActivitySettingsPatch, expectedConfigRevision: string): Promise<DesktopActivitySettingsUpdate>;
+  /** projectId 是版本所属的项目，来自 activitySettings 的版本不用传。 */
+  updateActivitySettings(patch: DesktopActivitySettingsPatch, expectedConfigRevision: string, projectId?: string): Promise<DesktopActivitySettingsUpdate>;
   requestActivityPermission(pane: DesktopSystemSettingsPane): Promise<void>;
   searchActivity(query: string, limit?: number): Promise<ActivitySearchResult[]>;
   activitySessionDetail(sessionId: string): Promise<DesktopActivitySessionDetail | undefined>;
@@ -2022,6 +2037,7 @@ export interface DesktopApi {
   writeTerminal(terminalId: string, data: string): void;
   resizeTerminal(terminalId: string, cols: number, rows: number): void;
   disposeTerminal(terminalId: string): Promise<void>;
+  activitySummary(projectId: string, sessionId: string, anchor: string): Promise<Record<string, string>>;
   recipeSuggestions(projectId: string, sessionId: string): Promise<DesktopRecipeSuggestion[]>;
   setRecipeState(projectId: string, sessionId: string, recipeId: DesktopRecipeId, state: DesktopRecipeState): Promise<void>;
   skillCatalog(projectId?: string): Promise<DesktopSkillCatalogSnapshot>;
@@ -2051,7 +2067,7 @@ export interface DesktopApi {
   ): Promise<DesktopMcpSnapshot>;
   mcpSetEnabled(projectId: string | undefined, name: string, enabled: boolean, expectedConfigRevision: string): Promise<DesktopMcpSnapshot>;
   mcpDeleteServer(projectId: string | undefined, name: string, expectedConfigRevision: string): Promise<DesktopMcpSnapshot>;
-  mcpTestServer(projectId: string | undefined, draft: DesktopMcpServerDraft): Promise<DesktopMcpTestResult>;
+  mcpTestServer(projectId: string | undefined, draft: DesktopMcpServerDraft, originalName?: string): Promise<DesktopMcpTestResult>;
   mcpReconnect(projectId: string, name: string): Promise<DesktopMcpServerSummary>;
   mcpDetails(projectId: string, name: string): Promise<DesktopMcpServerDetails>;
   mcpLoginStart(projectId: string | undefined, name: string): Promise<import("../extensions/mcpOAuth.js").McpOAuthLogin>;

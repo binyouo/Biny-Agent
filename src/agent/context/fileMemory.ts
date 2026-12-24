@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { dailyNoteForModel } from "../../activity/modelContext.js";
 import { globalConfigDir } from "../../config/paths.js";
 import { readDailyMemoryNote } from "../../activity/dailyNotes.js";
-import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { isAlreadyExists, isNotFound, moveIntoPlace } from "../../utils/fs.js";
 
 const longTermFileName = "MEMORY.md";
 const lockTimeoutMs = 5_000;
@@ -134,7 +134,7 @@ async function atomicWrite(target: string, content: string): Promise<void> {
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
-    await rename(temporary, target);
+    await moveIntoPlace(temporary, target);
     await chmod(target, 0o600);
   } finally {
     await rm(temporary, { force: true }).catch(() => undefined);

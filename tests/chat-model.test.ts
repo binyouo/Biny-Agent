@@ -396,6 +396,7 @@ test("实时 run.completed 的 finishReason 进轮次", () => {
 });
 
 import { activityPhaseKindOf, activityToolRow, buildActivityPhases, parseCompactionNotice, phaseLabel, type ActivityPhaseItem } from "../src/desktop/renderer/src/chatModel.js";
+import { activityPhases, phaseText } from "../src/desktop/renderer/src/activityGroup.js";
 import type { TimelineReasoningStep, TimelineToolStep } from "../src/desktop/renderer/src/sessionTimeline.js";
 
 function toolStep(id: string, tool: string, status: TimelineTool["status"] = "success", extra: Partial<TimelineTool> = {}): TimelineToolStep {
@@ -459,7 +460,7 @@ test("activityToolRow 输出动宾行与 ± 行数", () => {
 
   const failed = activityToolRow(toolStep("t", "Bash", "failed", { args: { command: "pnpm build" } }).tool);
   assert.equal(failed.error, true);
-  assert.equal(failed.verb, "执行");
+  assert.equal(failed.verb, "运行");
 });
 
 test("activityToolRow 覆盖记忆/技能/浏览器/任务工具", () => {
@@ -524,7 +525,7 @@ test("能力菜单按固定分区和顺序整理工具与 Skill", () => {
   assert.equal(compareCapabilitySkills({ name: "a", ref: "z", id: "2" }, { name: "b", ref: "a", id: "1" }) < 0, true);
 });
 
-test("ActivitySegment 长活动只渲染最近八枚头像，避免隐藏阶段撑开间距且不混淆工具次数", () => {
+test("ActivitySegment 长活动收起为单行，不再生成阶段按钮或溢出计数", () => {
   const steps = Array.from({ length: 60 }, (_, index) => [
     reasoningStep(`reasoning-${String(index)}`, { durationMs: 400 }),
     toolStep(`tool-${String(index)}`, "Read", "success", { args: { path: "a.ts" } }),
@@ -536,10 +537,9 @@ test("ActivitySegment 长活动只渲染最近八枚头像，避免隐藏阶段�
     onPreviewFile: () => undefined,
     onOpenExternal: () => undefined,
   }));
-  const avatars = markup.match(/<button[^>]*class="chat-phase-avatar[^"]*"/gu) ?? [];
-  assert.equal(avatars.length, 9, "八枚阶段头像和一枚计数，不为隐藏阶段保留零宽按钮");
-  assert.match(markup, /aria-label="112 个更早阶段"/u);
-  assert.match(markup, />\+112<\/button>/u);
+  assert.equal(markup.match(/<button /gu)?.length, 1);
+  assert.doesNotMatch(markup, /chat-phase-avatar|更早阶段|时间线视图|\+112/u);
+  assert.match(markup, /查看 60 · 思考 60/u);
   assert.match(markup, /用了 60 个工具/u);
 });
 
@@ -560,12 +560,11 @@ test("ActivitySegment 工具次数不包含思考相位", () => {
   }));
   assert.match(markup, /chat-activity/u);
   assert.match(markup, /用了 3 个工具/u);
-  assert.match(markup, /chat-phase-avatar/u);
-  assert.match(markup, /时间线视图/u);
+  assert.match(markup, /查看 2 · 修改 1 个文件 · 思考 1 · 3.2 秒/u);
   assert.match(markup, /aria-expanded="false"/u);
 });
 
-test("ActivitySegment 多相位段提供时间线视图且思考相位独立展示", () => {
+test("ActivitySegment 汇总跨阶段动作和耗时", () => {
   const markup = renderToStaticMarkup(createElement(ActivitySegment, {
     steps: [
       reasoningStep("r1", { durationMs: 1500 }),
@@ -579,31 +578,18 @@ test("ActivitySegment 多相位段提供时间线视图且思考相位独立展�
     onOpenExternal: () => undefined,
     onResolvePermission: noopAsync,
   }));
-  assert.match(markup, /时间线视图/u);
+  assert.match(markup, /查看 1 · 运行 1 · 思考 2 · 2.3 秒/u);
   assert.match(markup, /chat-activity-collapse/u);
 });
 
-test("ActivitySegment 相位超过 8 个时只保留计数和最近八枚头像", () => {
-  const steps: Array<TimelineToolStep | TimelineReasoningStep> = [];
-  for (let i = 1; i <= 5; i += 1) {
-    steps.push(reasoningStep(`r${String(i)}`, { durationMs: 400 }));
-    steps.push(toolStep(`t${String(i)}`, "Read", "success", { args: { path: `a${String(i)}.ts` } }));
-  }
-  const segmentProps = {
-    steps,
-    projectId: "p1",
-    onPreviewFile: (): void => undefined,
-    onOpenExternal: (): void => undefined,
-    onResolvePermission: noopAsync,
-  };
-  const markup = renderToStaticMarkup(createElement(ActivitySegment, { ...segmentProps, running: false }));
-  assert.match(markup, /chat-activity-avatars is-stacked/u);
-  assert.match(markup, /aria-label="2 个更早阶段"[^>]*class="chat-phase-avatar is-overflow"/u);
-  assert.equal((markup.match(/<button[^>]*class="chat-phase-avatar[^"]*"/gu) ?? []).length, 9);
-  assert.doesNotMatch(markup, /is-droplet/u);
-  const running = renderToStaticMarkup(createElement(ActivitySegment, { ...segmentProps, running: true }));
-  assert.match(running, /class="chat-phase-avatar is-overflow"/u);
-  assert.doesNotMatch(running, /is-droplet/u);
+test("独立思考显示短耗时，保留十分之一秒精度", () => {
+  const render = (durationMs: number) => renderToStaticMarkup(createElement(ActivitySegment, {
+    steps: [reasoningStep("r", { durationMs })], running: false, projectId: "p1",
+    onPreviewFile: () => undefined, onOpenExternal: () => undefined
+  }));
+  assert.doesNotMatch(render(0), / 秒/u);
+  assert.match(render(3000), /3 秒/u);
+  assert.match(render(3200), /3.2 秒/u);
 });
 
 test("CompactionDivider 渲染压缩药丸并省略缺失段", () => {
@@ -635,7 +621,8 @@ test("ActivitySegment 运行时展开完整的思考与工具时间线", () => {
   assert.match(running, /previous\.ts/u);
   assert.match(running, /再确认当前调用/u);
   assert.match(running, /current-call/u);
-  assert.match(running, /disabled="" class="chat-phase-avatar is-active is-alive"/u);
+  assert.match(running, /1 处/u);
+  assert.match(running, /正在搜索/u);
   assert.match(running, /biny-collapse is-open chat-activity-collapse/u);
   assert.match(running, /class="chat-tool-row" data-activity-toggle/u);
 
@@ -657,7 +644,7 @@ test("思考展开入口：多行或超过一行宽度的思考才可展开，�
   assert.equal(reasoningExpandable("这是一段非常长的单行思考内容，一行放不下，需要在展开后完整阅读，不能只留下被截断的前半句"), true);
 });
 
-test("ActivitySegment 思考相位收成一行 chip，全文在点击后才渲染", () => {
+test("ActivitySegment 直接保留已完成和进行中的思考正文", () => {
   const markup = renderToStaticMarkup(createElement(ActivitySegment, {
     steps: [
       reasoningStep("r1", { content: "先检查相关文件\n\n第二段正文很长不应默认展开", completed: true, durationMs: 400 }),
@@ -670,16 +657,15 @@ test("ActivitySegment 思考相位收成一行 chip，全文在点击后才渲�
     onOpenExternal: () => undefined,
     onResolvePermission: noopAsync,
   }));
-  assert.match(markup, /class="chat-think-chip[^"]*"[^>]*aria-expanded="false"/u);
   assert.match(markup, /先检查相关文件/u);
-  assert.doesNotMatch(markup, /第二段正文很长不应默认展开/u);
+  assert.match(markup, /第二段正文很长不应默认展开/u);
   assert.match(markup, /再确认当前调用/u);
-  assert.doesNotMatch(markup, /旧的思考/u);
-  assert.equal((markup.match(/chat-think-chip[^"]*"[^>]*aria-expanded=/gu) ?? []).length, 1, "只有已落定的思考 chip 带展开状态");
+  assert.match(markup, /旧的思考/u);
+  assert.equal(markup.match(/chat-think-body/gu)?.length, 2);
 });
 
-test("ActivitySegment 一句话思考的 chip 不显示展开箭头", () => {
-  const markup = renderToStaticMarkup(createElement(ActivitySegment, {
+test("ActivitySegment 思考标签对齐 Alma，显示已思考耗时且不含阶段导航", () => {
+  const mixed = renderToStaticMarkup(createElement(ActivitySegment, {
     steps: [
       reasoningStep("r1", { content: "检查 Read 工具的返回值", completed: true, durationMs: 2000 }),
       toolStep("t1", "Read", "running", { args: { path: "a.ts" } }),
@@ -690,9 +676,26 @@ test("ActivitySegment 一句话思考的 chip 不显示展开箭头", () => {
     onOpenExternal: () => undefined,
     onResolvePermission: noopAsync,
   }));
-  assert.match(markup, /检查 Read 工具的返回值/u);
-  assert.doesNotMatch(markup, /chat-think-chevron/u);
-  assert.doesNotMatch(markup, /chat-think-chip[^>]*aria-expanded/u);
+  assert.match(mixed, /检查 Read 工具的返回值/u);
+  assert.match(mixed, /chat-think-label-verb">已思考<\/span><span class="chat-think-label-time">2 秒<\/span>/u);
+  assert.doesNotMatch(mixed, /chat-think-more|思考 ·|按阶段查看|收起阶段导航|全部步骤|chat-activity-phases/u);
+  assert.doesNotMatch(mixed, /data-all-thinking/u);
+
+  const pure = renderToStaticMarkup(createElement(ActivitySegment, {
+    steps: [reasoningStep("r1", { content: "纯思考内容", completed: true, durationMs: 1200 })],
+    running: false,
+    projectId: "p1",
+    onPreviewFile: () => undefined,
+    onOpenExternal: () => undefined,
+  }));
+  assert.match(pure, /data-all-thinking="true"/u);
+  assert.doesNotMatch(pure, /chat-think-label/u);
+
+  const phases = activityPhases([
+    reasoningStep("a", { content: "先看", completed: true }),
+    reasoningStep("b", { content: "一下入口。", completed: true }),
+  ]);
+  assert.equal(phaseText(phases[0]!), "先看一下入口。");
 });
 
 test("ActivitySegment 工具落定后不另加跟进状态", () => {
@@ -705,7 +708,7 @@ test("ActivitySegment 工具落定后不另加跟进状态", () => {
     onResolvePermission: noopAsync,
   }));
   assert.doesNotMatch(idle, /chat-activity-orb|继续推进中|思考中/u);
-  assert.match(idle, /已探索/u);
+  assert.match(idle, /用了 1 个工具/u);
 });
 
 test("待授权工具的活动段自动显示独立授权卡片", () => {
@@ -851,4 +854,85 @@ test("MessageTimeline 用一行标记代替定时触发的提示词", () => {
   assert.match(markup, /automated-turn-label/u);
   assert.match(markup, /定时触发/u);
   assert.doesNotMatch(markup, /user-bubble/u);
+});
+
+test("正文间的活动组只展示一行摘要，合并并行耗时，按文件去重", () => {
+  const timestamp = "2026-01-01T00:00:00Z";
+  const html = renderToStaticMarkup(createElement(ActivitySegment, {
+    steps: [
+      toolStep("a", "Edit", "success", { timestamp, durationMs: 1100, args: { path: "a.ts" } }),
+      toolStep("b", "Edit", "success", { timestamp, durationMs: 500, args: { path: "a.ts" } }),
+      toolStep("c", "Write", "success", { timestamp, durationMs: 900, args: { path: "b.ts" } }),
+    ], running: false, projectId: "p", onPreviewFile: () => {}, onOpenExternal: () => {}
+  }));
+  assert.match(html, /用了 3 个工具/u);
+  assert.match(html, /修改 2 个文件 · 1.1 秒/u);
+  assert.equal(html.match(/<button /gu)?.length, 1);
+});
+
+test("失败步骤与成功步骤均不打断折叠，默认隐藏输出", () => {
+  const html = renderToStaticMarkup(createElement(ActivitySegment, {
+    steps: [
+      toolStep("a", "Read", "success", { result: "成功步骤详情" }),
+      toolStep("b", "Bash", "failed", { command: { command: "test", stdout: "", stderr: "断言失败", exitCode: 1 } })
+    ], running: false, projectId: "p", onPreviewFile: () => {}, onOpenExternal: () => {}
+  }));
+  assert.doesNotMatch(html, /失败|data-failed|chat-tool-row/u);
+  assert.doesNotMatch(html, /成功步骤详情/u);
+});
+
+test("折叠组显示短思考时长和单次调用的描述", () => {
+  const render = (step: TimelineToolStep | TimelineReasoningStep) => renderToStaticMarkup(createElement(ActivitySegment, {
+    steps: [step], running: false, projectId: "p", onPreviewFile: () => {}, onOpenExternal: () => {}
+  }));
+  const thinking = render(reasoningStep("r", { durationMs: 1000 }));
+  assert.match(thinking, /已思考<.*>1 秒</u);
+  const call = render(toolStep("cmd", "Bash", "success", { args: { description: "查看仓库并确认当前版本的界面实现", command: "ls" } }));
+  assert.match(call, /查看仓库并确认当前版本的界面实现/u);
+  assert.doesNotMatch(call, /用了 1 个工具|运行 1/u);
+});
+
+import { toolActivityVerb } from "../src/desktop/renderer/src/chatModel.js";
+import { ChatResponseContext } from "../src/desktop/renderer/src/chatResponseSettings.js";
+
+test("工具动词按等待授权、执行中和完成切换", () => {
+  const verb = (tool: string, status: TimelineTool["status"], waiting = false) => {
+    const step = toolStep("t", tool, status, {
+      args: { path: "a.ts", command: "ls", query: "biny" },
+      permission: waiting ? {
+        requestId: "p", resolved: false,
+        request: { toolCallId: "t", tool, title: "确认", details: "", requireFullYes: false, actionType: "command", riskLevel: "low" }
+      } : undefined
+    });
+    return toolActivityVerb(step.tool, activityToolRow(step.tool).verb);
+  };
+  assert.equal(verb("Read", "waiting", true), "读取");
+  assert.equal(verb("Read", "running"), "正在读取");
+  assert.equal(verb("Read", "success"), "读取");
+  assert.equal(verb("Bash", "waiting", true), "运行");
+  assert.equal(verb("Bash", "running"), "正在运行");
+  assert.equal(verb("Bash", "success"), "执行");
+  assert.equal(verb("WebSearch", "running"), "正在网上搜索");
+  assert.equal(verb("WebSearch", "success"), "搜索网页");
+  assert.equal(verb("Edit", "running"), "正在编辑");
+});
+
+test("工具详情按设置自动展开，整轮 bulk 覆盖默认折叠", () => {
+  const callbacks = { projectId: "p", onPreviewFile: () => undefined, onOpenExternal: () => undefined };
+  const render = (mode: "auto" | "always" | "never", step: TimelineToolStep, bulk?: { open: boolean }) => renderToStaticMarkup(
+    createElement(ChatResponseContext.Provider, { value: { toolDetailExpansion: mode } },
+      createElement(ActivitySegment, { ...callbacks, steps: [step], running: true, bulk }))
+  );
+  const bash = toolStep("b", "Bash", "running", { args: { description: "跑测试", command: "pnpm test" }, command: { command: "pnpm test", stdout: "ok", stderr: "" } });
+  assert.match(render("auto", bash), /aria-label="命令"/u);
+  assert.doesNotMatch(render("never", bash), /aria-label="命令"/u);
+  const read = toolStep("r", "Read", "running", { args: { path: "a.ts" } });
+  assert.doesNotMatch(render("auto", read), /class="tool-details"/u);
+  assert.match(render("always", read), /class="tool-details"/u);
+
+  const completed = toolStep("done", "Read", "success", { args: { path: "hidden.ts" } });
+  const collapsed = renderToStaticMarkup(createElement(ActivitySegment, { ...callbacks, steps: [completed], running: false }));
+  assert.doesNotMatch(collapsed, /hidden\.ts/u);
+  const bulkOpen = renderToStaticMarkup(createElement(ActivitySegment, { ...callbacks, steps: [completed], running: false, bulk: { open: true } }));
+  assert.match(bulkOpen, /hidden\.ts/u);
 });

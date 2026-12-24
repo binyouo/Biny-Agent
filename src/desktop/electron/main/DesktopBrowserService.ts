@@ -1,21 +1,23 @@
 import { promises as fs } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import net from "node:net";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertFetchableUrl, type HostnameResolver } from "../../../tools/web/addressPolicy.js";
 import { promisify } from "node:util";
-import { BrowserWindow, WebContentsView, clipboard, session, type WebContents, type Cookie, type CookiesSetDetails } from "electron";
+import { BrowserWindow, WebContentsView, clipboard, session, type BaseWindow, type NativeImage, type WebContents, type Cookie, type CookiesSetDetails } from "electron";
 import { desktopIpc, type DesktopCookieJarStatus, type DesktopBrowserSnapshot, type DesktopBrowserTab, type DesktopBrowserAction, type DesktopBrowserBounds } from "../../protocol.js";
 import type { BrowserAutomationEndpoint, BrowserDomSnapshot } from "../../../tools/browser.js";
 import { BrowserRelay } from "../../../browser/BrowserRelay.js";
-import { pageOperation as browserPageOperation } from "../../../browser-extension/page.js";
+import type { AskUser, PageViewer } from "./webPermissions.js";
+import { pageOperation as browserPageOperation, paintedExpression } from "../../../browser-extension/page.js";
 import { browserRelayFile } from "../../../browser/relayClient.js";
 import { relayBinarySchema, relaySchemas } from "../../../browser/relayProtocol.js";
 import { browserLocatorActionSchema, browserLocatorReadSchema } from "../../../browser/locatorSchema.js";
 import { browserCuaSchema, browserDomActionSchema, browserDomSnapshotSchema, type BrowserCuaArgs } from "../../../browser/cuaSchema.js";
-import { describeBrowserKey } from "../../../browser/keyInput.js";
+import { browserEditingCommands, describeBrowserKey, isBrowserClipboardChord, parseBrowserChord, type BrowserModifier } from "../../../browser/keyInput.js";
 import { browserDialogAutoReplySchema } from "../../../browser/dialogSchema.js";
 import { browserClipboardReadSchema, browserClipboardWriteSchema, maxBrowserClipboardImageBytes, maxBrowserClipboardReadCharacters } from "../../../browser/clipboardSchema.js";
 import { browserCdpSchema } from "../../../browser/cdpSchema.js";
@@ -23,7 +25,8 @@ import { browserReadSchema } from "../../../browser/readSchema.js";
 import { loadUntilDomReady } from "./browserPageRead.js";
 import { googleWorkspaceExportFormats, googleWorkspaceExportUrl } from "../../../browser/googleWorkspaceExport.js";
 import { extractReadableHtml } from "../../../tools/web/html.js";
-import { prepareBrowserExtension } from "../../../browser/extensionAssets.js";
+import { prepareBrowserExtension, refreshBrowserExtension } from "../../../browser/extensionAssets.js";
+import { redactSecrets } from "../../../utils/redaction.js";
 import type { RelayStatus } from "../../../browser/relayProtocol.js";
 import {
   parseCookieJar,
@@ -44,6 +47,8 @@ const browserPartition = "persist:biny-browser";
 const xiaohongshuPartition = "persist:biny-xiaohongshu";
 const homeUrl = "https://www.google.com";
 const syncDebounceMs = 800;
+/** Agent 停下这么久后，没有显示出来的网页恢复隐藏。 */
+const operatedIdleMs = 30_000;
 
 class BrowserInputNotDispatchedError extends Error {}
 
@@ -53,7 +58,11 @@ const browserActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.enum(["close", "select", "back", "forward", "reload", "stop", "float"]), tabId: z.string().min(1).max(240) }).strict()
 ]);
 
-interface EmbeddedTab { view: WebContentsView; state: DesktopBrowserTab; navigation: number; inspection: number; agentSessionId?: string; popup?: BrowserWindow }
+interface EmbeddedTab { view: WebContentsView; state: DesktopBrowserTab; navigation: number; inspection: number; agentSessionId?: string; popup?: BrowserWindow; dialog?: PageDialog; dismissedDialog?: PageDialog; leave?: true | (() => void) }
+/** 还没有回答的网页弹窗。 */
+interface PageDialog { type: string; message: string; answer(accept: boolean, text?: string): void }
+/** 在面板里看着一个标签的一方。 */
+interface TabViewer { release(): void; confirm: AskUser; dialogOpened(): void }
 interface EmbeddedProject { revision: number; tabs: Map<string, EmbeddedTab>; activeId?: string }
 type BrowserActionTarget = (contents: WebContents) => void;
 interface BrowserDomSnapshotTarget { tag: string; role?: string; name: string; selector: string; href?: string; box: { x: number; y: number; width: number; height: number } }
@@ -76,6 +85,8 @@ export class DesktopBrowserService {
     if (this.relay) return;
     if (!this.relayStarting) this.relayStarting = (async () => {
       const relay = new BrowserRelay(browserRelayFile());
+      // 扩展文件换不成时照常连接，旧扩展还能用。
+      relay.extensionVersion = await refreshBrowserExtension().catch((error: unknown) => { console.warn("[BrowserRelay]", redactSecrets(String(error))); return undefined; });
       await relay.start();
       this.relay = relay;
       relay.attachActivity(target => {
@@ -113,6 +124,7 @@ export class DesktopBrowserService {
     try { return await action(); } finally { this.relayChanging = false; }
   }
   private window: BrowserWindow | undefined;
+  private watched: { tab: EmbeddedTab; viewer: TabViewer } | undefined;
   private desktopWindow: BrowserWindow | undefined;
   private readonly embeddedProjects = new Map<string, EmbeddedProject>();
   private readonly environmentWindows = new Map<string, BrowserWindow>();
@@ -129,16 +141,22 @@ export class DesktopBrowserService {
   private automationCredentials: BrowserAutomationEndpoint | undefined;
   private automationTail: Promise<void> = Promise.resolve();
   private readonly dialogWatchers = new Map<number, BrowserDialogWatcher>();
+  /** Agent 刚操作过的网页，停下一会儿后移除。 */
+  private readonly operated = new Map<WebContents, NodeJS.Timeout>();
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
   private syncTail = Promise.resolve();
   private cookieListenerAttached = false;
   private browserSessionManaged = false;
 
   constructor(
-    private readonly getJarPath: () => Promise<string>,
+    /** 登录状态共享给命令行的文件。没有开启共享时返回 undefined，登录 Cookie 只留在浏览器自己的加密存储里。 */
+    private readonly getJarPath: () => Promise<string | undefined>,
     private readonly assertCookieMutationAllowed: () => void = () => undefined,
     private readonly resolveWebHostname?: HostnameResolver,
-    private readonly browserEnvironments = new BrowserEnvironmentStore()
+    private readonly browserEnvironments = new BrowserEnvironmentStore(),
+    // MyGo 没有 Electron 主窗口。标签由本服务持有，平时放在 hiddenHost 给出的看不见的窗口里，显示时移交给同一套浮窗。
+    private readonly detachedState?: (snapshot: DesktopBrowserSnapshot) => void,
+    private readonly hiddenHost?: () => BaseWindow
   ) {}
 
   browserEnvironmentSnapshot() { return this.browserEnvironments.list(); }
@@ -203,7 +221,7 @@ export class DesktopBrowserService {
           tab.popup?.close();
           group.tabs.delete(tabId);
           if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
-          this.desktopWindow?.contentView.removeChildView(tab.view);
+          this.tabHost()?.contentView.removeChildView(tab.view);
           if (group.activeId === tabId) group.activeId = group.tabs.keys().next().value;
           if (this.shownBrowser?.tabId === tabId) this.shownBrowser = undefined;
           if (this.automationContents === tab.view.webContents) this.automationContents = undefined;
@@ -238,7 +256,7 @@ export class DesktopBrowserService {
     await environmentSession.clearCache();
   }
 
-  async importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number }> {
+  async importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number; failed: number }> {
     this.assertCookieMutationAllowed();
     if (sourceId === targetId) throw new Error("源环境和目标环境不能相同。");
     if (!this.browserEnvironments.get(sourceId) || !this.browserEnvironments.get(targetId)) throw new Error("浏览器环境不存在。");
@@ -250,13 +268,12 @@ export class DesktopBrowserService {
     for (const cookie of await target.cookies.get({})) {
       await target.cookies.remove(toCookiesSetDetails(toStoredCookie(cookie)).url, cookie.name);
     }
+    // 目标环境的旧 Cookie 已经清掉，单条被拒绝时继续写其余的，避免留下残缺的登录状态。
     let imported = 0;
-    try {
-      for (const cookie of cookies) { await target.cookies.set(toCookiesSetDetails(toStoredCookie(cookie))); imported++; }
-    } catch (error) {
-      throw new Error(`已复制 ${imported} 个 Cookie，后续写入失败：${error instanceof Error ? error.message : String(error)}`);
+    for (const cookie of cookies) {
+      try { await target.cookies.set(toCookiesSetDetails(toStoredCookie(cookie))); imported++; } catch { /* 数量在结果里说明 */ }
     }
-    return { imported };
+    return { imported, failed: cookies.length - imported };
   }
 
   private requireBrowserEnvironment(id: string) {
@@ -321,7 +338,7 @@ export class DesktopBrowserService {
 
   browserAction(projectId: string, action: DesktopBrowserAction, partition?: string): DesktopBrowserSnapshot {
     const host = this.desktopWindow;
-    if (!host || host.isDestroyed()) throw new Error("浏览器主窗口不可用。");
+    if (!this.detachedState && (!host || host.isDestroyed())) throw new Error("浏览器主窗口不可用。");
     if ((action.type === "new" || action.type === "navigate") && action.url !== undefined && !isHttpUrl(action.url)) throw new Error("浏览器仅支持 HTTP 和 HTTPS 地址。");
     let group = this.embeddedProjects.get(projectId);
     if (!group) { group = { revision: 0, tabs: new Map() }; this.embeddedProjects.set(projectId, group); }
@@ -336,7 +353,7 @@ export class DesktopBrowserService {
       if (targetPartition === browserPartition) this.attachCookieListener();
       const view = new WebContentsView({ webPreferences: { partition: targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
       view.setBounds({ x: 0, y: 0, width: 1180, height: 820 });
-      view.setVisible(false); host.contentView.addChildView(view);
+      this.parkView(view);
       const id = randomUUID();
       const tab: EmbeddedTab = { view, navigation: 0, inspection: 0, state: {
         id, title: "新标签页", url: "", environmentId: managedEnvironmentPartition ? environment.id : undefined,
@@ -356,7 +373,9 @@ export class DesktopBrowserService {
       contents.on("did-start-loading", update); contents.on("did-stop-loading", update);
       contents.on("did-navigate", update); contents.on("did-navigate-in-page", update); contents.on("page-title-updated", update);
       contents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
-        if (!mainFrame || inPlace) return;
+        if (!mainFrame) return;
+        tab.leave = undefined;
+        if (inPlace) return;
         tab.inspection++;
         tab.state.selection = undefined;
         tab.state.inspecting = false;
@@ -372,6 +391,13 @@ export class DesktopBrowserService {
         });
       });
       contents.debugger.on("detach", () => { tab.inspection++; tab.state.inspecting = false; this.emitBrowserState(projectId); });
+      this.receiveDialogs(tab);
+      contents.on("will-prevent-unload", (event) => {
+        const { leave } = tab;
+        tab.leave = undefined;
+        if (leave === true) event.preventDefault();
+        else if (leave) void this.confirmLeaving(tab, leave);
+      });
       const restrict = (event: Electron.Event, url: string): void => { if (!isHttpUrl(url) && url !== "about:blank") event.preventDefault(); };
       contents.on("will-navigate", restrict); contents.on("will-redirect", restrict);
       contents.on("did-fail-load", (_event, code, description, _url, mainFrame) => {
@@ -382,7 +408,7 @@ export class DesktopBrowserService {
       });
       contents.on("render-process-gone", () => { tab.state = { ...tab.state, error: "网页进程已退出，请重新加载。", loading: false }; this.emitBrowserState(projectId); });
       contents.setWindowOpenHandler(({ url }) => {
-        if (isHttpUrl(url) && this.shownBrowser?.tabId === id) {
+        if (isHttpUrl(url) && (this.shownBrowser?.tabId === id || this.watched?.tab === tab)) {
           try { this.browserAction(projectId, { type: "new", url, environmentId }); }
           catch (error) { tab.state.error = String(error); this.emitBrowserState(projectId); }
         }
@@ -393,9 +419,13 @@ export class DesktopBrowserService {
       const tab = group.tabs.get(action.tabId);
       if (!tab) throw new Error("浏览器标签不存在或不属于此项目。");
       const contents = tab.view.webContents;
+      if (["navigate", "reload", "back", "forward"].includes(action.type)) {
+        tab.dialog?.answer(false);
+        tab.leave ??= () => { this.browserAction(projectId, action); };
+      }
       if (action.type === "close") {
         tab.popup?.close();
-        group.tabs.delete(action.tabId); host.contentView.removeChildView(tab.view); contents.close();
+        group.tabs.delete(action.tabId); this.tabHost()?.contentView.removeChildView(tab.view); contents.close();
         if (group.activeId === action.tabId) group.activeId = group.tabs.keys().next().value;
         if (this.shownBrowser?.tabId === action.tabId) this.shownBrowser = undefined;
         if (this.automationContents === contents) {
@@ -411,7 +441,8 @@ export class DesktopBrowserService {
         else {
           if (!tab.state.url) throw new Error("请先打开网页。");
           this.hideEmbeddedBrowser();
-          host.contentView.removeChildView(tab.view);
+          if (this.watched?.tab === tab) this.watched.viewer.release();
+          this.tabHost()?.contentView.removeChildView(tab.view);
           const popup = new BrowserWindow({ width: 960, height: 680, minWidth: 320, minHeight: 240, title: tab.state.title, alwaysOnTop: true, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
           tab.popup = popup; tab.state.floating = true;
           popup.contentView.addChildView(tab.view);
@@ -419,8 +450,7 @@ export class DesktopBrowserService {
           popup.on("resize", resize);
           popup.once("close", () => {
             popup.contentView.removeChildView(tab.view); tab.popup = undefined; tab.state.floating = false;
-            tab.view.setVisible(false);
-            if (!host.isDestroyed() && !contents.isDestroyed()) host.contentView.addChildView(tab.view);
+            if (!contents.isDestroyed()) this.parkView(tab.view);
             this.emitBrowserState(projectId);
           });
           resize(); tab.view.setVisible(true); popup.show();
@@ -476,6 +506,20 @@ export class DesktopBrowserService {
     }
   }
 
+  async captureEmbeddedPNG(projectId: string, tabId: string): Promise<string> {
+    const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);
+    if (!tab || !isHttpUrl(tab.state.url)) throw new Error("浏览器标签不可用。");
+    const contents = tab.view.webContents;
+    const url = tab.state.url;
+    const navigation = tab.navigation;
+    const data = await this.capturePNG(contents);
+    if (contents.isDestroyed() || contents.getURL() !== url || tab.navigation !== navigation || this.embeddedProjects.get(projectId)?.tabs.get(tabId) !== tab) {
+      throw new Error("页面已导航，请重新截图。");
+    }
+    if (!data.length || data.length > 10 * 1024 * 1024) throw new Error("截图为空或超过 10 MiB，请缩小浏览器窗口重试。");
+    return data.toString("base64");
+  }
+
   async captureEmbeddedPage(projectId: string, tabId: string, selection = false): Promise<string> {
     const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);
     if (!tab || !isHttpUrl(tab.state.url)) throw new Error("浏览器标签不可用。");
@@ -487,6 +531,18 @@ export class DesktopBrowserService {
     const page = await tab.view.webContents.executeJavaScript("({url:location.href,title:document.title.slice(0,300),text:(document.body?.innerText||'').slice(0,3500)})");
     if (tab.view.webContents.isDestroyed() || tab.view.webContents.getURL() !== url || page.url !== url) throw new Error("页面已导航，请重新附加。");
     return `${String(page.title)}\n${url}\n\n${String(page.text)}`.slice(0, 4000);
+  }
+
+  /** 标签没有移到浮窗时所在的窗口。 */
+  private tabHost(): BaseWindow | undefined {
+    const host = this.desktopWindow ?? this.hiddenHost?.();
+    return host?.isDestroyed() ? undefined : host;
+  }
+
+  /** 收起标签。Windows 上只有放在窗口里且没有隐藏的网页才有尺寸，否则点击会被丢掉；看不见的窗口里不用再隐藏一次。 */
+  private parkView(view: WebContentsView): void {
+    view.setVisible(this.hiddenHost !== undefined);
+    this.tabHost()?.contentView.addChildView(view);
   }
 
   showEmbeddedBrowser(projectId: string, tabId: string, bounds?: DesktopBrowserBounds): void {
@@ -514,6 +570,129 @@ export class DesktopBrowserService {
     this.shownBrowser = { projectId, tabId };
   }
 
+  /**
+   * MyGo 面板自己绘制网页画面，让标签所在的看不见的窗口跟着面板移动。用户正看着它，网页可以打开新标签，也可以经 confirm 询问用户，弹窗由 dialogOpened 通知。
+   * 移到浮窗前调用 release 停止绘制。
+   */
+  watchEmbeddedTab(projectId: string, tabId: string, viewer: TabViewer): Readonly<Pick<EmbeddedTab, "view" | "dialog">> {
+    const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);
+    if (!tab || tab.popup || !tab.state.url || tab.view.webContents.isDestroyed()) throw new Error("浏览器标签不可用。");
+    this.watched = { tab, viewer };
+    void this.syncRunning(tab.view.webContents).catch(() => undefined);
+    return tab;
+  }
+
+  leaveEmbeddedTab(tabId: string): void {
+    const tab = this.watched?.tab;
+    if (tab?.state.id !== tabId) return;
+    this.watched = undefined;
+    this.settleDialog(tab);
+    void this.syncRunning(tab.view.webContents).catch(() => undefined);
+  }
+
+  /**
+   * 没有显示在窗口里的网页处于隐藏状态：点击会被丢掉，移动和滚动一直等不到画面。
+   * 用户在面板里查看或 Agent 正在操作时让它照常运行，其余时间恢复隐藏，后台网页不会一直占用处理器。
+   */
+  private async syncRunning(contents: WebContents, signal?: AbortSignal): Promise<void> {
+    if (contents.isDestroyed()) return;
+    const enabled = this.operated.has(contents) || this.watched?.tab.view.webContents === contents;
+    if (enabled || contents.debugger.isAttached()) await this.sendDebuggerCommand("Emulation.setFocusEmulationEnabled", { enabled }, signal, contents);
+  }
+
+  private markOperated(contents: WebContents): void {
+    clearTimeout(this.operated.get(contents));
+    this.operated.set(contents, setTimeout(() => {
+      this.operated.delete(contents);
+      void this.syncRunning(contents).catch(() => undefined);
+    }, operatedIdleMs).unref());
+  }
+
+  /** Agent 操作网页前调用。停在弹窗上的网页画不出新画面，直接返回；网页正在跳转等原因造成的失败由后面的操作报告。 */
+  private async prepareOperation(contents: WebContents, signal?: AbortSignal): Promise<void> {
+    this.markOperated(contents);
+    if (this.tabOf(contents)?.dialog) return;
+    try {
+      await this.syncRunning(contents, signal);
+      await this.evaluate(paintedExpression, signal, contents);
+    } catch { signal?.throwIfAborted(); }
+  }
+
+  private receiveDialogs(tab: EmbeddedTab): void {
+    const contents = tab.view.webContents;
+    const events = contents as unknown as NodeJS.EventEmitter;
+    const system = events.listeners("-run-dialog");
+    events.removeAllListeners("-run-dialog");
+    events.on("-run-dialog", (info: { dialogType: string; messageText: string }, callback: (accept: boolean, text: string) => void) => {
+      // 自动回答经调试协议发出，比这里更早，弹窗已经关上了，不再显示。
+      const automatic = this.dialogWatchers.get(contents.id)?.autoReply;
+      if (automatic) { callback(automatic.behavior === "accept", automatic.text ?? ""); return; }
+      const dialog: PageDialog = { type: info.dialogType, message: info.messageText.slice(0, 4_000), answer: (accept, text = "") => {
+        if (tab.dialog !== dialog) return;
+        tab.dialog = undefined;
+        if (!contents.isDestroyed()) callback(accept, text);
+      } };
+      tab.dialog = dialog;
+      if (this.watched?.tab === tab) this.watched.viewer.dialogOpened();
+      else if (!this.detachedState || tab.popup) for (const listener of system) listener(info, dialog.answer);
+      else this.settleDialog(tab);
+    });
+    events.on("-cancel-dialogs", () => { tab.dialog?.answer(false); });
+    // Agent 经调试协议回答时不会再经过 answer。
+    contents.debugger.on("message", (_event, method) => { if (method === "Page.javascriptDialogClosed") tab.dialog = undefined; });
+  }
+
+  /** 网页要求离开前确认，Electron 默认直接取消离开。询问用户，同意后再离开一次。 */
+  private async confirmLeaving(tab: EmbeddedTab, leave: () => void): Promise<void> {
+    const viewer = this.viewer(tab.view.webContents);
+    if (!viewer) return;
+    const { askViewer } = await import("./webPermissions.js");
+    if (!await askViewer(viewer, "离开此网页？你所做的更改可能不会保存。", "取消", "离开").catch(() => false) || tab.view.webContents.isDestroyed()) return;
+    tab.leave = true;
+    leave();
+  }
+
+  /** Agent 离开自己的网页，不等弹窗，也不询问是否离开。 */
+  private leavePage(tab: EmbeddedTab | undefined): void {
+    if (!tab) return;
+    tab.dialog?.answer(false);
+    tab.leave = true;
+  }
+
+  /** 没有挂在窗口上的系统弹窗会挡住整个进程，不能显示。没有人在看、Agent 也没在等时按取消回答，网页才能继续运行。 */
+  private settleDialog(tab: EmbeddedTab): void {
+    const { dialog } = tab;
+    if (!dialog || !this.detachedState || tab.popup || this.watched?.tab === tab || this.dialogWatchers.has(tab.view.webContents.id)) return;
+    tab.dismissedDialog = dialog;
+    dialog.answer(false);
+  }
+
+  /** 用户正在看这个项目的网页。 */
+  private showing(projectId: string): boolean {
+    const tabId = this.shownBrowser?.tabId ?? this.watched?.tab.state.id;
+    return tabId !== undefined && this.embeddedProjects.get(projectId)?.tabs.has(tabId) === true;
+  }
+
+  private tabOf(contents: WebContents): EmbeddedTab | undefined {
+    return [...this.embeddedProjects.values()].flatMap((group) => [...group.tabs.values()]).find((tab) => tab.view.webContents === contents);
+  }
+
+  /** 网页下载文件时怎么办：有窗口的弹保存面板，用户在看或自己打开的标签直接保存，Agent 在后台打开的网页不能往用户的磁盘写文件。 */
+  downloadPolicy(contents: WebContents): "ask" | "save" | "deny" {
+    const viewer = this.viewer(contents);
+    if (viewer && typeof viewer !== "function") return "ask";
+    const tab = this.tabOf(contents);
+    return viewer || tab && !tab.agentSessionId ? "save" : "deny";
+  }
+
+  /** 正在看这个网页的一方，网页申请权限时由它询问用户。 */
+  viewer(contents: WebContents): PageViewer {
+    const tab = this.tabOf(contents);
+    if (tab && this.watched?.tab === tab) return this.watched.viewer.confirm;
+    const window = !tab ? BrowserWindow.fromWebContents(contents) : tab.popup ?? (this.shownBrowser?.tabId === tab.state.id ? this.desktopWindow : undefined);
+    return window && !window.isDestroyed() && window.isVisible() ? window : undefined;
+  }
+
   private hideEmbeddedBrowser(): void {
     const shown = this.shownBrowser;
     const tab = shown && this.embeddedProjects.get(shown.projectId)?.tabs.get(shown.tabId);
@@ -535,6 +714,7 @@ export class DesktopBrowserService {
   private emitBrowserState(projectId: string): void {
     const group = this.embeddedProjects.get(projectId);
     if (group) group.revision++;
+    this.detachedState?.(this.browserSnapshot(projectId));
     if (this.desktopWindow && !this.desktopWindow.isDestroyed()) this.desktopWindow.webContents.send(desktopIpc.browserState, this.browserSnapshot(projectId));
   }
 
@@ -730,12 +910,8 @@ export class DesktopBrowserService {
 
   async status(): Promise<DesktopCookieJarStatus> {
     const cookies = await this.readSessionCookies();
-    let updatedAt: string | undefined;
-    try {
-      updatedAt = (await fs.stat(await this.getJarPath())).mtime.toISOString();
-    } catch {
-      updatedAt = undefined;
-    }
+    const jar = await this.getJarPath();
+    const updatedAt = jar && await fs.stat(jar).then(({ mtime }) => mtime.toISOString(), () => undefined);
     const summary = summarizeCookieJar(cookies, updatedAt);
     return { total: summary.total, domains: summary.domains.slice(0, 8), updatedAt: summary.updatedAt };
   }
@@ -821,7 +997,7 @@ export class DesktopBrowserService {
               }
             }
             this.previewActivity({ id: `browser:${contents.id}`, label: contents.getTitle() || "浏览器", projectId, sessionId,
-              capture: async () => { if (contents.isDestroyed()) throw new Error("browser_preview_closed"); const image = (await contents.capturePage()).resize({ width: 1024 }).toJPEG(50); if (image.byteLength > 1048576) throw new Error("browser_preview_budget_exceeded"); return { mimeType: "image/jpeg", dataBase64: image.toString("base64") }; }
+              capture: async () => { if (contents.isDestroyed()) throw new Error("browser_preview_closed"); const image = (await this.capturePage(contents)).resize({ width: 1024 }).toJPEG(50); if (image.byteLength > 1048576) throw new Error("browser_preview_budget_exceeded"); return { mimeType: "image/jpeg", dataBase64: image.toString("base64") }; }
             });
           } catch (error) { console.error("Browser preview notification failed after completed action", error instanceof Error ? error.name : "Error"); }
         }
@@ -871,7 +1047,7 @@ export class DesktopBrowserService {
       }
       controller.signal.throwIfAborted();
       this.guardWebPartition(partition);
-      const visible = args.visible === true && typeof args.projectId === "string" && this.shownBrowser?.projectId === args.projectId;
+      const visible = args.visible === true && typeof args.projectId === "string" && this.showing(args.projectId);
       if (visible) {
         projectId = args.projectId as string;
         const state = this.browserAction(projectId, { type: "new", environmentId }, partition);
@@ -881,7 +1057,7 @@ export class DesktopBrowserService {
         contents = tab.view.webContents;
         this.emitBrowserState(projectId);
       } else {
-        window = new BrowserWindow({ show: false, webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+        window = new BrowserWindow({ show: false, webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, disableDialogs: true } });
         contents = window.webContents;
       }
       const page = contents;
@@ -1040,7 +1216,7 @@ export class DesktopBrowserService {
       await this.prepareBrowserEnvironment(environment.id);
       signal?.throwIfAborted();
       let contents: WebContents;
-      if (projectId && this.desktopWindow && !this.desktopWindow.isDestroyed()) {
+      if (projectId && (this.detachedState || (this.desktopWindow && !this.desktopWindow.isDestroyed()))) {
         const sessionId = typeof args.sessionId === "string" ? args.sessionId : undefined;
         let tab = sessionId
           ? [...(this.embeddedProjects.get(projectId)?.tabs.values() ?? [])].find(candidate => candidate.agentSessionId === sessionId && candidate.state.environmentId === environment.id)
@@ -1058,6 +1234,10 @@ export class DesktopBrowserService {
         }
         contents = tab.view.webContents;
         this.automationContents = contents;
+        this.leavePage(tab);
+        // 新标签还没有渲染进程，命令要等开始加载才返回，这里不等。
+        this.markOperated(contents);
+        void this.syncRunning(contents).catch(() => undefined);
         if (observe) await loadUntilDomReady(contents, url, signal, () => this.evaluate("document.readyState", signal, contents));
         else await contents.loadURL(url);
         this.browserSessionManaged ||= environment.id === "default";
@@ -1093,6 +1273,7 @@ export class DesktopBrowserService {
     if (["back", "forward", "reload", "close", "scroll", "locator_action", "select_option", "set_checked", "viewport", "evaluate", "cdp", "cdp_agent", "click", "fill", "press", "upload", "cua"].includes(method)) {
       this.domSnapshots.delete(contents);
     }
+    if (!["close", "back", "forward", "reload", "history"].includes(method)) await this.prepareOperation(contents, signal);
     if (method === "evaluate") return await this.evaluate(readString(args.code, "code"), signal, contents);
     if (method === "cdp") return await this.sendDebuggerCommand(readString(args.method, "method"), z.record(z.string(), z.unknown()).parse(args.params), signal, contents);
     if (method === "cdp_agent") {
@@ -1159,6 +1340,7 @@ export class DesktopBrowserService {
       const history = contents.navigationHistory;
       if (method === "back" && !history.canGoBack() || method === "forward" && !history.canGoForward()) return await this.pageState(contents);
       signal?.throwIfAborted();
+      this.leavePage(this.tabOf(contents));
       await new Promise<void>((resolve, reject) => {
         const cleanup = (): void => {
           contents.off("did-stop-loading", stopped);
@@ -1261,19 +1443,39 @@ export class DesktopBrowserService {
     if (projectId !== undefined && !active) throw new Error("当前项目未打开浏览器页面。");
     const owner = await this.ensureContents(active);
     signal?.throwIfAborted();
+    await this.prepareOperation(owner, signal);
     let data: Buffer;
     if (fullPage) {
       const metrics = asRecord(await this.sendDebuggerCommand("Page.getLayoutMetrics", {}, signal, owner));
       signal?.throwIfAborted();
       const size = z.object({ width: z.number().positive().finite(), height: z.number().positive().finite() }).parse(metrics.cssContentSize);
       if (size.width * size.height > 32_000_000 || size.width > 8192 || size.height > 16_000) throw new Error("页面过大，请分段截图。");
-      const result = asRecord(await this.sendDebuggerCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } }, signal, owner));
-      data = Buffer.from(z.string().max(Math.ceil(8 * 1024 * 1024 / 3) * 4).parse(result.data), "base64");
-    } else data = (await owner.capturePage()).toPNG();
+      data = await this.drawPNG(owner, signal, { captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } });
+    } else data = await this.capturePNG(owner, signal);
     signal?.throwIfAborted();
     if (owner.isDestroyed()) throw new Error("Browser screenshot page is closed.");
     if (data.length > 8 * 1024 * 1024) throw new Error("浏览器截图超过 8 MiB 限制，请缩小范围。");
     return { mimeType: "image/png", data: data.toString("base64"), url: owner.getURL(), title: owner.getTitle() };
+  }
+
+  /** 网页现在的样子。弹窗打开时网页停住，没法重绘也不会再变，取现成的画面。 */
+  private async capturePNG(contents: WebContents, signal?: AbortSignal): Promise<Buffer> {
+    return this.tabOf(contents)?.dialog ? (await this.capturePage(contents, signal)).toPNG() : await this.drawPNG(contents, signal);
+  }
+
+  /** 现成的画面，网页刚变化时可能还是上一帧，适合持续刷新的预览。没有显示在任何窗口里的网页没有现成的画面，只能让它画一帧。 */
+  private async capturePage(contents: WebContents, signal?: AbortSignal): Promise<NativeImage> {
+    try { return await contents.capturePage(); }
+    catch {
+      const image = await this.drawPNG(contents, signal);
+      return (await import("electron")).nativeImage.createFromBuffer(image);
+    }
+  }
+
+  /** 由调试协议重绘一帧再截。 */
+  private async drawPNG(contents: WebContents, signal?: AbortSignal, area: Record<string, unknown> = {}): Promise<Buffer> {
+    const { data } = z.object({ data: z.string() }).parse(await this.sendDebuggerCommand("Page.captureScreenshot", { format: "png", ...area }, signal, contents));
+    return Buffer.from(data, "base64");
   }
 
   private async ensureContents(owner?: WebContents): Promise<WebContents> {
@@ -1388,6 +1590,8 @@ export class DesktopBrowserService {
       contents.off("did-start-navigation", onNavigation);
       contents.off("destroyed", close);
       this.dialogWatchers.delete(contents.id);
+      const tab = this.tabOf(contents);
+      if (tab) this.settleDialog(tab);
     };
     Object.assign(current, { close, autoReply });
     this.dialogWatchers.set(contents.id, current);
@@ -1421,10 +1625,17 @@ export class DesktopBrowserService {
     return window.webContents;
   }
 
-  private async pageState(contents?: WebContents): Promise<{ url: string; title: string }> {
-    const result = await this.evaluate("({ url: location.href, title: document.title })", undefined, contents);
+  private async pageState(contents?: WebContents): Promise<{ url: string; title: string; dialog?: { state: "open" | "dismissed"; type: string; message: string } }> {
+    const owner = contents ?? await this.ensureContents();
+    const tab = this.tabOf(owner);
+    if (tab?.dialog) return { url: owner.getURL(), title: owner.getTitle(), dialog: { state: "open", type: tab.dialog.type, message: tab.dialog.message } };
+    const result = await this.evaluate("({ url: location.href, title: document.title })", undefined, owner);
     const state = asRecord(result);
-    return { url: readString(state.url, "url"), title: typeof state.title === "string" ? state.title : "" };
+    const page = { url: readString(state.url, "url"), title: typeof state.title === "string" ? state.title : "" };
+    const dismissed = tab?.dismissedDialog;
+    if (!dismissed) return page;
+    tab.dismissedDialog = undefined;
+    return { ...page, dialog: { state: "dismissed", type: dismissed.type, message: dismissed.message } };
   }
 
   private rememberDomSnapshot(contents: WebContents, url: string, targets: BrowserDomSnapshotTarget[]) {
@@ -1496,15 +1707,24 @@ export class DesktopBrowserService {
       await this.pageOperation("wait", { selector, state: "visible", timeoutMs: 8_000 }, signal, owner);
       await this.pageOperation("press", { selector }, signal, owner);
     }
+    await this.sendKey(key, [], signal, owner, onAction);
+    return await this.pageState(owner);
+  }
+
+  private async sendKey(chord: string, held: readonly BrowserModifier[], signal: AbortSignal | undefined, contents: WebContents, onAction?: BrowserActionTarget): Promise<void> {
+    const { key, modifiers } = parseBrowserChord(chord, held);
+    // 读写系统剪贴板各有单独的审批，不能借网页绕过去。
+    if (isBrowserClipboardChord(key, modifiers)) throw new BrowserInputNotDispatchedError("不能用快捷键读写系统剪贴板。输入文字请直接填写，确实需要剪贴板时使用 BrowserClipboardRead 或 BrowserClipboardWrite。");
     const { text, ...identity } = describeBrowserKey(key);
-    await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyDown", ...identity, text }, signal, owner);
+    const release = { type: "keyUp", ...identity, modifiers };
+    // 除 Shift 外，按住修饰键时不输入文字。
+    await this.sendDebuggerCommand("Input.dispatchKeyEvent", { ...release, type: "keyDown", text: modifiers === 0 || modifiers === 8 ? text : undefined, commands: browserEditingCommands(key, modifiers) }, signal, contents);
     try {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity }, undefined, owner, onAction);
+      await this.sendDebuggerCommand("Input.dispatchKeyEvent", release, undefined, contents, onAction);
     } catch (error) {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity }, undefined, owner).catch(() => undefined);
+      await this.sendDebuggerCommand("Input.dispatchKeyEvent", release, undefined, contents).catch(() => undefined);
       throw error;
     }
-    return await this.pageState(owner);
   }
 
   private async waitForPage(args: Record<string, unknown>, signal?: AbortSignal, contents?: WebContents): Promise<unknown> {
@@ -1570,19 +1790,7 @@ export class DesktopBrowserService {
       await this.sendDebuggerCommand("Input.insertText", { text: action.text }, signal, contents, onAction);
       return await this.pageState(contents);
     }
-    const modifierBits = { Alt: 1, Control: 2, Meta: 4, Shift: 8 } as const;
-    const modifiers = action.modifiers.reduce((bits, modifier) => bits | modifierBits[modifier], 0);
-    const { text, ...identity } = describeBrowserKey(action.key);
-    await this.sendDebuggerCommand("Input.dispatchKeyEvent", {
-      type: "keyDown", ...identity, modifiers,
-      text: modifiers === 0 ? text : undefined
-    }, signal, contents);
-    try {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity, modifiers }, undefined, contents, onAction);
-    } catch (error) {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity, modifiers }, undefined, contents).catch(() => undefined);
-      throw error;
-    }
+    await this.sendKey(action.key, action.modifiers, signal, contents, onAction);
     return await this.pageState(contents);
   }
 
@@ -1612,9 +1820,20 @@ export class DesktopBrowserService {
     const debuggerSession = contents.debugger;
     if (!debuggerSession.isAttached()) debuggerSession.attach("1.3");
     signal?.throwIfAborted();
-    const result = await debuggerSession.sendCommand(method, params);
+    if (this.tabOf(contents)?.dialog && !/^(?:Input\.|Emulation\.setFocusEmulationEnabled$|Page\.(?:enable|handleJavaScriptDialog)$)/u.test(method)) throw new Error("网页正停在弹窗上，回答弹窗后才能继续。");
+    const command = debuggerSession.sendCommand(method, params);
+    const result = await (method.startsWith("Input.") ? this.untilDialog(contents, command) : command);
     onAction?.(contents);
     return result;
+  }
+
+  /** 弹窗打开后网页停住，输入命令要等弹窗关闭才返回。输入已经送到了，所以弹窗一出现就不再等，调用方才能去回答它。 */
+  private async untilDialog(contents: WebContents, command: Promise<unknown>): Promise<unknown> {
+    if (this.dialogWatchers.get(contents.id)?.autoReply) return await command;
+    const finished = new AbortController();
+    const opened = this.tabOf(contents)?.dialog ? undefined : once(contents as unknown as NodeJS.EventEmitter, "-run-dialog", { signal: finished.signal });
+    try { return await Promise.race([command, opened]); }
+    finally { finished.abort(); }
   }
 
   private async readSessionCookies(): Promise<StoredCookie[]> {
@@ -1647,7 +1866,8 @@ export class DesktopBrowserService {
         this.scheduleSyncToJar();
         return;
       }
-      await writeCookieJar(await this.getJarPath(), await this.readSessionCookies());
+      const jar = await this.getJarPath();
+      if (jar) await writeCookieJar(jar, await this.readSessionCookies());
     });
     this.syncTail = run.catch(() => undefined);
     await run;

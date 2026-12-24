@@ -366,7 +366,7 @@ function bashTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: 
           const result = await backend.ssh.run(target.host, script, { timeoutMs: args.timeoutMs ?? 120_000, signal,
             onStdout: chunk => emit("stdout", chunk), onStderr: chunk => emit("stderr", chunk) })
             .catch(error => {
-              if (error instanceof SshConnectionError && error.mark.includes("timed out")) return { stdout: "", stderr: error.message, exitCode: -1, timedOut: true };
+              if (error instanceof SshConnectionError && error.mark.includes("timed out")) return { stdout: error.output?.stdout ?? "", stderr: [error.output?.stderr, error.message].filter(Boolean).join("\n"), exitCode: -1, timedOut: true };
               throw error;
             });
           emit("stdout");

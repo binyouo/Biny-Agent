@@ -12,6 +12,7 @@ import { z } from "zod";
 import { readSessionEvents } from "../session/events.js";
 import { publicUserMessage } from "../session/publicMessage.js";
 import { sessionFilePath } from "../session/store.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import { personalStateDir } from "./personalMain.js";
 
@@ -49,7 +50,7 @@ export async function recordPersonalRoutineSource(input: { persistenceRoot: stri
   const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, `${JSON.stringify(sourceSchema.parse(source))}\n`, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }

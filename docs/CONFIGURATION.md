@@ -14,6 +14,7 @@ Biny 将**服务商连接（Provider）**与**模型选择（Model）**解耦管
 | `~/.biny/agent/` | 按项目分区存储会话事件、索引与本地状态。 |
 
 * **环境隔离**：设置环境变量 `BINY_AGENT_DIR` 可同时重定向配置目录与运行数据根目录。在使用同一套数据的 Desktop、CLI 与 Host 间需保持一致。
+* **凭据命名空间**：`BINY_AGENT_DIR` 不改变 macOS Keychain 的服务名。并排安装的独立构建需同时设置 `BINY_KEYCHAIN_SERVICE`（须以 `com.biny.` 开头），否则同名服务商会读写同一份密钥。
 * **项目级覆盖支持字段**：项目配置仅接受受支持的运行字段（如 `defaultModel`、`thinking`、`agent`、`context`、`sandbox`、`checkpoints`、`diagnostics`）。项目文件引用的模型别名必须在全局 `models` 中已声明。
 * **项目信任**：`.biny/settings.json` 随仓库进入本机，其中会执行命令或放宽隔离的设置——启用诊断（`diagnostics` 的 `enabled`、`autoDetect` 或任一 `commands`）、`sandbox.mode: "off"`、`sandbox.allowNetwork: true`——要在项目目录运行 `biny config trust` 后才生效；收紧隔离的沙箱设置与其他字段不受影响。信任绑定确认时的内容，之后任何改动都需要重新信任；记录保存在全局配置目录的 `trusted-projects.json`。`biny doctor` 会列出尚未生效的内容。
 
@@ -157,7 +158,8 @@ Biny 将凭据正文与普通配置文件分离保存：
 
 复用同一 Provider 实例的并发文本请求共享进行中的凭据准备：
 - 单个请求取消不会阻断其他正在等待的调用；仅当全部等待者均取消时才终止共享凭据准备。
-- 实现见 [ProviderRuntime.ts](../src/llm/ProviderRuntime.ts) 与 [nativeJson.ts](../src/llm/nativeJson.ts)，回归测试见 [provider-credential-cancellation.test.ts](../tests/provider-credential-cancellation.test.ts)。
+- 账号登录续期会换发刷新令牌，旧令牌随即作废。聊天、后台任务、子任务、模型测试和模型列表都经 `createProviderCredentialPersistence` 续期并写回配置；跨实例、跨进程用数据目录中的 `.credential-renewal.lock` 排队，等到后重新读取，别处已续期就直接使用。
+- 实现见 [ProviderRuntime.ts](../src/llm/ProviderRuntime.ts) 与 [nativeJson.ts](../src/llm/nativeJson.ts)，回归测试见 [provider-credential-cancellation.test.ts](../tests/provider-credential-cancellation.test.ts) 与 [tool-model-oauth.test.ts](../tests/tool-model-oauth.test.ts)。
 
 ### 聊天输出额度与截断
 

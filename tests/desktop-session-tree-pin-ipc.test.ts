@@ -63,7 +63,8 @@ test("tree-page IPC carries authoritative pins only when requested without start
     }
     await updateSessionCatalogMetadata(project.path, "child-00", { pinned: true });
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ agents: manager, projects, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, agents: manager, projects, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     const api = exposed.biny as DesktopApi;
     const options = { parentSessionId: "parent", limit: 32, includeArchived: true };

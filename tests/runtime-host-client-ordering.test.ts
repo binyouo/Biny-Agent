@@ -159,6 +159,16 @@ test("unsubscribe and resubscribe keep the latest cache and continue receiving e
   } finally { await client.close(); }
 });
 
+/** 重连的等待不阻止进程退出，这里的计时器让测试等到它完成。 */
+async function reconnected(work: Promise<void>): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([work, new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error("In-memory reconnect did not complete")), 2_000);
+    })]);
+  } finally { clearTimeout(timeout); }
+}
+
 for (const newEpoch of [false, true]) {
   test(`reconnect ${newEpoch ? "resets the new Host generation" : "retains the same Host generation"} ordering`, async (context) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-client-ordering-"));
@@ -195,13 +205,8 @@ for (const newEpoch of [false, true]) {
       const reconnectedEvent = new Promise<void>((resolve) => client!.subscribeAllRuntimeEvents(() => resolve()));
       sockets[0]!.destroy();
       await once(sockets[0]!, "close");
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([reconnectedEvent, new Promise<never>((_resolve, reject) => {
-          timeout = setTimeout(() => reject(new Error("In-memory reconnect did not complete")), 2_000);
-        })]);
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      } finally { clearTimeout(timeout); }
+      await reconnected(reconnectedEvent);
+      await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(sockets.length, 2);
       assert.equal(client.hostInfo?.hostEpoch, changedRegistration.hostEpoch);
       assert.equal(client.hostInfo?.sequence, newEpoch ? 1 : 11);
@@ -216,6 +221,50 @@ for (const newEpoch of [false, true]) {
     }
   });
 }
+
+test("a session the replacement Host did not load is reported idle once", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-client-unloaded-"));
+  const paths = runtimeHostPaths(root);
+  await ensureRuntimeHostDirectory(path.dirname(paths.endpoint));
+  const hostRegistration = { ...registration, ...paths, ...currentRuntimeHostIdentity(), persistenceRoot: root };
+  const running: InteractiveRuntimeSnapshot = { ...snapshot("secondary", 7), state: { kind: "runs", activeRun: {
+    sessionId: "secondary", runId: "run", messageId: "message", input: "task", status: "running", startedAt: registration.createdAt } },
+    queuedMessages: [{ messageId: "queued", content: "next", attachmentCount: 0 }] };
+  let connections = 0;
+  context.mock.method(net, "createConnection", () => {
+    connections += 1;
+    const replaced = connections > 1;
+    const epoch = replaced ? "epoch-b" : "epoch-a";
+    const socket = new MemorySocket((frame) => {
+      assert.ok(frame.kind === "hello" || frame.kind === "request");
+      const loaded = replaced ? [snapshot("primary", 0)] : [snapshot("primary", 1), running];
+      const base = { hostEpoch: epoch, sequence: replaced ? 0 : 10, capabilities: [] };
+      return [{ kind: "response", requestId: frame.requestId, ok: true,
+        result: frame.kind === "hello" ? base : { ...base, snapshot: loaded[0], sessions: summaries(...loaded) } }];
+    });
+    sockets.push(socket);
+    queueMicrotask(() => socket.emit("connect"));
+    return socket as unknown as net.Socket;
+  });
+  const sockets: MemorySocket[] = [];
+  let client: RuntimeHostClient | undefined;
+  try {
+    client = await readyHostClient(await RuntimeHostClient.connect({ registration: hostRegistration }));
+    assert.equal(client.getSnapshot("secondary").state.kind, "runs");
+    const updates: Array<{ id: string; state: string; queued?: number }> = [];
+    client.subscribeAllRuntimeEvents(({ snapshot: value }) => updates.push({ id: value.info.sessionId, state: value.state.kind, queued: value.queuedMessages?.length }));
+    const idle = client.waitForIdle("secondary");
+    await writeFile(paths.registrationPath, JSON.stringify({ ...hostRegistration, hostEpoch: "epoch-b" }), { mode: 0o600 });
+    sockets[0]!.destroy();
+    await reconnected(idle);
+    assert.deepEqual(updates, [{ id: "secondary", state: "idle", queued: undefined }]);
+    assert.deepEqual(client.runtimeSnapshots().map((entry) => entry.sessionId), ["primary"], "an unloaded session must not look resident");
+  } finally {
+    await client?.close();
+    await rm(paths.registrationPath, { force: true });
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 for (const alreadyKnown of [false, true]) {
   test(`a stale summary cannot hide a newer ${alreadyKnown ? "known" : "new"} session event`, async (context) => {

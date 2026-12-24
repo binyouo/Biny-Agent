@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, readFile, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
 import { MemoryStorage } from "../agent/context/memoryStorage.js";
 import { globalAgentDir, projectSessionsDir } from "../config/paths.js";
-import { createFileConfigStore } from "../config/store.js";
+import { loadConfig } from "../config/loader.js";
 import type { AgentConfig } from "../config/schema.js";
 import { loadSkills } from "../extensions/skills.js";
 import { loadSubagentDefinitions } from "../extensions/agents.js";
@@ -28,6 +29,12 @@ export interface LocalReferenceResult {
   projectId?: string;
   threadId?: string;
   messageId?: string;
+  /** 内容只有开头部分，原件更长。 */
+  truncated?: boolean;
+}
+/** 引用的对象已经不在了。读取失败、后台正在恢复等暂时的原因不用它，界面只把这种标成失效。 */
+export class LocalReferenceUnavailableError extends Error {
+  readonly code = "not_found";
 }
 export interface LocalReferenceProject { id: string; path: string; name: string }
 export interface LocalReferenceSearchScope { sessionId?: string }
@@ -71,6 +78,12 @@ export function parseLocalReferenceUri(uri: string): ParsedLocalReference {
     return { kind: kind as Exclude<LocalReferenceKind, "date" | "message" | "tool-call">, id: raw.map(segment).join("/") };
   }
   throw new Error("Unsupported reference kind.");
+}
+
+/** 写错的链接和已经删除的目标一样，再试也打不开。 */
+function parseTarget(uri: string): ParsedLocalReference {
+  try { return parseLocalReferenceUri(uri); }
+  catch (cause) { throw new LocalReferenceUnavailableError(cause instanceof Error ? cause.message : String(cause)); }
 }
 
 export function localReferenceUri(reference: ParsedLocalReference): string {
@@ -118,21 +131,38 @@ function visibleMessages(events: SessionEvent[]): Array<{ slotId: string; messag
   const nodes = sessionMessageTree(events);
   const hasParentLinks = nodes.some((node) => node.parentId !== undefined);
   const active = hasParentLinks ? activeSessionMessageIds(events, nodes) : undefined;
+  // 普通回合的最终回复和提问共用版本槽。保留提问的原链接，回复的各版本
+  // 共用首个回复的编号。只有落盘的 replyTo 明确指向同槽提问时才拆开。
+  const questions = new Map(nodes.filter(node => node.message.role === "user").map(node => [node.id, node.slotId]));
+  const slots = new Set(nodes.map(node => node.slotId));
+  const answers = new Map<string, string>();
+  const answerVersions = new Map<string, string>();
+  for (const node of nodes) {
+    const event = events[node.eventIndex]!;
+    if (!node.slotId || event.type !== "agent_message" || !event.replyToMessageId
+      || event.message.role !== "assistant" || questions.get(event.replyToMessageId) !== node.slotId) continue;
+    const answer = answers.get(node.slotId) ?? node.id;
+    if (slots.has(answer)) continue;
+    answers.set(node.slotId, answer);
+    answerVersions.set(node.id, answer);
+  }
   const selected = new Map<string, string>();
   const roles = new Map<string, string>();
   const ambiguous = new Set<string>();
   for (const node of nodes) if (node.slotId) {
-    const role = roles.get(node.slotId);
-    if (role !== undefined && role !== node.message.role) ambiguous.add(node.slotId);
-    roles.set(node.slotId, node.message.role);
-    selected.set(node.slotId, node.id);
+    const slot = answerVersions.get(node.id) ?? node.slotId;
+    const role = roles.get(slot);
+    if (role !== undefined && role !== node.message.role) ambiguous.add(slot);
+    roles.set(slot, node.message.role);
+    if (!active || active.has(node.id)) selected.set(slot, node.id);
   }
-  for (const event of events) if (event.type === "message_version_selected") selected.set(event.slotId, event.messageId);
+  for (const event of events) if (event.type === "message_version_selected") selected.set(answerVersions.get(event.messageId) ?? event.slotId, event.messageId);
   return nodes.flatMap((node) => {
     // A slot reused across roles cannot safely resolve a historical message reference.
-    if (!node.slotId || ambiguous.has(node.slotId) || selected.get(node.slotId) !== node.id || (active && !active.has(node.id))) return [];
+    const slotId = answerVersions.get(node.id) ?? node.slotId;
+    if (!slotId || ambiguous.has(slotId) || selected.get(slotId) !== node.id || (active && !active.has(node.id))) return [];
     const content = textOf(events[node.eventIndex]!);
-    return content === undefined ? [] : [{ slotId: node.slotId, messageId: node.id, content }];
+    return content === undefined ? [] : [{ slotId, messageId: node.id, content }];
   });
 }
 
@@ -153,17 +183,35 @@ function* visibleToolCalls(events: SessionEvent[], threadId: string, projectId: 
   }
 }
 
+const fileContentLimit = 64 * 1024;
+
+/** 引用只带文件开头的内容，大文件不整份读入。 */
+async function readFileHead(file: string): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of createReadStream(file, { end: fileContentLimit - 1 })) chunks.push(chunk as Buffer);
+  // 截断可能落在一个字符中间，stream 会丢掉结尾不完整的字节。
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Buffer.concat(chunks), { stream: true });
+}
+
 export class LocalReferenceService {
   private readonly root: string;
   private readonly projects: LocalReferenceProject[];
   private readonly loadConfig: (workspaceRoot: string) => Promise<AgentConfig>;
+  private readonly sessionRoot?: (projectId: string) => Promise<string> | string;
+  private readonly fileRoot?: (projectId: string) => Promise<string> | string;
   private readonly runtimeEntries?: (projectId: string, kind?: LocalReferenceKind) => Promise<Array<Pick<LocalReferenceResult, "kind" | "label" | "content"> & { id: string }>>;
   constructor(options: { root?: string; projects: LocalReferenceProject[];
     loadConfig?: (workspaceRoot: string) => Promise<AgentConfig>;
+    sessionRoot?: (projectId: string) => Promise<string> | string;
+    /** 文件引用按哪个目录搜索和读取，默认是项目目录。独立工作树的会话修改的是自己的目录。 */
+    fileRoot?: (projectId: string) => Promise<string> | string;
     runtimeEntries?: (projectId: string, kind?: LocalReferenceKind) => Promise<Array<Pick<LocalReferenceResult, "kind" | "label" | "content"> & { id: string }>> }) {
     this.root = options.root ?? globalAgentDir();
     this.projects = options.projects;
-    this.loadConfig = options.loadConfig ?? (async (workspaceRoot) => await createFileConfigStore(workspaceRoot).load());
+    // 引用只用到名称，不读凭据。带凭据读取会把配置里的明文密钥迁进默认的凭据存储，那不一定是当前应用使用的。
+    this.loadConfig = options.loadConfig ?? loadConfig;
+    this.sessionRoot = options.sessionRoot;
+    this.fileRoot = options.fileRoot;
     this.runtimeEntries = options.runtimeEntries;
   }
 
@@ -171,12 +219,13 @@ export class LocalReferenceService {
 
   private project(id: string): LocalReferenceProject {
     const project = this.projects.find((item) => item.id === id);
-    if (!project) throw new Error("Project is not available.");
+    if (!project) throw new LocalReferenceUnavailableError("Project is not available.");
     return project;
   }
 
   private async *sessionFiles(project: LocalReferenceProject, threadId?: string): AsyncGenerator<{ id: string; file: string }> {
-    const directory = projectSessionsDir(project.path, { env: { ...process.env, BINY_AGENT_DIR: this.root } });
+    const workspace = this.sessionRoot ? await this.sessionRoot(project.id) : project.path;
+    const directory = projectSessionsDir(workspace, { env: { ...process.env, BINY_AGENT_DIR: this.root } });
     try {
       const stat = await lstat(directory);
       if (!stat.isDirectory() || stat.isSymbolicLink() || await realpath(directory) !== directory) {
@@ -223,7 +272,7 @@ export class LocalReferenceService {
 
   async resolve(uri: string, projectId: string): Promise<LocalReferenceResult> {
     const project = this.project(projectId);
-    const ref = parseLocalReferenceUri(uri);
+    const ref = parseTarget(uri);
     if (ref.kind === "snippet" || ref.kind === "scratch") {
       const graph = new LocalReferenceGraph(this.root, this);
       try { return await graph.resolve(uri, projectId); } finally { graph.close(); }
@@ -231,29 +280,30 @@ export class LocalReferenceService {
     if (ref.kind === "date") return { kind: "date", uri, label: `${ref.range.startDate}–${ref.range.endDate}`,
       content: JSON.stringify(ref.range), projectId };
     if (ref.kind === "project") {
-      if (ref.id !== project.id) throw new Error("Project is not available.");
+      if (ref.id !== project.id) throw new LocalReferenceUnavailableError("Project is not available.");
       return { kind: "project", uri, label: project.name, content: project.path, projectId };
     }
     if (ref.kind === "file") {
-      const root = await realpath(project.path);
-      const target = await realpath(path.join(root, ref.id));
-      if (!target.startsWith(`${root}${path.sep}`) || !(await lstat(target)).isFile()) throw new Error("File is not available.");
-      const stat = await lstat(target);
-      if (stat.size > 64 * 1024) throw new Error("Reference file exceeds content budget.");
-      const content = await readFile(target, "utf8");
-      return { kind: "file", uri, label: ref.id, content, projectId };
+      const root = await realpath(this.fileRoot ? await this.fileRoot(projectId) : project.path);
+      const target = await realpath(path.join(root, ref.id)).catch((cause: NodeJS.ErrnoException) => {
+        if (cause.code === "ENOENT" || cause.code === "ENOTDIR") throw new LocalReferenceUnavailableError("File is not available.");
+        throw cause;
+      });
+      const stat = target.startsWith(`${root}${path.sep}`) ? await lstat(target) : undefined;
+      if (!stat?.isFile()) throw new LocalReferenceUnavailableError("File is not available.");
+      return { kind: "file", uri, label: ref.id, content: await readFileHead(target), projectId, truncated: stat.size > fileContentLimit || undefined };
     }
     if (ref.kind === "memory") {
       const store = new MemoryStorage(project.path, { agentDir: this.root });
       try {
         const entry = (await store.listEntries()).entries.find((item) => item.id === ref.id);
-        if (!entry) throw new Error("Memory is not available.");
+        if (!entry) throw new LocalReferenceUnavailableError("Memory is not available.");
         return { kind: "memory", uri, label: entry.content.slice(0, 80), content: entry.content, projectId };
       } finally { store.close(); }
     }
     if (!["thread", "message", "tool-call"].includes(ref.kind)) {
       const existing = (await this.existingEntries(projectId, ref.kind)).find((item) => item.uri === uri);
-      if (!existing) throw new Error("Reference object is not available.");
+      if (!existing) throw new LocalReferenceUnavailableError("Reference object is not available.");
       return existing;
     }
     const threadId = ref.kind === "message" || ref.kind === "tool-call" ? ref.threadId : ref.id;
@@ -261,17 +311,17 @@ export class LocalReferenceService {
       for await (const { id } of this.sessionFiles(project, threadId)) {
         if (id === threadId) return { kind: "thread", uri, label: threadId, content: threadId, projectId, threadId };
       }
-      throw new Error("Conversation is not available.");
+      throw new LocalReferenceUnavailableError("Conversation is not available.");
     }
     let session;
     for await (const row of this.sessions(project, threadId)) session ??= row;
-    if (!session) throw new Error("Conversation is not available.");
+    if (!session) throw new LocalReferenceUnavailableError("Conversation is not available.");
     if (ref.kind === "tool-call") {
       for (const call of visibleToolCalls(session.events, threadId, projectId, uri)) return call;
-      throw new Error("Tool call is not available.");
+      throw new LocalReferenceUnavailableError("Tool call is not available.");
     }
     const message = visibleMessages(session.events).find((item) => item.slotId === ref.id);
-    if (!message) throw new Error("Message is not available.");
+    if (!message) throw new LocalReferenceUnavailableError("Message is not available.");
     return { kind: "message", uri, label: message.content.slice(0, 80), content: message.content,
       projectId, threadId, messageId: message.messageId };
   }
@@ -329,7 +379,12 @@ export class LocalReferenceService {
       let fileMatches = 0;
       const walk = async (directory: string, prefix = "", depth = 0): Promise<void> => {
         if (depth > 8 || fileMatches >= limit) return;
-        for (const entry of await readdir(directory, { withFileTypes: true })) {
+        // 读不了或刚被删掉的子目录里没有可引用的文件，不让它中断整次搜索。
+        const entries = await readdir(directory, { withFileTypes: true }).catch((cause: NodeJS.ErrnoException) => {
+          if (depth === 0 && cause.code !== "ENOENT") throw cause;
+          return [];
+        });
+        for (const entry of entries) {
           if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
           if (!needle && !kind && entry.isDirectory() && ["out", "dist", "release", "coverage", ".next"].includes(entry.name)) continue;
           const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
@@ -344,7 +399,7 @@ export class LocalReferenceService {
           if (fileMatches >= limit) break;
         }
       };
-      await walk(project.path);
+      await walk(this.fileRoot ? await this.fileRoot(projectId) : project.path);
     }
     if (!kind || kind === "thread" || kind === "message" || kind === "tool-call") {
       let threadMatches = 0;
@@ -506,18 +561,18 @@ export function localReferenceProjectId(projectPath: string): string {
 
 export async function localReferenceContext(input: string, service: LocalReferenceService, projectId: string, maxChars = 8_000): Promise<string> {
   if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 30_000) throw new Error("Invalid reference context budget.");
-  const references = [...input.matchAll(/@\[[^\]\n]{1,80}\]\((biny:\/\/[^\s)]+)\)/gu)].slice(0, 8);
+  const references = [...new Set([...input.matchAll(/@\[[^\]\n]{1,80}\]\((biny:\/\/[^\s)]+)\)/gu)].slice(0, 8).map((match) => match[1]!))];
   const blocks: string[] = [];
-  const seen = new Set<string>();
-  for (const match of references) {
-    const uri = match[1]!;
-    if (seen.has(uri)) continue;
-    seen.add(uri);
+  for (const [index, uri] of references.entries()) {
+    // 剩下的引用平分篇幅，前面用不完的留给后面，避免第一个长文件占满，其余的一字不附。
+    const share = Math.floor((maxChars - blocks.join("\n").length) / (references.length - index));
+    if (share < 30) break;
     try {
       const result = await service.resolve(uri, projectId);
-      const remaining = maxChars - blocks.join("\n").length;
-      if (remaining < 30) break;
-      blocks.push(`[${result.kind}] ${uri}\n${result.content.slice(0, Math.max(0, remaining - uri.length - result.kind.length - 5))}`);
+      const room = share - uri.length - result.kind.length - 5;
+      const note = "\n[Truncated: only the beginning is included.]";
+      const cut = result.truncated || result.content.length > room;
+      blocks.push(`[${result.kind}] ${uri}\n${cut ? result.content.slice(0, Math.max(0, room - note.length)) + note : result.content}`);
     } catch {}
   }
   return blocks.join("\n").slice(0, maxChars);

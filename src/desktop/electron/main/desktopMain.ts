@@ -5,16 +5,18 @@ import { computerDesktopEndpoint } from "../../../computer/desktopActivity.js";
 import { ApplicationImportService } from "../../../imports/service.js";
 import { createAppshotsService } from "./appshotsService.js";
 import { DesktopApplicationImports } from "./DesktopApplicationImports.js";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, shell, systemPreferences, Tray } from "electron";
 import path from "node:path";
 import { formatActivityReportResult } from "../../../activity/analyzer.js";
 import { startActivityHttpEndpoint } from "../../../activity/httpEndpoint.js";
-import { createActivityMemoryPipeline } from "../../../activity/memoryPipeline.js";
+import { createActivityMemoryPipeline, matchActivityProject } from "../../../activity/memoryPipeline.js";
 import type { ActivityServiceState } from "../../../activity/types.js";
 import { globalAgentDir, globalConfigDir } from "../../../config/paths.js";
 import { LocalEmbeddingManager } from "../../../llm/embedding/LocalEmbeddingRuntime.js";
 import { permissionPresentation } from "../../../permission/presentation.js";
+import { isTerminalRunEvent } from "../../../runtime/agentEvents.js";
 import { registerDesktopRuntimeHost } from "../../../runtime/host/lifecycle.js";
+import { sharedCookieJar } from "../../../tools/web/cookieJar.js";
 import { redactSecrets } from "../../../utils/secrets.js";
 import { AppearancePreviewCoordinator } from "../../appearanceCoordinator.js";
 import { BrowserEnvironmentStore } from "../../browserEnvironments.js";
@@ -22,7 +24,8 @@ import type { DesktopBootstrap, DesktopSessionHandoff } from "../../protocol.js"
 import { desktopIpc } from "../../protocol.js";
 import { captureActivityDesktopScreen, encodeActivityFrame, recompressActivitySnapshot } from "./activityCapture.js";
 import { createDesktopActivityHttpDependencies } from "./activityHttpApi.js";
-import { ActivityRecorderService, defaultActivityInputMonitorPath } from "./ActivityRecorderService.js";
+import { ActivityRecorderService } from "./ActivityRecorderService.js";
+import { nativeHelperPath } from "./nativeHelper.js";
 import { activityTrayItems } from "./activityTrayMenu.js";
 import { createComputerUseService } from "./computerUseService.js";
 import { createElectronRemoteRtcHost, type RemoteIceServer } from "./remoteRtcHost.js";
@@ -51,12 +54,12 @@ import { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { DesktopRemoteStore } from "./DesktopRemoteStore.js";
 import { DesktopPersonalService, personalAssistantTitle } from "./DesktopPersonalService.js";
 import { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
-import { isPersonalQuietTime } from "../../../runtime/personalPolicy.js";
 import { renderRemoteThumbnail } from "./remoteThumbnails.js";
 import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
 import { findRemotePairingArgument, openRemoteClientWindow } from "./remoteClientWindow.js";
 import { createQuickChatWindow, type QuickChatWindowController } from "./quickChatWindow.js";
 import { StaticPreviewServer } from "./StaticPreviewServer.js";
+import { guardWebPermissions } from "./webPermissions.js";
 import { createDesktopWindow, sendToDesktopWindow, syncDesktopWindowAppearance, type WindowCloseDecision } from "./window.js";
 
 app.setAboutPanelOptions({
@@ -123,15 +126,6 @@ async function startDesktopApplication(): Promise<void> {
     pause: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.pause", { automationId }),
     resume: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.resume", { automationId })
   });
-  /** 这个项目是个人助手的工作区，而且现在是安静时段。读不到设置时按不安静处理，通知照常发。 */
-  const personalQuiet = async (projectId: string): Promise<boolean> => {
-    try {
-      if (!(await personal.workspaces()).some(workspace => workspace.id === projectId)) return false;
-      return isPersonalQuietTime((await personal.settings()).quietHours);
-    } catch {
-      return false;
-    }
-  };
   const personalOverview = new DesktopPersonalOverview({
     workspaces: async () => await personal.workspaces(),
     pastWorkspaces: () => personal.pastWorkspaces(),
@@ -151,8 +145,9 @@ async function startDesktopApplication(): Promise<void> {
   let preparingQuit = false;
   let quitCommitted = false;
   let quickChatWindow: QuickChatWindowController | undefined;
+  const nativePaths = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() };
   const quickChatContext = new QuickChatContextService({
-    cacheDirectory: path.join(userDataRoot, "cache", "quick-chat"),
+    probePath: nativeHelperPath("focused-window-probe", nativePaths),
     onContext: (context) => quickChatWindow?.send(desktopIpc.quickChatContext, context)
   });
   const ensureQuickChatWindow = (): QuickChatWindowController => {
@@ -208,15 +203,15 @@ async function startDesktopApplication(): Promise<void> {
   await threadBriefs.initialize();
   const settingsClose = new DesktopSettingsCloseCoordinator();
   let importDraftOpen = false;
-  const defaultCookieJarPath = path.join(desktopRoot, "cookies.json");
   const browserEnvironments = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
   await browserEnvironments.load();
   const browser = new DesktopBrowserService(
-    async () => (await configStore.load()).web.cookies.path ?? defaultCookieJarPath,
+    async () => await sharedCookieJar((await configStore.load()).web.cookies, path.join(desktopRoot, "cookies.json")),
     () => agents.assertNoRunningTasks("任务运行期间不能修改 Cookie 或驱动浏览器。"),
     undefined,
     browserEnvironments
   );
+  guardWebPermissions((contents) => browser.viewer(contents));
   await browser.initializeBrowserEnvironments();
   const browserAutomation = await browser.startAutomationServer(path.join(desktopRoot, "browser-control.sock"));
   await fs.mkdir(path.dirname(computerDesktopEndpoint()), { recursive: true, mode: 0o700 });
@@ -227,7 +222,7 @@ async function startDesktopApplication(): Promise<void> {
   const agents = new DesktopAgentManager(state, projects, configStore, (projectId, update, meta) => {
     broadcastToWindows(desktopIpc.event, { projectId, ...update, ...meta });
     const event = update.event;
-    if (event?.type === "run.completed" && event.sessionId) computerUse?.controller.release(event.sessionId);
+    if (isTerminalRunEvent(event) && event.sessionId) computerUse?.controller.release(event.sessionId);
     if (event?.type === "run.completed" && event.sessionId) {
       void threadBriefs.engine.enqueue(event.sessionId).catch((error: unknown) => {
         console.warn("[ThreadBrief]", redactSecrets(error instanceof Error ? error.message : String(error)));
@@ -243,7 +238,7 @@ async function startDesktopApplication(): Promise<void> {
     if (event && (event.type === "run.completed" || event.type === "run.blocked") && event.notification
       && (!mainWindow || !mainWindow.isFocused() || !mainWindow.isVisible()) && Notification.isSupported()) {
       const body = event.notification;
-      void personalQuiet(projectId).then((quiet) => {
+      void personal.isQuiet(projectId).then((quiet) => {
         if (!quiet) new Notification({ title: "Biny", body, silent: true }).show();
       });
     }
@@ -258,7 +253,10 @@ async function startDesktopApplication(): Promise<void> {
   const activityEmbeddingModels = new LocalEmbeddingManager(path.join(globalAgentDir(), "models", "embeddings"));
   const activityMemoryPipeline = await createActivityMemoryPipeline({
     workspaceRoot: globalDataRoot,
-    resolveWorkspace: async (projectName) => resolveActivityProject(projectName, state.projects())?.path,
+    resolveWorkspace: async (projectName) => {
+      const project = matchActivityProject(projectName, state.projects());
+      return project && await projects.dataRoot(project);
+    },
     skipUnknownWorkspace: true,
     indexEntry: async (entry) => await agents.indexActivityMemoryEntry(entry),
     findSimilarEntries: async (query, options) => await agents.findMemorySimilarEntries(query, options)
@@ -268,11 +266,7 @@ async function startDesktopApplication(): Promise<void> {
     captureDesktopScreen: captureActivityDesktopScreen,
     encodeFrame: encodeActivityFrame,
     recompressSnapshot: recompressActivitySnapshot,
-    inputMonitorPath: defaultActivityInputMonitorPath({
-      packaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath()
-    }),
+    inputMonitorPath: nativeHelperPath("activity-input-monitor", nativePaths),
     writeMemories: activityMemoryPipeline.writeMemories,
     getEmbeddingRuntime: async () => await activityEmbeddingModels.createRuntime("multilingual-e5-small").catch(() => undefined),
     emit: (snapshot) => {
@@ -429,8 +423,13 @@ async function startDesktopApplication(): Promise<void> {
       return "close";
     }
     if (response.response === 1) {
-      await agents.pauseAllForExit();
-      return "close";
+      try {
+        // macOS 上关掉窗口后应用还在，之后要能继续发起任务。
+        await agents.pauseTasks(process.platform !== "darwin");
+        return "close";
+      } catch (error) {
+        dialog.showErrorBox("任务没有全部暂停", error instanceof Error ? error.message : String(error));
+      }
     }
     return "cancel";
   };
@@ -483,6 +482,7 @@ async function startDesktopApplication(): Promise<void> {
   });
 
   registerDesktopIpc({
+    host: { ipc: ipcMain, dialog, shell, nativeTheme, systemPreferences },
     remoteAccess,
     personal,
     personalOverview,
@@ -492,6 +492,7 @@ async function startDesktopApplication(): Promise<void> {
     applicationImports,
     appearance,
     threadBriefs,
+    configStore,
     state,
     projects,
     agents,
@@ -684,23 +685,6 @@ function parseDesktopLaunchHandoff(argv: readonly string[]): DesktopLaunchHandof
   const sessionId = sessionIndex >= 0 ? argv[sessionIndex + 1] : undefined;
   if (!workspaceRoot || !sessionId || sessionId.includes("\0") || sessionId.length > 240) return undefined;
   return { workspaceRoot: path.resolve(workspaceRoot), sessionId };
-}
-
-function resolveActivityProject(
-  projectName: string | undefined,
-  candidates: readonly { name: string; path: string; missing: boolean }[]
-): { name: string; path: string; missing: boolean } | undefined {
-  const trimmed = projectName?.trim();
-  const normalized = trimmed?.toLocaleLowerCase();
-  if (!normalized) return undefined;
-  const absolute = trimmed?.startsWith("/")
-    ? path.resolve(trimmed).toLocaleLowerCase()
-    : undefined;
-  return candidates.find((project) => !project.missing && (
-    project.name.trim().toLocaleLowerCase() === normalized
-    || path.basename(project.path).toLocaleLowerCase() === normalized
-    || absolute === path.resolve(project.path).toLocaleLowerCase()
-  ));
 }
 
 /** 开发运行时 Dock 默认显示 Electron 图标，换成 Biny 图标；打包后由 icon.icns 提供。 */

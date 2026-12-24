@@ -32,10 +32,30 @@ export function desktopWorktreeView(status: DesktopWorktreeStatus | undefined): 
       deleteBranchOnRemove: false
     };
   }
+  if (status.problem === "unreadable") {
+    return {
+      label: "读不了状态",
+      detail: "Git 现在读不了这个目录，Biny 没有改动它。",
+      tone: "warning",
+      canMerge: false,
+      canRemove: false,
+      deleteBranchOnRemove: false
+    };
+  }
   if (status.dirty) {
     return {
       label: "有未提交改动",
       detail: "工作树已保留；提交或手动处理后再合并。",
+      tone: "warning",
+      canMerge: false,
+      canRemove: false,
+      deleteBranchOnRemove: false
+    };
+  }
+  if (status.problem === "off-branch") {
+    return {
+      label: "不在原来的分支",
+      detail: "工作树已经切到别的分支或提交，切回原来的分支后才能合并或清理。",
       tone: "warning",
       canMerge: false,
       canRemove: false,
@@ -70,6 +90,16 @@ export function desktopWorktreeView(status: DesktopWorktreeStatus | undefined): 
       canMerge: false,
       canRemove: false,
       deleteBranchOnRemove: false
+    };
+  }
+  if (status.unchanged) {
+    return {
+      label: "还没有提交",
+      detail: "工作树里没有可合并的内容。不再需要时可以清理。",
+      tone: "neutral",
+      canMerge: false,
+      canRemove: true,
+      deleteBranchOnRemove: true
     };
   }
   if (status.mergedIntoBase) {

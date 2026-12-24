@@ -13,6 +13,7 @@ const execute = declaration.members.find((node): node is ts.MethodDeclaration =>
 assert.ok(execute);
 const selectedFiles = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "selectedFiles");
 assert.ok(selectedFiles);
+const helpers = ["parseSessionItem", "addImportedSession"].map((name) => source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name));
 const transfer = ts.createSourceFile("transfer.ts", readFileSync(path.join(process.cwd(), "src/session/transfer.ts"), "utf8"), ts.ScriptTarget.Latest, true);
 const importer = transfer.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "importSessionFile");
 assert.ok(importer);
@@ -21,6 +22,7 @@ const allowedCalls = new Set([
   "scanned?.preview.items.find", "canonicalFuturePath", "this.configStore.configPath", "this.configStore.configPath?.", "digest", "state.receipts.find",
   "scanned?.contents.get", "parsePreparedChatGptImport", "parseSessionImport", "bytes.toString", "state.receipts.push", "this.writeState",
   "ensureAgentDirs", "path.join", "fs.writeFile", "persistImportedSession", "importSessionFile", "scanned?.configurations.get", "candidate.apply",
+  "sessionDeleted", "state.receipts.filter", "parseSessionItem", "addImportedSession", "scanned.contents.get",
   "error.retainedAttachmentPaths.slice", "error.retainedAttachmentPaths.slice(0, 8).map", "JSON.stringify", "file.slice", "retained.join",
   "result.detail.slice", "fs.rm", "stagedPath.slice", "result.detail?.slice", "fs.readFile", "selectedFiles", "effects.sessions.find", "effects.sessions.push", "project.sessionIds.push",
   "preview.items.filter", "ids.includes", "preview.items.filter(item => ids.includes(item.id) && item.sourcePath !== undefined).map"
@@ -32,8 +34,9 @@ function audit(node: ts.Node, file: ts.SourceFile): void {
   ts.forEachChild(node, child => audit(child, file));
 }
 audit(execute, source); audit(selectedFiles, source); audit(importer, transfer);
+for (const helper of helpers) { assert.ok(helper); audit(helper, source); }
 const wrapper = importer.getText(transfer).replace(/^export\s+/u, "");
-const extracted = `${wrapper}\n${selectedFiles.getText(source)}\nclass ExtractedService { ${execute.getText(source)} }\nglobalThis.ExtractedService = ExtractedService;`;
+const extracted = `${wrapper}\n${[selectedFiles, ...helpers].map((node) => node!.getText(source)).join("\n")}\nclass ExtractedService { ${execute.getText(source)} }\nglobalThis.ExtractedService = ExtractedService;`;
 assert.equal(/constructor|require\s*\(|import\s*\(|process|setTimeout|setInterval/u.test(extracted), false);
 const emitted = ts.transpileModule(extracted, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }, reportDiagnostics: true });
 assert.equal(emitted.diagnostics?.length ?? 0, 0);
@@ -61,7 +64,7 @@ class CleanupError extends Error { retainedAttachmentPaths: string[] = []; }
 const workspace = "/synthetic-import/workspace", sourcePath = "/synthetic-import/source.jsonl";
 const checksum = (value: string): string => `digest(${value})`;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-function fixture(format: Format, options: { invalid?: boolean; persistenceFails?: boolean; admissionFails?: boolean; unavailable?: boolean; changed?: boolean; configuration?: boolean } = {}) {
+function fixture(format: Format, options: { invalid?: boolean; persistenceFails?: boolean; admissionFails?: boolean; unavailable?: boolean; changed?: boolean; configuration?: boolean; deleted?: boolean } = {}) {
   const trace: string[] = [], parsed: Parsed[] = [], persisted: Parsed[] = [], snapshots: State[] = [];
   const files = new Map<string, string>();
   const counts = { parses: 0, preparedParses: 0, stagedWrites: 0, stagedReads: 0, stagedRemoves: 0, mkdirs: 0, applies: 0 };
@@ -91,6 +94,7 @@ function fixture(format: Format, options: { invalid?: boolean; persistenceFails?
     },
     parsePreparedChatGptImport: (data: { text: string }, id?: string) => { assert.equal(data, scanned.preparedChatGpt); assert.equal(id, "conversation"); counts.preparedParses++; return parse(data.text, "chatgpt"); },
     persistImportedSession: persist,
+    sessionDeleted: async (target: string, id: string) => { assert.equal(target, workspace); assert.equal(id, "previous-session"); return options.deleted === true; },
     ensureAgentDirs: async (value: string) => { assert.equal(value, workspace); counts.mkdirs++; trace.push("ensureDirs"); },
     SessionImportCleanupError: CleanupError,
     path: { join: (...parts: string[]) => parts.join("/") },
@@ -140,6 +144,11 @@ for (const status of ["imported", "skipped", "unknown", "attempting"] as const) 
     assert.equal(f.counts.parses, 0); assert.equal(f.persisted.length, 0); assert.equal(f.snapshots.length, 0);
   });
 }
+test("a session deleted in Biny can be imported again and keeps a single receipt", async () => {
+  const f = fixture("claude", { deleted: true }); f.seedReceipt("imported"); const result = await f.run();
+  assert.equal(result.results[0]?.status, "imported"); assert.equal(f.persisted.length, 1);
+  assert.deepEqual(plain(f.state.receipts.map((receipt) => receipt.sessionId)), ["new-session-1"]);
+});
 for (const problem of ["unavailable", "changed"] as const) {
   test(`${problem} source fails without parsing or admitting a receipt`, async () => {
     const f = fixture("codex", { [problem]: true }); const result = await f.run();

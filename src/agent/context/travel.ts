@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { globalConfigDir } from "../../config/paths.js";
 import { withGlobalConfigWriteLock } from "../../config/versioned.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 
 const eventSchema = z.object({ day: z.number().int().positive(), summary: z.string(), cost: z.number().nonnegative(), timestamp: z.string().datetime() });
 const tripSchema = z.object({ destination: z.string(), departedAt: z.string().datetime(), day: z.number().int().positive(),
@@ -94,7 +95,7 @@ async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporary, JSON.stringify(value, null, 2), { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, file);
+    await moveIntoPlace(temporary, file);
   } finally { await fs.rm(temporary, { force: true }); }
 }
 

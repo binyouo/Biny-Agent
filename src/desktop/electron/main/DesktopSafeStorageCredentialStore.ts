@@ -1,14 +1,69 @@
-import { promises as fs } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, promises as fs, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import type { App } from "electron";
 import type { CredentialStore } from "../../../config/credentials.js";
 import { assertTestStatePathIsolated } from "../../../config/paths.js";
+import { moveIntoPlace } from "../../../utils/fs.js";
 
 const CREDENTIALS_FILE = "credentials.enc";
+const encryptionKeySwitch = "--biny-encryption-key";
 
 export interface SafeStorageCipher {
   isAvailable(): boolean;
   encrypt(plain: string): Buffer;
   decrypt(payload: Buffer): string;
+}
+
+/** Chromium safeStorage reads the login Keychain, which an isolated HOME (tests or sandboxes) does not have. */
+export function configureSafeStorageForHome(
+  app: { commandLine: { appendSwitch(name: string): void } },
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = os.homedir()
+): boolean {
+  if (platform !== "darwin" || hasMacLoginKeychain(homeDir)) return false;
+  app.commandLine.appendSwitch("use-mock-keychain");
+  return true;
+}
+
+/**
+ * Windows 的加密密钥放在 userData 的 Local State 里，由 Chromium 首次启动时生成，十秒后或正常退出时才写入文件。
+ * 主进程、Runtime Host 和记忆进程接连启动，会各自生成一份，互相解不开对方保存的凭据，重启后也可能再也解不开。
+ * Chromium 要等入口模块执行完才读取这个文件。所以在入口最前面同步调用：文件不存在时，先启动一个使用临时目录的进程生成密钥，再放到正式位置。
+ * 返回 true 表示当前就是那个临时进程，入口不用再做别的。
+ */
+export function prepareEncryptionKey(
+  app: Pick<App, "getAppPath" | "getPath" | "quit" | "setPath" | "whenReady">,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  const index = process.argv.indexOf(encryptionKeySwitch);
+  if (index >= 0) {
+    app.setPath("userData", process.argv[index + 1]!);
+    // Windows 上就绪早于消息循环，这时用 exit 会直接结束进程，来不及写文件。
+    void app.whenReady().then(() => { app.quit(); });
+    return true;
+  }
+  const userData = app.getPath("userData");
+  const target = path.join(userData, "Local State");
+  if (platform !== "win32" || existsSync(target)) return false;
+  mkdirSync(userData, { recursive: true });
+  const temporary = mkdtempSync(path.join(userData, "key-"));
+  try {
+    spawnSync(process.execPath, [app.getAppPath(), encryptionKeySwitch, temporary], { stdio: "ignore", timeout: 30_000, windowsHide: true });
+    linkSync(path.join(temporary, "Local State"), target);
+  } catch (error) {
+    // 另一个进程可能已经先放好了，用它那份。
+    if (!existsSync(target)) console.error("没能预先生成加密密钥，这次保存的凭据重启后可能无法读取。", error);
+  } finally {
+    try { rmSync(temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
+  }
+  return false;
+}
+
+function hasMacLoginKeychain(homeDir: string): boolean {
+  return ["login.keychain-db", "login.keychain"]
+    .some((name) => existsSync(path.join(homeDir, "Library", "Keychains", name)));
 }
 
 export async function electronSafeStorageCipher(): Promise<SafeStorageCipher> {
@@ -98,7 +153,7 @@ export class DesktopSafeStorageCredentialStore implements CredentialStore {
       }
       parsed = value as Record<string, string>;
     } catch (error) {
-      throw new Error(`模型凭据解密失败：${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`模型凭据解密失败。如果重启后仍然这样，说明加密密钥已经更换，请移走 ${this.filePath} 再重新填写 API Key。原因：${error instanceof Error ? error.message : String(error)}`);
     }
     this.cache = parsed;
     this.cacheRevision = revision;
@@ -115,7 +170,7 @@ export class DesktopSafeStorageCredentialStore implements CredentialStore {
     await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
     await fs.writeFile(temporary, encrypted.toString("base64"), { encoding: "utf8", mode: 0o600 });
     await fs.chmod(temporary, 0o600);
-    await fs.rename(temporary, this.filePath);
+    await moveIntoPlace(temporary, this.filePath);
     this.cache = undefined;
     this.cacheRevision = undefined;
   }

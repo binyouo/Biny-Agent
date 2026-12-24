@@ -84,3 +84,34 @@ test("message reference creation reads only its requested session and keeps curr
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("同槽提问和回复保留各自的链接，只能解析当前分支和明确的回复关系", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "reference-turn-")));
+  try {
+    const workspace = path.join(root, "project");
+    const storage = path.join(root, "storage");
+    const directory = projectSessionsDir(storage, { env: { BINY_AGENT_DIR: root } });
+    await fs.mkdir(directory, { recursive: true });
+    await fs.mkdir(workspace);
+    await fs.writeFile(path.join(workspace, "note.txt"), "项目文件");
+    const service = new LocalReferenceService({ root, projects: [{ id: "p", path: workspace, name: "项目" }], sessionRoot: () => storage });
+    const write = (...events: unknown[]) => fs.writeFile(path.join(directory, "thread.jsonl"), events.map(event => JSON.stringify(event)).join("\n"));
+    const question = { type: "user_message", messageId: "u", slotId: "u", content: "问题" };
+    const answer = (messageId: string) => ({ type: "agent_message", messageId, parentMessageId: "u", slotId: "u",
+      replyToMessageId: "u", message: { role: "assistant", content: [{ type: "text", text: messageId }] } });
+    await write(question, answer("first"), answer("second"));
+    const user = await service.referenceForMessage("thread", "u", "p");
+    const reply = await service.referenceForMessage("thread", "second", "p");
+    assert.notEqual(user.uri, reply.uri);
+    assert.equal((await service.resolve(user.uri, "p")).content, "问题");
+    assert.equal((await service.resolve(reply.uri, "p")).content, "second");
+    assert.equal((await service.resolve("biny://file/note.txt", "p")).content, "项目文件");
+    await assert.rejects(service.referenceForMessage("thread", "first", "p"), /not available/);
+    await write(question, answer("first"), answer("second"), { type: "message_version_selected", slotId: "u", messageId: "first" });
+    assert.equal((await service.resolve(reply.uri, "p")).content, "first");
+    await assert.rejects(service.referenceForMessage("thread", "second", "p"), /not available/);
+    await write(question, { ...answer("first"), replyToMessageId: "unrelated" });
+    await assert.rejects(service.resolve(user.uri, "p"), /not available/);
+    await assert.rejects(service.resolve(reply.uri, "p"), /not available/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

@@ -6,6 +6,7 @@ import { AgentSession } from "../src/agent/AgentSession.js";
 import { loadConfig, saveConfig } from "../src/config/loader.js";
 import { createFileConfigStore, type AgentConfigStore } from "../src/config/store.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
+import { AiRegistry } from "../src/llm/AiRegistry.js";
 import { ModelManager } from "../src/llm/ModelManager.js";
 import { PermissionManager, type PermissionRequestContext } from "../src/permission/PermissionManager.js";
 import { analyzePermissionRequest } from "../src/permission/policy.js";
@@ -334,7 +335,8 @@ async function testCredentialRefreshKeepsConcurrentPermissionMode(): Promise<voi
     ...defaultConfig,
     defaultModel: "active-model",
     providers: {
-      active: { type: "openai", apiKey: "test-key", baseUrl: "https://api.openai.com/v1" }
+      active: { type: "openai", apiKey: "test-key", baseUrl: "https://api.openai.com/v1", authMode: "oauth-bearer",
+        oauth: { provider: "test-login", refreshToken: "test-refresh", expiresAt: 1 } }
     },
     models: {
       "active-model": { provider: "active", model: "active-model" }
@@ -358,17 +360,17 @@ async function testCredentialRefreshKeepsConcurrentPermissionMode(): Promise<voi
     ...onDisk,
     permission: { ...onDisk.permission, mode: "ask" }
   });
-  const manager = new ModelManager("/tmp/biny-oauth-permission-refresh", staleSnapshot, configStore);
-  const refreshed = { ...onDisk.providers.active!, timeoutMs: 12_345 };
-  const runtime = manager as unknown as {
-    runtime: { refreshActiveCredential(): Promise<typeof refreshed | undefined> };
-  };
-  runtime.runtime.refreshActiveCredential = async () => refreshed;
+  const ai = new AiRegistry();
+  ai.registerCredentialHandler("test-login", async (provider) => ({
+    ...provider, apiKey: "test-key-renewed", oauth: { provider: "test-login", refreshToken: "test-refresh-renewed", expiresAt: Date.now() + 3_600_000 }
+  }));
+  const manager = new ModelManager("/tmp/biny-oauth-permission-refresh", staleSnapshot, configStore, ai);
 
   await manager.preparePrompt();
 
   assert.equal(stored.permission.mode, "full-access");
-  assert.equal(stored.providers.active?.timeoutMs, 12_345);
+  assert.equal(stored.providers.active?.apiKey, "test-key-renewed");
+  assert.equal(manager.getConfigSnapshot().permission.mode, "ask", "续期只换凭据，其余配置在下一次读取时更新");
 }
 
 function modelPermissionConfig(apiKeyEnv: string, permissionMode: "ask" | "full-access") {

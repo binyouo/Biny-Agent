@@ -22,6 +22,7 @@ interface ServiceSubject {
   pageOperation(operation: string, args: Record<string, unknown>, signal?: AbortSignal, contents?: object): Promise<unknown>;
   click(selector: string, signal?: AbortSignal, onAction?: (contents: object) => void, contents?: object): Promise<unknown>;
   watchDomSnapshotNavigation(contents: object): void;
+  prepareOperation(contents: object, signal?: AbortSignal): Promise<void>;
 }
 
 function coordinateFixture(options: { failRelease?: boolean } = {}) {
@@ -62,7 +63,7 @@ test("coordinate browser input stays within the viewport and releases mouse and 
   assert.equal(actionCount, 1);
 
   commands.length = 0;
-  await subject.performCoordinateAction({ action: "keypress", key: "c", modifiers: ["Control"] }, undefined, onAction, contents);
+  await subject.performCoordinateAction({ action: "keypress", key: "b", modifiers: ["Control"] }, undefined, onAction, contents);
   assert.deepEqual(commands.map(command => [command.params.type, command.params.modifiers]), [["keyDown", 2], ["keyUp", 2]]);
   assert.equal(actionCount, 2);
 
@@ -74,6 +75,7 @@ test("coordinate browser input stays within the viewport and releases mouse and 
 test("DOM references are bound to one snapshot and expire after an action or navigation", async () => {
   const subject = new DesktopBrowserService(async () => "unused-cookie-jar.json") as unknown as ServiceSubject;
   const contents = { getURL: () => "https://example.test/" };
+  subject.prepareOperation = async () => {};
   const target = { tag: "button", role: "button", name: "Save", selector: "#save", box: { x: 10, y: 20, width: 100, height: 30 } };
   let actions = 0;
   subject.ensureAutomationContents = async () => contents;

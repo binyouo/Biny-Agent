@@ -10,7 +10,7 @@ import { readNativeCalendar } from "../../session/nativeCalendar.js";
 import { createTemporalModelExtractor } from "../../session/temporalModelExtractor.js";
 import { listAllSessionFiles } from "../../session/store.js";
 import { createFileConfigStore } from "../../config/store.js";
-import { resolveToolModel } from "../../llm/toolModel.js";
+import { loadToolModel } from "../../llm/toolModel.js";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { readDailyMemoryNote, readDailyMemorySection } from "../../activity/dailyNotes.js";
@@ -363,7 +363,7 @@ export async function temporalCalendarCommand(options: LocalCapabilityOutputOpti
 export async function temporalIndexFactsCommand(workspaceRoot: string, sessionId: string, options: LocalCapabilityOutputOptions = {}): Promise<void> {
   const matches = (await listAllSessionFiles()).filter((file) => path.basename(file) === `${sessionId}.jsonl`);
   if (matches.length !== 1) throw new Error(matches.length ? "Session ID is ambiguous." : "Session not found.");
-  const model = resolveToolModel(await createFileConfigStore(workspaceRoot).load());
+  const model = await loadToolModel(createFileConfigStore(workspaceRoot));
   if (!model) throw new Error("No configured tool model is available for dated work facts.");
   const index = new TemporalMemoryIndex(undefined, createTemporalModelExtractor(model));
   try {

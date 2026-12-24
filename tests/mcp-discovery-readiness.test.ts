@@ -20,6 +20,8 @@ async function withinDeadline<T>(promise: Promise<T>): Promise<T> {
 }
 
 const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-mcp-discovery-"));
+// 不读取本机主目录里安装的技能，其中有读不了的会把状态变成 degraded。
+process.env.HOME = path.join(workspaceRoot, "home");
 const registry = new RuntimeHostResourceRegistry();
 const held = new Map<string, () => void>();
 const initializations = new Map<string, number>();

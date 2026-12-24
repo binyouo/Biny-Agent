@@ -173,6 +173,42 @@ for (const delivery of ["queue", "steer"] as const) for (const reserve of [false
   assert.ok(!originalSelected.messageReferences.some(reference => reference.id === replies[1]?.messageId));
 });
 
+test("a message queued while the retry prepares neither supersedes nor joins it", async t => {
+  const f = await fixture(t);
+  let entered!: () => void; const waiting = new Promise<void>(resolve => { entered = resolve; });
+  let release!: () => void; const paused = new Promise<void>(resolve => { release = resolve; });
+  f.setSkill(async () => { entered(); await paused; return ""; });
+  const pending = drain(f.session.retry(f.target, { emotionAnalysis: false, runId: "retry-run", turnId: "retry-turn" }));
+  await waiting;
+  await f.session.saveQueuedMessage("queued-input", "FOLLOWUP_REQUEST", [], { runId: "retry-run", turnId: "retry-turn" });
+  await f.session.updateSavedQueuedMessage("queued-input", { queuedContent: "EDITED_FOLLOWUP" });
+  release();
+  assert.equal((await pending).findLast(event => event.type === "done")?.outcome.status, "completed");
+  const facts = await f.events();
+  const reply = facts.find(event => event.type === "agent_message" && event.retryOfMessageId === f.target);
+  assert.ok(reply?.type === "agent_message");
+  assert.equal(facts.findLast(event => event.type === "message_version_selected")?.messageId, reply.messageId);
+  assert.doesNotMatch(JSON.stringify(f.requests), /FOLLOWUP/u);
+});
+
+test("a message saved before the retry can still be steered into it", async t => {
+  const f = await fixture(t); let step = 0;
+  await f.session.saveQueuedMessage("held-input", "HELD_REQUEST", [], { runId: "earlier-run", turnId: "earlier-turn" });
+  f.setResponse(async () => [{ type: "text-delta", text: ++step === 1 ? "intermediate reply" : "terminal reply" }, { type: "finish", reason: "stop" }]);
+  let delivered = false; const emitted: AgentSessionEvent[] = [];
+  for await (const event of f.session.retry(f.target, { emotionAnalysis: false, messageId: "terminal" })) {
+    emitted.push(event);
+    if (!delivered && event.type === "assistant.delta") { delivered = true; await f.session.queueSteering("held-input", "HELD_REQUEST", [], true); }
+  }
+  assert.equal(emitted.findLast(event => event.type === "done")?.outcome.status, "completed");
+  const facts = await f.events();
+  assert.equal(facts.filter(event => event.type === "user_message" && event.messageId === "held-input" && event.auditOnly).length, 1, "已保存的凭据不重复写");
+  assert.equal(facts.findLast(event => event.type === "message_version_selected")?.messageId, "terminal");
+  const input = facts.find(event => event.type === "user_message" && !event.auditOnly && event.messageId === "held-input");
+  assert.ok(input);
+  assert.ok(facts.some(event => event.type === "agent_message" && event.messageId === "terminal" && event.parentMessageId === "held-input"));
+});
+
 test("intermediate reply before queued delivery remains explicitly unresolved without provider/tool replay", async t => {
   const f = await fixture(t); let step = 0; let admission: Awaited<ReturnType<TurnStore["load"]>>;
   f.setResponse(async () => {

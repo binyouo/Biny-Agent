@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -12,8 +12,10 @@ function loadAcpSdk(): Promise<AcpSdk> {
   acpSdkPromise ??= import("@agentclientprotocol/sdk");
   return acpSdkPromise;
 }
+import { killWindowsProgram, spawnProgram } from "../utils/programs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import type { AcpConfig, AgentConfig } from "../config/schema.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 export interface AcpSessionInfo {
   sessionId: string;
@@ -101,7 +103,12 @@ export class AcpClient {
     this.outputBytes = 0;
 
     const { client, ndJsonStream, PROTOCOL_VERSION, RequestError } = await loadAcpSdk();
-    const child = spawn(launch.command, launch.args, { cwd, env, stdio: "pipe", shell: false, detached: process.platform !== "win32", windowsHide: true });
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawnProgram(launch.command, launch.args, { cwd, env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
+    } catch (error) {
+      throw launchFailure(error);
+    }
     this.child = child;
     this.stderr = "";
     this.stderrOverflow = false;
@@ -145,9 +152,7 @@ export class AcpClient {
       })
       .connect(ndJsonStream(Writable.toWeb(child.stdin), stdout, { maxMessageBytes: 1_048_576 }));
     this.connection = connection;
-    child.on("error", (error: NodeJS.ErrnoException) => connection.close(new Error(error.code === "ENOENT"
-      ? "找不到 ACP 程序或运行环境。请先安装适配器和 Node.js；已安装时，请在高级设置中填写程序的绝对路径，并确认 Node.js 在 Biny 的 PATH 中。"
-      : "ACP 启动失败，请检查命令和执行权限。")));
+    child.on("error", (error) => connection.close(launchFailure(error)));
     child.on("exit", (code, exitSignal) => {
       let failure = new Error(`ACP 进程已退出 (${String(code ?? exitSignal)})。`);
       if (this.child === child && process.platform !== "win32" && child.pid) {
@@ -267,8 +272,12 @@ export class AcpClient {
     this.fingerprint = undefined;
     if (!child) return;
     const kill = (signal: NodeJS.Signals): void => {
+      if (process.platform === "win32") {
+        killWindowsProgram(child);
+        return;
+      }
       try {
-        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, signal);
+        if (child.pid) process.kill(-child.pid, signal);
         else child.kill(signal);
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
@@ -306,9 +315,15 @@ export class AcpClient {
     if (!file) return;
     await fs.mkdir(path.dirname(file), { recursive: true });
     const temporary = `${file}.${randomUUID()}.tmp`;
-    try { await fs.writeFile(temporary, JSON.stringify(binding), { mode: 0o600 }); await fs.rename(temporary, file); }
+    try { await fs.writeFile(temporary, JSON.stringify(binding), { mode: 0o600 }); await moveIntoPlace(temporary, file); }
     finally { await fs.rm(temporary, { force: true }); }
   }
+}
+
+function launchFailure(error: unknown): Error {
+  return new Error((error as NodeJS.ErrnoException).code === "ENOENT"
+    ? "找不到 ACP 程序或运行环境。请先安装适配器和 Node.js；已安装时，请在高级设置中填写程序的绝对路径，并确认 Node.js 在 Biny 的 PATH 中。"
+    : "ACP 启动失败，请检查命令和执行权限。");
 }
 
 function sessionInfo(sessionId: string, response: unknown): AcpSessionInfo {

@@ -1,4 +1,4 @@
-import { pageOperation } from "./page.js";
+import { pageOperation, paintedExpression } from "./page.js";
 
 export async function performBrowserCommand(api, { method, args = {} }, state) {
   const deadline = Date.now() + (args.timeoutMs ?? 8000);
@@ -227,6 +227,13 @@ export async function performBrowserCommand(api, { method, args = {} }, state) {
   if (args.timeoutMs !== undefined && (!Number.isInteger(args.timeoutMs) || args.timeoutMs < 0 || args.timeoutMs > 8000)) throw new Error("等待时限无效。");
   if (method === "scroll" && (!Number.isFinite(args.deltaY) || Math.abs(args.deltaY) > 10000 || (args.deltaX !== undefined && (!Number.isFinite(args.deltaX) || Math.abs(args.deltaX) > 10000)))) throw new Error("滚动距离无效。");
   if (method === "upload" && (!Array.isArray(args.files) || !args.files.length || args.files.length > 10 || args.files.some((file) => typeof file.name !== "string" || /[/\\\x00]/u.test(file.name) || typeof file.data !== "string") || args.files.reduce((size, file) => size + file.data.length, 0) > 12 * 1024 * 1024)) throw new Error("上传文件无效或过大。");
+  // 标签不在前台，或窗口被完全挡住时，网页会丢掉点击，滚动一直等不到画面。操作期间让它按可见状态运行，画出一帧后再输入。
+  if (method !== "upload") {
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    state.operated(tab.id);
+    // 网页正在跳转时等不到画面，失败原因由后面的操作报告。
+    await send("Runtime.evaluate", { expression: paintedExpression, awaitPromise: true }).catch(() => {});
+  }
   if (args.selector) {
     await evaluate("wait", method === "upload"
       ? { selector: args.selector, state: "attached", timeoutMs: args.timeoutMs }

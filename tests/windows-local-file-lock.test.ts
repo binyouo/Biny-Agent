@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { loadProjectSettings, saveProjectSettings } from "../src/config/projectSettings.js";
 import { withLocalFileWriteLock } from "../src/utils/localFileLock.js";
 
 for (const failure of [undefined, "directory", "file", "replacement", "hardlink", "nonempty", "side-file"] as const) {
@@ -74,3 +75,53 @@ for (const failure of [undefined, "directory", "file", "replacement", "hardlink"
     }
   });
 }
+
+test("Windows file lock restricts each private directory and authority once per process", async (context) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), "biny-windows-lock-once-")));
+  const directory = path.join(root, "state");
+  const authorityPath = path.join(directory, "state.lock.authority.sqlite");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const systemRoot = process.env.SystemRoot;
+  const calls: string[] = [];
+  let failNext = true;
+  await fs.mkdir(directory);
+  const exec = context.mock.method(childProcess, "execFile", (...args: unknown[]) => {
+    const { env } = args[2] as { env: NodeJS.ProcessEnv };
+    calls.push(`${String(env.BINY_IPC_PATH_KIND)} ${path.relative(root, env.BINY_IPC_PRIVATE_PATH!)}`);
+    const error = failNext ? new Error("synthetic DACL denial") : null;
+    failNext = false;
+    queueMicrotask(() => (args[3] as (error: Error | null) => void)(error));
+    return new childProcess.ChildProcess();
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  process.env.SystemRoot = "C:\\Windows";
+  syncBuiltinESMExports();
+  const lock = async () => await withLocalFileWriteLock(directory, "state.lock", async () => undefined);
+  const expected = ["directory state", `file ${path.relative(root, authorityPath)}`];
+  try {
+    // 失败不记作已设置，下一次重新来过。
+    await assert.rejects(lock(), /current Windows user/u);
+    assert.deepEqual(calls.splice(0), [expected[0]]);
+    await lock();
+    await lock();
+    assert.deepEqual(calls.splice(0), expected);
+    // 目录换成了另一个，原来的设置不再算数。
+    await fs.rename(directory, `${directory}-old`);
+    await fs.mkdir(directory);
+    await lock();
+    assert.deepEqual(calls.splice(0), expected);
+    // 项目可能在没有访问权限可设的移动硬盘上，也可能换到别的电脑用。
+    const project = path.join(root, "project");
+    await fs.mkdir(project);
+    await saveProjectSettings(project, {});
+    assert.deepEqual(await loadProjectSettings(project), {});
+    assert.deepEqual(calls, []);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (systemRoot === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = systemRoot;
+    exec.mock.restore();
+    syncBuiltinESMExports();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

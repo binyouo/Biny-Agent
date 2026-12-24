@@ -7,6 +7,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
+import { activeRun, isTerminalRunEvent } from "../src/runtime/agentEvents.js";
 import { createInteractiveAgentHost } from "../src/runtime/InteractiveAgentRuntime.js";
 import { connectRuntimeHost, startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import { SessionLeaseStore, SessionWriterConflictError } from "../src/runtime/SessionLease.js";
@@ -22,6 +23,15 @@ async function until(condition: () => boolean | Promise<boolean>): Promise<void>
   }
 }
 
+function finish(response: ServerResponse): void {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end([
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "completed" }, finish_reason: null }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
+    "data: [DONE]\n\n"
+  ].join(""));
+}
+
 async function fixture(context: TestContext) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-session-ownership-")));
   await ensureAgentDirs(root);
@@ -29,7 +39,8 @@ async function fixture(context: TestContext) {
   const provider = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
-    const marker = body.match(/ownership-probe-[ABC]/u)?.[0];
+    // 历史里还有更早的消息，以最后一条为准。
+    const marker = [...body.matchAll(/ownership-probe-[ABC]/gu)].at(-1)?.[0];
     if (marker === undefined || responses.has(marker)) {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "[]" }, finish_reason: "stop" }] }));
@@ -127,6 +138,33 @@ test("long session commands release the admission queue while retaining their ex
   await terminal.ensureSession({ sessionId: "history-a", writeIntent: true });
 });
 
+test("releasing a session with a queued message does not block stopping that message", { timeout: 20_000 }, async (context) => {
+  const { desktop, terminal, responses } = await fixture(context);
+  assert.ok((await desktop.submitRunForSession("history-a", "ownership-probe-A")).accepted);
+  await until(() => responses.has("ownership-probe-A"));
+  assert.ok((await desktop.queueRunMessageForSession("history-a", "ownership-probe-B", "queue")).accepted);
+  let released: Promise<unknown> | undefined;
+  desktop.subscribeAllRuntimeEvents((update) => {
+    if (isTerminalRunEvent(update.event)) released ??= desktop.releaseSessionClaim("history-a");
+  });
+  finish(responses.get("ownership-probe-A")!);
+  await until(() => responses.has("ownership-probe-B"));
+  assert.ok(released, "第一轮结束时应请求过释放");
+  await until(() => activeRun(desktop.getSnapshot("history-a")) !== undefined);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const stopped = await Promise.race([
+      desktop.cancelRunRequest(activeRun(desktop.getSnapshot("history-a"))!.runId, "paused", "history-a"),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("停止请求被未完成的释放挡住")), 2_000); })
+    ]);
+    assert.ok(stopped.accepted);
+  } finally {
+    clearTimeout(timer);
+  }
+  // 全部结束后写入权照常释放，别的入口可以接手。
+  await until(async () => await terminal.ensureSession({ sessionId: "history-a", writeIntent: true }).then(() => true, () => false));
+});
+
 test("active execution fences only its session, survives client release/disconnect, and releases on completion", { timeout: 20_000 }, async (context) => {
   const { root, desktop, terminal, responses } = await fixture(context);
   const started = await desktop.submitRunForSession("history-a", "ownership-probe-A");
@@ -159,14 +197,7 @@ test("active execution fences only its session, survives client release/disconne
     sessionId: "history-a", ownerPid: process.pid, ownerSurface: "desktop", conflictKind: "execution", runId: started.result.runId
   });
   assert.equal((await readSessionEvents(sessionFilePath(root, "history-a"))).some((event) => event.type === "user_message" && event.content === "must-not-dispatch"), false);
-  for (const response of responses.values()) {
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end([
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "completed" }, finish_reason: null }] })}\n\n`,
-      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
-      "data: [DONE]\n\n"
-    ].join(""));
-  }
+  for (const response of responses.values()) finish(response);
   await until(() => terminal.getSnapshot("history-a").state.kind === "idle" && terminal.getSnapshot("history-b").state.kind === "idle");
   await terminal.ensureSession({ sessionId: "history-a", writeIntent: true });
   const external = await SessionLeaseStore.open(root);

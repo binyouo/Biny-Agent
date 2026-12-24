@@ -230,19 +230,26 @@ export async function discoverMemoryOwner(root = globalAgentDir(), configRoot = 
   return pending;
 }
 
+// 由自带运行时的桌面客户端在进程内指定，不覆盖其他客户端的磁盘登记。
+let desktopMemoryEntry: string | undefined;
+export function setDesktopMemoryEntry(appPath: string): void {
+  desktopMemoryEntry = path.resolve(appPath);
+}
+
 async function spawnMemoryOwner(root: string, configRoot: string): Promise<HostRegistration> {
   const currentFile = fileURLToPath(import.meta.url);
   const entryPath = path.join(path.dirname(currentFile), `../memoryProcess${currentFile.endsWith(".ts") ? ".ts" : ".js"}`);
   const plan = runtimeHostLaunchPlan(path.join(root, ".memory-owner"), {
     workspaceRoot: root, configDir: configRoot, entryPath, lifecycleMode: "service",
-    electronAppPath: process.versions.electron === undefined ? undefined : desktopApplicationLaunch(configRoot).appPath
+    electronAppPath: process.versions.electron === undefined ? undefined : desktopMemoryEntry ?? desktopApplicationLaunch(configRoot).appPath
   });
   const args = plan.args.map(arg => arg === "--biny-runtime-host" ? "--biny-memory-owner" : arg);
   const child = spawn(plan.executable, args, { env: { ...plan.env, BINY_AGENT_DIR: root }, detached: true, stdio: "ignore", windowsHide: true });
   let failure: Error | undefined;
   child.once("error", error => { failure = error; });
   child.unref();
-  const deadline = Date.now() + 15_000;
+  // Windows 首次启动要设置目录权限，程序文件还会先被安全软件扫描一遍，和 Host 用同样的上限。
+  const deadline = Date.now() + (process.platform === "win32" ? 150_000 : 15_000);
   while (Date.now() < deadline) {
     const registered = await readRegistration(memoryOwnerPaths(root));
     if (registered && isProcessAlive(registered.pid)) return registered;
