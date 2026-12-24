@@ -60,14 +60,17 @@ func TestFrameRejectsBadLengths(t *testing.T) {
 func TestConnFailsPendingCallsOnDisconnect(t *testing.T) {
 	serverIn, clientOut := io.Pipe()
 	clientIn, serverOut := io.Pipe()
-	go io.Copy(io.Discard, serverIn)
 	conn := NewConn(clientIn, clientOut, func(json.RawMessage) {})
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for range 8 {
 		wg.Go(func() { errs <- conn.Call(context.Background(), "ping", nil, nil) })
 	}
-	time.Sleep(20 * time.Millisecond)
+	for range 8 {
+		if _, err := ReadFrame(serverIn); err != nil {
+			t.Fatal(err)
+		}
+	}
 	serverOut.Close()
 	wg.Wait()
 	close(errs)

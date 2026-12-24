@@ -769,17 +769,21 @@ func TestReduceMotionShowsTextWithoutFading(t *testing.T) {
 
 func TestSlowStartExplainsTheWait(t *testing.T) {
 	previous := slowStart
-	slowStart = 20 * time.Millisecond
 	defer func() { slowStart = previous }()
 	r := newRig(t, 1000, 700)
+	slowStart = time.Hour
 	r.store.OnPhase(bridge.Starting, nil)
 	r.settle()
 	if r.countText("正在启动后台…") != 0 {
 		t.Fatal("刚开始启动就显示了提示")
 	}
-	time.Sleep(2 * slowStart)
-	r.settle()
-	r.want("正在启动后台…")
+	slowStart = 0
+	r.store.OnPhase(bridge.Starting, nil)
+	for deadline := time.Now().Add(5 * time.Second); r.countText("正在启动后台…") == 0; r.settle() {
+		if time.Now().After(deadline) {
+			t.Fatal("等得久了也没有说明正在启动")
+		}
+	}
 	r.store.OnPhase(bridge.Restarting, bridge.ErrDisconnected)
 	r.settle()
 	r.want("连接中断，正在重新连接…")
