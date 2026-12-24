@@ -9,6 +9,7 @@ import { redactSecrets } from "../utils/secrets.js";
 import { completeToolSelection, type AgentCapabilitySelection } from "./capabilitySelection.js";
 import { explicitToolNames, toolSearchToolName } from "../tools/toolSearch.js";
 import { isToolModelVisibleInMode } from "../tools/exposure.js";
+import { effectiveToolExecutionMode } from "./codeModeRuntime.js";
 import type { Tool } from "../tools/types.js";
 
 export interface CapabilityPreselectionInput {
@@ -45,7 +46,7 @@ export async function preselectCapabilities(options: CapabilityPreselectionInput
   });
   const mergeExplicitSkills = Array.isArray(skillsMode) && explicitlyRequestedSkills.length > 0;
   if (toolsMode !== "auto" && skillsMode !== "auto" && !mergeExplicitSkills) return { tools: toolsMode, skills: skillsMode };
-  const tools = options.tools.filter((tool) => isToolModelVisibleInMode(tool, options.config.agent.toolExecutionMode));
+  const tools = options.tools.filter((tool) => isToolModelVisibleInMode(tool, effectiveToolExecutionMode(options.config)));
   const optionalTools = tools.filter((tool) => !stableCodingToolNames.has(tool.name) && tool.name !== toolSearchToolName);
   const selectedTools = new Set(
     toolsMode === "auto"
