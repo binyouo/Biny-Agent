@@ -107,7 +107,7 @@ struct ModelPickerView: View {
             .navigationDestination(for: EffortRoute.self) { _ in
                 if let s = selected {
                     EffortPage(model: s.name, levels: Self.levels(s), selection: effort, onSelect: setEffort,
-                               fast: s.fast ? Binding(get: { fastOn }, set: setFast) : nil, done: { dismiss() })
+                               fast: s.fast ? Binding(get: { fastOn }, set: { setFast($0) }) : nil, done: { dismiss() })
                 }
             }
         }
@@ -205,7 +205,7 @@ struct ModelPickerView: View {
     }
 
     private var fastRow: some View {
-        Toggle(isOn: Binding(get: { fastOn }, set: setFast)) {
+        Toggle(isOn: Binding(get: { fastOn }, set: { setFast($0) })) {
             Text("Fast")
                 .font(.body)
                 .foregroundStyle(Theme.Text.primary)

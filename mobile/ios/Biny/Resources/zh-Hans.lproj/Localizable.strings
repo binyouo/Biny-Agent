@@ -59,6 +59,7 @@
 "All kinds" = "全部类型";
 "Allow" = "允许";
 "Allow in Chat" = "本对话允许";
+"Type yes to allow this high-risk action" = "高风险操作，输入 yes 才能允许";
 "Allow Biny to use the microphone and speech recognition in Settings to talk instead of typing." = "在设置中允许 Biny 使用麦克风和语音识别，就能用说话代替打字。";
 "Allow Biny to use the microphone in Settings to talk instead of typing." = "在设置中允许 Biny 使用麦克风，就能用说话代替打字。";
 "Allow the camera in Settings, or paste the pairing link instead." = "请在设置中允许使用相机，或改为粘贴配对链接。";
@@ -1048,7 +1049,6 @@
 "Later" = "稍后";
 "Always Allow" = "总是允许";
 "Always Allow: %@" = "总是允许：%@";
-"Run every tool without asking from now on" = "以后所有工具都直接运行，不再询问";
 "Back to List" = "移回列表";
 "Moved to Later · %@" = "已移到稍后 · %@";
 "Marked as handled" = "已标记为已处理";

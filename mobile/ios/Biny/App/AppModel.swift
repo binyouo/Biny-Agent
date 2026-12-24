@@ -2298,30 +2298,11 @@ final class AppModel {
 
     /// Allow or deny. The card leaves at once; the socket's `resolved` frame
     /// confirms it, and a request already gone brings the list back in line.
-    /// "Run every tool without asking from now on": commits optimistically at
-    /// once and runs auto-approve + allow concurrently (perceived latency).
-    func approveAllTools(_ a: PendingApproval) async {
-        guard let api else { return }
-        pendingApprovals.removeAll { $0.requestId == a.requestId }
-        async let autoTask: Void = { _ = try? await api.setAutoApproveToolRequests(true) }()
-        async let allowTask = { try await api.respond(toApproval: a.requestId, action: "allow_once") }()
-        _ = await autoTask
-        do {
-            let ok = try await allowTask
-            if !ok { await refreshPendingApprovals() }
-        } catch {
-            if self.api === api, !pendingApprovals.contains(where: { $0.requestId == a.requestId }) {
-                pendingApprovals.append(a)
-            }
-            await refreshPendingApprovals()
-        }
-    }
-
-    func answerApproval(_ a: PendingApproval, action: String) async {
+    func answerApproval(_ a: PendingApproval, action: String, confirmation: String? = nil) async {
         guard let api else { return }
         pendingApprovals.removeAll { $0.requestId == a.requestId }
         do {
-            let ok = try await api.respond(toApproval: a.requestId, action: action)
+            let ok = try await api.respond(toApproval: a.requestId, action: action, confirmation: confirmation)
             if !ok { await refreshPendingApprovals() }
         } catch {
             // Optimistic rollback: keep the card reachable if the Mac never

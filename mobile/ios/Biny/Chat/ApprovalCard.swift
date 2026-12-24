@@ -22,6 +22,11 @@ struct ApprovalCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sending = false
     @State private var chosenAction: String?
+    @State private var typed = ""
+
+    /// A high-risk call is allowed only by the typed word, as on the computer.
+    private var mayAllow: Bool { !request.needsTypedYes || confirmation == "yes" }
+    private var confirmation: String { typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -43,31 +48,24 @@ struct ApprovalCard: View {
             if let d = request.description, !d.isEmpty {
                 Text(d).font(.footnote).foregroundStyle(Theme.Text.secondary)
             }
+            if request.needsTypedYes {
+                TextField("Type yes to allow this high-risk action", text: $typed)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.subheadline)
+                    .padding(10)
+                    .background(Theme.Text.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityIdentifier("approval.confirm")
+            }
             HStack(spacing: 8) {
                 button("Deny", action: "deny", filled: false)
-                button("Allow in Chat", action: "allow_always", filled: false)
-                button("Allow", action: "allow_once", filled: true)
-            }
-            .disabled(sending)
-            Button {
-                guard !sending else { return }
-                sending = true
-                chosenAction = "allow_all"
-                Haptics.impact(.rigid)
-                Task {
-                    await Hitstop.commit(reduceMotion: reduceMotion)
-                    await app.approveAllTools(request)
-                    sending = false
-                    chosenAction = nil
+                if request.canRemember, !request.needsTypedYes {
+                    button("Allow in Chat", action: "allow_always", filled: false)
                 }
-            } label: {
-                Text("Run every tool without asking from now on")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .contentShape(Rectangle())
+                button("Allow", action: "allow_once", filled: true)
+                    .disabled(!mayAllow)
+                    .opacity(mayAllow ? 1 : 0.4)
             }
-            .buttonStyle(.plain)
             .disabled(sending)
         }
         .padding(14)
@@ -87,7 +85,7 @@ struct ApprovalCard: View {
             Haptics.impact(filled ? .rigid : .light)
             Task {
                 await Hitstop.commit(reduceMotion: reduceMotion)
-                await app.answerApproval(request, action: action)
+                await app.answerApproval(request, action: action, confirmation: request.needsTypedYes ? confirmation : nil)
                 sending = false
                 chosenAction = nil
             }
