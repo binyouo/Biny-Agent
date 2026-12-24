@@ -98,7 +98,7 @@ enum BotLive {
     static func flatten(_ path: Path) -> [CGPoint] {
         var pts: [CGPoint] = []
         var cur = CGPoint.zero
-        path.forEach { el in
+        path.forEach { (el: Path.Element) -> Void in
             switch el {
             case .move(let to), .line(let to):
                 cur = to
@@ -106,16 +106,19 @@ enum BotLive {
             case .quadCurve(let to, let c):
                 for i in 1...24 {
                     let t = CGFloat(i) / 24, u = 1 - t
-                    pts.append(CGPoint(x: u * u * cur.x + 2 * u * t * c.x + t * t * to.x,
-                                       y: u * u * cur.y + 2 * u * t * c.y + t * t * to.y))
+                    let a: CGFloat = u * u, b: CGFloat = 2 * u * t, d: CGFloat = t * t
+                    let x: CGFloat = a * cur.x + b * c.x + d * to.x
+                    let y: CGFloat = a * cur.y + b * c.y + d * to.y
+                    pts.append(CGPoint(x: x, y: y))
                 }
                 cur = to
             case .curve(let to, let c1, let c2):
                 for i in 1...24 {
                     let t = CGFloat(i) / 24, u = 1 - t
-                    let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
-                    pts.append(CGPoint(x: a * cur.x + b * c1.x + c * c2.x + d * to.x,
-                                       y: a * cur.y + b * c1.y + c * c2.y + d * to.y))
+                    let a: CGFloat = u * u * u, b: CGFloat = 3 * u * u * t, c: CGFloat = 3 * u * t * t, d: CGFloat = t * t * t
+                    let x: CGFloat = a * cur.x + b * c1.x + c * c2.x + d * to.x
+                    let y: CGFloat = a * cur.y + b * c1.y + c * c2.y + d * to.y
+                    pts.append(CGPoint(x: x, y: y))
                 }
                 cur = to
             case .closeSubpath:

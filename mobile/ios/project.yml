@@ -13,6 +13,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
+    # Larger SwiftUI bodies are near Xcode 26's default limit, which a busy Mac then misses.
+    OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=1800"
     MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES

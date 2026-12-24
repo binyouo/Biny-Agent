@@ -118,9 +118,10 @@ struct SearchFieldSlot<Field: View>: View {
     @ViewBuilder let field: () -> Field
 
     var body: some View {
-        let c = collapse.covered
+        let c: CGFloat = collapse.covered
+        let shown: CGFloat = 1.0 - c / collapse.room
         field()
-            .opacity(1 - c / collapse.room)
+            .opacity(Double(shown))
             .frame(maxWidth: .infinity)
             .frame(height: collapse.room, alignment: .top)
             .background(fill)

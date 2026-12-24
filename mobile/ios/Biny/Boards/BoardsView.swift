@@ -31,9 +31,14 @@ struct BoardsView: View {
         store.boards.contains { $0.id == openID } ? openID : store.boards.first?.id
     }
 
+    /// In three steps: as one chain Xcode 26 gives up type-checking it.
     var body: some View {
+        alerts(sheets(content))
+    }
+
+    private var content: some View {
         let board = store.board
-        Group {
+        return Group {
             if wide {
                 VStack(spacing: 0) {
                     ForEach(board?.syncErrors ?? [], id: \.self) { BoardIssuesErrorLine(message: $0).padding(.horizontal, Theme.Spacing.gutter) }
@@ -78,6 +83,11 @@ struct BoardsView: View {
             }
         }
         .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.boardsAPI) } }
+    }
+
+    private func sheets(_ page: some View) -> some View {
+        let board = store.board
+        return page
         .sheet(isPresented: $adding) {
             if let board { BoardCardSheet(board: board) { if !wide { column = .todo } } }
         }
@@ -91,6 +101,10 @@ struct BoardsView: View {
             // The card's chat opens once its sheet is gone, over this page.
             if let pane = pendingChat { pendingChat = nil; openChat(pane) }
         }) { ref in BoardCardDetail(cardID: ref.id) { pendingChat = $0 } }
+    }
+
+    private func alerts(_ page: some View) -> some View {
+        page
         .confirmationDialog("Move to", isPresented: Binding { moving != nil } set: { if !$0 { moving = nil } }, titleVisibility: .visible, presenting: moving) { card in
             ForEach(BoardColumn.allCases.filter { $0 != card.column }) { c in
                 Button(c.title) { move(card.id, c, nil) }
