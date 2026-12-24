@@ -18,6 +18,7 @@ function fixture() {
   const detaching = new Promise<void>((resolve, reject) => { releaseDetach = resolve; rejectDetach = reject; });
   const attached = new Set<number>();
   const calls: string[] = [];
+  const visibility: boolean[] = [];
   const timers = new Map<number, () => void>();
   let timerId = 0;
   class Socket {
@@ -53,8 +54,9 @@ function fixture() {
         attached.delete(tabId);
         onDetach({ tabId });
       },
-      sendCommand: async (_target: unknown, method: string) => {
+      sendCommand: async (_target: unknown, method: string, params: { enabled?: boolean }) => {
         calls.push(method);
+        if (method === "Emulation.setFocusEmulationEnabled") visibility.push(params.enabled!);
         return method === "Page.captureScreenshot" ? { data: "iVBORw0KGgo=" } : {};
       },
       onDetach: { addListener(listener: typeof onDetach) { onDetach = listener; } },
@@ -69,7 +71,7 @@ function fixture() {
     clearTimeout: (id: number) => { timers.delete(id); }
   });
   return {
-    sockets: Socket.instances, calls, releaseDetach, rejectDetach,
+    sockets: Socket.instances, calls, visibility, timers, releaseDetach, rejectDetach,
     reconnect: () => message({ type: "reconnect" }, {}, () => undefined),
     retry: () => { const pending = [...timers.values()]; timers.clear(); for (const callback of pending) callback(); }
   };
@@ -141,4 +143,30 @@ test("rejected debugger cleanup does not permanently block subsequent reconnects
     assert.equal(state.sockets.length, 3, "the cleanup chain remains usable after a rejection");
     assert.equal(state.calls.filter((call) => call === "detach").length, 1);
   } finally { state.releaseDetach(); await flush(); }
+});
+
+test("an operated tab stays visible between commands and is released once the Agent pauses", async () => {
+  const state = fixture();
+  await flush();
+  const socket = state.sockets[0]!;
+  socket.open();
+  await socket.receive({ type: "ready" });
+  for (const id of ["first", "second"]) {
+    await socket.receive({ id, method: "press", args: { tabId: 1, key: "Enter" } });
+    assert.equal(socket.sent.at(-1)?.ok, true);
+    assert.equal(state.timers.size, 1, "each command restarts the same countdown");
+  }
+  assert.deepEqual(state.visibility, [true, true]);
+  state.retry();
+  await flush();
+  assert.deepEqual(state.visibility, [true, true, false]);
+
+  // 连接断开时调试连接已经释放，倒计时结束后不再发命令。
+  await socket.receive({ id: "third", method: "press", args: { tabId: 1, key: "Enter" } });
+  state.releaseDetach();
+  socket.close();
+  await flush();
+  state.retry();
+  await flush();
+  assert.deepEqual(state.visibility, [true, true, false, true]);
 });
