@@ -31,8 +31,10 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), "mygo-compare-"));
 const output = path.join(tmp, "shots");
 
 async function comparePixels(dir, suffix, area) {
-  const pixels = (name) => {
+  const pixels = async (name) => {
     const image = sharp(path.join(dir, name + suffix + ".png")).removeAlpha();
+    // 空白图与正常画面的差异可能正好落在允许范围内，先确认截到了内容。空白图的熵不到 0.01，内容最少的卡片也接近 1。
+    if ((await image.stats()).entropy < 0.5) throw Error(name + suffix + " 截图是空白的");
     return (area ? image.extract(area) : image).raw().toBuffer({ resolveWithObject: true });
   };
   const [old, next] = await Promise.all([pixels("electron"), pixels("mygo")]);

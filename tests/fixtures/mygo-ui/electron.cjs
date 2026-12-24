@@ -1,15 +1,17 @@
 /* eslint-disable @typescript-eslint/no-require-imports, no-undef */
 // Run the production renderer in a hidden, sandboxed window. No preload, live IPC or network.
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow, nativeImage, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const [html, input, output] = process.argv.slice(2);
 app.setPath("userData", process.env.HOME);
 app.on("window-all-closed", () => {});
 
+// capturePage 只取已经提交的那一帧，机器慢时会截到内容出来之前的空白页。这个命令先重绘，等新的一帧呈现后才截。
 // Retina 屏上的截图是逻辑尺寸的 2 倍，统一缩到 1 倍，与确认过的基准一致。
 async function screenshot(page, region) {
-  const image = await page.capturePage(region);
+  const { data } = await page.debugger.sendCommand("Page.captureScreenshot", { clip: region && { ...region, scale: 1 } });
+  const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
   const ratio = await page.executeJavaScript("devicePixelRatio");
   const { width, height } = image.getSize();
   return (ratio === 1 ? image : image.resize({ width: Math.round(width / ratio), height: Math.round(height / ratio), quality: "best" })).toPNG();
@@ -232,14 +234,9 @@ app
         }
       });
       await win.loadFile(html, { search: f.name });
+      page.debugger.attach();
       const capture = (expanded) => page.executeJavaScript(`(${measure.toString()})(${JSON.stringify(f)},${JSON.stringify(expanded)})`);
       const rects = await capture(false);
-      // 等待窗口合成器提交切页后的画面，隐藏窗口的第一帧可能仍是对话页。
-      const settle = async () => {
-        await page.capturePage();
-        await page.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-      };
-      if (f.page) await settle();
       const save = async (name) =>
         fs.writeFileSync(path.join(dir, name + ".png"), await screenshot(page));
       if (f.name === "widget") {
@@ -271,8 +268,6 @@ app
       if (f.name === "source" || f.name === "reply") await capture(true);
       if (f.activity || f.dateDetail || f.inspection) {
         Object.assign(rects, await capture(true));
-        // 弹窗的淡入在合成器里进行，隐藏窗口的第一帧可能仍是淡入途中的画面。
-        if (f.dateDetail) await settle();
         await save("electron-expanded");
       }
       if (f.inspection) {
