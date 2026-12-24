@@ -248,7 +248,8 @@ async function spawnMemoryOwner(root: string, configRoot: string): Promise<HostR
   let failure: Error | undefined;
   child.once("error", error => { failure = error; });
   child.unref();
-  const deadline = Date.now() + 15_000;
+  // Windows 首次启动要设置目录权限，程序文件还会先被安全软件扫描一遍，和 Host 用同样的上限。
+  const deadline = Date.now() + (process.platform === "win32" ? 150_000 : 15_000);
   while (Date.now() < deadline) {
     const registered = await readRegistration(memoryOwnerPaths(root));
     if (registered && isProcessAlive(registered.pid)) return registered;

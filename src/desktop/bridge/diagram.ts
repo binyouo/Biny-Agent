@@ -118,6 +118,8 @@ export async function renderDiagram(input: Input): Promise<Result> {
 
 if (process.versions.electron && process.argv[1] === entry && process.argv.includes("--biny-diagram")) {
   const { app } = await import("electron");
+  // 与共享模式一致。Windows 开着硬件加速时，从未显示的窗口截不到画面。
+  app.disableHardwareAcceleration();
   app.on("window-all-closed", () => {});
   if (process.platform === "darwin") app.setActivationPolicy("prohibited");
   const run = async () => {
