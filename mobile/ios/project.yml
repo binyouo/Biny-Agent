@@ -1,79 +1,222 @@
-name: BinyMobile
+# XcodeGen spec for the native iOS app. Regenerate with `xcodegen generate`
+# (from this directory); the .xcodeproj is a build artifact and is not
+# committed.
+name: Biny
 options:
   bundleIdPrefix: com.biny
   deploymentTarget:
     iOS: "17.0"
+  xcodeVersion: "26.0"
   createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 packages:
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
-    exactVersion: 2.4.1
-  # 「电脑」面板的实时画面与电脑声音；预编译框架由 npm run vendor 下载校验后放进本地包。
+    from: "2.4.1"
+  # MarkdownUI's own parser, for the reply being written (ProseDoc).
+  swift-cmark:
+    url: https://github.com/swiftlang/swift-cmark
+    from: "0.4.0"
+  Highlightr:
+    url: https://github.com/raspu/Highlightr
+    from: "2.2.1"
+  # LaTeX in chat ($…$, $$…$$), drawn natively as the desktop's KaTeX does.
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    from: "1.8.0"
+  # Prebuilt Google WebRTC xcframework (H.264 video + data channels) for the
+  # live Mac browser stream.
   WebRTC:
-    path: Vendor/WebRTC
-  # 本机离线语音识别（sherpa-onnx C API）；同样由 npm run vendor 准备。
+    url: https://github.com/stasel/WebRTC
+    from: "153.0.0"
+  # VT100/xterm emulation for the Terminal tab (the Mac's PTYs, relayed).
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    # 1.99 renamed the TerminalView APIs TerminalView.swift uses; stay on 1.20.x.
+    minorVersion: "1.20.0"
+  # sherpa-onnx's C API + onnxruntime, for local SenseVoice dictation.
   SherpaOnnx:
-    path: Vendor/SherpaOnnx
+    path: Packages/SherpaOnnx
 targets:
-  BinyMobile:
+  Biny:
     type: application
     platform: iOS
-    scheme:
-      testTargets: [BinyMobileTests]
     sources:
-      - path: BinyMobile
-        excludes:
-          - "Resources/**"
-      # 协议引擎脚本由 npm run build:engine 生成，作为资源打包，运行时内联进后台 WebView。
-      - path: BinyMobile/Resources
+      - path: Biny
+      - path: Shared
+      # Biny's animated character (Personal/MascotView): a WebGL page and
+      # its cut-up art, copied as one folder so the page finds its files.
+      - path: Mascot
+        type: folder
+        buildPhase: resources
+      # mermaid.js and the page that draws a ```mermaid fence
+      # (Markdown/MermaidBlockView), copied as one folder.
+      - path: Mermaid
+        type: folder
         buildPhase: resources
     dependencies:
+      - target: BinyWidgets
+      - target: BinyShare
       - package: MarkdownUI
+      - package: swift-cmark
+        product: cmark-gfm
+      - package: swift-cmark
+        product: cmark-gfm-extensions
+      - package: Highlightr
+      - package: SwiftMath
       - package: WebRTC
+      - package: SwiftTerm
       - package: SherpaOnnx
         product: SherpaOnnxC
     info:
-      path: BinyMobile/Info.plist
+      path: Biny/Info.plist
       properties:
         CFBundleDisplayName: Biny
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
-        UILaunchScreen: {}
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
-        NSCameraUsageDescription: Biny 使用相机扫描主机 Biny「设置 → 远程访问」中的配对二维码，以及拍照作为附件发给电脑。
-        NSMicrophoneUsageDescription: 按住说话时，Biny 用麦克风录下你的语音并转成文字发送给电脑。
-        NSSpeechRecognitionUsageDescription: Biny 把按住说话录下的语音识别成文字，再发送给电脑上的 Biny。
-        NSLocalNetworkUsageDescription: 手机和电脑在同一网络时，Biny 直接连到电脑，不经中继转发，速度更快。
-        # 局域网直连用 ws:// 连电脑的私有地址；内容仍经端到端加密。
+        CFBundleName: Biny
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        # The phone is portrait-only in practice: the app delegate answers
+        # portrait for every page but the full-screen Mac screen
+        # (OrientationLock). Landscape has to be listed here all the same,
+        # since a view controller's own answer defaults to this list and
+        # the delegate can only narrow it.
+        # Every way on an iPhone too: an open iPhone Duo is held any way
+        # round. OrientationLock keeps a phone-width window upright.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # An iPad turns every way, the list beside the open page.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIUserInterfaceStyle: Automatic
+        # ProMotion: without this key an iPhone caps the app's own
+        # animations (display links, Core Animation) at 60 Hz; the system
+        # still lowers the rate when nothing moves.
+        CADisableMinimumFrameDurationOnPhone: true
+        # A mouse or trackpad on the iPad reports as one (pointer touches,
+        # buttons, wheel), not as a finger: the Mac screen uses it as the
+        # Mac's mouse.
+        UIApplicationSupportsIndirectInputEvents: true
+        # Shared/ShareInbox.swift: the keychain group is prefixed by the signing team.
+        BinyAppIdentifierPrefix: $(AppIdentifierPrefix)
+        ITSAppUsesNonExemptEncryption: false
+        # herdr's agents on the lock screen and in the Dynamic Island (BinyWidgets).
+        NSSupportsLiveActivities: true
+        NSCameraUsageDescription: Biny 使用相机扫描电脑上「设置 → 远程访问」中的配对二维码，以及拍照作为附件。
+        NSPhotoLibraryUsageDescription: Biny 把你从相册选择的图片附到消息里。
+        NSPhotoLibraryAddUsageDescription: 在你要求时，Biny 把聊天里的图片存到相册。
+        NSMicrophoneUsageDescription: 听写和语音消息时，Biny 用麦克风录下你的声音。
+        NSSpeechRecognitionUsageDescription: Biny 把你的语音识别成文字，再发送给电脑上的 Biny。
+        NSLocalNetworkUsageDescription: 手机和电脑在同一网络时，Biny 直接连到电脑，不经中继转发。
+        # The direct road is ws:// to the Mac's LAN or tailnet address, end-to-end
+        # encrypted with keys from the pairing code. Tailscale's 100.64/10 is not
+        # local to ATS, and NSAllowsLocalNetworking would switch this one off.
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
         CFBundleURLTypes:
-          - CFBundleURLName: com.biny.mobile.connect
+          - CFBundleURLName: com.biny.mobile
             CFBundleURLSchemes: [biny]
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.biny.mobile
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: NO
-        ENABLE_PREVIEWS: YES
-        # 系统翻译面板从 iOS 17.4 才有，弱链接后 17.0–17.3 也能启动，运行时按版本隐藏「翻译」。
-        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "Translation"]
-  # 纯逻辑单元测试（时间线合并、通知判定），在 iOS 模拟器上由 App 宿主加载运行。
-  BinyMobileTests:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Biny/Biny.entitlements
+  # The agents' Live Activity (lock screen and Dynamic Island).
+  BinyWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BinyWidgets
+      - path: Shared
+    info:
+      path: BinyWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Biny
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biny.mobile.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+  # "Biny" in the share sheet: what was shared goes to the shared keychain group
+  # (Shared/ShareInbox.swift) and the app asks which chat it goes to.
+  BinyShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BinyShare
+      - path: Shared/ShareInbox.swift
+    info:
+      path: BinyShare/Info.plist
+      properties:
+        CFBundleDisplayName: Biny
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BinyAppIdentifierPrefix: $(AppIdentifierPrefix)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biny.mobile.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: BinyShare/BinyShare.entitlements
+        CODE_SIGN_STYLE: Automatic
+  # Unit tests for the parts that are pure functions of what the Mac sends:
+  # screen parsing, reflow, list moves. `xcodebuild test -scheme Biny`.
+  BinyTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: BinyMobileTests
+      - path: BinyTests
     dependencies:
-      - target: BinyMobile
+      - target: Biny
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.biny.mobile.tests
         GENERATE_INFOPLIST_FILE: YES
-        SWIFT_VERSION: "5.0"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Biny.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Biny
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  Biny:
+    build:
+      targets:
+        Biny: all
+        BinyTests: [test]
+    test:
+      config: Debug
+      targets:
+        - BinyTests
+    run:
+      config: Debug
+    archive:
+      config: Release

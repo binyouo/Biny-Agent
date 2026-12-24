@@ -1,0 +1,99 @@
+"Send ${text} to Biny" = "Send ${text} to Biny";
+
+/* The button atop an agent chat that loads the page before the first row (AgentPaneView.swift). */
+"Load earlier messages" = "Load earlier messages";
+
+/* Fit to phone screen (remote desktop) */
+"Fit to phone screen" = "Fit to phone screen";
+"Remote screen" = "Remote screen";
+"Display size" = "Display size";
+"Larger text" = "Larger text";
+"Balanced" = "Balanced";
+"More space" = "More space";
+"Another phone is using it. Turn this off and on again to take it back." = "Another phone is using it. Turn this off and on again to take it back.";
+"This computer can't make a display at the phone's shape. It needs a Mac with the latest Biny." = "This computer can't make a display at the phone's shape. It needs a Mac with the latest Biny.";
+"The Mac has no screen of its own to put the display beside." = "The Mac has no screen of its own to put the display beside.";
+"Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Biny put it back 3 times, then stopped, so the Mac's own display is shown." = "Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Biny put it back 3 times, then stopped, so the Mac's own display is shown.";
+"The Mac's Biny is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Biny on the Mac." = "The Mac's Biny is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Biny on the Mac.";
+"The Mac couldn't make the display: %@" = "The Mac couldn't make the display: %@";
+"Picked up where it left off" = "Picked up where it left off";
+"Biny restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "Biny restarted while this task was running, so it continued from where it stopped. Nothing you need to do.";
+"Translate" = "Translate";
+"Hide translation" = "Hide translation";
+"Optimize prompt" = "Optimize prompt";
+"Optimizing prompt… Tap to cancel" = "Optimizing prompt… Tap to cancel";
+"Undo optimization" = "Undo optimization";
+"Couldn't optimize prompt" = "Couldn't optimize prompt";
+"Failed to optimize prompt" = "Failed to optimize prompt";
+"Project Chat Order" = "Project Chat Order";
+"Recent activity" = "Recent activity";
+"Manual order" = "Manual order";
+"Active and newly updated chats move to the top of each project. Synced with desktop." = "Active and newly updated chats move to the top of each project. Synced with desktop.";
+"Keep the order you dragged chats into on your computer. Synced with desktop." = "Keep the order you dragged chats into on your computer. Synced with desktop.";
+
+/* Markdown table fullscreen viewer (Markdown/MarkdownTableFullscreen.swift) */
+"Table" = "Table";
+"Expand table" = "Expand table";
+"Copy Markdown" = "Copy Markdown";
+"Copy TSV" = "Copy TSV";
+
+/* Remove duplicate assistant replies (Chat/ChatView.swift, MessageRow.swift, ComposerPickers.swift) */
+"Remove Duplicate Replies" = "Remove Duplicate Replies";
+"Removing duplicate replies…" = "Removing duplicate replies…";
+"Removed 1 duplicate reply" = "Removed 1 duplicate reply";
+"Removed %lld duplicate replies" = "Removed %lld duplicate replies";
+"No duplicate replies found" = "No duplicate replies found";
+"Couldn't remove duplicate replies" = "Couldn't remove duplicate replies";
+
+/* Custom App Icon (Settings/AppIconSettings.swift) */
+"App Icon" = "App Icon";
+"Default" = "Default";
+"Violet" = "Violet";
+"Dark" = "Dark";
+"Adapts to light, dark, and tinted home screens" = "Adapts to light, dark, and tinted home screens";
+"Portrait on a violet tile" = "Portrait on a violet tile";
+"Portrait on a dark tile" = "Portrait on a dark tile";
+"Changes Biny's icon on your Home Screen and in the app." = "Changes Biny's icon on your Home Screen and in the app.";
+"This device doesn't support custom app icons." = "This device doesn't support custom app icons.";
+"Couldn't change app icon" = "Couldn't change app icon";
+
+/* Remote desktop display modes, shortcut presets, and local text input */
+"Display Mode" = "Display Mode";
+"Fit" = "Fit";
+"Fill" = "Fill";
+"Show the entire screen without cropping." = "Show the entire screen without cropping.";
+"Fill the screen edge to edge; drag to pan cropped edges." = "Fill the screen edge to edge; drag to pan cropped edges.";
+"Show desktop pixels at native 1:1 scale; drag to pan." = "Show desktop pixels at native 1:1 scale; drag to pan.";
+"Shortcuts" = "Shortcuts";
+"Local Input" = "Local Input";
+"Hide Local Input" = "Hide Local Input";
+"Close Local Input" = "Close Local Input";
+"Type text to send…" = "Type text to send…";
+"Send + Enter: On" = "Send + Enter: On";
+"Send + Enter: Off" = "Send + Enter: Off";
+"Clear" = "Clear";
+"Launcher" = "Launcher";
+"Fullscreen" = "Fullscreen";
+"Toggle Float" = "Toggle Float";
+"Previous Workspace" = "Previous Workspace";
+"Next Workspace" = "Next Workspace";
+"Workspace 1" = "Workspace 1";
+"Workspace 2" = "Workspace 2";
+"Workspace 3" = "Workspace 3";
+"Workspace 4" = "Workspace 4";
+"Switch Window" = "Switch Window";
+"System Menu" = "System Menu";
+"Terminal Copy" = "Terminal Copy";
+"Terminal Paste" = "Terminal Paste";
+"Task View" = "Task View";
+"Show Lead child chats in Unread" = "Show Lead child chats in Unread";
+"Mute Lead child threads" = "Mute Lead child threads";
+"Still notify when a child needs me" = "Still notify when a child needs me";
+"Approvals, questions and errors" = "Approvals, questions and errors";
+"By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.";
+"Needs approval" = "Needs approval";
+"Waiting for answer" = "Waiting for answer";
+"Tasks" = "Tasks";
+"All tasks completed" = "All tasks completed";
+"Hide task list" = "Hide task list";
+"Tasks, %lld of %lld done" = "Tasks, %lld of %lld done";
