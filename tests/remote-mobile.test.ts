@@ -182,9 +182,8 @@ async function fixture(t: TestContext, patch: Partial<RemoteHostProvider> = {}, 
   };
   const peer = createRemotePeerApi(provider, () => undefined, { identify: device => { identified.push(device); return { hostName: "Mac" }; }, ...session });
   let closed = false;
-  let client!: ReturnType<typeof phone>;
   const mobile = peer.mobile!(frame => client.onFrame(frame), () => { closed = true; });
-  client = phone(frame => mobile.receive(frame));
+  const client: ReturnType<typeof phone> = phone(frame => mobile.receive(frame));
   t.after(() => peer.close());
   return { client, control: host.control, sessionId, identified, peer, root, isClosed: () => closed };
 }
