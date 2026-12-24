@@ -1700,14 +1700,23 @@ struct ThreadsView: View {
     private func listToolbar(_ page: some View) -> some View {
         page
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // With no chat open the gear menu's tools are on the empty page
-            // (emptyPageTools), and the split view's own sidebar button stays.
-            if narrowBar, !toolsBeside { narrowTools }
-            else if rail, !narrowBar { railTools }
-            else if split, !narrowBar { splitTools }
-            else if !split, !sidebarLike { phoneTools }
-            composeTools
+        .toolbar { placedTools }
+        .toolbar { composeTools }
+    }
+
+    /// Settings and the computer, wherever this width keeps them.
+    @ToolbarContentBuilder
+    private var placedTools: some ToolbarContent {
+        // With no chat open the gear menu's tools are on the empty page
+        // (emptyPageTools), and the split view's own sidebar button stays.
+        if narrowBar {
+            if !toolsBeside { narrowTools } else if !split, !sidebarLike { phoneTools }
+        } else if rail {
+            railTools
+        } else if split {
+            splitTools
+        } else if !sidebarLike {
+            phoneTools
         }
     }
 
