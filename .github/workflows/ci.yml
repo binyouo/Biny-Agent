@@ -381,7 +381,7 @@ jobs:
           TMP: ${{ runner.temp }}
         run: |
           for suite in exfat-project checkpoint-git-settings context-path-references workspace-repomap-concurrency grep-literal-columns \
-            database-first-open-race session-lease session-search-cjk runtime-host-attachment-context tui-submission; do
+            database-first-open-race session-lease.test session-search-cjk runtime-host-attachment-context tui-submission; do
             node scripts/run-tests.mjs "$suite" || exit 1
           done
       - uses: actions/cache@v5
