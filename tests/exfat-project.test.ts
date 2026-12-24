@@ -71,7 +71,7 @@ test("Windows 的 exFAT 上文件改名后编号改变时，仍能移动和删�
   assert.deepEqual(await fs.readdir(root), []);
 });
 
-test("macOS 的 exFAT 上 SQLite 先写入一个字节、文件编号随之改变时，仍能加锁", async (t) => {
+test("macOS 的 exFAT 上 SQLite 先写入一个字节、文件编号随之改变时，仍能加锁", { skip: process.platform === "win32" && "Windows 没有这里要核对的文件权限" }, async (t) => {
   const root = await project(t), authority = path.join(root, "state.lock.authority.sqlite");
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   const lstat = filesystem.lstatSync;
