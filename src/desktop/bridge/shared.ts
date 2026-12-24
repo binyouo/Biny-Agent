@@ -6,7 +6,7 @@ import { Console } from "node:console";
 import path from "node:path";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
 import { DesktopConfigStore } from "../electron/main/DesktopConfigStore.js";
-import { configureSafeStorageForHome } from "../electron/main/DesktopSafeStorageCredentialStore.js";
+import { configureSafeStorageForHome, prepareEncryptionKey } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import { startRuntimeHostApp } from "../electron/main/runtimeHostStartup.js";
 import { takeBridgeChannel } from "./channel.js";
 import { formalDesktopRoot } from "./isolation.js";
@@ -28,6 +28,7 @@ const fatal = (label: string, error: unknown): never => {
 
 async function start(): Promise<void> {
   const openChannel = takeBridgeChannel();
+  if (prepareEncryptionKey(app)) return;
   const host = process.argv.indexOf("--biny-runtime-host");
   const memory = process.argv.indexOf("--biny-memory-owner");
   // Memory Owner 的启动器会显式传入解析过软链接的共享数据目录。

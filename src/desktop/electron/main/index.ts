@@ -1,14 +1,16 @@
 import { app } from "electron";
 import { globalConfigDir } from "../../../config/paths.js";
 import { startRuntimeHostApp } from "./runtimeHostStartup.js";
-import { configureSafeStorageForHome } from "./DesktopSafeStorageCredentialStore.js";
+import { configureSafeStorageForHome, prepareEncryptionKey } from "./DesktopSafeStorageCredentialStore.js";
 
 app.setName("Biny");
 configureSafeStorageForHome(app);
 
 const runtimeHostLaunchIndex = process.argv.indexOf("--biny-runtime-host");
 const memoryOwnerLaunchIndex = process.argv.indexOf("--biny-memory-owner");
-if (memoryOwnerLaunchIndex >= 0) {
+if (prepareEncryptionKey(app)) {
+  // 只生成密钥，就绪后自行退出。
+} else if (memoryOwnerLaunchIndex >= 0) {
   void startRuntimeHostApp(app, async () => {
     const { DesktopConfigStore } = await import("./DesktopConfigStore.js");
     const { runMemoryOwnerProcess } = await import("../../../runtime/memoryProcess.js");
