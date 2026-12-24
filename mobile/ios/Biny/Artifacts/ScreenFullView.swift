@@ -228,7 +228,10 @@ struct ScreenFullView: View {
     /// "Fit to phone screen" is on and the Mac can make the display.
     private var fitsPhone: Bool { fitPhone && live.phoneDisplayOffered }
 
-    var body: some View {
+    /// The page in steps: as one chain Xcode 26 gives up type-checking it.
+    var body: some View { onShow(bars(following(controls(stage)))) }
+
+    private var stage: some View {
         ZStack {
             Color.black.ignoresSafeArea()
                 .modifier(ScreenLaptopReach(progress: progress, reach: reach))
@@ -296,6 +299,10 @@ struct ScreenFullView: View {
             }
             .animation(.timingCurve(0.23, 1, 0.32, 1, duration: chromeUp ? 0.26 : 0.2), value: chromeUp)
         }
+    }
+
+    private func controls(_ page: some View) -> some View {
+        page
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 8) {
                 if floatingCloseShown {
@@ -356,6 +363,10 @@ struct ScreenFullView: View {
         }
         .onDisappear { gameController.stop() }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: live.keyboardShown)
+    }
+
+    private func following(_ page: some View) -> some View {
+        page
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide = $0 }
         .background {
             // The window's insets change with the status bar going and the
@@ -394,6 +405,10 @@ struct ScreenFullView: View {
             guard old != on else { return }
             if settled { postureChanged(on) } else { snap(on) }
         }
+    }
+
+    private func bars(_ page: some View) -> some View {
+        page
         // The keys bar floats over the page's bottom, below the picture
         // (ScreenStage.restBottom): one taking a row in the stack pushed
         // the picture's bottom under the keys.
@@ -427,6 +442,10 @@ struct ScreenFullView: View {
         // above both bars.
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .overlay { ScreenWindowWallPanel(live: live) }
+    }
+
+    private func onShow(_ page: some View) -> some View {
+        page
         // Flat, nothing of the phone's own over the picture: no status bar,
         // the home indicator fading, and every edge the picture reaches
         // answers the picture first: a pull from the top (the Mac's menu
