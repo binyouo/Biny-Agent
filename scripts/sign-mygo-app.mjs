@@ -48,7 +48,7 @@ export function entitlementsFor(name) {
   if (name === "") return "app";
   if (name === "Contents/Resources/runtime/bin/node" || name.startsWith("Contents/Resources/electron/") && !/\.(?:framework|dylib)$/u.test(name)) return "node";
   if (name.endsWith("/calendar-reader")) return "calendar";
-  if (name.endsWith("/computer-use.app")) return "automation";
+  if (name.endsWith("/computer-use.app") || name.endsWith("/activity-browser-tab")) return "automation";
   return undefined;
 }
 

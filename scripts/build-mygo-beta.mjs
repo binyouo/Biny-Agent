@@ -177,7 +177,7 @@ async function buildRuntime() {
     run(process.execPath, ["scripts/build-activity-sidecar.mjs"]);
     run(process.execPath, ["scripts/build-calendar-sidecar.mjs"]);
     // 编译产物在 dist 下解析 ../../out/native，保留独立签名的辅助应用。
-    for (const name of ["computer-use.app", "activity-input-monitor", "activity-ocr", "focused-window-probe", "calendar-reader"]) {
+    for (const name of ["computer-use.app", "activity-input-monitor", "activity-ocr", "activity-browser-tab", "focused-window-probe", "calendar-reader"]) {
       cpSync(path.join(root, "out/native", name), path.join(runtime, "out/native", name), { recursive: true });
     }
     run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);

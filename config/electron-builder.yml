@@ -35,6 +35,8 @@ mac:
       to: native/activity-input-monitor
     - from: out/native/activity-ocr
       to: native/activity-ocr
+    - from: out/native/activity-browser-tab
+      to: native/activity-browser-tab
     - from: out/native/focused-window-probe
       to: native/focused-window-probe
     - from: out/native/computer-use.app

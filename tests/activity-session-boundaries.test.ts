@@ -8,7 +8,8 @@ import { defaultActivitySettings, activitySettingsSchema } from "../src/activity
 import { ActivityStore } from "../src/activity/store.js";
 import { defaultConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
-import { activityBrowserScript, ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
+import { getBrowserAppleScript } from "../src/activity/alma/browserAppleScript.js";
+import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
 
 const chrome = "com.google.Chrome";
 
@@ -122,8 +123,8 @@ test("a private browser window is treated like an excluded app", async () => {
     await until(() => snapshots() === 3, "后续截图");
     assert.equal(scripts.length, asked, "被拒绝后不再反复询问");
   });
-  assert.match(activityBrowserScript(chrome)!, /mode of front window is "incognito"/u);
-  assert.doesNotMatch(activityBrowserScript("com.apple.Safari")!, /incognito/u);
+  assert.match(getBrowserAppleScript(chrome)!, /mode of front window is "incognito"/u);
+  assert.doesNotMatch(getBrowserAppleScript("com.apple.Safari")!, /incognito/u);
 });
 
 test("a session left open by a crash ends at its last record", async () => {
