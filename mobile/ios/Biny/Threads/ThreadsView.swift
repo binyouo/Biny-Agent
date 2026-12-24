@@ -1594,8 +1594,13 @@ struct ThreadsView: View {
         }
     }
 
+    /// The list in steps: as one chain Xcode 26 gives up type-checking it.
     private var threadList: some View {
-        binyListBody
+        listSheets(listBand(listLifecycle(listOverlays(listToolbar(listEvents(binyListBody))))))
+    }
+
+    private func listEvents(_ page: some View) -> some View {
+        page
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
             if !split {
@@ -1648,6 +1653,10 @@ struct ThreadsView: View {
         .onChange(of: path.isEmpty) { _, empty in
             if !empty, !usesSplit { forgetRevealed() } else if empty { listUncovered() }
         }
+    }
+
+    private func listToolbar(_ page: some View) -> some View {
+        page
         .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus,
                              fadeColor: split && !Self.folds ? nil : (Self.folds && split ? Theme.Surface.grouped : bandFill)))
         // A sidebar's bar has no room for the title beside its buttons,
@@ -1778,6 +1787,10 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarTrailing) { composeMenu }
             }
         }
+    }
+
+    private func listOverlays(_ page: some View) -> some View {
+        page
         // Over Biny's home the header is the page's own (listHeader): the
         // bar's items, moved by iOS in a layer of their own, came in half a
         // beat behind the page on every swipe.
@@ -1810,6 +1823,10 @@ struct ThreadsView: View {
                 .padding(.bottom, 8)
             }
         }
+    }
+
+    private func listLifecycle(_ page: some View) -> some View {
+        page
         .onAppear(perform: devPick)
         .task(id: toast?.id) {
             guard toast != nil else { return }
@@ -1828,6 +1845,10 @@ struct ThreadsView: View {
         // is gone with it, and the toggle is the only way back.
         .toolbar(removing: narrowBar && columns != .detailOnly && !toolsBeside ? .sidebarToggle : nil)
         .background(RailProbe(rail: $rail))
+    }
+
+    private func listBand(_ page: some View) -> some View {
+        page
         .topBand {
             // Chrome above the list: the layout switch, and while
             // refreshing, the spinner in the room it opens up. Pulling
@@ -1902,6 +1923,10 @@ struct ThreadsView: View {
             .background(bandFill, ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
+    }
+
+    private func listSheets(_ page: some View) -> some View {
+        page
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
             ShareTargetSheet(payload: p) { id in placeShare(p, in: id) }
         }
@@ -4414,7 +4439,7 @@ private struct SidePager<Biny: View, Herdr: View>: View {
             ZStack {
                 biny
                     .offset(x: -p * step)
-                    .opacity(1 - p * 0.12)
+                    .opacity(Double(1 - p * 0.12))
                     .allowsHitTesting(side == .biny && !dragging)
                     .accessibilityHidden(side != .biny)
                 if herdrShown {
