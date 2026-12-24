@@ -4,10 +4,12 @@ import path from "node:path";
 import { atomicWriteUtf8File, deleteBoundRegularFile, moveBoundRegularFile, snapshotRegularFile } from "../src/tools/file/safeFileIo.js";
 import { loadProjectSettings, saveProjectSettings } from "../src/config/projectSettings.js";
 import { withLocalFileWriteLock } from "../src/utils/localFileLock.js";
+import { resolveWorkspacePath } from "../src/workspace/resolvePath.js";
 
 const project = path.join(path.resolve(process.argv[2]!), "project");
 mkdirSync(project);
-const file = (name: string): string => path.join(project, name);
+// 和工具一样先解析成真实路径，映射的网络驱动器会变成 \\\\主机\\共享。
+const file = (name: string): string => resolveWorkspacePath(project, name, []);
 const step = async (name: string, run: () => unknown): Promise<void> => {
   try { console.log("SURVEY exfat", name, "ok", JSON.stringify(await run() ?? null)); }
   catch (error) {
@@ -30,5 +32,5 @@ await step("rename", () => {
 });
 await step("delete", async () => { await deleteBoundRegularFile(file("moved.txt"), await snapshotRegularFile(file("moved.txt"))); });
 await step("project settings", async () => { await saveProjectSettings(project, {}); return await loadProjectSettings(project); });
-await step("lock", async () => await withLocalFileWriteLock(project, ".x.lock", async () => "locked"));
+await step("lock", async () => await withLocalFileWriteLock(project, ".x.lock", async () => "locked", { inProject: true }));
 await step("left", () => readdirSync(project));

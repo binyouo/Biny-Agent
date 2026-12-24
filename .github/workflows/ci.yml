@@ -479,9 +479,9 @@ jobs:
       - name: Install dependencies and Electron
         shell: bash
         run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
-      - name: Look at drives, windows and the remaining test
+      - name: Look at drives and diagram capture
         shell: bash
-        run: node scripts/windows-survey.mjs 1 1
+        run: node scripts/windows-survey.mjs
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
