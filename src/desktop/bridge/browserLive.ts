@@ -105,8 +105,8 @@ class LiveTab {
 
   async start(area: Box): Promise<void> {
     const contents = this.contents;
+    // 标签本来就在这个窗口里，重新加入会移到最上面。
     this.host.contentView.addChildView(this.tab.view);
-    this.tab.view.setVisible(true);
     this.resize(area);
     contents.on("cursor-changed", this.onCursor);
     contents.on("did-navigate", this.withdraw);
@@ -186,8 +186,6 @@ class LiveTab {
       if (contents.debugger.isAttached()) {
         for (const [method, params] of [["Page.stopScreencast", {}], ["Input.setInterceptDrags", { enabled: false }]] as const) void this.send(method, params);
       }
-      // 浮窗打开时网页已经移过去了，只收回仍在宿主窗口里的。
-      if (!this.host.isDestroyed() && this.host.contentView.children.includes(this.tab.view)) this.host.contentView.removeChildView(this.tab.view);
     }
     this.question?.(false);
     this.waiting?.(null);
@@ -324,12 +322,17 @@ class LiveTab {
   }
 }
 
+/** 共享浏览器的标签都放在这个看不见的窗口里，第一次用到时创建。 */
+export function createBrowserHost(): () => BaseWindow {
+  let host: BaseWindow | undefined;
+  return () => host ??= new BaseWindow({ show: false, frame: false, focusable: false, skipTaskbar: true, enableLargerThanScreen: true, width: 1180, height: 820 });
+}
+
 /** 把共享浏览器的标签画面送进 MyGo 面板，并转回鼠标、键盘和输入法。同一时间只有面板里显示的那个标签有画面。 */
 export class BrowserLive {
   private current: LiveTab | undefined;
-  private host: BaseWindow | undefined;
 
-  constructor(private readonly browser: Pick<DesktopBrowserService, "watchEmbeddedTab" | "leaveEmbeddedTab">) {}
+  constructor(private readonly browser: Pick<DesktopBrowserService, "watchEmbeddedTab" | "leaveEmbeddedTab">, private readonly host: () => BaseWindow) {}
 
   /** 开始显示、移动或缩放。area 是网页区域在屏幕上的位置，null 表示不再显示。 */
   async show(projectId: string, tabId: string, input: unknown): Promise<void> {
@@ -349,8 +352,7 @@ export class BrowserLive {
       confirm: async (...question) => await shown()?.confirm(...question) ?? false,
       dialogOpened: () => { shown()?.showDialog(); }
     });
-    this.host ??= new BaseWindow({ show: false, frame: false, focusable: false, skipTaskbar: true, enableLargerThanScreen: true, width: area.width, height: area.height });
-    const tab = new LiveTab(tabId, watched, this.host, (stopped) => {
+    const tab = new LiveTab(tabId, watched, this.host(), (stopped) => {
       this.browser.leaveEmbeddedTab(stopped.tabId);
       if (this.current === stopped) this.current = undefined;
     });
@@ -370,7 +372,5 @@ export class BrowserLive {
 
   dispose(): void {
     this.current?.stop();
-    if (this.host && !this.host.isDestroyed()) this.host.destroy();
-    this.host = undefined;
   }
 }

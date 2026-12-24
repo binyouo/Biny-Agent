@@ -49,6 +49,8 @@ interface BridgeDesktopOptions {
   desktopRoot: string;
   userDataRoot: string;
   browser?: RegisterContext["browser"];
+  /** 共享浏览器的标签平时所在的窗口，与 browser 一起提供。 */
+  browserHost?: () => import("electron").BaseWindow;
   /** 命令行和 Agent 连接桌面应用的本地通道。 */
   automation?: BrowserAutomationEndpoint;
   version: string;
@@ -262,14 +264,14 @@ export class BridgeDesktopApi {
         console.warn("[ThreadBrief]", redactSecrets(error instanceof Error ? error.message : String(error)));
       });
     };
-    if (options.browser) {
+    if (options.browser && options.browserHost) {
       const browser = options.browser;
       handlers.set(desktopIpc.browserScreenshot, async (_event, projectId, tabId) => {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return await browser.captureEmbeddedPNG(projects.requireProject(projectId).id, tabId);
       });
       const { BrowserLive } = await import("./browserLive.js");
-      const live = new BrowserLive(browser);
+      const live = new BrowserLive(browser, options.browserHost);
       const liveTab = (projectId: unknown, tabId: unknown): [string, string] => {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return [projects.requireProject(projectId).id, tabId];

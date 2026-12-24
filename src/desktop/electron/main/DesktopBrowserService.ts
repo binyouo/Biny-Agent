@@ -7,7 +7,7 @@ import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertFetchableUrl, type HostnameResolver } from "../../../tools/web/addressPolicy.js";
 import { promisify } from "node:util";
-import { BrowserWindow, WebContentsView, clipboard, session, type NativeImage, type WebContents, type Cookie, type CookiesSetDetails } from "electron";
+import { BrowserWindow, WebContentsView, clipboard, session, type BaseWindow, type NativeImage, type WebContents, type Cookie, type CookiesSetDetails } from "electron";
 import { desktopIpc, type DesktopCookieJarStatus, type DesktopBrowserSnapshot, type DesktopBrowserTab, type DesktopBrowserAction, type DesktopBrowserBounds } from "../../protocol.js";
 import type { BrowserAutomationEndpoint, BrowserDomSnapshot } from "../../../tools/browser.js";
 import { BrowserRelay } from "../../../browser/BrowserRelay.js";
@@ -154,8 +154,9 @@ export class DesktopBrowserService {
     private readonly assertCookieMutationAllowed: () => void = () => undefined,
     private readonly resolveWebHostname?: HostnameResolver,
     private readonly browserEnvironments = new BrowserEnvironmentStore(),
-    // MyGo 没有 Electron 主窗口。标签由本服务持有，显示时移交给同一套浮窗。
-    private readonly detachedState?: (snapshot: DesktopBrowserSnapshot) => void
+    // MyGo 没有 Electron 主窗口。标签由本服务持有，平时放在 hiddenHost 给出的看不见的窗口里，显示时移交给同一套浮窗。
+    private readonly detachedState?: (snapshot: DesktopBrowserSnapshot) => void,
+    private readonly hiddenHost?: () => BaseWindow
   ) {}
 
   browserEnvironmentSnapshot() { return this.browserEnvironments.list(); }
@@ -220,7 +221,7 @@ export class DesktopBrowserService {
           tab.popup?.close();
           group.tabs.delete(tabId);
           if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
-          this.desktopWindow?.contentView.removeChildView(tab.view);
+          this.tabHost()?.contentView.removeChildView(tab.view);
           if (group.activeId === tabId) group.activeId = group.tabs.keys().next().value;
           if (this.shownBrowser?.tabId === tabId) this.shownBrowser = undefined;
           if (this.automationContents === tab.view.webContents) this.automationContents = undefined;
@@ -352,7 +353,7 @@ export class DesktopBrowserService {
       if (targetPartition === browserPartition) this.attachCookieListener();
       const view = new WebContentsView({ webPreferences: { partition: targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
       view.setBounds({ x: 0, y: 0, width: 1180, height: 820 });
-      view.setVisible(false); host?.contentView.addChildView(view);
+      this.parkView(view);
       const id = randomUUID();
       const tab: EmbeddedTab = { view, navigation: 0, inspection: 0, state: {
         id, title: "新标签页", url: "", environmentId: managedEnvironmentPartition ? environment.id : undefined,
@@ -424,7 +425,7 @@ export class DesktopBrowserService {
       }
       if (action.type === "close") {
         tab.popup?.close();
-        group.tabs.delete(action.tabId); host?.contentView.removeChildView(tab.view); contents.close();
+        group.tabs.delete(action.tabId); this.tabHost()?.contentView.removeChildView(tab.view); contents.close();
         if (group.activeId === action.tabId) group.activeId = group.tabs.keys().next().value;
         if (this.shownBrowser?.tabId === action.tabId) this.shownBrowser = undefined;
         if (this.automationContents === contents) {
@@ -441,7 +442,7 @@ export class DesktopBrowserService {
           if (!tab.state.url) throw new Error("请先打开网页。");
           this.hideEmbeddedBrowser();
           if (this.watched?.tab === tab) this.watched.viewer.release();
-          host?.contentView.removeChildView(tab.view);
+          this.tabHost()?.contentView.removeChildView(tab.view);
           const popup = new BrowserWindow({ width: 960, height: 680, minWidth: 320, minHeight: 240, title: tab.state.title, alwaysOnTop: true, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
           tab.popup = popup; tab.state.floating = true;
           popup.contentView.addChildView(tab.view);
@@ -449,8 +450,7 @@ export class DesktopBrowserService {
           popup.on("resize", resize);
           popup.once("close", () => {
             popup.contentView.removeChildView(tab.view); tab.popup = undefined; tab.state.floating = false;
-            tab.view.setVisible(false);
-            if (host && !host.isDestroyed() && !contents.isDestroyed()) host.contentView.addChildView(tab.view);
+            if (!contents.isDestroyed()) this.parkView(tab.view);
             this.emitBrowserState(projectId);
           });
           resize(); tab.view.setVisible(true); popup.show();
@@ -533,6 +533,18 @@ export class DesktopBrowserService {
     return `${String(page.title)}\n${url}\n\n${String(page.text)}`.slice(0, 4000);
   }
 
+  /** 标签没有移到浮窗时所在的窗口。 */
+  private tabHost(): BaseWindow | undefined {
+    const host = this.desktopWindow ?? this.hiddenHost?.();
+    return host?.isDestroyed() ? undefined : host;
+  }
+
+  /** 收起标签。Windows 上只有放在窗口里且没有隐藏的网页才有尺寸，否则点击会被丢掉；看不见的窗口里不用再隐藏一次。 */
+  private parkView(view: WebContentsView): void {
+    view.setVisible(this.hiddenHost !== undefined);
+    this.tabHost()?.contentView.addChildView(view);
+  }
+
   showEmbeddedBrowser(projectId: string, tabId: string, bounds?: DesktopBrowserBounds): void {
     if (!bounds) {
       if (this.shownBrowser?.projectId === projectId && this.shownBrowser.tabId === tabId) this.hideEmbeddedBrowser();
@@ -559,8 +571,8 @@ export class DesktopBrowserService {
   }
 
   /**
-   * MyGo 面板自己绘制网页画面，拿到标签的视图后放进隐藏的宿主窗口。用户正看着它，网页可以打开新标签，也可以经 confirm 询问用户，弹窗由 dialogOpened 通知。
-   * 移到浮窗前调用 release 交还视图。
+   * MyGo 面板自己绘制网页画面，让标签所在的看不见的窗口跟着面板移动。用户正看着它，网页可以打开新标签，也可以经 confirm 询问用户，弹窗由 dialogOpened 通知。
+   * 移到浮窗前调用 release 停止绘制。
    */
   watchEmbeddedTab(projectId: string, tabId: string, viewer: TabViewer): Readonly<Pick<EmbeddedTab, "view" | "dialog">> {
     const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);

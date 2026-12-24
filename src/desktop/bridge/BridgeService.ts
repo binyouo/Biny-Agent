@@ -129,6 +129,7 @@ export class BridgeService {
     const window = new BridgeWindowPort((message) => outbox.send(message));
     const userDataRoot = environment.shared ? path.dirname(path.dirname(environment.desktopRoot)) : path.dirname(environment.desktopRoot);
     let browser: import("../electron/main/DesktopBrowserService.js").DesktopBrowserService | undefined;
+    let browserHost: (() => import("electron").BaseWindow) | undefined;
     let automation: import("../../tools/browser.js").BrowserAutomationEndpoint | undefined;
     if (environment.shared) {
       const { installHelperMenu } = await import("./helperMenu.js");
@@ -137,10 +138,11 @@ export class BridgeService {
       const { DesktopBrowserService } = await import("../electron/main/DesktopBrowserService.js");
       const profiles = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
       await profiles.load();
+      browserHost = (await import("./browserLive.js")).createBrowserHost();
       browser = new DesktopBrowserService(
         async () => await sharedCookieJar((await configStore.load()).web.cookies, path.join(environment.desktopRoot, "cookies.json")),
         () => created.service?.agents.assertNoRunningTasks("任务运行期间不能修改浏览器环境。"), undefined, profiles,
-        (payload) => outbox.publish(`desktop:browserState:${payload.projectId}`, () => ({ type: "desktop", method: "browserState", payload }))
+        (payload) => outbox.publish(`desktop:browserState:${payload.projectId}`, () => ({ type: "desktop", method: "browserState", payload })), browserHost
       );
       const { guardWebPermissions } = await import("../electron/main/webPermissions.js");
       guardWebPermissions((contents) => browser!.viewer(contents));
@@ -161,7 +163,7 @@ export class BridgeService {
     const appearance = { dark: false };
     const desktop = await BridgeDesktopApi.create({
       shared: environment.shared === true,
-      desktopRoot: environment.desktopRoot, userDataRoot, browser, automation, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
+      desktopRoot: environment.desktopRoot, userDataRoot, browser, browserHost, automation, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
       // 导入服务保存的是实际数据目录。隔离档案的数据目录与用户打开的项目路径不同。
       importProjects: async () => new Map(await Promise.all(state.projects().map(async (project) => {
         const root = storage instanceof BridgeUserDataStore ? storage.projectRoot(project) : project.path;

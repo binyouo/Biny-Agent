@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import type { DesktopBrowserSnapshot } from "../src/desktop/protocol.js";
 import { BrowserEnvironmentStore, browserPartitionForEnvironment } from "../src/desktop/browserEnvironments.js";
+import type { BaseWindow } from "electron";
 
 class Contents extends EventEmitter {
   url = "about:blank"; destroyed = false;
@@ -132,15 +133,18 @@ test("MyGo 环境页复用分区、浮窗和检查器，导航后拒绝迟到的
   try {
     const { DesktopBrowserService } = await import("../src/desktop/electron/main/DesktopBrowserService.js");
     const events: DesktopBrowserSnapshot[] = [];
-    const browser = new DesktopBrowserService(async () => "/unused", undefined, undefined, new BrowserEnvironmentStore(), state => events.push(state));
+    const parked = new Set<unknown>();
+    const hidden = { isDestroyed: () => false, contentView: { addChildView: (view: unknown) => { parked.add(view); }, removeChildView: (view: unknown) => { parked.delete(view); } } };
+    const browser = new DesktopBrowserService(async () => "/unused", undefined, undefined, new BrowserEnvironmentStore(), state => events.push(state), () => hidden as unknown as BaseWindow);
     const profile = await browser.createBrowserEnvironment({ name: "Work", proxy: { mode: "direct" } });
     const { activeId } = await browser.applyBrowserAction("p", { type: "new", environmentId: profile.id, url: "https://example.org/" });
     const tabId = activeId!;
     const view = View.instances.at(-1)!;
     assert.equal((view.options as { webPreferences: { partition: string } }).webPreferences.partition, browserPartitionForEnvironment(profile.id));
+    assert.deepEqual([parked.has(view), view.visible], [true, true], "没有显示的标签也放在窗口里，网页才有尺寸");
     browser.browserAction("p", { type: "float", tabId });
     assert.equal(events.at(-1)?.tabs[0]?.floating, true);
-    assert.equal(view.visible, true);
+    assert.deepEqual([parked.has(view), view.visible], [false, true]);
     await browser.inspectEmbeddedPage("p", tabId, true);
     assert.equal(events.at(-1)?.tabs[0]?.inspecting, true);
     const data = Buffer.from("fixture");
@@ -152,10 +156,11 @@ test("MyGo 环境页复用分区、浮窗和检查器，导航后拒绝迟到的
     await assert.rejects(pending, /导航/);
     Popup.instances.at(-1)!.close();
     assert.equal(events.at(-1)?.tabs[0]?.floating, false);
-    assert.equal(view.visible, false);
+    assert.deepEqual([parked.has(view), view.visible], [true, true]);
     assert.equal(view.webContents.destroyed, false);
     browser.browserAction("p", { type: "close", tabId });
     assert.equal(view.webContents.destroyed, true);
+    assert.equal(parked.size, 0);
     assert.equal(events.at(-1)?.tabs.length, 0);
     await browser.dispose();
   } finally {
