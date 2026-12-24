@@ -26,8 +26,10 @@ async function render({ code, dark, language, network }: DiagramInput) {
   if (!(svg instanceof SVGSVGElement)) throw new Error("图表不是 SVG");
   svg.style.removeProperty("max-width");
   const image = new Image();
+  // decode() 要等页面画出下一帧，Windows 上看不见的窗口不出画面，会一直等下去。
+  const loaded = new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => { reject(new Error("图表图片无法读取")); }; });
   image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
-  await image.decode();
+  await loaded;
   signal.throwIfAborted();
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("无法创建画布");
