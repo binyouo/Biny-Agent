@@ -461,36 +461,6 @@ jobs:
           path: out/mygo/release/*.exe
           if-no-files-found: error
 
-  # 临时：看清 Windows 上移动硬盘、网络驱动器和图表截图的行为，不影响结果，整理完问题后删除。
-  windows_survey:
-    name: Windows survey
-    runs-on: windows-2025
-    timeout-minutes: 20
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.6.5
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - name: Install dependencies and Electron
-        shell: bash
-        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
-      - name: Look at drives and diagram capture
-        shell: bash
-        run: node scripts/windows-survey.mjs
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: windows-survey
-          path: |
-            survey/*.log
-            survey/*.json*
-          retention-days: 3
-
   validate:
     name: Validate
     if: ${{ always() }}

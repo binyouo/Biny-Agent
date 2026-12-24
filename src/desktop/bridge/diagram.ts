@@ -32,7 +32,7 @@ async function renderInWindow(input: Input): Promise<Result> {
     ...(input.language === "math" && { transparent: true, frame: false }),
     webPreferences: {
       session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-      // Windows 上从未显示的窗口不会持续出画面，字体加载和截图会一直等下去。
+      // Windows 上从未显示的窗口不会持续出画面，连续截图会卡住。
       offscreen: process.platform === "win32"
     }
   });
