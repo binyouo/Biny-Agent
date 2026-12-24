@@ -150,7 +150,7 @@ export class SshExecutor {
     const timeoutMs = (options.timeoutMs ?? defaultSshTimeoutMs) + (signingIn ? sshSignInGraceMs : 0);
     const maxOutput = options.maxOutputBytes ?? defaultMaxOutputBytes;
     return await new Promise<SshResult>((resolve, reject) => {
-      const child = spawn(this.binary, [...this.args(host), host.sshTarget, remoteCommand], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(this.binary, [...this.args(host), host.sshTarget, remoteCommand], { cwd: process.env.SystemRoot, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];
       let outputBytes = 0;

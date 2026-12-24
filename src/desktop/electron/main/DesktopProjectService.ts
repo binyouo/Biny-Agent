@@ -48,6 +48,7 @@ import {
 } from "../../../session/transfer.js";
 import { WorktreeManager } from "../../../runtime/host/worktree.js";
 import { gitUserEnvironment } from "../../../tools/git/environment.js";
+import { programPath } from "../../../utils/programs.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../../workspace/resolvePath.js";
 import { readDesktopWorkspaceFileIndex } from "../../workspaceFileIndex.js";
 import { saveAttachmentContext, savePendingAttachmentContext, updatePendingAttachmentContext, attachmentFilePath, attachmentPathPrefix, saveAttachment as saveProjectAttachment } from "../../../attachments/store.js";
@@ -1117,7 +1118,7 @@ async function gitOutput(cwd: string, args: string[]): Promise<string | undefine
 }
 
 async function runGit(cwd: string, args: string[], timeout = 4_000): Promise<{ stdout: string; stderr: string }> {
-  return await execFileAsync("git", [
+  return await execFileAsync(programPath("git"), [
     "--no-pager",
     "--no-optional-locks",
     "-c",

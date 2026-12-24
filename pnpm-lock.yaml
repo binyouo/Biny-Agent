@@ -109,6 +109,9 @@ importers:
       croner:
         specifier: 10.0.1
         version: 10.0.1
+      cross-spawn:
+        specifier: ^7.1.2
+        version: 7.1.2
       dompurify:
         specifier: 3.5.0
         version: 3.5.0
@@ -215,6 +218,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.7.0(jiti@2.7.0))
+      '@types/cross-spawn':
+        specifier: ^6.0.6
+        version: 6.0.6
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0
@@ -1647,6 +1653,9 @@ packages:
 
   '@types/cacheable-request@6.0.3':
     resolution: {integrity: sha512-IQ3EbTzGxIigb1I3qPZc1rWJnH0BmSKv5QYTalEwweFvyBDLSAe24zP0le/hyi7ecGfZVlIVAg4BZqb8WBwKqw==}
+
+  '@types/cross-spawn@6.0.6':
+    resolution: {integrity: sha512-fXRhhUkG4H3TQk5dBhQ7m/JDdSNHKwR2BBia62lhwEIq9xGiQKLxd6LymNhn47SjXhsUEPmxi+PKw2OkW4LLjA==}
 
   '@types/d3-array@3.2.2':
     resolution: {integrity: sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==}
@@ -6158,6 +6167,10 @@ snapshots:
       '@types/keyv': 3.1.4
       '@types/node': 22.19.21
       '@types/responselike': 1.0.3
+
+  '@types/cross-spawn@6.0.6':
+    dependencies:
+      '@types/node': 22.19.21
 
   '@types/d3-array@3.2.2': {}
 

@@ -87,6 +87,7 @@
     "best-effort-json-parser": "1.2.1",
     "commander": "^13.1.0",
     "croner": "10.0.1",
+    "cross-spawn": "^7.1.2",
     "dompurify": "3.5.0",
     "framer-motion": "^13.2.0",
     "jsdom": "^30.1.0",
@@ -124,6 +125,7 @@
   "devDependencies": {
     "@electron/rebuild": "^4.2.0",
     "@eslint/js": "^10.0.1",
+    "@types/cross-spawn": "^6.0.6",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.19.21",
     "@types/qrcode": "^1.5.6",

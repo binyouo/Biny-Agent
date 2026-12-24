@@ -81,7 +81,7 @@ function fixture(platform: "linux" | "win32" = "linux") {
       write: async (_bytes: Buffer, _offset: number, length: number) => ({ bytesWritten: length }) })
   };
   const adapters = {
-    process: { ...processAdapter, pid: 12345 }, path, Buffer, isUtf8, Date, Error, RangeError,
+    process: { ...processAdapter, env: {}, pid: 12345 }, path, Buffer, isUtf8, Date, Error, RangeError,
     fs: filesystem, ...filesystem, setInterval, clearInterval,
     DOMException, AbortController, AbortSignal, setTimeout, clearTimeout,
     randomUUID: () => "00000000-0000-4000-8000-000000000001",

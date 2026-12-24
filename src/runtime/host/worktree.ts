@@ -8,6 +8,7 @@ import { listSessionCatalog, readSessionCatalogRecord } from "../../session/cata
 import { agentDir, listSessionFiles } from "../../session/store.js";
 import type { RuntimeHostFactoryOptions } from "./types.js";
 import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { programPath } from "../../utils/programs.js";
 
 const execFileAsync = promisify(execFile);
 const registryVersion = 1 as const;
@@ -528,7 +529,7 @@ export class WorktreeManager {
 
   private async git(args: readonly string[], cwd = this.repoRoot, timeout = 10_000): Promise<string> {
     try {
-      const result = await execFileAsync("git", [...args], { cwd, env: gitUserEnvironment(), timeout, maxBuffer: 4 * 1024 * 1024 });
+      const result = await execFileAsync(programPath("git"), [...args], { cwd, env: gitUserEnvironment(), timeout, maxBuffer: 4 * 1024 * 1024 });
       return result.stdout;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

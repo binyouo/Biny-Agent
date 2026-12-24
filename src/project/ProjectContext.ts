@@ -7,6 +7,7 @@ import { resolveWorkspaceDirectory, resolveWorkspacePath } from "../workspace/re
 import { gitInspectionEnvironment } from "../tools/git/environment.js";
 import { openBoundRegularFile } from "../tools/file/safeFileIo.js";
 import { pathExists } from "../utils/fs.js";
+import { programPath } from "../utils/programs.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -194,7 +195,7 @@ async function readSrcTree(workspaceRoot: string, ignore: string[], limit: numbe
 async function readGitStatus(workspaceRoot: string, signal?: AbortSignal): Promise<string> {
   try {
     signal?.throwIfAborted();
-    const result = await execFileAsync("git", [
+    const result = await execFileAsync(programPath("git"), [
       "--no-pager",
       "--no-optional-locks",
       "-c",

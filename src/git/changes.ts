@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { gitUserEnvironment } from "../tools/git/environment.js";
+import { programPath } from "../utils/programs.js";
 
 const execFileAsync = promisify(execFile);
 const untrackedFileLimit = 300;
@@ -24,7 +25,7 @@ export interface GitChanges {
 }
 
 async function git(cwd: string, args: string[]): Promise<string> {
-  return (await execFileAsync("git", ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", ...args],
+  return (await execFileAsync(programPath("git"), ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", ...args],
     { cwd, env: gitUserEnvironment(), timeout: 10_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
 }
 

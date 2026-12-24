@@ -55,7 +55,7 @@ function preferredImageMimeType(mimeTypes: string[]): string | undefined {
 }
 
 function command(command: string, args: string[], timeoutMs = 3_000): Buffer | undefined {
-  const result = spawnSync(command, args, { timeout: timeoutMs, maxBuffer: 50 * 1024 * 1024 });
+  const result = spawnSync(command, args, { cwd: process.env.SystemRoot, timeout: timeoutMs, maxBuffer: 50 * 1024 * 1024 });
   if (result.error || result.status !== 0) return undefined;
   const output = Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.from(result.stdout ?? "");
   return output.length ? output : undefined;

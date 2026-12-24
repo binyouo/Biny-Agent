@@ -116,7 +116,7 @@ export class RemoteDaemon {
     await this.upload();
     this.assertActive();
     const script = `${findRuntime}; [ -n "$RUNTIME" ] || { echo __BINY_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${daemonPath} --stdio`;
-    const child = spawn(this.ssh.binary, [...this.ssh.args(this.host), this.host.sshTarget, `sh -lc ${shellQuote(script)}`], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(this.ssh.binary, [...this.ssh.args(this.host), this.host.sshTarget, `sh -lc ${shellQuote(script)}`], { cwd: process.env.SystemRoot, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child = child;
     this.stderrTail = "";
     child.stderr.on("data", (chunk: Buffer) => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-4000); });

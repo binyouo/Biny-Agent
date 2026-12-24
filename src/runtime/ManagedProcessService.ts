@@ -1004,7 +1004,7 @@ async function waitUntilStopped(groupPid: number, trackedPids: ReadonlySet<numbe
 
 async function killWindowsProcessTree(pid: number, timeoutMs: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { cwd: process.env.SystemRoot, windowsHide: true, stdio: "ignore" });
     const timer = setTimeout(() => {
       try { killer.kill(); } catch (error) { reject(error); return; }
       reject(new Error("Windows taskkill exceeded its cleanup deadline."));

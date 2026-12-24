@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { programPath } from "../utils/programs.js";
 import { redactSecrets } from "../utils/redaction.js";
 
 const execFileAsync = promisify(execFile);
@@ -119,7 +120,7 @@ export function pullRequestFailure(error: unknown): PullRequestLookup {
 /** 用本机 gh 的登录读取当前分支的 PR；指定编号时读取那一个。 */
 export async function readPullRequest(cwd: string, number?: number): Promise<PullRequestLookup> {
   try {
-    const { stdout } = await execFileAsync("gh", ["pr", "view", ...(number === undefined ? [] : [String(number)]), "--json", fields],
+    const { stdout } = await execFileAsync(programPath("gh"), ["pr", "view", ...(number === undefined ? [] : [String(number)]), "--json", fields],
       { cwd, env: environment(), timeout: 20_000, maxBuffer: 8 * 1024 * 1024 });
     return { status: "found", pull: parsePullRequest(stdout) };
   } catch (error) {
