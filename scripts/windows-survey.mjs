@@ -1,10 +1,9 @@
-// 临时：在 Windows 上完整跑一遍标准测试并收集失败日志，整理完问题后删除。
-import { execFileSync, spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// 临时：在 Windows 上重跑摸底时失败的标准测试并收集日志，整理完问题后删除。
+import { spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
-const [shard, total] = process.argv.slice(2);
+const [shard, total] = process.argv.slice(2).map(Number);
 const logs = path.resolve("survey");
 mkdirSync(logs, { recursive: true });
 
@@ -15,37 +14,43 @@ const run = (executable, args, options = {}, limit = 180_000) => new Promise((re
   child.once("exit", (code) => { clearTimeout(timer); resolve(code ?? "killed"); });
 });
 
-if (shard === "1") {
-  // 另一个进程反复读取目标文件时，直接改名会失败多少次。
-  const target = path.join(logs, "target.json");
-  writeFileSync(target, "0");
-  const reader = spawn(process.execPath, ["-e", `const fs=require("node:fs");process.stdout.write("ready");for(;;){let f;try{f=fs.openSync(process.argv[1],"r")}catch{continue}Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2);fs.closeSync(f);Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2)}`, target], { stdio: ["ignore", "pipe", "inherit"] });
-  await new Promise((resolve) => reader.stdout.once("data", resolve));
-  const codes = {};
-  for (let index = 0; index < 200; index += 1) {
-    writeFileSync(`${target}.tmp`, String(index));
-    try { renameSync(`${target}.tmp`, target); codes.ok = (codes.ok ?? 0) + 1; } catch (error) { codes[error.code] = (codes[error.code] ?? 0) + 1; }
-    await delay(1);
-  }
-  reader.kill();
-  console.log("SURVEY rename while read:", JSON.stringify(codes));
-  const electron = path.resolve("node_modules/electron/dist/electron.exe");
-  for (const environment of ["full", "limited"]) {
-    const home = path.join(logs, `home-${environment}`), output = path.join(logs, `electron-${environment}.jsonl`);
+if (shard === 1) {
+  const disk = path.join(logs, "exfat.vhdx"), commands = path.join(logs, "diskpart.txt");
+  writeFileSync(commands, [`create vdisk file="${disk}" maximum=256 type=expandable`, `select vdisk file="${disk}"`, "attach vdisk", "create partition primary", "format fs=exfat quick label=SURVEY", "assign letter=X"].join("\r\n"));
+  console.log("SURVEY diskpart", await run("diskpart.exe", ["/s", commands], { stdio: ["ignore", "ignore", "inherit"] }, 60_000));
+  await run(process.execPath, ["--import", "tsx", "scripts/windows-survey-exfat.ts", "X:\\"], { stdio: ["ignore", "inherit", "inherit"] }, 60_000);
+
+  const electron = path.resolve("node_modules/electron/dist/electron.exe"), probe = path.resolve("scripts/windows-survey-electron.mjs");
+  const notes = path.join(logs, "electron.jsonl");
+  writeFileSync(notes, "");
+  const launch = async (home, mode) => {
+    const started = Date.now();
+    const code = await run(electron, [probe, home, mode], { env: { ...process.env, SURVEY_OUT: notes }, stdio: ["ignore", "inherit", "inherit"] }, 60_000);
+    console.log(`SURVEY electron ${path.basename(home)} ${mode}: ${String(code)}, ${Date.now() - started} ms`);
+  };
+  // 保存凭据后立刻被强制结束，下次启动还能不能解开：不预先生成密钥，和预先生成。
+  for (const name of ["plain", "prepared"]) {
+    const home = path.join(logs, `key-${name}`);
     mkdirSync(home, { recursive: true });
-    writeFileSync(output, "");
-    const limited = { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home };
-    const code = await run(electron, [path.resolve("scripts/windows-survey-electron.mjs"), `--user-data-dir=${home}`], {
-      env: { ...environment === "full" ? process.env : limited, SURVEY_OUT: output }, stdio: ["ignore", "inherit", "inherit"] }, 120_000);
-    console.log(`SURVEY electron ${environment}: ${String(code)}\n${readFileSync(output, "utf8")}`);
+    if (name === "prepared") {
+      const started = Date.now();
+      await run(process.execPath, ["--import", "tsx", "scripts/windows-survey-key.ts", electron, probe, home], { stdio: ["ignore", "inherit", "inherit"] }, 60_000);
+      console.log(`SURVEY prepared key: ${existsSync(path.join(home, "Local State"))}, ${Date.now() - started} ms`);
+    }
+    await launch(home, "encrypt");
+    await launch(home, "decrypt");
   }
+  const home = path.join(logs, "view");
+  mkdirSync(home, { recursive: true });
+  await launch(home, "view");
+  console.log(`SURVEY electron notes\n${readFileSync(notes, "utf8")}`);
 }
 
 // 这台机器的临时目录是 8.3 短路径，换成长路径，免得“必须是真实路径”的检查全部误报。
 const temporary = path.join(process.env.RUNNER_TEMP ?? logs, "survey-tmp");
 mkdirSync(temporary, { recursive: true });
 const environment = { ...process.env, TEMP: temporary, TMP: temporary };
-const queue = JSON.parse(execFileSync(process.execPath, ["scripts/run-tests.mjs", "--standard", `--shard=${shard}/${total}`, "--list"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+const queue = JSON.parse(readFileSync("scripts/windows-survey.json", "utf8")).filter((_file, index) => index % total === shard - 1);
 const count = queue.length, results = [];
 await Promise.all([1, 2, 3, 4].map(async () => {
   for (let file; (file = queue.shift());) {
@@ -55,7 +60,6 @@ await Promise.all([1, 2, 3, 4].map(async () => {
     results.push({ file, code, seconds: Math.round((Date.now() - started) / 1000) });
     if (code === 0) rmSync(log, { force: true });
     else console.log(`SURVEY FAIL ${file} ${String(code)}`);
-    if (results.length % 50 === 0) console.log(`${results.length}/${count}`);
   }
 }));
 writeFileSync(path.join(logs, `results-${shard}.json`), JSON.stringify(results));
