@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { withGlobalConfigWriteLock } from "../config/versioned.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 const nameSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(64);
 const versionSchema = z.object({
@@ -57,7 +58,7 @@ export async function publishSkillVersion(options: {
     }
     let published = false;
     try {
-      await fs.rename(options.preparedDirectory, path.join(versionRoot, options.name));
+      await moveIntoPlace(options.preparedDirectory, path.join(versionRoot, options.name));
       await fs.writeFile(path.join(versionRoot, "version.json"), JSON.stringify(version), { flag: "wx", mode: 0o600 });
       options.signal?.throwIfAborted();
       await switchVersion(root, version);
@@ -100,10 +101,25 @@ async function assertUnmodified(root: string, version: ManagedSkillVersion): Pro
 }
 
 async function switchVersion(root: string, version: ManagedSkillVersion): Promise<void> {
+  const alias = path.join(root, version.name);
   const temporary = path.join(root, `.skill-link-${randomUUID()}`);
+  const target = path.join(".biny-versions", version.name, version.id, version.name);
+  if (process.platform === "win32") {
+    // 普通用户在 Windows 上不能创建符号链接，只能用目录联接；改名也不能覆盖已有的目录链接，要先移开旧的，失败时放回。
+    const retired = `${temporary}.old`;
+    try {
+      await fs.symlink(target, temporary, "junction");
+      const replaced = await moveIntoPlace(alias, retired).then(() => true, (error: unknown) => { if (isMissing(error)) return false; throw error; });
+      try { await moveIntoPlace(temporary, alias); }
+      catch (error) { if (replaced) await moveIntoPlace(retired, alias); throw error; }
+    } finally {
+      for (const link of [temporary, retired]) await fs.rm(link, { force: true });
+    }
+    return;
+  }
   try {
-    await fs.symlink(path.join(".biny-versions", version.name, version.id, version.name), temporary, "dir");
-    await fs.rename(temporary, path.join(root, version.name));
+    await fs.symlink(target, temporary, "dir");
+    await fs.rename(temporary, alias);
   } finally { await fs.rm(temporary, { force: true }); }
 }
 
