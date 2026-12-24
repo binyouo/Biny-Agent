@@ -875,6 +875,7 @@ type limit struct {
 var (
 	compactionLimits = []limit{{"triggerPercent", 0.5, 0.95, false}, {"keepRecentMessages", 1, 500, true}, {"reserveTokens", 256, 262_144, true}, {"keepRecentTokens", 256, 1_000_000, true}, {"maxSummaryTokens", 256, 32_768, true}}
 	chatLimits       = []limit{{"temperature", 0, 2, false}, {"maxOutputTokens", 256, 131_072, true}}
+	memoryLimits     = []limit{{"temporaryTtl", 1, maxMemoryDays, true}, {"archiveRetentionDays", 1, maxMemoryDays, true}}
 	activityLimits   = []limit{{"captureDebounceMs", 0, 30_000, false}, {"heartbeatMs", 0, 300_000, false}, {"idleTimeoutMs", 0, 600_000, false}, {"inputPauseMs", 0, 5_000, false}, {"visualPollMs", 0, 30_000, false}, {"browserPollIntervalMs", 0, 600_000, false}, {"jpegQuality", 0, 100, false}, {"ocrEveryNFrames", 0, 20, false}}
 )
 
@@ -900,6 +901,9 @@ func invalidPage(edits doc) string {
 	}
 	if !inLimits(fields(edits, "compaction"), compactionLimits) || !inLimits(fields(edits, "chatParams"), chatLimits) {
 		return "聊天偏好"
+	}
+	if !inLimits(fields(edits, "memory"), memoryLimits) {
+		return "记忆"
 	}
 	activity := fields(edits, "activity")
 	storage := num(activity, "maxStorageMb")

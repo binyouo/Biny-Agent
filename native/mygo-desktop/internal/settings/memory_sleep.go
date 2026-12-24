@@ -11,6 +11,8 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
+const maxMemoryDays = 3650
+
 var sleepStages = map[string]string{"exact": "精确去重", "expired": "清理过期", "similarity": "相似合并", "purge": "清理旧归档"}
 
 func (m *memories) sleep() {
@@ -52,8 +54,8 @@ func (m *memories) sleep() {
 				m.sleepState(last)
 				ui.Column().Style(st.Width(st.Fill), st.Gap(16)).Children(func() {
 					ui.Text("保留策略").Role(ui.RoleHeading).Style(kit.Font(14), st.LineHeight(1.43), st.FontWeight(st.Medium))
-					m.count("临时记忆 TTL（天）", "超过该天数仍未被访问的临时记忆会被归档。", "temporaryTtl", 1, 3650)
-					m.count("归档保留（天）", "到期永久删除，无法恢复。", "archiveRetentionDays", 1, 3650)
+					m.count("临时记忆 TTL（天）", "超过该天数仍未被访问的临时记忆会被归档。", "temporaryTtl", 1, maxMemoryDays)
+					m.count("归档保留（天）", "到期永久删除，无法恢复。", "archiveRetentionDays", 1, maxMemoryDays)
 					plainSwitch("允许模型合并相似记忆", "由记忆工具模型判断是否合并。", func() bool { return yes(d.get("memory", "useLlm")) }, func(value bool) { d.set(value, "memory", "useLlm") }, d.locked)
 				})
 			})

@@ -63,6 +63,10 @@ func TestMemoryPage(t *testing.T) {
 	r.want("搜索结果 (1)", "87% 匹配")
 	r.enter("搜索记忆", "别的")
 	r.wantNo("87% 匹配")
+	r.wantNo("没有匹配的记忆。")
+	r.backend.set("searchMemory", []any{})
+	r.press(ui.KeyEnter)
+	r.want("没有匹配的记忆。")
 }
 
 func TestMemoryPolicy(t *testing.T) {
@@ -78,6 +82,10 @@ func TestMemoryPolicy(t *testing.T) {
 	}
 	r.click("自动总结对话")
 	r.enter("触发时间", "25:00")
+	for _, days := range []string{"0", "3651", "1.5"} {
+		r.enter("临时记忆 TTL（天）", days)
+		r.want("请检查填写的数值范围（记忆）")
+	}
 	r.enter("临时记忆 TTL（天）", "60")
 	r.want("03:00")
 	r.enter("触发时间", "4:30")

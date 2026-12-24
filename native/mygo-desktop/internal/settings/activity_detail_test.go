@@ -97,7 +97,7 @@ func TestComputerHistorySearchAndDailyNote(t *testing.T) {
 	r.want("没有匹配的活动记录。")
 	r.enter("搜索 Computer History", "新记录")
 	r.wantNo("没有匹配的活动记录。")
-	r.click("搜索")
+	r.press(ui.KeyEnter)
 	r.reply("activitySearch", []doc{{"id": "21", "sessionId": "match", "snapshotId": "b", "summary": "查找到的记录"}}, nil)
 	r.want("查找到的记录")
 	var events []doc

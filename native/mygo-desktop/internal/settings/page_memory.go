@@ -296,7 +296,7 @@ func (m *memories) search() {
 	found := newRemote[[]memoryMatch](m.Center, "searchMemory", func() []any { return []any{m.draft.project, strings.TrimSpace(query.Peek())} })
 	ui.Watch(query.Get, func(string, string) {
 		// 改动关键词后，之前的结果和进行中的搜索都作废。
-		found.use(nil)
+		found.reset()
 	})
 	ui.Watch(found.err.Get, func(message, _ string) {
 		if message != "" {
@@ -311,6 +311,7 @@ func (m *memories) search() {
 				}
 			})
 			ui.Show(found.loading.Get, func() { ui.Text("搜索中…").Role(ui.RoleStatus).Style(faint) })
+			ui.Show(func() bool { return found.ready.Get() && !found.loading.Get() && len(found.get()) == 0 }, func() { ui.Text("没有匹配的记忆。").Role(ui.RoleStatus).Style(faint) })
 			ui.Show(func() bool { return len(found.get()) > 0 }, func() {
 				ui.Column().Style(st.Width(st.Fill), st.Gap(10)).Children(func() {
 					ui.Text(func() string { return fmt.Sprintf("搜索结果 (%d)", len(found.get())) }).Style(kit.Font(13), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))

@@ -691,12 +691,15 @@ func (a *activityPage) searchSection() {
 			}
 		}, "activityReport", "today")
 	}
+	blocked := func() bool { return a.results.loading.Get() || a.clear.busy() || blank(a.query.Get()) }
 	section("历史搜索与报告", func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-			searchBox("搜索 Computer History", "搜索活动、窗口标题或 OCR 文本", a.query).Style(kit.Grow)
-			button("搜索", secondary, a.results.load).Disabled(func() bool {
-				return a.results.loading.Get() || a.clear.busy() || strings.TrimSpace(a.query.Get()) == ""
-			})
+			input("搜索 Computer History", "搜索活动、窗口标题或 OCR 文本", a.query).OnSubmit(func() {
+				if !ui.Untrack(blocked) {
+					a.results.load()
+				}
+			}).Style(kit.Grow)
+			button("搜索", secondary, a.results.load).Disabled(blocked)
 			button("生成今日报告", secondary, loadReport).Disabled(func() bool { return a.work.busy() || a.clear.busy() })
 			button("查看今日记忆", secondary, func() { a.reading.Set(activityReading{daily: true}) }).Disabled(a.clear.busy)
 		})
