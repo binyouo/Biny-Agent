@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { test } from "node:test";
 import { collectProjectContext, formatProjectContext } from "../src/project/ProjectContext.js";
-import { gitInspectionEnvironment } from "../src/tools/git/environment.js";
+import { gitUserEnvironment } from "../src/tools/git/environment.js";
 
 const exec = promisify(execFile);
 async function fixture(run: (f: {
@@ -18,7 +18,7 @@ async function fixture(run: (f: {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-project-git-columns-")));
   const hooks = path.join(root, "empty-hooks");
   const git = async (...args: string[]) => (await exec("git", ["-c", `core.hooksPath=${hooks}`, "-c", "commit.gpgSign=false", ...args], {
-    cwd: root, env: gitInspectionEnvironment(), timeout: 10_000
+    cwd: root, env: gitUserEnvironment(), timeout: 10_000
   })).stdout;
   const write = async (name: string, content: string) => { await writeFile(path.join(root, name), content); };
   try {
