@@ -111,10 +111,11 @@ func TestLiveTour(t *testing.T) {
 	r.shot("tour-settings")
 	r.click("网络搜索")
 	r.want("选择搜索引擎")
-	r.click("隐私脱敏")
+	// 默认大小的窗口放不下整个导航，直接打开靠后的页面，再回到前面。
+	r.store.OpenSettings("隐私脱敏")
 	r.until("审计页", func() bool { return r.has("暂无请求记录") || r.has("请求次数") })
-	r.click("模型供应商")
-	r.until("供应商详情", func() bool { return r.has("添加供应商") || r.has("搜索供应商") || r.has("mock-model") })
+	r.store.OpenSettings("模型")
+	r.until("供应商详情", func() bool { return r.has("服务商配置") && r.has("获取模型") })
 	r.shot("tour-models")
 	for _, v := range []struct{ tab, label, shot string }{{"技能", "查看内容", "skills"}, {"MCP 服务器", "computer-use", "mcp"}, {"插件", "搜索插件", "plugins"}, {"浏览器", "地址栏搜索引擎", "browser"}} {
 		r.click(v.tab)
