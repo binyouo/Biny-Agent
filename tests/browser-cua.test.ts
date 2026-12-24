@@ -63,7 +63,7 @@ test("coordinate browser input stays within the viewport and releases mouse and 
   assert.equal(actionCount, 1);
 
   commands.length = 0;
-  await subject.performCoordinateAction({ action: "keypress", key: "c", modifiers: ["Control"] }, undefined, onAction, contents);
+  await subject.performCoordinateAction({ action: "keypress", key: "b", modifiers: ["Control"] }, undefined, onAction, contents);
   assert.deepEqual(commands.map(command => [command.params.type, command.params.modifiers]), [["keyDown", 2], ["keyUp", 2]]);
   assert.equal(actionCount, 2);
 

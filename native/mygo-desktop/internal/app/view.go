@@ -110,7 +110,7 @@ func (s *Store) ModalOpen() bool {
 
 func (s *Store) shortcuts() {
 	bind := func(mods ui.Modifiers, key ui.Key, run func()) {
-		ui.Shortcut(mods, key, func() {
+		kit.Bind(mods, key, func() {
 			if !ui.Current().ShortcutRepeated() && !s.ModalOpen() {
 				run()
 			}
@@ -124,9 +124,9 @@ func (s *Store) shortcuts() {
 	bind(ui.Cmd|ui.Alt, ui.KeyB, s.ToggleInspector)
 	bind(ui.Cmd, ui.KeyComma, func() { s.OpenSettings("") })
 	bind(ui.Cmd, ui.KeyPeriod, s.Stop)
-	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { s.setFontSize(kit.FontSize.Peek() + 1) })
-	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { s.setFontSize(kit.FontSize.Peek() - 1) })
-	ui.Shortcut(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
+	kit.Bind(ui.Cmd, ui.KeyEqual, func() { s.setFontSize(kit.FontSize.Peek() + 1) })
+	kit.Bind(ui.Cmd, ui.KeyMinus, func() { s.setFontSize(kit.FontSize.Peek() - 1) })
+	kit.Bind(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
 }
 
 // current 是目录里正在显示的会话。

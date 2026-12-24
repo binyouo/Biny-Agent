@@ -1,7 +1,7 @@
 import { BaseWindow, type WebContents } from "electron";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { describeBrowserKey } from "../../browser/keyInput.js";
+import { browserEditingCommands, describeBrowserKey, primaryBrowserModifier } from "../../browser/keyInput.js";
 import type { DesktopBrowserService } from "../electron/main/DesktopBrowserService.js";
 
 const coordinate = z.number().finite().min(-100_000).max(100_000);
@@ -15,7 +15,7 @@ const inputSchema = z.array(z.discriminatedUnion("type", [
   z.object({ type: z.enum(["keyDown", "keyUp"]), key: z.string().min(1).max(20), modifiers, text: z.string().max(8).optional(), repeat: z.boolean().optional() }).strict(),
   z.object({ type: z.literal("text"), text: z.string().max(100_000) }).strict(),
   z.object({ type: z.literal("compose"), text: z.string().max(4_000), caret: z.number().int().min(0).max(4_000) }).strict(),
-  z.object({ type: z.literal("command"), command: z.enum(["copy", "cut", "paste", "selectAll", "undo", "redo"]) }).strict(),
+  z.object({ type: z.literal("command"), command: z.enum(["copy", "cut", "paste", "pasteAndMatchStyle", "delete", "selectAll", "undo", "redo"]) }).strict(),
   z.object({ type: z.literal("choose"), index: z.number().int().min(-1).max(100_000) }).strict(),
   z.object({ type: z.literal("dialog"), accept: z.boolean() }).strict()
 ])).max(500);
@@ -34,15 +34,12 @@ export interface BrowserLiveUpdate {
   dialog?: PageDialog | null;
 }
 
-// macOS 的组合键由系统翻译成编辑命令，转发的按键要自己带上。
-const editingCommands: Readonly<Record<string, string>> = {
-  "4:ArrowLeft": "moveToLeftEndOfLine", "4:ArrowRight": "moveToRightEndOfLine", "4:ArrowUp": "moveToBeginningOfDocument", "4:ArrowDown": "moveToEndOfDocument",
-  "12:ArrowLeft": "moveToLeftEndOfLineAndModifySelection", "12:ArrowRight": "moveToRightEndOfLineAndModifySelection",
-  "12:ArrowUp": "moveToBeginningOfDocumentAndModifySelection", "12:ArrowDown": "moveToEndOfDocumentAndModifySelection",
-  "1:ArrowLeft": "moveWordLeft", "1:ArrowRight": "moveWordRight", "9:ArrowLeft": "moveWordLeftAndModifySelection", "9:ArrowRight": "moveWordRightAndModifySelection",
-  "4:Backspace": "deleteToBeginningOfLine", "1:Backspace": "deleteWordBackward", "1:Delete": "deleteWordForward"
-};
-const commandKeys = { copy: ["c", 4], cut: ["x", 4], paste: ["v", 4], selectAll: ["a", 4], undo: ["z", 4], redo: ["z", 12] } as const;
+const primary = primaryBrowserModifier();
+/** 「编辑」菜单的命令和对应的按键，网页同时会收到按键事件。 */
+const commandKeys = {
+  copy: ["c", primary], cut: ["x", primary], paste: ["v", primary], pasteAndMatchStyle: ["v", primary | 9], delete: ["Delete", 0],
+  selectAll: ["a", primary], undo: ["z", primary], redo: ["z", primary | 8]
+} as const;
 
 const isolatedWorld = 1_077;
 // 沿同源框架和影子树找到真正的元素，累计它相对视口的偏移。
@@ -289,10 +286,9 @@ class LiveTab {
       case "keyDown": case "keyUp": {
         if (event.type === "keyDown" && [" ", "ArrowUp", "ArrowDown"].includes(event.key) && event.modifiers === 0 && await this.openChoices()) return;
         const { text, ...identity } = describeBrowserKey(event.key);
-        const command = editingCommands[`${event.modifiers}:${event.key}`];
         const typed = (event.modifiers & 7) === 0 ? event.text ?? text : undefined;
         await this.dispatch("Input.dispatchKeyEvent", event.type === "keyUp" ? { type: "keyUp", ...identity, modifiers: event.modifiers }
-          : { type: typed ? "keyDown" : "rawKeyDown", ...identity, modifiers: event.modifiers, text: typed, autoRepeat: event.repeat, commands: command ? [command] : undefined });
+          : { type: typed ? "keyDown" : "rawKeyDown", ...identity, modifiers: event.modifiers, text: typed, autoRepeat: event.repeat, commands: browserEditingCommands(event.key, event.modifiers) });
         return;
       }
       case "text":

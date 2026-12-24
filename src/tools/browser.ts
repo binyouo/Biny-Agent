@@ -623,14 +623,14 @@ function createBrowserFillTool(endpoint: BrowserAutomationEndpoint): Tool<Browse
 function createBrowserPressTool(endpoint: BrowserAutomationEndpoint): Tool<BrowserPressArgs> {
   return {
     name: "BrowserPress",
-    description: "Focus an optional browser element and send a key such as Enter, Tab, Escape, or ArrowDown.",
+    description: "Focus an optional browser element and send a key such as Enter, Tab, Escape, ArrowDown or Shift+Tab.",
     promptSnippet: "Press a key in the visible browser",
     promptGuidelines: ["Use BrowserReadDom after pressing a key to verify the page state"],
     parameters: {
       type: "object",
       properties: {
         selector: { type: "string", minLength: 1, maxLength: 2_000, description: "Optional CSS selector to focus first." },
-        key: { type: "string", minLength: 1, maxLength: 40, description: "Key name, for example Enter or Escape." }
+        key: { type: "string", minLength: 1, maxLength: 40, description: "Key name such as Enter or Escape, optionally after Alt+, Control+, Meta+ or Shift+." }
       },
       required: ["key"],
       additionalProperties: false

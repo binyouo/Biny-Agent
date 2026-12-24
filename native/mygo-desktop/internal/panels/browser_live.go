@@ -76,7 +76,28 @@ var liveCursors = map[string]st.CursorShape{
 // liveKeys 是不产生文字的按键，名称与网页的 KeyboardEvent.key 相同。
 var liveKeys = map[ui.Key]string{
 	ui.KeyEnter: "Enter", ui.KeyEscape: "Escape", ui.KeyBackspace: "Backspace", ui.KeyTab: "Tab", ui.KeyDelete: "Delete", ui.KeyHome: "Home", ui.KeyEnd: "End",
-	ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown", ui.KeyLeft: "ArrowLeft", ui.KeyRight: "ArrowRight", ui.KeyUp: "ArrowUp", ui.KeyDown: "ArrowDown",
+	ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown", ui.KeyLeft: "ArrowLeft", ui.KeyRight: "ArrowRight", ui.KeyUp: "ArrowUp", ui.KeyDown: "ArrowDown", ui.KeyInsert: "Insert",
+	ui.KeyF1: "F1", ui.KeyF2: "F2", ui.KeyF3: "F3", ui.KeyF4: "F4", ui.KeyF5: "F5", ui.KeyF6: "F6", ui.KeyF7: "F7", ui.KeyF8: "F8", ui.KeyF9: "F9", ui.KeyF10: "F10", ui.KeyF11: "F11", ui.KeyF12: "F12",
+}
+
+// liveCharacters 是组合键里的空格和标点。单独按下时由输入法给出文字。
+var liveCharacters = map[ui.Key]string{
+	ui.KeySpace: " ", ui.KeyMinus: "-", ui.KeyEqual: "=", ui.KeyComma: ",", ui.KeyPeriod: ".", ui.KeySlash: "/", ui.KeySemicolon: ";", ui.KeyQuote: "'",
+	ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]", ui.KeyBackslash: "\\", ui.KeyBackquote: "`",
+}
+
+// chordKey 是组合键里会打出文字的键对应的 KeyboardEvent.key。
+func chordKey(key ui.Key, shift bool) string {
+	switch {
+	case key >= ui.KeyA && key <= ui.KeyZ:
+		if shift && !kit.Mac {
+			return string(rune('A' + int(key-ui.KeyA)))
+		}
+		return string(rune('a' + int(key-ui.KeyA)))
+	case key >= ui.Key0 && key <= ui.Key9:
+		return string(rune('0' + int(key-ui.Key0)))
+	}
+	return liveCharacters[key]
 }
 
 func liveModifiers(mods ui.Modifiers) int {
@@ -281,22 +302,15 @@ func (l *livePage) pointer(e ui.PointerEvent) {
 	l.send(event)
 }
 
-// key 转发按键。会打出文字的键等输入法给出结果再发，网页收到的才是真正打出的字。
+// key 转发应用自己不用的按键。会打出文字的键等输入法给出结果再发，网页收到的才是真正打出的字。
 func (l *livePage) key(e ui.KeyEvent) bool {
-	if l.composing != "" || e.Key == ui.KeyUnknown {
+	if l.composing != "" || e.Key == ui.KeyUnknown || kit.Bound(e.Mods, e.Key) {
 		return false
 	}
 	name, mods := liveKeys[e.Key], liveModifiers(e.Mods)
-	if e.Mods&ui.Cmd != 0 {
-		// 带 ⌘（Windows 上是 Ctrl）的组合留给应用快捷键和「编辑」菜单，只转发移动光标、删除和提交。
-		switch e.Key {
-		case ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd, ui.KeyBackspace, ui.KeyDelete, ui.KeyEnter:
-		default:
-			return false
-		}
-	}
-	if name == "" && e.Mods&ui.Ctrl != 0 && e.Key >= ui.KeyA && e.Key <= ui.KeyZ {
-		name = string(rune('a' + int(e.Key-ui.KeyA)))
+	// Windows 把 AltGr 报告成 Ctrl+Alt，它是用来打字的。
+	if name == "" && e.Mods&(ui.Cmd|ui.Ctrl) != 0 && (kit.Mac || e.Mods&ui.Alt == 0) {
+		name = chordKey(e.Key, e.Mods&ui.Shift != 0)
 	}
 	if name == "" {
 		l.typing, l.typed = mods, true
@@ -326,8 +340,8 @@ func (l *livePage) InsertText(text string, _ bool, _, _ int) {
 		l.send(liveInput{"type": "text", "text": text})
 		return
 	}
-	// ⌥ 参与了打字，网页只该看到打出的字符。
-	mods := l.typing &^ liveModifiers(ui.Alt)
+	// ⌥ 或 AltGr 参与了打字，网页只该看到打出的字符。
+	mods := l.typing & liveModifiers(ui.Shift)
 	l.send(liveInput{"type": "keyDown", "key": text, "text": text, "modifiers": mods})
 	l.send(liveInput{"type": "keyUp", "key": text, "modifiers": mods})
 }
@@ -354,7 +368,7 @@ func (l *livePage) PointerCursor(_, _ float32) st.CursorShape { return l.cursor 
 // Command 接「编辑」菜单，⌘C、⌘V 等由系统菜单先收到。
 func (l *livePage) Command(name string, run bool) bool {
 	switch name {
-	case "copy", "cut", "paste", "selectAll", "undo", "redo":
+	case "copy", "cut", "paste", "pasteAndMatchStyle", "delete", "selectAll", "undo", "redo":
 		if run {
 			l.send(liveInput{"type": "command", "command": name})
 		}

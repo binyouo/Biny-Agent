@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
-import { describeBrowserKey } from "../src/browser/keyInput.js";
+import { browserEditingCommands, describeBrowserKey, isBrowserClipboardChord, parseBrowserChord, primaryBrowserModifier } from "../src/browser/keyInput.js";
 
 const keys = [
   ["Backspace", 8, "Backspace"], ["Tab", 9, "Tab"], ["Enter", 13, "Enter"], ["Escape", 27, "Escape"],
@@ -25,8 +25,14 @@ test("ASCII letter shortcuts have stable virtual and DOM codes without changing 
   }
 });
 
+test("digits, punctuation and function keys carry the codes pages look at", () => {
+  for (const [key, vk, code] of [["1", 49, "Digit1"], ["!", 49, "Digit1"], ["0", 48, "Digit0"], ["/", 191, "Slash"], ["?", 191, "Slash"], [".", 190, "Period"], ["'", 222, "Quote"], ["\\", 220, "Backslash"], ["F1", 112, "F1"], ["F12", 123, "F12"]] as const) {
+    assert.deepEqual(describeBrowserKey(key), { key, windowsVirtualKeyCode: vk, code, text: key.length === 1 ? key : undefined });
+  }
+});
+
 test("unmapped keys preserve previous text behavior without Unicode or prototype guesses", () => {
-  for (const key of ["中", "é", "K", "ſ", "😀", "1", ";", "CustomKey", "constructor", "__proto__", ""]) {
+  for (const key of ["中", "é", "K", "ſ", "😀", "￥", "CustomKey", "constructor", "__proto__", ""]) {
     assert.deepEqual(describeBrowserKey(key), { key, text: key.length === 1 ? key : undefined });
   }
 });
@@ -35,7 +41,7 @@ const serviceFile = new URL("../src/desktop/electron/main/DesktopBrowserService.
 const source = ts.createSourceFile(serviceFile.pathname, readFileSync(serviceFile, "utf8"), ts.ScriptTarget.Latest, true);
 const cls = source.statements.find((node): node is ts.ClassDeclaration => ts.isClassDeclaration(node) && node.name?.text === "DesktopBrowserService");
 assert.ok(cls);
-const methods = ["press", "performCoordinateAction", "sendDebuggerCommand"].map(name => {
+const methods = ["press", "sendKey", "performCoordinateAction", "sendDebuggerCommand"].map(name => {
   const method = cls.members.find(node => ts.isMethodDeclaration(node) && node.name.getText(source) === name);
   assert.ok(method, name);
   return method.getText(source);
@@ -58,7 +64,7 @@ interface Subject {
   performCoordinateAction(action: { action: "keypress"; key: string; modifiers: string[] },
     signal: AbortSignal | undefined, onAction: ((owner: Owner) => void) | undefined, owner: Owner): Promise<unknown>;
 }
-const SubjectClass = vm.runInNewContext(code, { describeBrowserKey,
+const SubjectClass = vm.runInNewContext(code, { browserEditingCommands, describeBrowserKey, isBrowserClipboardChord, parseBrowserChord, BrowserInputNotDispatchedError: Error,
   z: new Proxy({}, { get() { throw new Error("Non-key coordinate branches are outside this fixture."); } })
 }) as new () => Subject;
 
@@ -91,17 +97,17 @@ for (const [key, vk, domCode] of keys) test(`BrowserPress uses matching key iden
     for (const [index, command] of f.commands.entries()) {
       assert.equal(command.method, "Input.dispatchKeyEvent");
       assert.deepEqual(JSON.parse(JSON.stringify(command.params)), { type: index === 0 ? "keyDown" : "keyUp",
-        key, windowsVirtualKeyCode: vk, code: domCode,
+        key, windowsVirtualKeyCode: vk, code: domCode, modifiers: 0,
         ...(index === 0 && (key === "Enter" || key === " ") ? { text: key === "Enter" ? "\r" : " " } : {}) });
     }
   }
 });
 
 for (const [key, modifiers, bits, vk, domCode] of [
-  ["c", ["Control"], 2, 67, "KeyC"], ["A", ["Meta"], 4, 65, "KeyA"],
+  ["b", ["Control"], 2, 66, "KeyB"], ["A", ["Meta"], 4, 65, "KeyA"],
   ["ArrowLeft", ["Shift"], 8, 37, "ArrowLeft"], ["Backspace", ["Alt", "Shift"], 9, 8, "Backspace"],
   ["Enter", [], 0, 13, "Enter"], ["Enter", ["Shift"], 8, 13, "Enter"],
-  ["c", ["Control", "Control"], 2, 67, "KeyC"], ["x", ["Alt", "Control", "Meta", "Shift"], 15, 88, "KeyX"]
+  ["b", ["Control", "Control"], 2, 66, "KeyB"], ["x", ["Alt", "Control", "Meta", "Shift"], 15, 88, "KeyX"]
 ] as const) test(`CUA preserves modifiers: ${key} ${modifiers.join("+")}`, async () => {
   const f = fixture(); const observed: Owner[] = [];
   await f.subject.performCoordinateAction({ action: "keypress", key, modifiers: [...modifiers] }, undefined, owner => observed.push(owner), f.owner);
@@ -110,7 +116,8 @@ for (const [key, modifiers, bits, vk, domCode] of [
     assert.equal(params.type, index === 0 ? "keyDown" : "keyUp");
     assert.equal(params.key, key); assert.equal(params.modifiers, bits);
     assert.equal(params.windowsVirtualKeyCode, vk); assert.equal(params.code, domCode);
-    assert.equal(params.text, index === 0 && bits === 0 && key === "Enter" ? "\r" : undefined);
+    assert.equal(params.text, index === 0 && key === "Enter" ? "\r" : undefined, "Shift 不影响按键输入文字");
+    if (index === 1) assert.equal(params.commands, undefined);
     assert.equal(Object.hasOwn(params, "nativeVirtualKeyCode"), false);
   }
 });
@@ -142,6 +149,41 @@ for (const route of ["press", "cua"] as const) test(`${route} keeps release retr
   error => error === expected);
   assert.deepEqual(f.commands.map(x => x.params.type), ["keyDown", "keyUp", "keyUp"]);
   assert.deepEqual(f.commands[1]!.params, f.commands[2]!.params);
+});
+
+test("修饰键可以写在按键名前面，写错的组合键直接报错", async () => {
+  for (const [chord, key, modifiers] of [["Shift+Tab", "Tab", 8], ["Meta+A", "A", 4], ["Control+Shift+z", "z", 10], ["Shift+a", "A", 8], ["Shift+/", "?", 8], ["Control+Shift+/", "/", 10], ["Control+Space", " ", 2], ["+", "+", 0], ["Control++", "+", 2], ["Enter", "Enter", 0]] as const) {
+    assert.deepEqual(parseBrowserChord(chord), { key, modifiers }, chord);
+  }
+  assert.deepEqual(parseBrowserChord("Shift+ArrowLeft", ["Alt"]), { key: "ArrowLeft", modifiers: 9 });
+  const f = fixture();
+  await f.subject.press(undefined, "Shift+Tab");
+  assert.deepEqual(f.commands.map(({ params }) => [params.type, params.key, params.modifiers]), [["keyDown", "Tab", 8], ["keyUp", "Tab", 8]]);
+  for (const chord of ["Ctrl+A", "Shift+"]) await assert.rejects(f.subject.press(undefined, chord), /不认识的组合键/u);
+  assert.equal(f.commands.length, 2, "没有发送按键");
+});
+
+test("macOS 的组合键带上编辑命令，其他平台交给网页引擎", () => {
+  assert.deepEqual([primaryBrowserModifier("darwin"), primaryBrowserModifier("win32")], [4, 2]);
+  for (const [key, modifiers, command] of [["a", 4, "selectAll"], ["A", 4, "selectAll"], ["z", 12, "redo"], ["ArrowLeft", 4, "moveToLeftEndOfLine"], ["Backspace", 1, "deleteWordBackward"], ["e", 2, "moveToEndOfParagraph"]] as const) {
+    assert.deepEqual(browserEditingCommands(key, modifiers, "darwin"), [command]);
+    assert.equal(browserEditingCommands(key, modifiers, "win32"), undefined);
+  }
+  assert.equal(browserEditingCommands("a", 0, "darwin"), undefined);
+});
+
+test("Agent 不能用快捷键读写系统剪贴板", async () => {
+  for (const [platform, chords, allowed] of [
+    ["darwin", [["c", 4], ["X", 4], ["v", 4], ["v", 12], ["v", 13]], [["c", 2], ["v", 0], ["x", 12], ["Insert", 8]]],
+    ["win32", [["c", 2], ["x", 2], ["v", 2], ["V", 10], ["Insert", 2], ["Insert", 8], ["Delete", 8]], [["c", 4], ["x", 10], ["Delete", 0], ["Insert", 0]]]
+  ] as const) {
+    for (const [key, modifiers] of chords) assert.equal(isBrowserClipboardChord(key, modifiers, platform), true, `${platform} ${modifiers}+${key}`);
+    for (const [key, modifiers] of allowed) assert.equal(isBrowserClipboardChord(key, modifiers, platform), false, `${platform} ${modifiers}+${key}`);
+  }
+  const f = fixture(), name = primaryBrowserModifier() === 4 ? "Meta" : "Control";
+  await assert.rejects(f.subject.press(undefined, `${name}+v`), /剪贴板/u);
+  await assert.rejects(f.subject.performCoordinateAction({ action: "keypress", key: "c", modifiers: [name] }, undefined, undefined, f.owner), /剪贴板/u);
+  assert.equal(f.commands.length, 0);
 });
 
 test("already aborted press still dispatches no key", async () => {

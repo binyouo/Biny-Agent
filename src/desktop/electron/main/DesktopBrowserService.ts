@@ -17,7 +17,7 @@ import { browserRelayFile } from "../../../browser/relayClient.js";
 import { relayBinarySchema, relaySchemas } from "../../../browser/relayProtocol.js";
 import { browserLocatorActionSchema, browserLocatorReadSchema } from "../../../browser/locatorSchema.js";
 import { browserCuaSchema, browserDomActionSchema, browserDomSnapshotSchema, type BrowserCuaArgs } from "../../../browser/cuaSchema.js";
-import { describeBrowserKey } from "../../../browser/keyInput.js";
+import { browserEditingCommands, describeBrowserKey, isBrowserClipboardChord, parseBrowserChord, type BrowserModifier } from "../../../browser/keyInput.js";
 import { browserDialogAutoReplySchema } from "../../../browser/dialogSchema.js";
 import { browserClipboardReadSchema, browserClipboardWriteSchema, maxBrowserClipboardImageBytes, maxBrowserClipboardReadCharacters } from "../../../browser/clipboardSchema.js";
 import { browserCdpSchema } from "../../../browser/cdpSchema.js";
@@ -1695,15 +1695,24 @@ export class DesktopBrowserService {
       await this.pageOperation("wait", { selector, state: "visible", timeoutMs: 8_000 }, signal, owner);
       await this.pageOperation("press", { selector }, signal, owner);
     }
+    await this.sendKey(key, [], signal, owner, onAction);
+    return await this.pageState(owner);
+  }
+
+  private async sendKey(chord: string, held: readonly BrowserModifier[], signal: AbortSignal | undefined, contents: WebContents, onAction?: BrowserActionTarget): Promise<void> {
+    const { key, modifiers } = parseBrowserChord(chord, held);
+    // 读写系统剪贴板各有单独的审批，不能借网页绕过去。
+    if (isBrowserClipboardChord(key, modifiers)) throw new BrowserInputNotDispatchedError("不能用快捷键读写系统剪贴板。输入文字请直接填写，确实需要剪贴板时使用 BrowserClipboardRead 或 BrowserClipboardWrite。");
     const { text, ...identity } = describeBrowserKey(key);
-    await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyDown", ...identity, text }, signal, owner);
+    const release = { type: "keyUp", ...identity, modifiers };
+    // 除 Shift 外，按住修饰键时不输入文字。
+    await this.sendDebuggerCommand("Input.dispatchKeyEvent", { ...release, type: "keyDown", text: modifiers === 0 || modifiers === 8 ? text : undefined, commands: browserEditingCommands(key, modifiers) }, signal, contents);
     try {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity }, undefined, owner, onAction);
+      await this.sendDebuggerCommand("Input.dispatchKeyEvent", release, undefined, contents, onAction);
     } catch (error) {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity }, undefined, owner).catch(() => undefined);
+      await this.sendDebuggerCommand("Input.dispatchKeyEvent", release, undefined, contents).catch(() => undefined);
       throw error;
     }
-    return await this.pageState(owner);
   }
 
   private async waitForPage(args: Record<string, unknown>, signal?: AbortSignal, contents?: WebContents): Promise<unknown> {
@@ -1769,19 +1778,7 @@ export class DesktopBrowserService {
       await this.sendDebuggerCommand("Input.insertText", { text: action.text }, signal, contents, onAction);
       return await this.pageState(contents);
     }
-    const modifierBits = { Alt: 1, Control: 2, Meta: 4, Shift: 8 } as const;
-    const modifiers = action.modifiers.reduce((bits, modifier) => bits | modifierBits[modifier], 0);
-    const { text, ...identity } = describeBrowserKey(action.key);
-    await this.sendDebuggerCommand("Input.dispatchKeyEvent", {
-      type: "keyDown", ...identity, modifiers,
-      text: modifiers === 0 ? text : undefined
-    }, signal, contents);
-    try {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity, modifiers }, undefined, contents, onAction);
-    } catch (error) {
-      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity, modifiers }, undefined, contents).catch(() => undefined);
-      throw error;
-    }
+    await this.sendKey(action.key, action.modifiers, signal, contents, onAction);
     return await this.pageState(contents);
   }
 

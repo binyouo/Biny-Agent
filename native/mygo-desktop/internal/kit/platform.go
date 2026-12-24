@@ -2,6 +2,7 @@ package kit
 
 import (
 	"runtime"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -15,6 +16,34 @@ func Shortcut(key string) string {
 		return "⌘" + key
 	}
 	return "Ctrl+" + key
+}
+
+// claimed 记下主窗口自己使用的组合键。焦点在网页里时，其余组合交给网页。
+var claimed sync.Map
+
+type chord struct {
+	mods ui.Modifiers
+	key  ui.Key
+}
+
+// Bind 登记主窗口的快捷键。
+func Bind(mods ui.Modifiers, key ui.Key, run func()) {
+	claimed.Store(chord{mods, key}, true)
+	ui.Shortcut(mods, key, run)
+}
+
+// Bound 报告这个组合键是否由主窗口或菜单使用。
+func Bound(mods ui.Modifiers, key ui.Key) bool {
+	switch (chord{mods, key}) {
+	case chord{ui.Cmd, ui.KeyZ}, chord{ui.Cmd | ui.Shift, ui.KeyZ}, chord{ui.Cmd, ui.KeyX}, chord{ui.Cmd, ui.KeyC}, chord{ui.Cmd, ui.KeyV},
+		chord{ui.Cmd | ui.Shift | ui.Alt, ui.KeyV}, chord{ui.Cmd, ui.KeyA}, chord{ui.Cmd, ui.KeyW}, chord{ui.Cmd, ui.KeyM}:
+		// 菜单自带的组合键。Windows 先问内容，内容不要才轮到菜单。
+		return true
+	case chord{0, ui.KeyF10}, chord{0, ui.KeyF11}:
+		return !Mac // 菜单栏和全屏。
+	}
+	_, ok := claimed.Load(chord{mods, key})
+	return ok
 }
 
 // RevealLabel 是在系统文件管理器里定位文件的菜单名。

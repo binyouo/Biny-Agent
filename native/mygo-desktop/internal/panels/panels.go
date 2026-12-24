@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 // View 是检查器里的一个面板。
@@ -520,7 +521,7 @@ func stop(cancel *func()) {
 
 func (p *Panels) shortcuts() {
 	bind := func(mods ui.Modifiers, key ui.Key, run func()) {
-		ui.Shortcut(mods, key, func() {
+		kit.Bind(mods, key, func() {
 			if !ui.Current().ShortcutRepeated() && p.scope.Peek().project != "" {
 				run()
 			}

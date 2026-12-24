@@ -13,6 +13,8 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 type liveRig struct {
@@ -151,7 +153,6 @@ func TestLiveBrowserInput(t *testing.T) {
 	r.Compose("ni", 2)
 	r.Type("你")
 	r.Command("copy")
-	r.KeyPress(ui.Cmd, ui.KeyJ)
 	r.settle()
 	if len(r.backend.named("browserLiveInput")) != 1 {
 		t.Fatal("上一批返回前又发了一批")
@@ -164,6 +165,55 @@ func TestLiveBrowserInput(t *testing.T) {
 	for i, want := range map[int]map[string]any{
 		0: {"x": 40.0, "y": 30.0, "button": "left", "clicks": 2.0}, 2: {"deltaX": 0.0, "deltaY": 25.0},
 		3: {"key": "Enter"}, 5: {"key": "a", "text": "a"}, 7: {"text": "ni", "caret": 2.0}, 8: {"text": "你"}, 9: {"command": "copy"},
+	} {
+		for key, value := range want {
+			if events[i][key] != value {
+				t.Fatalf("第 %d 个操作 %v，%s 应为 %v", i, events[i], key, value)
+			}
+		}
+	}
+	r.clean()
+}
+
+func TestLiveBrowserShortcuts(t *testing.T) {
+	r := newLiveRig(t)
+	r.picture(color.RGBA{A: 255})
+	r.PressButton(middle(r.page), 0, 1)
+	r.ReleaseButton(middle(r.page), 0)
+	r.settle()
+	r.events()
+	// 应用和菜单用着的组合键留给它们，其余交给网页。
+	for _, taken := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+	}{{ui.Cmd, ui.KeyC}, {ui.Cmd | ui.Shift, ui.KeyZ}, {ui.Cmd, ui.KeyW}, {ui.Cmd, ui.KeyT}, {ui.Ctrl, ui.KeyBackquote}} {
+		if !kit.Bound(taken.mods, taken.key) {
+			t.Fatal("组合键没有登记", taken)
+		}
+	}
+	r.KeyPress(ui.Cmd, ui.KeyC)
+	r.Key(ui.Cmd, ui.KeyJ)
+	r.Key(ui.Cmd|ui.Shift, ui.KeyC)
+	r.Key(ui.Ctrl, ui.KeySpace)
+	r.Key(0, ui.KeyF2)
+	// 德语键盘用 ⌥L 或 AltGr+Q 打出 @，网页不该看到修饰键。
+	typing := ui.Alt
+	if !kit.Mac {
+		typing |= ui.Ctrl
+	}
+	r.KeyPress(typing, ui.KeyL)
+	r.Type("@")
+	r.Command("pasteAndMatchStyle")
+	r.settle()
+	events, _ := r.events()
+	wantTypes(t, events, "keyDown", "keyUp", "keyDown", "keyUp", "keyDown", "keyUp", "keyDown", "keyUp", "keyDown", "keyUp", "command")
+	letter := "c"
+	if !kit.Mac {
+		letter = "C"
+	}
+	for i, want := range map[int]map[string]any{
+		0: {"key": "j", "modifiers": float64(liveModifiers(ui.Cmd))}, 2: {"key": letter}, 4: {"key": " ", "modifiers": 2.0}, 6: {"key": "F2"},
+		8: {"key": "@", "text": "@", "modifiers": 0.0}, 10: {"command": "pasteAndMatchStyle"},
 	} {
 		for key, value := range want {
 			if events[i][key] != value {

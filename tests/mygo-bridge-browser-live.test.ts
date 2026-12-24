@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -9,11 +9,11 @@ import { defaultConfig } from "../src/config/schema.js";
 import type { BrowserLiveUpdate } from "../src/desktop/bridge/browserLive.js";
 import type { DesktopBrowserSnapshot } from "../src/desktop/protocol.js";
 import { requestBrowser } from "../src/tools/browser.js";
-import { BridgeClient } from "./fixtures/mygo-bridge-client.mjs";
+import { primaryBrowserModifier } from "../src/browser/keyInput.js";
+import { BridgeClient, createSharedSandbox, packagedElectron } from "./fixtures/mygo-bridge-client.mjs";
 
 // 使用真实 Electron 和临时 HOME，只在显式指定已打包的运行时时执行。
 const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
-const electron = runtime && path.resolve(runtime, "../electron/Electron.app/Contents/MacOS/Electron");
 
 const page = `<!doctype html><meta charset="utf-8"><title>实时页面</title><body style="margin:0;height:3000px">
 <input id="field" style="position:absolute;left:20px;top:20px;width:200px;height:24px">
@@ -41,7 +41,7 @@ paint.onclick = () => {
 };
 if (location.pathname === "/unwatched") request();
 if (location.pathname === "/guard") onbeforeunload = e => { e.preventDefault(); };
-field.onkeydown = e => { if (e.key === "Enter") log.push("enter"); };
+field.onkeydown = e => { if (e.key === "Enter") log.push("enter"); else if ((e.metaKey || e.ctrlKey) && e.key === "b") log.push((e.metaKey ? "⌘" : "^") + e.key); };
 setInterval(() => { document.title = JSON.stringify([field.value, Math.round(scrollY), innerWidth, innerHeight, log]); }, 30);
 </script>`;
 
@@ -55,11 +55,14 @@ async function until<T>(find: () => T, what: string): Promise<NonNullable<T>> {
   }
 }
 
-const options = { skip: process.platform !== "darwin" || !runtime || !electron, timeout: 60_000 };
+const options = { skip: !runtime, timeout: 60_000 };
+
+const primary = primaryBrowserModifier();
 
 /** 在临时主目录里启动共享模式的后台，打开一个项目，结束后清理。 */
 async function withBrowser(run: (context: { client: InstanceType<typeof BridgeClient>; root: string; url: string; project: { id: string } }) => Promise<void>): Promise<void> {
-  const root = mkdtempSync("/tmp/biny-live-");
+  const sandbox = createSharedSandbox("biny-live-");
+  const { root } = sandbox;
   const server = createServer((request, response) => {
     if (request.url === "/report.txt") response.setHeader("content-disposition", "attachment");
     response.setHeader("content-type", request.url === "/report.txt" ? "text/plain" : "text/html");
@@ -67,21 +70,15 @@ async function withBrowser(run: (context: { client: InstanceType<typeof BridgeCl
   });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
-  mkdirSync(path.join(root, "Library/Application Support/Biny"), { recursive: true });
-  mkdirSync(path.join(root, "Downloads"));
-  mkdirSync(path.join(root, ".config/biny"), { recursive: true });
   writeFileSync(path.join(root, ".config/biny/config.json"), JSON.stringify(defaultConfig), { mode: 0o600 });
-  // Electron 的“下载”等系统目录不看 HOME，要用 CFFIXED_USER_HOME 才会落在临时目录。
-  const env = { HOME: root, CFFIXED_USER_HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8", BINY_MYGO_SHARED: "1" };
-  const client = new BridgeClient(path.join(runtime!, "shared"), { root, env }, { node: electron });
+  const client = new BridgeClient(path.join(runtime!, "shared"), sandbox, { node: packagedElectron(runtime) });
   try {
     await client.call("hello", { protocol: 2 });
-    mkdirSync(path.join(root, "project"));
-    await run({ client, root, url, project: (await client.openProject(path.join(root, "project"))).project });
+    await run({ client, root, url, project: (await client.openProject(sandbox.project)).project });
   } finally {
     await client.close();
     server.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
@@ -128,6 +125,8 @@ test("共享浏览器标签在面板里实时显示并接受操作", options, as
     await pageShows(([name]) => name === "你好a", "输入法和按键");
     await input({ type: "command", command: "selectAll" }, { type: "keyDown", key: "Backspace", modifiers: 0 }, { type: "keyDown", key: "Enter", modifiers: 0 });
     await pageShows(([name, , , , log]) => name === "" && log.includes("enter"), "编辑命令");
+    await input({ type: "text", text: "一次" }, { type: "command", command: "undo" }, { type: "keyDown", key: "b", modifiers: primary }, { type: "keyUp", key: "b", modifiers: primary });
+    await pageShows(([name, , , , log]) => name === "" && log.includes(primary === 4 ? "⌘b" : "^b"), "撤销，以及交给网页的组合键");
 
     await click(60, 72);
     const choices = await until(() => seen.choices, "下拉选项");
@@ -154,8 +153,9 @@ test("共享浏览器标签在面板里实时显示并接受操作", options, as
     await input({ type: "dialog", accept: true });
     await pageShows(([, , , , log]) => log.includes("notify granted"), "允许后网页得到权限");
 
+    // Windows 的“下载”是系统登记的目录，不能换成临时目录。
     const downloads = () => client.events.filter((event: { method?: string }) => event.method === "browserDownload").map(({ payload }: { payload: object }) => payload);
-    for (const [index, name] of ["report.txt", "report (2).txt"].entries()) {
+    for (const [index, name] of process.platform === "win32" ? [] : ["report.txt", "report (2).txt"].entries()) {
       await click(35, 290);
       await until(() => downloads().length === (index + 1) * 2, "下载完成");
       const file = path.join(root, "Downloads", name);
@@ -239,6 +239,11 @@ test("Agent 在没有显示出来的标签里操作和截图，网页申请权�
     const before = await shot();
     assert.equal(before.subarray(1, 4).toString(), "PNG");
     assert.equal(before.readUInt32BE(16) % 1180, 0, "截图与网页视口等宽");
+    await agent("fill", { selector: "#field", value: "要被替换的文字" });
+    await agent("cua", { action: { action: "keypress", key: "a", modifiers: [primary === 4 ? "Meta" : "Control"] } });
+    await agent("press", { key: "Backspace" });
+    await shows(([name]) => name === "", "用组合键全选后删除");
+    await assert.rejects(agent("press", { key: primary === 4 ? "Meta+v" : "Control+v" }), /剪贴板/u);
     await agent("fill", { selector: "#field", value: "由 Agent 填写" });
     await agent("press", { selector: "#field", key: "Enter" });
     await agent("cua", { action: { action: "click", x: 60, y: 255 } });
