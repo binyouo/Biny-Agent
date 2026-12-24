@@ -165,9 +165,12 @@ export class SessionSearchStore {
     if (!files.length) return;
     // 先一次性读出已记录偏移快照，批量 stat 过滤掉未变化的会话文件，避免对每个未变文件逐个走 worker/SQLite 往返。
     const stateBySource = new Map<string, IndexStateRow>();
-    const rows = this.open().prepare(
+    const states = this.open().prepare(
       "SELECT source_path, byte_offset, source_dev, source_ino, source_size, source_mtime_ms FROM session_index_state"
-    ).all() as unknown as Array<IndexStateRow & { source_path?: unknown }>;
+    );
+    // NTFS 的文件编号常超过 2^53，按普通数字读取会直接报错。
+    states.setReadBigInts(true);
+    const rows = states.all() as unknown as Array<IndexStateRow & { source_path?: unknown }>;
     for (const row of rows) {
       if (typeof row.source_path === "string") stateBySource.set(row.source_path, row);
     }
@@ -229,9 +232,9 @@ export class SessionSearchStore {
     const sourcePath = await canonicalSessionSearchSource(filePath);
     signal?.throwIfAborted();
     const database = this.open();
-    const previous = database.prepare(
-      "SELECT * FROM session_index_state WHERE source_path = ?"
-    ).get(sourcePath) as IndexStateRow | undefined;
+    const state = database.prepare("SELECT * FROM session_index_state WHERE source_path = ?");
+    state.setReadBigInts(true);
+    const previous = state.get(sourcePath) as IndexStateRow | undefined;
     const previousOffset = previous === undefined ? 0 : Number(previous.byte_offset);
     let file: Stats;
     try {

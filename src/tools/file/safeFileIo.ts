@@ -284,6 +284,8 @@ async function atomicWriteFile(
         if (!sameStableFileVersion(targetSnapshot, displacedSnapshot)) {
           preserveBackup = true;
           await assertFileBinding(filePath, handle, true);
+          // Windows 不能覆盖仍被打开的文件，先放开自己的句柄。
+          await handle.close();
           await moveIntoPlace(backupPath, filePath);
           backupPath = undefined;
           backupSnapshot = undefined;

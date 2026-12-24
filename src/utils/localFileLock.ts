@@ -244,9 +244,9 @@ async function assertOwnerNonce(lockPath: string, nonce: string): Promise<void> 
 
 function parseIdentity(value: unknown): FileIdentity | undefined {
   if (typeof value !== "object" || value === null || !("dev" in value) || !("ino" in value)) return undefined;
-  if (typeof value.dev !== "number" || !Number.isSafeInteger(value.dev)
-    || typeof value.ino !== "number" || !Number.isSafeInteger(value.ino)) return undefined;
-  return { dev: value.dev, ino: value.ino };
+  // NTFS 的文件编号常超过 2^53。写入和读取时舍入一致，仍可比较。
+  if (!Number.isInteger(value.dev) || !Number.isInteger(value.ino)) return undefined;
+  return { dev: value.dev as number, ino: value.ino as number };
 }
 
 async function safeLockStat(lockPath: string): Promise<Stats | undefined> {

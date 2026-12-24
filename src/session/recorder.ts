@@ -620,7 +620,7 @@ export class SessionRecorder {
         writeSync(descriptor, "\n");
         raw = Buffer.concat([raw, Buffer.from("\n")]);
       } else {
-        ftruncateSync(descriptor, lastNewline + 1);
+        truncateSessionFile(this.filePath, this.descriptorIdentity, lastNewline + 1);
         raw = raw.subarray(0, lastNewline + 1);
       }
     }
@@ -928,9 +928,12 @@ function ensureSessionParentDirectorySync(sessionsPath: string, parentPath: stri
   }
 }
 
+function noFollowFlag(): number {
+  return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+}
+
 function sessionOpenFlags(): number {
-  const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-  return constants.O_APPEND | constants.O_CREAT | constants.O_RDWR | noFollow;
+  return constants.O_APPEND | constants.O_CREAT | constants.O_RDWR | noFollowFlag();
 }
 
 function validateSessionDescriptor(descriptor: number, filePath: string): Stats {
@@ -943,6 +946,20 @@ function validateSessionDescriptor(descriptor: number, filePath: string): Stats 
     throw new Error(`Session file changed while it was being opened: ${path.basename(filePath)}`);
   }
   return stat;
+}
+
+/** Windows 的追加句柄没有截断权限，另开一个可写句柄，并确认仍是同一个文件。 */
+function truncateSessionFile(filePath: string, identity: Pick<Stats, "dev" | "ino">, size: number): void {
+  const descriptor = openSync(filePath, constants.O_RDWR | noFollowFlag());
+  try {
+    const stat = validateSessionDescriptor(descriptor, filePath);
+    if (stat.dev !== identity.dev || stat.ino !== identity.ino) {
+      throw new Error(`Session file changed while it was being repaired: ${path.basename(filePath)}`);
+    }
+    ftruncateSync(descriptor, size);
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 function readDescriptor(descriptor: number, size: number): Buffer {
