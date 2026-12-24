@@ -573,11 +573,18 @@ func TestPluginUpdateAll(t *testing.T) {
 	r.pick("筛选分类", "主题")
 	r.want("old2")
 	r.wantNo("ahead")
+	// 第一个更新失败时，第二个照常更新。
+	r.backend.set("pluginInstall", func(args []any) any {
+		if args[1] == "a" {
+			return errors.New("插件目录不可写")
+		}
+		return doc{}
+	})
 	r.click("全部更新（2）")
-	calls := r.backend.named("pluginInstall")
-	if len(calls) != 2 {
+	if calls := r.backend.named("pluginInstall"); len(calls) != 2 {
 		t.Fatal(calls)
 	}
+	r.want("以下插件没有更新：\nold：插件目录不可写")
 	for _, pair := range [][2]string{{"1.0.0", "1.0.0"}, {"1.0.0-rc.1", "1.0.0"}, {"", "1.0.0"}, {"abc", "1.0.0"}, {"1.0.0-beta.2", "1.0.0-beta.10"}} {
 		if newerVersion(pair[0], pair[1]) {
 			t.Errorf("%s 不应比 %s 新", pair[0], pair[1])

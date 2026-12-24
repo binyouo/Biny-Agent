@@ -2,6 +2,7 @@ package settings
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -548,13 +549,29 @@ func (c *Center) pluginsPage() {
 		}, category)
 		ui.Show(func() bool { return len(outdated()) > 0 }, func() {
 			button(func() string { return fmt.Sprintf("全部更新（%d）", len(outdated())) }, secondary, func() {
+				if !work.start("update") {
+					return
+				}
+				// 一个插件更新失败时继续更新其余的，最后列出没有更新的。
+				var failed []string
 				var next func([]pluginEntry)
 				next = func(rest []pluginEntry) {
 					if len(rest) == 0 {
+						var err error
+						if len(failed) > 0 {
+							err = errors.New("以下插件没有更新：\n" + strings.Join(failed, "\n"))
+						}
+						work.finish(err)
 						return
 					}
-					// 逐个更新，失败时停在这一个，错误留在页面上。
-					work.run("update", func(v any) { changed(v, rest[0].Scope); next(rest[1:]) }, "pluginInstall", project, rest[0].PluginID, rest[0].Scope)
+					c.Client.Invoke(func(v any, err error) {
+						if err != nil {
+							failed = append(failed, rest[0].Name+"："+err.Error())
+						} else {
+							changed(v, rest[0].Scope)
+						}
+						next(rest[1:])
+					}, "pluginInstall", project, rest[0].PluginID, rest[0].Scope)
 				}
 				next(ui.Untrack(outdated))
 			}).Disabled(work.busy)
