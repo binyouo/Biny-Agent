@@ -6,12 +6,14 @@ import { readSessionMessages } from "../session/inspection.js";
 import { redactSecrets, redactSensitiveValue } from "../utils/secrets.js";
 import { userInputResponseSchema } from "../runtime/userInput.js";
 import { createRemoteSessionTimeline, fitRemoteValue, type RemoteSessionTimeline } from "./timeline.js";
-import { personalActionSchema, personalEmojiSchema, personalQuietHoursSchema, type PersonalAction, type PersonalQuietHours } from "../runtime/personalPolicy.js";
+import { personalActionSchema, personalEmojiSchema, personalQuietHoursSchema, type PersonalAction, type PersonalPermissions, type PersonalQuietHours } from "../runtime/personalPolicy.js";
 import type { PersonalOverview } from "../runtime/personalOverview.js";
 import type { PersonalPreference } from "../runtime/personalPreferences.js";
 import type { RemoteLanCandidates } from "./lan.js";
 import { readAttachment, type AgentAttachment } from "../attachments/store.js";
 import { attachmentRelativePath } from "../attachments/paths.js";
+import type { RemoteFrame } from "./crypto.js";
+import { createRemoteMobilePeer } from "./mobile/peer.js";
 import { createRemoteUploads, remoteUploadBeginFields, remoteUploadChunkFields } from "./upload.js";
 import { readRemoteThumbnail, type RemoteThumbnailRenderer } from "./thumbnail.js";
 import { createRemoteScreenSession, remoteRtcCandidateSchema, remoteScreenInputSchema, remoteScreenQualities, remoteScreenViewSchema, type RemoteScreenDevice, type RemoteScreenHost, type RemoteScreenSession } from "./screen.js";
@@ -112,11 +114,11 @@ function view(snapshot: InteractiveRuntimeSnapshot): RemoteView {
 }
 
 /** 个人助手的后台会话不进手机的会话列表，置顶后照常显示。 */
-function listed(item: SessionCatalogItem): boolean {
+export function listed(item: SessionCatalogItem): boolean {
   return !item.background || item.pinned === true;
 }
 
-function sessionItem(workspace: RemoteWorkspace, item: SessionCatalogItem): RemoteSessionItem {
+export function sessionItem(workspace: RemoteWorkspace, item: SessionCatalogItem): RemoteSessionItem {
   return { id: item.id, title: redactSecrets(item.title ?? item.summary.firstUserMessage ?? item.id).slice(0, 160),
     projectId: workspace.id, projectName: workspace.name, updatedAt: item.summary.updatedAt, pinned: item.pinned === true };
 }
@@ -128,6 +130,28 @@ const maxQueuedSends = 500;
 function rememberQueuedSend(key: string): void {
   queuedSends.add(key);
   if (queuedSends.size > maxQueuedSends) queuedSends.delete(queuedSends.values().next().value!);
+}
+
+/** 发一条消息，桌面窗口和手机应用共用：空闲时开始一轮，运行中排到当前回合之后（steer 时并入当前回合）。 */
+export async function sendRemoteMessage(client: RuntimeHostClient, sessionId: string,
+  message: { id: string; text: string; load(): Promise<AgentAttachment[]>; delivery?: "queue" | "steer" }): Promise<unknown> {
+  const ids = { runId: message.id, messageId: message.id, turnId: message.id };
+  // 客户端在结果未知时用同一 ID 重发：已经受理（直接运行，或排在当前回合之后）就返回原结果，不再执行一遍。
+  const sent = `${sessionId}\0${message.id}`;
+  const admitted = await client.inspectRun(message.id).catch(() => undefined) as { runId?: unknown } | undefined;
+  if (admitted?.runId === message.id || queuedSends.has(sent)) return { runId: message.id, messageId: message.id, duplicate: true };
+  const attachments = await message.load();
+  const running = (): boolean => { try { return client.getSnapshot(sessionId).state.kind === "runs"; } catch { return false; } };
+  if (!running()) return await client.submitRunForSession(sessionId, message.text, attachments, ids);
+  // 回合恰好在这之间结束时改为直接发送。
+  try {
+    const queued = await client.queueRunMessageForSession(sessionId, message.text, message.delivery ?? "queue", attachments, ids);
+    rememberQueuedSend(sent);
+    return queued;
+  } catch (error) {
+    if (running()) throw error;
+    return await client.submitRunForSession(sessionId, message.text, attachments, ids);
+  }
 }
 
 const recentLimit = 40;
@@ -142,8 +166,16 @@ export interface RemotePeerSession {
   lan?(): RemoteLanCandidates | null;
 }
 
+/** 手机应用的隧道：HTTP 请求与 WebSocket 帧。 */
+export interface RemoteMobilePeer {
+  receive(frame: RemoteFrame): void;
+  close(): Promise<void>;
+}
+
 export interface RemotePeerApi {
   handle(request: RemoteRequest): Promise<unknown>;
+  /** 这条通道的对端是手机应用时启用，代替 handle；随 close 一起释放。 */
+  mobile?(send: (frame: unknown) => void, close: () => void): RemoteMobilePeer;
   close(): void | Promise<void>;
 }
 
@@ -154,10 +186,12 @@ export interface RemoteWorkspace {
   workspaceRoot: string;
 }
 export interface RemoteHostProvider {
+  appVersion?: string;
   list(): Promise<RemoteWorkspace[]>;
   attach(projectId: string): Promise<{ workspaceRoot: string; client: RuntimeHostClient }>;
   pinSession?(projectId: string, sessionId: string, pinned: boolean): Promise<void>;
   deleteSession?(projectId: string, sessionId: string): Promise<void>;
+  renameSession?(projectId: string, sessionId: string, title: string): Promise<void>;
   screen?: RemoteScreenHost;
   personal?(): Promise<{ projectId: string; sessionId: string; title: string }>;
   /** 运行时已经在电脑上启动的项目；手机查看运行中列表时一并接入，接入它们不会再启动新的 Host。 */
@@ -176,6 +210,8 @@ export interface RemotePersonalPages {
   act(action: PersonalAction): Promise<void>;
   /** 加或删一条偏好，返回现在的列表；都不传时只读。 */
   preferences(change: { add?: string; remove?: string }): Promise<PersonalPreference[]>;
+  /** 个人助手能做什么；手机只显示，修改在电脑上。 */
+  rules?(): Promise<{ reportResults: boolean; proactive: boolean; permissions: PersonalPermissions }>;
   /** 改安静时段或回执表情（null 关闭，不传不改），返回现在的值。 */
   settings(patch: { quietHours?: PersonalQuietHours | null; receiptEmoji?: string | null }): Promise<{ quietHours: PersonalQuietHours | null; receiptEmoji: string | null }>;
 }
@@ -271,10 +307,16 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
     }
     return pending;
   };
+  let mobile: RemoteMobilePeer | undefined;
   return {
+    mobile(send, closeChannel) {
+      mobile ??= createRemoteMobilePeer(provider, session, send, closeChannel);
+      return mobile;
+    },
     async close() {
       if (closed) return;
       closed = true;
+      await mobile?.close();
       clearTimeout(runningTimer);
       uploads.clear();
       await screen?.close();
@@ -405,30 +447,16 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         return await readRemoteThumbnail(active.workspaceRoot, request.path, provider.thumbnail);
       }
       if (request.method === "send") {
-        const ids = { runId: request.id, messageId: request.id, turnId: request.id };
-        // 手机待发队列在结果未知时用同一 ID 重发：已经受理（直接运行，或排在当前回合之后）就返回原结果，不再执行一遍。
-        const sent = `${active.sessionId}\0${request.id}`;
-        const admitted = await active.client.inspectRun(request.id).catch(() => undefined) as { runId?: unknown } | undefined;
-        if (admitted?.runId === request.id || queuedSends.has(sent)) return { runId: request.id, messageId: request.id, duplicate: true };
-        // 与桌面端发送相同：按引用从项目附件存储读出附件再交给 Host，图片随消息作为原生媒体发送。
-        const attachments: AgentAttachment[] = [];
-        for (const reference of request.attachments ?? []) {
-          const loaded = await readAttachment(active.workspaceRoot, reference).catch(() => undefined);
-          if (!loaded) throw new Error(`附件文件不可读取：${reference.name}。请重新添加附件后重试。`);
-          attachments.push(loaded);
-        }
-        const running = (): boolean => { try { return active.client.getSnapshot(active.sessionId).state.kind === "runs"; } catch { return false; } };
-        if (!running()) return await active.client.submitRunForSession(active.sessionId, request.text, attachments, ids);
-        // 运行中的消息排到当前回合之后；回合恰好在这之间结束时改为直接发送。
-        try {
-          const queued = await active.client.queueRunMessageForSession(active.sessionId, request.text, "queue", attachments, ids);
-          rememberQueuedSend(sent);
-          return queued;
-        }
-        catch (error) {
-          if (running()) throw error;
-          return await active.client.submitRunForSession(active.sessionId, request.text, attachments, ids);
-        }
+        return await sendRemoteMessage(active.client, active.sessionId, { id: request.id, text: request.text, load: async () => {
+          // 与桌面端发送相同：按引用从项目附件存储读出附件再交给 Host，图片随消息作为原生媒体发送。
+          const attachments: AgentAttachment[] = [];
+          for (const reference of request.attachments ?? []) {
+            const loaded = await readAttachment(active.workspaceRoot, reference).catch(() => undefined);
+            if (!loaded) throw new Error(`附件文件不可读取：${reference.name}。请重新添加附件后重试。`);
+            attachments.push(loaded);
+          }
+          return attachments;
+        } });
       }
       if (request.method === "cancel") return await active.client.cancelRunRequest(request.runId, "cancelled", active.sessionId);
       if (request.method === "answer") return await active.client.answerUserInput(active.sessionId, request.runId, request.toolCallId, request.response);

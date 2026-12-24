@@ -302,6 +302,7 @@ async function startDesktopApplication(): Promise<void> {
   await remoteStore.load();
   if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
   const remoteAccess = new RemoteAccess({
+    appVersion: app.getVersion(),
     list: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path !== personal.workspacePath),
     personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
     listHidden: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path === personal.workspacePath),
@@ -311,6 +312,7 @@ async function startDesktopApplication(): Promise<void> {
       ? { ...computerUse.remoteScreen, rtc: createElectronRemoteRtcHost({ agentWindow: computerUse.screenWindow, iceServers: (): Promise<RemoteIceServer[]> => remoteAccess.iceServers() }) }
       : undefined,
     pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
+    renameSession: async (projectId, sessionId, title) => { await agents.renameSession(projectId, sessionId, title); },
     deleteSession: async (projectId, sessionId) => {
       const result = await agents.deleteSessions([{ projectId, sessionId }]);
       if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
@@ -324,6 +326,10 @@ async function startDesktopApplication(): Promise<void> {
       act: async action => await personalOverview.act(action),
       preferences: async ({ add, remove }) => add !== undefined ? await personalOverview.addPreference(add)
         : remove !== undefined ? await personalOverview.removePreference(remove) : await personalOverview.preferences(),
+      rules: async () => {
+        const { reportResults, checkIn, permissions } = await personal.settings();
+        return { reportResults, proactive: checkIn, permissions };
+      },
       settings: async (patch) => {
         const next = patch.quietHours === undefined && patch.receiptEmoji === undefined ? await personal.settings() : await personal.updateSettings(patch);
         return { quietHours: next.quietHours, receiptEmoji: next.receiptEmoji };
