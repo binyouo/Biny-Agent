@@ -19,7 +19,7 @@ func TestChatPage(t *testing.T) {
 	params["temperature"], params["maxOutputTokens"] = 0.3, 4096.0
 	r.open("聊天")
 	r.want("工具审批", "回复显示", "显示令牌使用情况")
-	for _, label := range []string{"聊天参数", "温度", "最大令牌数", "恢复模型默认", "恢复自动输出额度"} {
+	for _, label := range []string{"聊天参数", "温度", "恢复模型默认"} {
 		r.wantNo(label)
 	}
 	r.shot("chat-default")
@@ -31,6 +31,8 @@ func TestChatPage(t *testing.T) {
 	r.click("在内置浏览器打开链接")
 	r.slide("压缩阈值", 2)
 	r.want("52%")
+	r.want("清空可恢复自动")
+	r.enter("最大令牌数", "8192")
 	r.enter("保留最近消息数", "12.9")
 	r.click("压缩模型")
 	r.shot("chat-summary-model")
@@ -39,7 +41,7 @@ func TestChatPage(t *testing.T) {
 	r.shot("chat-bottom")
 	input := r.saved()
 	params = fields(input, "chatParams")
-	if str(params, "defaultToolSelection") != "all" || str(params, "defaultSkillSelection") != "none" || num(params, "temperature") != 0.3 || num(params, "maxOutputTokens") != 4096 || at(params, "hashlineEdit") != true {
+	if str(params, "defaultToolSelection") != "all" || str(params, "defaultSkillSelection") != "none" || num(params, "temperature") != 0.3 || num(params, "maxOutputTokens") != 8192 || at(params, "hashlineEdit") != true {
 		t.Errorf("聊天参数不对：%v", params)
 	}
 	// 关闭 Markdown 后，单美元公式不能再切换。
@@ -55,8 +57,11 @@ func TestChatPage(t *testing.T) {
 	// 恢复默认会去掉字段，而不是写入空值。
 	r.enter("保留最近消息数", "")
 	r.press(ui.KeyEnter)
+	r.enter("最大令牌数", "")
+	r.press(ui.KeyEnter)
+	r.want("留空时自动跟随当前模型")
 	input = r.saved()
-	if has(input, "chatParams") || has(input, "compaction", "keepRecentMessages") {
+	if has(input, "chatParams", "maxOutputTokens") || num(input, "chatParams", "temperature") != 0.3 || has(input, "compaction", "keepRecentMessages") {
 		t.Errorf("没有恢复默认：%v", input)
 	}
 	r.click("启用自动压缩")

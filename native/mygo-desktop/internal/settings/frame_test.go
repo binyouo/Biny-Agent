@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,30 +12,25 @@ import (
 func near(a, b float32) bool { return a-b < 1.1 && b-a < 1.1 }
 
 func TestFrameSizes(t *testing.T) {
-	for _, size := range []struct{ w, h, dialogW, dialogH, nav float32 }{{1240, 820, 980, 740, 212}, {1480, 920, 980, 740, 212}, {800, 600, 752, 552, 177}, {700, 600, 668, 552, 147}} {
+	for _, size := range []struct{ w, h, nav float32 }{{980, 740, 212}, {1480, 920, 212}, {860, 600, 177}, {680, 520, 147}} {
 		r := newRig(t, size.w, size.h)
-		r.open("")
-		dialog, title := r.bounds("Biny 设置"), r.bounds("关闭设置")
-		if !near(dialog.W, size.dialogW) || !near(dialog.H, size.dialogH) || !near(dialog.X, (size.w-size.dialogW)/2) {
-			t.Errorf("%v：对话框是 %+v", size, dialog)
+		r.open("聊天")
+		if window := r.bounds("Biny 设置"); !near(window.W, size.w) || !near(window.H, size.h) {
+			t.Errorf("%v：内容没有铺满窗口 %+v", size, window)
 		}
-		if nav := r.bounds("搜索设置"); nav.X > dialog.X+size.nav || title.X < dialog.X+size.nav {
-			t.Errorf("%v：导航区宽度不对 %+v %+v", size, nav, title)
+		search, title := r.bounds("搜索设置"), r.bounds("聊天偏好")
+		if search.X+search.W > size.nav || search.Y < headerHeight {
+			t.Errorf("%v：搜索框越出导航区或压住窗口按钮 %+v", size, search)
 		}
-		if size.w == 800 {
-			r.shot("frame-800x600")
+		if heading, ok := r.AccessByRole(ui.RoleHeading, "聊天偏好"); !ok || heading.Bounds.X < size.nav || heading.Bounds.Y+heading.Bounds.H > headerHeight {
+			t.Errorf("%v：标题不在顶部一行 %+v %+v", size, heading.Bounds, title)
 		}
-		if size.w == 1480 {
-			r.shot("frame-1480x920")
-		}
+		r.shot(fmt.Sprintf("frame-%.0fx%.0f", size.w, size.h))
 	}
 }
 
 func TestNavigation(t *testing.T) {
 	r := newRig(t, 1240, 820)
-	if r.has("Biny 设置") {
-		t.Fatal("关闭时不应有任何内容")
-	}
 	r.open("")
 	if len(pages) != 19 {
 		t.Fatalf("应有 19 个页面，实际 %d", len(pages))
@@ -46,6 +42,10 @@ func TestNavigation(t *testing.T) {
 		}
 	}
 	for _, p := range pages {
+		if box := r.bounds(p.name()); box.Y+box.H > 820 {
+			r.Scroll(r.bounds("设置分类").Center(), 0, box.Y+box.H-820+20)
+			r.Advance(50 * time.Millisecond)
+		}
 		r.click(p.name())
 		if r.c.tab.Peek() != p.tab {
 			t.Fatalf("没有切换到 %s", p.tab)
@@ -74,24 +74,129 @@ func TestSearch(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.open("")
 	r.enter("搜索设置", "模型")
-	r.want("个相关页面", "模型供应商")
+	r.want("个结果", "模型供应商", "工具模型", "嵌入模型")
 	r.shot("search-results")
 	if err := r.Focus("搜索设置"); err != nil {
 		t.Fatal(err)
 	}
+	first := ui.Untrack(r.c.found)[0]
 	r.press(ui.KeyDown)
+	r.press(ui.KeyUp)
 	r.press(ui.KeyEnter)
-	if r.c.tab.Peek() != "模型" {
-		t.Errorf("回车应打开第二个结果，实际在 %s", r.c.tab.Peek())
+	if first.page.tab != "模型" || r.c.tab.Peek() != "模型" {
+		t.Errorf("名称匹配的页面应排在最前并由回车打开：%v %s", first.name(), r.c.tab.Peek())
 	}
 	if r.c.query.Peek() != "" {
 		t.Error("打开结果后应清空搜索")
+	}
+	// 多个词都要匹配，页面名称和设置名称可以混着写，顺序不限。
+	for query, want := range map[string]string{"记忆 检索": "自动检索记忆", "上限 token": "最大令牌数", "聊天 markdown": "启用 Markdown 渲染"} {
+		r.enter("搜索设置", query)
+		if found := ui.Untrack(r.c.found); len(found) == 0 || found[0].name() != want {
+			t.Errorf("%q 的第一个结果应是 %s：%v", query, want, found)
+		}
 	}
 	r.enter("搜索设置", "没有这种设置")
 	r.want("没有找到相关设置", "试试“字体”“模型”或“流式”。")
 	r.press(ui.KeyEscape)
 	if r.c.query.Peek() != "" || !r.c.IsOpen() {
 		t.Error("有搜索内容时 Esc 只清空搜索")
+	}
+}
+
+// 搜索结果里的每一项都要能跳到页面上真实存在的设置，改名或删除后这里会失败。
+func TestSearchReachesEverySetting(t *testing.T) {
+	r := memoryRig(t, 3)
+	r.c.hooks.Shared = true
+	for _, p := range pages {
+		for _, item := range p.items {
+			r.open("关于")
+			r.c.pick(hit{p, item})
+			if r.settle(); r.c.tab.Peek() != p.tab {
+				t.Fatalf("没有打开 %s", p.name())
+			}
+			r.Advance(300 * time.Millisecond)
+			if _, ok := r.Find(item.place()); !ok {
+				t.Errorf("%s 里没有「%s」", p.name(), item.place())
+			}
+			r.Advance(litFor)
+			if lit.Peek() != "" {
+				t.Errorf("%s 的「%s」没有被标出", p.name(), item.label)
+				lit.Set("")
+			}
+		}
+	}
+}
+
+func TestSearchScrollsToSetting(t *testing.T) {
+	r := newRig(t, 980, 600)
+	r.open("通用")
+	r.enter("搜索设置", "hashline")
+	r.press(ui.KeyEnter)
+	r.Advance(400 * time.Millisecond)
+	row := r.bounds("Hashline 编辑模式（实验）")
+	if row.H == 0 || row.Y < headerHeight || row.Y+row.H > 560 {
+		t.Fatalf("没有滚动到这项设置：%+v", row)
+	}
+	r.shot("search-spot")
+}
+
+// 主窗口换项目时设置留在原来的项目，草稿不丢；用户同意后才切换。
+func TestStaysOnProjectUntilAsked(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("聊天")
+	r.c.draft.set(0.7, "chatParams", "temperature")
+	r.settle()
+	if len(r.edited) == 0 || !r.edited[len(r.edited)-1] {
+		t.Error("没有告诉窗口有未保存的更改")
+	}
+	r.want("聊天偏好有未保存更改")
+	first := r.workspace.Peek()
+	second := first
+	second.Project.ID, second.Project.Name = "p2", "另一个项目"
+	r.workspace.Set(second)
+	r.settle()
+	r.want("主窗口已切换到「另一个项目」", "有未保存更改")
+	r.shot("frame-other-project")
+	// 从主窗口再次打开设置也不能丢草稿。
+	r.open("聊天")
+	if r.c.draft.project != first.Project.ID || num(r.c.draft.edits.Peek(), "chatParams", "temperature") != 0.7 {
+		t.Fatal("换项目丢掉了没保存的更改")
+	}
+	r.click("改为设置当前项目")
+	r.want("有未保存的更改，确定要切换吗？")
+	r.click("取消")
+	if r.c.draft.project != first.Project.ID {
+		t.Fatal("取消后仍然切换了")
+	}
+	r.click("改为设置当前项目")
+	r.clickIn("有未保存的更改，确定要切换吗？", "切换")
+	if r.c.draft.project != "p2" || ui.Untrack(r.c.unsaved) {
+		t.Fatal("没有切换到当前项目")
+	}
+	if args := r.last("settingsSnapshot"); args[0] != "p2" {
+		t.Errorf("没有读取新项目的设置：%v", args)
+	}
+	r.wantNo("主窗口已切换到")
+	// 没有未保存的更改时，再次打开直接跟到当前项目。
+	r.workspace.Set(first)
+	r.settle()
+	r.open("")
+	if r.c.draft.project != first.Project.ID {
+		t.Error("重新打开没有跟到当前项目")
+	}
+}
+
+func TestDiscardKeepsWindowOpen(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("聊天")
+	r.wantNo("放弃更改")
+	r.c.draft.set(0.7, "chatParams", "temperature")
+	r.settle()
+	r.click("放弃更改")
+	r.want("无待保存更改")
+	if !r.c.IsOpen() || r.edited[len(r.edited)-1] {
+		t.Error("放弃更改后窗口应保持打开，并且不再有未保存的标记")
 	}
 }
 
@@ -297,8 +402,14 @@ func TestNoProject(t *testing.T) {
 	r.want("先打开一个项目", "此设置页需要关联本地项目文件夹。")
 	r.shot("frame-no-project")
 	r.click("打开项目…")
-	if r.c.IsOpen() || len(r.opened) != 1 {
-		t.Error("应先关闭设置再打开项目")
+	if !r.c.IsOpen() || len(r.opened) != 1 {
+		t.Error("应在主窗口打开项目，设置保持打开")
+	}
+	r.project.Set(true)
+	r.settle()
+	r.wantNo("先打开一个项目")
+	if r.c.draft.project == "" {
+		t.Error("有了项目后没有直接接上")
 	}
 }
 

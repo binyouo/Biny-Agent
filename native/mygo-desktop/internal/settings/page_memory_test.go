@@ -35,8 +35,6 @@ func TestMemoryPage(t *testing.T) {
 	r.open("记忆")
 	r.want("记忆 00：偏好简洁的中文回复。", "管理全部", "记忆睡眠", "归档记忆", "上次：已完成（定时）", "下载模型")
 	r.wantNo("记忆 02：")
-	r.wantNo("恢复自动引用")
-	r.wantNo("自动检索记忆")
 	r.wantNo("查询重写")
 	r.wantNo("最大检索记忆数")
 	r.wantNo("相似度阈值")
@@ -76,8 +74,8 @@ func TestMemoryPolicy(t *testing.T) {
 		fields(r.snapshot, "memory")[k] = v
 	}
 	r.open("记忆")
-	r.want("暂无记忆", "恢复自动引用")
-	for _, label := range []string{"自动检索记忆", "查询重写", "最大检索记忆数", "相似度阈值", "相似度合并阈值", "LLM 合并下界", "LLM 单次批量大小"} {
+	r.want("暂无记忆", "自动检索记忆")
+	for _, label := range []string{"查询重写", "最大检索记忆数", "相似度阈值", "相似度合并阈值", "LLM 合并下界", "LLM 单次批量大小"} {
 		r.wantNo(label)
 	}
 	r.click("自动总结对话")
@@ -96,9 +94,9 @@ func TestMemoryPolicy(t *testing.T) {
 			t.Errorf("%s = %v，应为 %v", key, input[key], want)
 		}
 	}
-	r.click("恢复自动引用")
+	r.click("自动检索记忆")
 	if !yes(r.saved(), "memory", "useMemories") {
-		t.Error("没有恢复已关闭的自动引用")
+		t.Error("没有恢复已关闭的自动检索")
 	}
 	r.click("启用记忆")
 	r.wantNo("自动总结对话")
@@ -286,4 +284,19 @@ func TestEmbeddingRemoveOnlyUnusedLocalModels(t *testing.T) {
 	r.want("已移除 MiniLM，释放 1.0 KB")
 	r.wantNo("移除本地模型 MiniLM")
 	r.wantNo("模型正在使用")
+}
+
+func TestAutomaticRecallSwitch(t *testing.T) {
+	r := memoryRig(t, 0)
+	r.open("记忆")
+	r.click("自动检索记忆")
+	if input := r.saved(); at(input, "memory", "useMemories") != false {
+		t.Errorf("没有关闭自动检索：%v", input["memory"])
+	}
+	r.click("自动检索记忆")
+	if input := r.saved(); at(input, "memory", "useMemories") != true {
+		t.Errorf("没有重新开启自动检索：%v", input["memory"])
+	}
+	r.click("启用记忆")
+	r.wantNo("自动检索记忆")
 }

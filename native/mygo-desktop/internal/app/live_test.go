@@ -105,6 +105,7 @@ func TestLiveTour(t *testing.T) {
 	r.click("编辑 README.md")
 	r.until("工具差异", func() bool { return r.has("文件变更") })
 	r.shot("tour-tools")
+	r.settingsWindow()
 	r.store.OpenSettings("聊天")
 	r.until("聊天偏好", func() bool { return r.has("新对话默认能力") })
 	r.shot("tour-settings")

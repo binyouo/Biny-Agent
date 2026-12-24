@@ -133,7 +133,7 @@ func TestCaptureUnderlaysWebPages(t *testing.T) {
 func TestWindowCaptureTellsMissingWebContent(t *testing.T) {
 	r, _ := captureRig(t)
 	r.store.capture.marks.webs = map[int]captureWeb{0: {r.store.capture.marks.contents[firstKey(r.store.capture.marks.contents)], failingPage{}}}
-	r.store.CaptureWindow()
+	r.store.CaptureWindow(false)
 	r.until("截图预览", func() bool { return r.store.capture.shown.Peek() != nil })
 	r.want("有网页内容没有拍到，那一块是空白的")
 }
@@ -200,7 +200,7 @@ func TestCaptureEditorWaitsForEmailCheck(t *testing.T) {
 	}
 	r.store.platform.TextReader = reader
 	e := r.store.capture
-	r.store.CaptureWindow()
+	r.store.CaptureWindow(false)
 	r.until("截图预览", func() bool { return e.shown.Peek() != nil })
 	r.want("正在检查画面里的邮箱")
 	before := len(e.shot.private)
@@ -270,7 +270,7 @@ func captureRig(t *testing.T) (*rig, *int) {
 func TestWindowCaptureEditor(t *testing.T) {
 	r, taken := captureRig(t)
 	e := r.store.capture
-	r.store.CaptureWindow()
+	r.store.CaptureWindow(false)
 	r.until("截图预览", func() bool { return e.shown.Peek() != nil && len(e.shot.private) > 0 })
 	r.want("截取窗口")
 	r.want("模糊会话标题", "邮箱、账号等其他内容不会自动遮住")

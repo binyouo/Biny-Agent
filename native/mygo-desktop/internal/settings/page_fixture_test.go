@@ -20,15 +20,16 @@ func TestSettingsPageFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	var f struct {
-		Font, Width, Height float32
-		Answers             doc
+		Font    float32
+		Answers doc
 	}
 	if err = json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
 	for name, tab := range map[string]string{"history": "Computer History", "computer": "Computer Use"} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig(t, f.Width, f.Height)
+			// 设置窗口的默认大小，内容区与原版弹层一样宽。
+			r := newRig(t, 980, 740)
 			r.c.hooks.Shared = true
 			kit.FontSize.Set(f.Font)
 			t.Cleanup(func() { kit.FontSize.Set(13) })

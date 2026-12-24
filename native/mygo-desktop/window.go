@@ -48,7 +48,7 @@ func (d *desktop) windowRequest(action string, body json.RawMessage, done func(r
 	}
 	switch action {
 	case "dialog.open", "dialog.save", "dialog.message":
-		parent := d.window
+		parent := d.dialogParent()
 		go func() {
 			result, err := showDialog(action, parent, options)
 			d.queue.Post(func() { done(result, err) })
@@ -57,6 +57,10 @@ func (d *desktop) windowRequest(action string, body json.RawMessage, done func(r
 		if d.window != nil && !d.window.IsDestroyed() {
 			d.captureHidden = true
 			d.window.Hide()
+		}
+		if d.settingsOpen() && d.settingsWindow.IsVisible() {
+			d.captureHidden, d.settingsHidden = true, true
+			d.settingsWindow.Hide()
 		}
 		done(nil, nil)
 	case "window.show":

@@ -137,17 +137,10 @@ func (c *Center) memoryPage() {
 			if !enabled() {
 				return "已暂停使用记忆，已有内容不会被删除。"
 			}
-			if d.get("memory", "useMemories") == false {
-				return "已关闭对话中的自动引用。"
-			}
-			return "对话时自动参考相关记忆。"
+			return "暂停后不再使用和新增记忆，已有内容会保留。"
 		}, enabled, change("enabled"), d.locked)
 		ui.Show(enabled, func() {
-			ui.Show(func() bool { return d.get("memory", "useMemories") == false }, func() {
-				line(func() {
-					textButton("恢复自动引用", func() { d.set(true, "memory", "useMemories") }).Disabled(d.locked)
-				})
-			})
+			switchRow("自动检索记忆", "对话时自动参考相关记忆。", func() bool { return d.get("memory", "useMemories") != false }, change("useMemories"), d.locked)
 			switchRow("自动总结对话", "把对话中的重要信息保存为记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
 		})
 	})
@@ -204,7 +197,7 @@ func (m *memories) savedEntries() {
 
 // plainSwitch 是卡片里没有行内边距的开关。
 func plainSwitch(label, detail string, on func() bool, set func(bool), disabled func() bool) ui.Element {
-	return ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(16))).Children(func() {
+	return spot(label, ui.Row()).Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(16))).Children(func() {
 		labels(label, detail)
 		toggle(label, on, set, disabled)
 	})

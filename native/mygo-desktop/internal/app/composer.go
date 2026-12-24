@@ -854,7 +854,7 @@ func (s *Store) focusComposer() { s.focusInput.Set(s.focusInput.Peek() + 1) }
 
 // refocus 在处理完一次发送后把焦点还给输入框，弹层打开时不抢。
 func (s *Store) refocus() {
-	if !ui.Untrack(s.settings.IsOpen) && !s.search.open.Peek() {
+	if !s.search.open.Peek() {
 		s.focusComposer()
 	}
 }

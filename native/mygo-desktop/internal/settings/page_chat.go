@@ -59,6 +59,27 @@ func (c *Center) chatPage() {
 			}
 		})
 	})
+	section("回复长度", func() {
+		form(func() {
+			optionalNumber(optionalField{
+				label: "最大令牌数", unit: "tokens", low: 256, high: 131_072, step: 256, width: 220, disabled: d.locked,
+				value: func() any { return d.get("chatParams", "maxOutputTokens") },
+				set: func(value any) {
+					if value == nil {
+						d.clear("chatParams", "maxOutputTokens")
+					} else {
+						d.set(value, "chatParams", "maxOutputTokens")
+					}
+				},
+			})
+			ui.Text(func() string {
+				if d.get("chatParams", "maxOutputTokens") == nil {
+					return "留空时自动跟随当前模型，实际输出仍受服务商限制。"
+				}
+				return "包含正文、工具参数，部分模型也计入思考。对所有模型生效，清空可恢复自动。"
+			}).Style(caption)
+		})
+	})
 	c.compaction()
 	section("编辑工具", func() {
 		rows(func() {
@@ -87,7 +108,7 @@ func (c *Center) compaction() {
 				slider("压缩阈值", percent, func(value float64) { d.set(value/100, "compaction", "triggerPercent") }, 50, 95, 1, off)
 			})
 			optionalNumber(optionalField{
-				label: "保留最近消息数", unit: "条", low: 1, high: 500, width: 180, disabled: d.locked,
+				label: "保留最近消息数", unit: "条", low: 1, high: 500, step: 1, width: 180, disabled: d.locked,
 				value: func() any { return d.get("compaction", "keepRecentMessages") },
 				set: func(value any) {
 					if value == nil {
@@ -130,11 +151,11 @@ func gauge(label string, value func() string) {
 
 // optionalField 描述一个可以留空的整数，留空表示自动。
 type optionalField struct {
-	label, unit      string
-	low, high, width float32
-	disabled         func() bool
-	value            func() any
-	set              func(any)
+	label, unit            string
+	low, high, step, width float32
+	disabled               func() bool
+	value                  func() any
+	set                    func(any)
 }
 
 // optionalNumber 在失去焦点或按回车时写出，超出范围的值收进范围内，不是数字时恢复原值。
@@ -181,9 +202,9 @@ func optionalNumber(f optionalField) ui.Element {
 			f.set(value)
 		}
 	}
-	return ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
+	return spot(f.label, ui.Column()).Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 		ui.Text(f.label).Style(fieldTitle)
-		box := unitInput(f.label, "自动", f.unit, text, f.disabled, live, commit, &stepper{label: f.label, text: text, low: float64(f.low), high: float64(f.high), step: 1, apply: func(float64) { live() }})
+		box := unitInput(f.label, "自动", f.unit, text, f.disabled, live, commit, &stepper{label: f.label, text: text, low: float64(f.low), high: float64(f.high), step: float64(f.step), apply: func(float64) { live() }})
 		if f.width > 0 {
 			box.Style(st.Width(px(f.width)))
 		}

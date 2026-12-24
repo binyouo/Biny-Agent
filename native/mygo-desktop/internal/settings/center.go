@@ -18,8 +18,7 @@ type Hooks struct {
 	ClearBrowser func(string)
 	// Workspace 是当前项目，没有打开项目时第二个值为 false。
 	Workspace func() (desk.Workspace, bool)
-	// SessionID 是当前会话，SessionRunning 表示它正在执行任务，TasksRunning 表示有任何会话在执行任务。
-	SessionID      func() string
+	// SessionRunning 表示主窗口的当前会话正在执行任务，TasksRunning 表示有任何会话在执行任务。
 	SessionRunning func() bool
 	TasksRunning   func() bool
 	// Projects 是全部项目，PersonalProjectID 是个人助手工作区对应的项目。
@@ -35,10 +34,13 @@ type Hooks struct {
 	CapabilitiesChanged func(scope, projectID string)
 	QuickChatChanged    func(json.RawMessage)
 	PersonalMainChanged func(desk.SessionRef)
-	// OpenProject、OpenSession、OpenWorkspace 在设置关闭后调用。
+	// OpenProject、OpenSession、OpenWorkspace 和 OpenBrowser 都在主窗口里进行，设置窗口保持打开。
 	OpenProject   func()
 	OpenSession   func(desk.SessionRef)
 	OpenWorkspace func(desk.Workspace)
+	// Show 打开设置窗口或把它移到最前，Hide 关闭窗口，Edited 告诉窗口有没有未保存的更改。
+	Show, Hide func()
+	Edited     func(bool)
 }
 
 func (h *Hooks) workspace() (desk.Workspace, bool) {
@@ -94,7 +96,7 @@ func read[T any](fn func() T) T {
 	return fn()
 }
 
-// Center 是设置中心。状态在关闭后保留，再次打开回到上次的页面。
+// Center 是设置窗口的内容。状态在关闭后保留，再次打开回到上次的页面。
 type Center struct {
 	desk.Shell
 	hooks     Hooks
@@ -103,8 +105,12 @@ type Center struct {
 
 	open *ui.Signal[bool]
 	tab  *ui.Signal[string]
-	// panel 是当前打开的设置窗口，截图时据此定位。
-	panel ui.Element
+	// current 是主窗口的当前项目。editing 是正在设置的项目，主窗口换项目时不跟着变，没保存的内容才不会丢。
+	current func() (desk.Workspace, bool)
+	editing *ui.Signal[desk.Workspace]
+	// window 和 main 是设置窗口和其中的内容区，截图时据此定位。
+	window *ui.Context
+	main   ui.Element
 	// query 是设置搜索，chosen 是键盘选中的结果。
 	query  *ui.Signal[string]
 	chosen *ui.Signal[int]
@@ -112,6 +118,7 @@ type Center struct {
 	asking *ui.Signal[*question]
 	scroll *ui.ScrollState
 	title  ui.Element
+	search *ui.TextInputElement
 	closed func(bool)
 	kept   map[string]any
 	// importsVersion、remoteVersion 在适配器推送后递增，对应页面据此重新读取。
@@ -127,12 +134,20 @@ type question struct {
 	yes, no             func()
 }
 
-// New 创建设置中心。View 需要在窗口视图里调用一次。
+// New 创建设置中心。View 是设置窗口的全部内容。
 func New(shell desk.Shell, hooks Hooks) *Center {
 	c := &Center{
 		Shell: shell, hooks: hooks, mcpEditor: ui.NewSignal[*mcpEditor](nil), open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
 		toast: ui.NewSignal(toast{}), asking: ui.NewSignal[*question](nil), scroll: ui.NewScrollState(), kept: map[string]any{},
 		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0), remoteLink: ui.NewSignal(""),
+		current: hooks.workspace, editing: ui.NewSignalFunc(desk.Workspace{}, nil),
+	}
+	c.hooks.Workspace = func() (desk.Workspace, bool) {
+		editing := c.editing.Get()
+		if now, ok := c.current(); ok && now.Project.ID == editing.Project.ID {
+			return now, true
+		}
+		return editing, editing.Project.ID != ""
 	}
 	c.draft = newDraft(shell.Client, &c.hooks, shell.Fail)
 	shell.Client.On("applicationImportsChanged", func(change doc) {
@@ -153,35 +168,63 @@ func after(client *desk.Client, wait time.Duration, fn func()) (cancel func()) {
 	return func() { timer.Stop() }
 }
 
-// IsOpen 表示设置中心正在显示。
+// IsOpen 表示设置窗口已经打开。
 func (c *Center) IsOpen() bool { return c.open.Get() }
 
-// Open 打开设置中心。tab 为空时回到上次的页面，没有这个页面时打开「通用」。
+// Open 打开设置窗口，已经打开时移到最前。tab 为空时回到上次的页面，没有这个页面时打开「通用」。
 func (c *Center) Open(tab string) {
 	c.toast.Set(toast{})
+	if !c.open.Peek() || !ui.Untrack(c.unsaved) {
+		c.follow()
+	}
+	c.open.Set(true)
 	if tab != "" {
 		c.query.Set("")
 		c.chosen.Set(0)
-		c.tab.Set(pageOf(tab).tab)
+		c.choose(pageOf(tab).tab)
 	}
-	c.open.Set(true)
 	c.enter()
+	if c.hooks.Show != nil {
+		c.hooks.Show()
+	}
 	if ui.Untrack(func() bool { workspace, ok := c.hooks.workspace(); return ok && workspace.RequiresModel }) {
 		c.Fail(errors.New("当前没有可用于运行任务的模型。连接可用模型后，聊天与模型相关功能会自动恢复。"))
 	}
 }
 
-// enter 让草稿跟上当前的项目、会话和页面。
-func (c *Center) enter() {
-	project, session := ui.Untrack(c.hooks.project), ""
-	if c.hooks.SessionID != nil {
-		session = ui.Untrack(c.hooks.SessionID)
+// follow 改为设置主窗口的当前项目。
+func (c *Center) follow() {
+	workspace, ok := desk.Workspace{}, false
+	ui.Untrack(func() bool { workspace, ok = c.current(); return ok })
+	if !ok {
+		workspace = desk.Workspace{}
 	}
-	if project != c.draft.project {
+	if workspace.Project.ID != c.draft.project {
 		clear(c.kept)
 		c.mcpEditor.Set(nil)
 	}
-	c.draft.use(project, session)
+	c.editing.Set(workspace)
+	c.enter()
+}
+
+// elsewhere 是主窗口已经换到的另一个项目。
+func (c *Center) elsewhere() (desk.Project, bool) {
+	if now, ok := c.current(); ok && now.Project.ID != c.editing.Get().Project.ID {
+		return now.Project, true
+	}
+	return desk.Project{}, false
+}
+
+// unsaved 表示有没保存或正在保存的内容。
+func (c *Center) unsaved() bool {
+	state := c.draft.state.Get()
+	return c.mcpEditor.Get() != nil || c.draft.dirtyCount() > 0 || c.draft.pendingEdits.Get() || state == saving || state == recoveryRequired
+}
+
+// enter 让草稿跟上正在设置的项目和页面。
+func (c *Center) enter() {
+	project := ui.Untrack(c.hooks.project)
+	c.draft.use(project)
 	page := pageOf(c.tab.Peek())
 	open := c.open.Peek()
 	c.draft.show(open, open && page.snapshot && (project != "" || page.tab == "Computer History"))
@@ -196,6 +239,7 @@ func (c *Center) chooseThen(tab string, done func()) {
 		return
 	}
 	move := func() {
+		lit.Set("")
 		c.tab.Set(tab)
 		c.toast.Set(toast{})
 		c.scroll.ScrollTo(0, 0)
@@ -222,7 +266,7 @@ func (c *Center) settle(next func()) {
 	})
 }
 
-// RequestClose 在窗口关闭前调用。没有未保存的更改，或用户同意放弃时，关闭设置并回调 true。
+// RequestClose 在退出应用前调用。没有未保存的更改，或用户同意放弃时，关闭设置并回调 true。
 func (c *Center) RequestClose(done func(closed bool)) {
 	if !c.open.Peek() {
 		done(true)
@@ -232,44 +276,50 @@ func (c *Center) RequestClose(done func(closed bool)) {
 	c.requestClose()
 }
 
-// requestClose 关闭设置中心，有未保存的更改时先询问。
+// requestClose 关闭设置窗口，有未保存的更改时先询问。
 func (c *Center) requestClose() {
+	c.leave("关闭", func() {
+		c.open.Set(false)
+		c.enter()
+		if c.hooks.Hide != nil {
+			c.hooks.Hide()
+		}
+		c.answer(true)
+	}, func() { c.answer(false) })
+}
+
+// switchProject 改为设置主窗口的当前项目，有未保存的更改时先询问。
+func (c *Center) switchProject() { c.leave("切换", c.follow, func() {}) }
+
+// leave 放弃草稿后执行 next，有未保存的更改时先询问，用户取消时执行 stay。
+func (c *Center) leave(action string, next, stay func()) {
+	discard := func() {
+		c.mcpEditor.Set(nil)
+		c.draft.discard()
+		next()
+	}
+	// 等正在进行的保存结束后再询问，结果可能已经不需要确认。
+	var guard func()
+	guard = func() {
+		editor := c.mcpEditor.Peek()
+		switch {
+		case c.draft.state.Peek() == saving || editor != nil && editor.work.name.Peek() == "save":
+			after(c.Client, 50*time.Millisecond, guard)
+		case !ui.Untrack(c.unsaved):
+			discard()
+		default:
+			// 退出应用时设置窗口可能在后面或已最小化，先让用户看到问题。
+			if c.hooks.Show != nil {
+				c.hooks.Show()
+			}
+			c.ask(question{title: "有未保存的更改，确定要" + action + "吗？", text: "未保存的更改将丢失。", action: action, yes: discard, no: stay})
+		}
+	}
 	c.draft.flush(func(ok bool) {
 		if ok || c.draft.pendingEdits.Peek() {
-			c.guard()
+			guard()
 		} else {
-			c.answer(false)
-		}
-	})
-}
-
-// guard 等正在进行的保存结束后再询问，结果可能已经不需要确认。
-func (c *Center) guard() {
-	state := c.draft.state.Peek()
-	editor := c.mcpEditor.Peek()
-	switch {
-	case state == saving || editor != nil && editor.work.name.Peek() == "save":
-		after(c.Client, 50*time.Millisecond, c.guard)
-	case editor == nil && ui.Untrack(c.draft.dirtyCount) == 0 && !c.draft.pendingEdits.Peek() && state != recoveryRequired:
-		c.discardAndClose()
-	default:
-		c.ask(question{title: "有未保存的更改，确定要关闭吗？", text: "未保存的更改将丢失。", action: "关闭", yes: c.discardAndClose, no: func() { c.answer(false) }})
-	}
-}
-
-func (c *Center) discardAndClose() {
-	c.mcpEditor.Set(nil)
-	c.draft.discard()
-	c.open.Set(false)
-	c.enter()
-	c.answer(true)
-}
-
-// closeThen 关闭设置后再去别处，有未保存的更改时先询问。
-func (c *Center) closeThen(next func()) {
-	c.RequestClose(func(closed bool) {
-		if closed {
-			next()
+			stay()
 		}
 	})
 }
@@ -283,7 +333,7 @@ func (c *Center) answer(closed bool) {
 
 func (c *Center) ask(q question) { c.asking.Set(&q) }
 
-// notify 在设置中心顶部显示一条提示，warn 表示失败。离开页面后的迟到提示不再显示。
+// notify 在设置窗口顶部显示一条提示，warn 表示失败。离开页面后的迟到提示不再显示。
 func (c *Center) notify(tab, message string, warn bool) {
 	if c.tab.Peek() == tab && c.open.Peek() {
 		c.toast.Set(toast{text: message, warn: warn, seq: c.toast.Peek().seq + 1})
@@ -303,6 +353,11 @@ func keep[T any](c *Center, name string, create func() T) T {
 // page 是导航里的一页。
 type page struct {
 	tab, label, icon, about, keywords string
+	// group 是导航里的分组标题，只写在每组的第一页。
+	group string
+	// items 是页面上可以单独搜到的设置，fields 是页面修改的草稿字段。
+	items  []setting
+	fields []string
 	// snapshot 表示页面读取设置快照，project 表示需要先打开项目，wide 表示页面自己滚动，instant 表示此页更改立即生效。
 	snapshot, project, wide, instant bool
 	view                             func(*Center)

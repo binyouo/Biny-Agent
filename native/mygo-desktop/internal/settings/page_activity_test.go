@@ -137,7 +137,8 @@ func TestComputerHistoryPage(t *testing.T) {
 }
 
 func TestComputerHistoryNarrow(t *testing.T) {
-	r := newRig(t, 680, 680)
+	// 字号放大时，最窄的窗口也只放得下两列。
+	r := newRig(t, 640, 680)
 	r.backend.set("activitySnapshot", activityRuntime{State: "paused", CollectorAvailable: true, Sessions: 2235, StorageBytes: 991009178, CurrentApplication: "A very long application name that must not move the other columns"})
 	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "granted", OpenSettingsCapable: true})
 	r.open("Computer History")

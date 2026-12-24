@@ -89,7 +89,7 @@ func TestNativeWindowCapture(t *testing.T) {
 		}
 	}
 	time.Sleep(time.Second) // 等进场动画结束，标题停在最终位置
-	post(store.CaptureWindow)
+	post(func() { store.CaptureWindow(false) })
 	wait("截图预览", func() bool { return e.shown.Peek() != nil && len(e.shot.private) > 0 && !e.checking.Peek() })
 
 	shot := e.shot

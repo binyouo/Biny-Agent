@@ -31,7 +31,7 @@ var plainFields = []string{"activity", "identity", "memory", "compaction", "chat
 
 type earlyAppearance struct{ base, draft desk.Appearance }
 
-// draft 保存当前项目和会话的设置快照，以及用户尚未保存的改动。
+// draft 保存当前项目的设置快照，以及用户尚未保存的改动。
 type draft struct {
 	client *desk.Client
 	hooks  *Hooks
@@ -46,7 +46,7 @@ type draft struct {
 	manual, selecting, pendingEdits *ui.Signal[bool]
 
 	active, wanted     bool
-	project, session   string
+	project            string
 	cache              map[string]doc
 	generation, loaded int
 	request            int
@@ -110,21 +110,19 @@ func newDraft(client *desk.Client, hooks *Hooks, fail func(error)) *draft {
 	}
 }
 
-func (d *draft) key() string { return d.project + "::" + d.session }
-
-// use 切换到一个项目和会话。未保存的改动属于原来的范围，随之丢弃。
-func (d *draft) use(project, session string) {
-	if d.project == project && d.session == session {
+// use 切换到一个项目。未保存的改动属于原来的项目，随之丢弃。
+func (d *draft) use(project string) {
+	if d.project == project {
 		return
 	}
 	d.releaseAll()
 	if d.early.Peek() != nil || d.dirtyCount() > 0 {
 		d.client.Run(d.fail, "previewAppearance", desk.Null)
 	}
-	d.project, d.session = project, session
+	d.project = project
 	d.generation++
 	d.modelSaves, d.selections = 0, 0
-	cached := d.cache[d.key()]
+	cached := d.cache[project]
 	d.snapshot.Set(cached)
 	d.edits.Set(draftOf(cached))
 	d.global.Set(nil)
@@ -196,7 +194,7 @@ func (d *draft) load() {
 			d.adopt(next, draftOf(before))
 		}
 		finish(err)
-	}, "settingsSnapshot", d.project, optional(d.session))
+	}, "settingsSnapshot", d.project)
 }
 
 // optional 把空字符串当作省略的参数。
@@ -222,7 +220,7 @@ func (d *draft) reload() {
 func (d *draft) keep(next doc) {
 	d.snapshot.Set(next)
 	if next != nil {
-		d.cache[d.key()] = next
+		d.cache[d.project] = next
 	}
 }
 
@@ -738,9 +736,6 @@ func draftOf(snapshot doc) doc {
 	for _, key := range plainFields {
 		next[key] = snapshot[key]
 	}
-	if chat := fields(snapshot, "chat"); chat != nil {
-		next["chat"] = chat["personalization"]
-	}
 	return next
 }
 
@@ -806,9 +801,6 @@ func changes(snapshot, edits doc) []string {
 	}
 	if modelsEdited(snapshot, edits) {
 		changed = append(changed, "models")
-	}
-	if snapshot["chat"] != nil && edits["chat"] != nil && !same(edits["chat"], original["chat"]) {
-		changed = append(changed, "chat")
 	}
 	return changed
 }
@@ -925,9 +917,6 @@ func saveInput(snapshot, edits doc) doc {
 	input := doc{"expectedPreferenceRevision": snapshot["preferenceRevision"], "expectedConfigRevision": snapshot["configRevision"]}
 	for _, key := range changes(snapshot, edits) {
 		input[key] = edits[key]
-	}
-	if input["chat"] != nil {
-		input["chat"] = doc{"sessionId": at(snapshot, "chat", "sessionId"), "expectedMetadataRevision": at(snapshot, "chat", "metadataRevision"), "personalization": edits["chat"]}
 	}
 	return input
 }

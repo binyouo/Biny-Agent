@@ -63,7 +63,7 @@ test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { ski
       fileURLToPath(new URL("./fixtures/mygo-ui/embeds.cjs", import.meta.url)), root
     ], { env: { HOME: root, PATH: process.env.PATH }, stdio: "inherit", timeout: 45_000 });
     if (runtime && process.env.BINY_MYGO_TEST_UI === "1") {
-      execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^(TestNative(EmbeddedFrames|RemoteScreen|WindowCapture)|TestFindEmailsInText)$", "./internal/app"], {
+      execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^(TestNative(EmbeddedFrames|RemoteScreen|WindowCapture|SettingsWindow)|TestFindEmailsInText)$", ".", "./internal/app"], {
         cwd: fileURLToPath(new URL("../native/mygo-desktop/", import.meta.url)),
         env: { ...process.env, BINY_MYGO_EMBED_ROOT: root, BINY_MYGO_TEXT_READER: path.resolve(runtime, "out/native/activity-ocr") }, stdio: "inherit", timeout: 120_000
       });

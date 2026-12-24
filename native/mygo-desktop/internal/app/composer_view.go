@@ -236,7 +236,7 @@ func (v *composerView) editor(f *field) {
 		ui.Show(func() bool { return f.text.Get() == "" }, focusKeys)
 		newDecorations(v, f, input).attach()
 		v.complete.attach(box, input)
-		if !ui.Untrack(s.settings.IsOpen) && s.project.Peek() != "" {
+		if s.project.Peek() != "" {
 			input.AutoFocus()
 		}
 	})

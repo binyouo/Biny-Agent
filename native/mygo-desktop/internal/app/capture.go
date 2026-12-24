@@ -71,6 +71,8 @@ type captureOptions struct {
 	Scope   string
 	Privacy bool
 	Rect    *struct{ X, Y, Width, Height float32 }
+	// settings 表示拍设置窗口，而不是主窗口。
+	settings bool
 }
 
 const blankWebNotice = "有网页内容没有拍到，那一块是空白的"
@@ -88,6 +90,8 @@ type captureEditor struct {
 	s      *Store
 	marks  captureMarks
 	window *ui.Context
+	// settings 表示正在编辑的是设置窗口的截图，重拍和换范围时仍拍它。
+	settings bool
 
 	open, busy, failed  *ui.Signal[bool]
 	notice              *ui.Signal[string]
@@ -135,9 +139,10 @@ func newCaptureEditor(s *Store) *captureEditor {
 		port: ui.NewSignal(ui.Size{}), dragging: ui.NewSignal(false)}
 }
 
-// CaptureWindow 打开「截取窗口」。
-func (s *Store) CaptureWindow() {
+// CaptureWindow 打开「截取窗口」，settings 为真时截取设置窗口。
+func (s *Store) CaptureWindow(settings bool) {
 	if !s.capture.open.Peek() {
+		s.capture.settings = settings
 		s.capture.take(0)
 	}
 }
@@ -152,9 +157,6 @@ func (e *captureEditor) surface(options captureOptions, window ui.Size) (area ui
 				area, found = b, true
 			}
 		}
-		if panel, ok := e.s.settings.PanelBounds(); ok {
-			area, found = panel, true
-		}
 		if !found {
 			return area, nil, errors.New("当前没有可以截取的内容")
 		}
@@ -162,23 +164,28 @@ func (e *captureEditor) surface(options captureOptions, window ui.Size) (area ui
 	if options.Rect != nil {
 		area = ui.Rect{X: options.Rect.X, Y: options.Rect.Y, W: options.Rect.Width, H: options.Rect.Height}
 	}
-	cover, covered := e.s.settings.PanelBounds()
 	for _, el := range e.marks.titles {
-		b := el.Bounds()
-		if b.W <= 0 || b.H <= 0 {
-			continue
+		if b := el.Bounds(); b.W > 0 && b.H > 0 {
+			titles = append(titles, b)
 		}
-		// 被设置窗口完全盖住的标题不在画面里，模糊它反而会糊掉设置内容。
-		if covered && b.X >= cover.X && b.Y >= cover.Y && b.X+b.W <= cover.X+cover.W && b.Y+b.H <= cover.Y+cover.H {
-			continue
-		}
-		titles = append(titles, b)
 	}
 	return area, titles, nil
 }
 
 // grab 拍下窗口并换算成像素。解码和识别在后台进行，done 回到界面线程。
 func (e *captureEditor) grab(options captureOptions, done func(*captureShot, error)) {
+	if options.settings {
+		window, area, ok := e.s.settings.Surface()
+		if !ok || e.s.platform.CaptureSettings == nil {
+			done(nil, errors.New("设置窗口已关闭"))
+			return
+		}
+		if options.Scope != "content" {
+			area = ui.Rect{W: window.Width, H: window.Height}
+		}
+		e.develop(e.s.platform.CaptureSettings, window, area, nil, nil, done)
+		return
+	}
 	if e.window == nil || e.s.platform.CaptureWindow == nil {
 		done(nil, errors.New("当前窗口不可用"))
 		return
@@ -195,7 +202,12 @@ func (e *captureEditor) grab(options captureOptions, done func(*captureShot, err
 			webs = append(webs, capturedWeb{bounds: b, data: captureWebPage(web.page)})
 		}
 	}
-	e.s.platform.CaptureWindow(func(data []byte, err error) {
+	e.develop(e.s.platform.CaptureWindow, window, area, titles, webs, done)
+}
+
+// develop 拍照并裁出要保留的部分。
+func (e *captureEditor) develop(take func(func([]byte, error)), window ui.Size, area ui.Rect, titles []ui.Rect, webs []capturedWeb, done func(*captureShot, error)) {
+	take(func(data []byte, err error) {
 		go func() {
 			var shot *captureShot
 			if err == nil {
@@ -379,7 +391,7 @@ func (e *captureEditor) take(wait time.Duration) {
 	e.notice.Set("")
 	e.failed.Set(false)
 	e.window.After(wait, func() {
-		e.grab(captureOptions{Scope: e.scope.Peek()}, func(shot *captureShot, err error) {
+		e.grab(captureOptions{Scope: e.scope.Peek(), settings: e.settings}, func(shot *captureShot, err error) {
 			if seq != e.seq {
 				return
 			}

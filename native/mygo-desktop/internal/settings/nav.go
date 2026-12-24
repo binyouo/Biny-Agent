@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	st "github.com/egoist/mygo/style"
@@ -21,55 +22,107 @@ func navWidth(window float32) float32 {
 	return 212
 }
 
-// found 是匹配当前搜索的页面。
-func (c *Center) found() []page {
-	query := strings.ToLower(strings.TrimSpace(c.query.Get()))
-	if query == "" {
+// hit 是一条搜索结果，item 为空时指整个页面。
+type hit struct {
+	page page
+	item setting
+}
+
+func (h hit) key() string { return h.page.tab + "/" + h.item.label }
+
+func (h hit) name() string {
+	if h.item.label != "" {
+		return h.item.label
+	}
+	return h.page.name()
+}
+
+// where 说明这条结果在哪里，页面自身用它的简介。
+func (h hit) where() string {
+	if h.item.label != "" {
+		return h.page.name()
+	}
+	return h.page.about
+}
+
+// found 是匹配当前搜索的页面和单项设置。各个词都要匹配，名称匹配的页面在前，只有简介或关键词匹配、又没有具体设置可列的页面在最后。
+func (c *Center) found() []hit {
+	words := strings.Fields(strings.ToLower(c.query.Get()))
+	if len(words) == 0 {
 		return nil
 	}
-	var matches []page
+	matches := func(text string) bool {
+		text = strings.ToLower(text)
+		return !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(text, word) })
+	}
+	touches := func(text string) bool {
+		text = strings.ToLower(text)
+		return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(text, word) })
+	}
+	var named, items, related []hit
 	for _, p := range pages {
-		if strings.Contains(strings.ToLower(p.tab+" "+p.label+" "+p.about+" "+p.keywords), query) {
-			matches = append(matches, p)
+		count := len(items)
+		for _, item := range p.items {
+			// 页面名称可以和设置一起输入，但至少有一个词要落在这项设置上。
+			if own := item.label + " " + item.keywords; touches(own) && matches(own+" "+p.tab+" "+p.label) {
+				items = append(items, hit{p, item})
+			}
+		}
+		switch {
+		case matches(p.tab + " " + p.label):
+			named = append(named, hit{page: p})
+		case len(items) == count && matches(p.tab+" "+p.label+" "+p.about+" "+p.keywords):
+			related = append(related, hit{page: p})
 		}
 	}
-	return matches
+	return slices.Concat(named, items, related)
 }
 
 func (c *Center) searching() bool { return strings.TrimSpace(c.query.Get()) != "" }
 
-// pick 打开一个搜索结果，焦点移到页面标题。
-func (c *Center) pick(tab string) {
+// pick 打开一个搜索结果。单项设置滚动到眼前并短暂标出，页面则把焦点移到标题。
+func (c *Center) pick(to hit) {
 	c.query.Set("")
 	c.chosen.Set(0)
-	if tab == c.tab.Peek() {
+	arrive := func() {
 		c.title.Focus()
+		if to.item.label != "" {
+			lit.Set(to.item.place())
+		}
+	}
+	if to.page.tab == c.tab.Peek() {
+		lit.Set("")
+		arrive()
 		return
 	}
-	c.chooseThen(tab, func() { c.title.Focus() })
+	c.chooseThen(to.page.tab, arrive)
 }
 
 func (c *Center) nav(width func() float32) {
 	ui.Column().Style(st.Width(width), st.NoShrink(true), st.Height(st.Fill), st.Background(kit.Sidebar), st.BorderWidth(0, 1, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
-		ui.Text("设置").Style(st.Padding(20, 20, 12, 20), st.TextColor(kit.Secondary), kit.Font(12), st.FontWeight(st.Semibold))
+		// macOS 的窗口按钮在这一行。
+		ui.Row().DragWindow().Style(st.Width(st.Fill), st.Height(headerHeight), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 20)).Children(func() {
+			if !kit.Mac {
+				ui.Text("设置").Style(st.TextColor(kit.Secondary), kit.Font(12), st.FontWeight(st.Semibold))
+			}
+		})
 		c.searchField()
 		ui.Show(c.searching, c.results, c.tabs)
 	})
 }
 
 func (c *Center) searchField() {
-	var input *ui.TextInputElement
 	ui.Row().Style(
 		st.Height(kit.Scaled(28)), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Margin(0, 10, 10, 10), st.Padding(0, 10), st.Radius(999), st.TextColor(kit.Tertiary),
 		st.Background(kit.Fade(kit.Soft, 0.7)), st.Hover(st.Background(kit.Fade(kit.Soft, 0.85))), st.FocusWithin(st.Shadow(st.BoxShadow{Inset: true, Spread: 2, Color: kit.FieldFocusRing})), kit.Colors(fast),
 	).Children(func() {
 		kit.Icon("search", 13)
-		input = ui.TextInputBase(c.query).Placeholder("搜索设置").OnChange(func() { c.chosen.Set(0) }).OnSubmit(func() {
+		c.search = ui.TextInputBase(c.query).Placeholder("搜索设置").OnChange(func() { c.chosen.Set(0) }).OnSubmit(func() {
 			if matches := ui.Untrack(c.found); len(matches) > 0 {
-				c.pick(matches[min(c.chosen.Peek(), len(matches)-1)].tab)
+				c.pick(matches[min(c.chosen.Peek(), len(matches)-1)])
 			}
 		})
-		input.Label("搜索设置").FocusRing(false).Style(kit.Grow, kit.Font(12), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary)).OnKey(func(e ui.KeyEvent) bool {
+		c.search.Label("搜索设置").FocusRing(false).Style(kit.Grow, kit.Font(12), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary)).OnKey(func(e ui.KeyEvent) bool {
 			count := len(ui.Untrack(c.found))
 			switch {
 			case e.Key == ui.KeyEscape && c.query.Peek() != "":
@@ -88,7 +141,7 @@ func (c *Center) searchField() {
 			kit.FilledIconButton("close", 20, 14, "清除设置搜索", func() {
 				c.query.Set("")
 				c.chosen.Set(0)
-				input.Focus()
+				c.search.Focus()
 			}).Style(st.MarginRight(-4), st.Radius(8))
 		})
 	})
@@ -99,26 +152,25 @@ func (c *Center) results() {
 		hint := st.Of(st.Margin(0, 8, 12, 8), st.TextColor(kit.Tertiary), kit.Font(12), st.LineHeight(1.5))
 		ui.Text(func() string {
 			if count := len(c.found()); count > 0 {
-				return fmt.Sprintf("%d 个相关页面", count)
+				return fmt.Sprintf("%d 个结果", count)
 			}
 			return "没有找到相关设置"
 		}).Role(ui.RoleStatus).Style(hint)
-		ui.For(c.found, func(p page) string { return p.tab }, func(p page) {
-			at := func() int {
-				for i, match := range c.found() {
-					if match.tab == p.tab {
-						return i
-					}
-				}
-				return -1
-			}
+		ui.For(c.found, hit.key, func(h hit) {
+			at := func() int { return slices.IndexFunc(c.found(), func(other hit) bool { return other.key() == h.key() }) }
 			active := func() bool { return at() == min(c.chosen.Get(), len(c.found())-1) }
-			ui.ButtonBase().Label(p.name()).FocusRing(false).OnClick(func() { c.pick(p.tab) }).OnHover(func(in bool) {
+			row := ui.ButtonBase().Label(h.name()).FocusRing(false).OnClick(func() { c.pick(h) }).OnHover(func(in bool) {
 				if in {
 					c.chosen.Set(ui.Untrack(at))
 				}
-			}).Style(st.Width(st.Fill), st.Padding(10, 12), st.Radius(8), st.Justify(st.Start), st.When(active, st.Background(kit.Hover)), st.Hover(st.Background(kit.Hover)), focusOutline).Children(func() {
-				ui.Text(p.name()).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium))
+			}).Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(8, 12), st.Radius(8), st.Direction(st.Vertical), st.Gap(2), st.Align(st.Start), st.When(active, st.Background(kit.Hover)), st.Hover(st.Background(kit.Hover)), focusOutline).Children(func() {
+				ui.Text(h.name()).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium))
+				ui.Text(h.where()).Style(kit.Font(kit.SizeLabel), st.LineHeight(1.4), st.TextColor(kit.Tertiary), st.MaxLines(2))
+			})
+			ui.Watch(active, func(on, _ bool) {
+				if on {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+				}
 			})
 		})
 		ui.Show(func() bool { return len(c.found()) == 0 }, func() { ui.Text("试试“字体”“模型”或“流式”。").Style(hint) })
@@ -127,7 +179,13 @@ func (c *Center) results() {
 
 func (c *Center) tabs() {
 	ui.ScrollView().Role(ui.RoleNavigation).Label("设置分类").Style(kit.Grow, st.Padding(2, 14, 14, 10), st.Gap(2)).Children(func() {
-		for _, p := range pages {
+		for i, p := range pages {
+			if p.group != "" {
+				ui.Text(p.group).Role(ui.RoleHeading).Style(st.Padding(10, 10, 4, 10), st.When(i == 0, st.PaddingTop(0)), kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Tertiary))
+			}
+			edited := func() bool {
+				return slices.ContainsFunc(c.draft.changes(), func(field string) bool { return slices.Contains(p.fields, field) })
+			}
 			selected := func() bool { return c.tab.Get() == p.tab }
 			// 底色在行内过渡，跨行移动的背景会盖住途经的图标和文字。
 			row := ui.ButtonBase().Group().Label(p.name()).AccessSelected(selected).FocusRing(false).OnClick(func() { c.choose(p.tab) }).Style(
@@ -142,6 +200,9 @@ func (c *Center) tabs() {
 					st.GroupPressed(st.Scale(0.92)), kit.Interactive(instant),
 				).Children(func() { kit.Icon(p.icon, 18) })
 				ui.Text(p.name()).Style(kit.Grow, st.SingleLine(true), kit.Font(kit.SizeSettings))
+				ui.Show(edited, func() {
+					ui.Box().Role(ui.RoleStatus).Label(p.name()+"有未保存更改").Style(st.Size(6), st.NoShrink(true), st.Radius(999), st.Background(kit.Accent))
+				})
 			})
 			ui.Watch(selected, func(active, _ bool) {
 				if active {

@@ -46,7 +46,6 @@ func (s *Store) View() {
 	})
 	s.dialogViews()
 	s.slashDialog()
-	s.settings.View()
 	s.goalDialogView()
 	s.search.view()
 	s.capture.mount()
@@ -59,7 +58,7 @@ func (s *Store) View() {
 	c.After(time.Minute, tick)
 }
 
-// mountTheme 让窗口跟随主题、字号和字体偏好。主窗口和快速对话各挂载一次。
+// mountTheme 让窗口跟随主题、字号和字体偏好。每个窗口各挂载一次。
 func (s *Store) mountTheme() {
 	c := ui.Current()
 	ui.Effect(func() {
@@ -99,9 +98,9 @@ func (s *Store) mountTheme() {
 	})
 }
 
-// ModalOpen 报告当前是否有设置、快速搜索或弹窗遮罩打开。系统菜单快捷键据此避让弹窗。
+// ModalOpen 报告主窗口当前是否有快速搜索或弹窗遮罩打开。系统菜单快捷键据此避让弹窗。
 func (s *Store) ModalOpen() bool {
-	if ui.Untrack(s.settings.IsOpen) || s.search.open.Peek() || s.slashResult.Peek() != nil || s.goalEdit.Peek() != nil {
+	if s.search.open.Peek() || s.slashResult.Peek() != nil || s.goalEdit.Peek() != nil {
 		return true
 	}
 	d := s.dialogs
@@ -124,6 +123,10 @@ func (s *Store) shortcuts() {
 	bind(ui.Cmd|ui.Alt, ui.KeyB, s.ToggleInspector)
 	bind(ui.Cmd, ui.KeyComma, func() { s.OpenSettings("") })
 	bind(ui.Cmd, ui.KeyPeriod, s.Stop)
+	s.zoomShortcuts()
+}
+
+func (s *Store) zoomShortcuts() {
 	kit.Bind(ui.Cmd, ui.KeyEqual, func() { s.setFontSize(kit.FontSize.Peek() + 1) })
 	kit.Bind(ui.Cmd, ui.KeyMinus, func() { s.setFontSize(kit.FontSize.Peek() - 1) })
 	kit.Bind(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
@@ -285,10 +288,10 @@ func (s *Store) picture(projectID, path string, small bool) *picture {
 	return entry
 }
 
-// SettingsOpen 报告设置中心是否打开。
+// SettingsOpen 报告设置窗口是否打开。
 func (s *Store) SettingsOpen() bool { return ui.Untrack(s.settings.IsOpen) }
 
-// CloseSettings 关闭设置中心，有未保存的更改时先询问。用户取消时回调 false。
+// CloseSettings 关闭设置窗口，有未保存的更改时先询问。用户取消时回调 false。
 func (s *Store) CloseSettings(done func(closed bool)) { s.settings.RequestClose(done) }
 
 // HasRunningTasks 汇总当前会话和侧栏里仍在运行或等待确认的任务。

@@ -51,7 +51,7 @@ func (d *desktop) trayMenu(state string) *mygo.Menu {
 		{Label: status, Disabled: true},
 		item(toggle, func() { d.queue.Post(d.store.ToggleActivity) }),
 		item("生成今日摘要", shown(d.store.ShowTodayActivity)),
-		item("Computer History 设置…", shown(func() { d.store.OpenSettings("Computer History") })),
+		item("Computer History 设置…", func() { d.queue.Post(func() { d.store.OpenSettings("Computer History") }) }),
 		mygo.Separator(),
 		item("退出 Biny", mygo.App.Quit),
 	})

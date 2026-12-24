@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -424,22 +423,20 @@ func TestMCPDraftDiscard(t *testing.T) {
 
 func TestMCPProjectSwitchIsolatesDraft(t *testing.T) {
 	r := newRig(t, 1240, 820)
-	workspace := r.c.hooks.Workspace
-	r.c.hooks.Workspace = func() (desk.Workspace, bool) {
-		w, first := workspace()
-		if !first {
-			w.Project.ID = "p2"
-		}
-		return w, true
-	}
 	r.backend.set("mcpSnapshot", func(args []any) any {
 		return doc{"configRevision": args[0], "servers": []doc{{"name": "mock-" + args[0].(string), "state": "connected"}}}
 	})
 	r.open("MCP 服务器")
 	r.click("添加服务器")
 	r.enter("服务器名称", "project-one-draft")
-	r.project.Set(false)
+	second := r.workspace.Peek()
+	second.Project.ID = "p2"
+	r.workspace.Set(second)
 	r.settle()
+	r.want("改为设置当前项目", "服务器名称")
+	r.c.switchProject()
+	r.settle()
+	r.clickIn("有未保存的更改，确定要切换吗？", "切换")
 	r.want("mock-p2", "添加服务器")
 	r.wantNo("project-one-draft")
 	r.wantNo("mock-p1")

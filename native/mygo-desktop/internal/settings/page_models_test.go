@@ -128,7 +128,7 @@ func TestUnsavedKeyDoesNotBlockClosing(t *testing.T) {
 	r.open("模型")
 	r.enter("API Key", "test-key-1")
 	const question = "有未保存的更改，确定要关闭吗？"
-	r.click("关闭设置")
+	r.press(ui.KeyEscape)
 	r.want("请先停止当前任务，再更改模型。")
 	r.clickIn(question, "取消")
 	if !r.c.IsOpen() || !r.c.draft.pendingEdits.Peek() {

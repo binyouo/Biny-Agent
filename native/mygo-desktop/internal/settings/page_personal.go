@@ -196,12 +196,12 @@ func (c *Center) personalPage() {
 	}, func() { failed.Set(""); settings.load(); past.load() })
 }
 
-// openSession 关闭设置并打开一个会话，主窗口不支持时返回 false。
+// openSession 在主窗口打开一个会话，主窗口不支持时返回 false。
 func (c *Center) openSession(project, session string) bool {
 	if c.hooks.OpenSession == nil || project == "" || session == "" {
 		return false
 	}
-	c.closeThen(func() { c.hooks.OpenSession(desk.SessionRef{ProjectID: project, SessionID: session}) })
+	c.hooks.OpenSession(desk.SessionRef{ProjectID: project, SessionID: session})
 	return true
 }
 

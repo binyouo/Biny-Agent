@@ -150,6 +150,12 @@ func newRig(t *testing.T, width, height float32) *rig {
 	return r
 }
 
+// settingsWindow 把画面换成设置窗口的内容。
+func (r *rig) settingsWindow() {
+	r.Tester.Close()
+	r.Tester = ui.NewTester(func() { ui.Show(r.store.settings.IsOpen, r.store.SettingsView) }, 980, 740)
+}
+
 // ready 启动到示例项目的首页，侧栏里有给定的会话。
 func (r *rig) ready(sessions ...desk.Session) {
 	for i := range sessions {

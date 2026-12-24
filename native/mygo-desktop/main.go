@@ -28,18 +28,20 @@ import (
 const appName = "Biny MyGo Beta"
 
 type desktop struct {
-	store         *app.Store
-	supervisor    *bridge.Supervisor
-	queue         *mainqueue.Queue
-	window        *mygo.Window
-	quick         *app.QuickChat
-	quickWindow   *mygo.Window
-	remotes       *app.RemoteClients
-	remoteWindows []*mygo.Window
-	tray          *mygo.Tray
-	quitting      bool
-	confirming    bool
-	captureHidden bool
+	store          *app.Store
+	supervisor     *bridge.Supervisor
+	queue          *mainqueue.Queue
+	window         *mygo.Window
+	quick          *app.QuickChat
+	quickWindow    *mygo.Window
+	settingsWindow *mygo.Window
+	remotes        *app.RemoteClients
+	remoteWindows  []*mygo.Window
+	tray           *mygo.Tray
+	quitting       bool
+	confirming     bool
+	// captureHidden 表示为了截图暂时收起了窗口，settingsHidden 表示其中包括设置窗口。
+	captureHidden, settingsHidden bool
 }
 
 func main() {
@@ -114,7 +116,7 @@ func (d *desktop) dispatch(run func()) {
 	mygo.RunOnMain(func() {
 		// 各窗口共用状态：更新只执行一次，之后每个窗口各自重画。
 		ran := false
-		for _, window := range append([]*mygo.Window{d.window, d.quickWindow}, d.remoteWindows...) {
+		for _, window := range append([]*mygo.Window{d.window, d.quickWindow, d.settingsWindow}, d.remoteWindows...) {
 			if window != nil && !window.IsDestroyed() {
 				window.Update(run)
 				run, ran = func() {}, true
@@ -128,6 +130,12 @@ func (d *desktop) dispatch(run func()) {
 
 func (d *desktop) show() {
 	d.captureHidden = false
+	if d.settingsHidden {
+		d.settingsHidden = false
+		if d.settingsOpen() {
+			d.settingsWindow.ShowInactive()
+		}
+	}
 	if d.window != nil && !d.window.IsDestroyed() {
 		d.window.Show()
 		d.window.Focus()
@@ -158,7 +166,12 @@ func (d *desktop) show() {
 func (d *desktop) lifecycle() {
 	// 在 macOS 上关闭窗口只收起界面：任务、草稿和选中会话都保留，从 Dock 重新打开即可接上。
 	mygo.App.OnWindowAllClosed(func() {})
-	mygo.App.OnActivate(func(bool) { d.show() })
+	mygo.App.OnActivate(func(bool) {
+		// 设置窗口在前面时，点 Dock 图标不应换成主窗口。
+		if !d.settingsOpen() || !d.settingsWindow.IsVisible() || d.window == nil || d.window.IsDestroyed() || !d.window.IsVisible() {
+			d.show()
+		}
+	})
 	mygo.App.OnSecondInstance(func(args []string, dir string) {
 		d.show()
 		d.window.Update(func() { d.store.Launch(args, dir) })
@@ -172,10 +185,9 @@ func (d *desktop) lifecycle() {
 	})
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if !d.quitting && !e.SessionEnding && d.store.SettingsOpen() {
-			// 设置里可能有未保存的更改，先在窗口里问清楚；确认后设置关闭，再走一遍退出。
+			// 设置里可能有未保存的更改，先在设置窗口里问清楚；确认后设置关闭，再走一遍退出。
 			e.PreventDefault()
-			d.show()
-			d.window.Update(func() {
+			d.queue.Post(func() {
 				d.store.CloseSettings(func(closed bool) {
 					if closed {
 						mygo.App.Quit()
@@ -264,6 +276,12 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 			// 画面在界面线程上重绘，编码放到后台，窗口不会卡住。
 			go func() { done(window.CapturePage()) }()
 		},
+		CaptureSettings: d.captureSettings,
+		Settings: app.SettingsWindow{ShowMain: d.show, Show: d.showSettings, Hide: d.hideSettings, Edited: func(edited bool) {
+			if d.settingsOpen() {
+				d.settingsWindow.SetDocumentEdited(edited)
+			}
+		}},
 		NewPage: func(options mygo.WebViewOptions) (*mygo.WebView, error) {
 			if d.window == nil || d.window.IsDestroyed() {
 				return nil, fmt.Errorf("当前窗口已关闭")
@@ -278,7 +296,7 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 			return float32(bounds.X), float32(bounds.Y)
 		},
 		ChooseFiles: func(done func([]string)) {
-			d.chooseFiles(d.window, func(paths []string) {
+			d.chooseFiles(d.dialogParent(), func(paths []string) {
 				if len(paths) > 0 {
 					done(paths)
 				}
@@ -331,30 +349,32 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 }
 
 func (d *desktop) menu() *mygo.Menu {
-	// always 的菜单项在设置和弹窗打开时也可用，item 的会避让。
-	always := func(label, accelerator string, run func()) *mygo.MenuItem {
+	// anywhere 的菜单项不需要主窗口，在哪个窗口都直接生效。item 的在主窗口里进行，有弹窗时避让。
+	anywhere := func(label, accelerator string, run func()) *mygo.MenuItem {
 		if !kit.Mac {
 			// Windows 的菜单快捷键先于内容处理，会抢走终端里的 Ctrl+K、Ctrl+L 等。界面自己登记了同样的组合键，焦点在终端时让给终端。
 			accelerator = ""
 		}
-		return &mygo.MenuItem{Label: label, Accelerator: accelerator, Click: func(*mygo.MenuItem, *mygo.Window) {
-			d.show()
-			d.window.Update(run)
-		}}
+		return &mygo.MenuItem{Label: label, Accelerator: accelerator, Click: func(*mygo.MenuItem, *mygo.Window) { d.queue.Post(run) }}
 	}
 	item := func(label, accelerator string, run func()) *mygo.MenuItem {
-		return always(label, accelerator, func() {
-			if !d.store.ModalOpen() {
-				run()
-			}
-		})
+		entry := anywhere(label, accelerator, nil)
+		entry.Click = func(*mygo.MenuItem, *mygo.Window) {
+			d.show()
+			d.window.Update(func() {
+				if !d.store.ModalOpen() {
+					run()
+				}
+			})
+		}
+		return entry
 	}
 	role := func(role mygo.MenuRole, label string) *mygo.MenuItem { return &mygo.MenuItem{Role: role, Label: label} }
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: appName, Submenu: []*mygo.MenuItem{
 			role(mygo.RoleAbout, "关于 "+appName),
 			mygo.Separator(),
-			item("设置…", "CmdOrCtrl+,", func() { d.store.OpenSettings("") }),
+			anywhere("设置…", "CmdOrCtrl+,", func() { d.store.OpenSettings("") }),
 			mygo.Separator(),
 			role(mygo.RoleServices, "服务"),
 			mygo.Separator(),
@@ -381,15 +401,16 @@ func (d *desktop) menu() *mygo.Menu {
 			item("显示或隐藏侧边栏", "CmdOrCtrl+B", d.store.ToggleSidebar),
 			item("聚焦任务输入", "CmdOrCtrl+L", d.store.FocusInput),
 			item("后台运行…", "", d.store.OpenRuntime),
-			// 设置窗口也可以截取，不避让弹窗。
-			{Label: "截取窗口…", Accelerator: "CmdOrCtrl+Shift+S", Click: func(*mygo.MenuItem, *mygo.Window) {
+			// 从设置窗口按下时截取设置，编辑界面都在主窗口里。
+			{Label: "截取窗口…", Accelerator: "CmdOrCtrl+Shift+S", Click: func(_ *mygo.MenuItem, from *mygo.Window) {
+				settings := d.settingsOpen() && from == d.settingsWindow
 				d.show()
-				d.window.Update(d.store.CaptureWindow)
+				d.window.Update(func() { d.store.CaptureWindow(settings) })
 			}},
 			mygo.Separator(),
-			always("实际大小", "CmdOrCtrl+0", func() { d.store.ChangeFontSize(0) }),
-			always("放大", "CmdOrCtrl+Plus", func() { d.store.ChangeFontSize(1) }),
-			always("缩小", "CmdOrCtrl+-", func() { d.store.ChangeFontSize(-1) }),
+			anywhere("实际大小", "CmdOrCtrl+0", func() { d.store.ChangeFontSize(0) }),
+			anywhere("放大", "CmdOrCtrl+Plus", func() { d.store.ChangeFontSize(1) }),
+			anywhere("缩小", "CmdOrCtrl+-", func() { d.store.ChangeFontSize(-1) }),
 			mygo.Separator(),
 			role(mygo.RoleToggleFullScreen, "切换全屏"),
 		}},

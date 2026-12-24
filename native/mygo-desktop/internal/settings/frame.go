@@ -22,50 +22,53 @@ var (
 	body         = st.Of(kit.Font(kit.SizeSettings), st.LineHeight(1.45), st.TextColor(kit.Text))
 )
 
-// View 绘制设置中心和它的弹窗，关闭时不占任何空间。
+// headerHeight 是窗口顶部可以拖动的一行，与主窗口的标题栏同高。
+const headerHeight = 52
+
+// View 是设置窗口的全部内容。
 func (c *Center) View() {
-	ui.Watch(func() string { return c.hooks.project() + "::" + read(c.hooks.SessionID) }, func(_, _ string) { c.enter() })
+	c.window = ui.Current()
+	ui.OnCleanup(func() { c.window = nil })
+	// 打开设置后才有项目时直接接上。已经在设置某个项目时由用户决定要不要换。
+	ui.Watch(func() string { now, _ := c.elsewhere(); return now.ID }, func(id, _ string) {
+		if id != "" && c.editing.Peek().Project.ID == "" {
+			c.follow()
+		}
+	})
 	// 离开编辑状态的变化来自页面自身，在这里统一汇报。
 	ui.Watch(func() bool { return c.draft.pendingEdits.Get() }, func(_, _ bool) { c.draft.report() })
-	ui.Show(c.open.Get, func() {
-		c.modal(kit.Frost{Blur: 6, Tint: kit.Overlay}, c.requestClose, func() {
-			size := ui.Current().Size()
-			window := func() float32 { return size.Get().Width }
-			c.panel = ui.Row().Role(ui.RoleDialog).Label("Biny 设置")
-			c.panel.Style(body,
-				st.Width(func() float32 { return dialogWidth(window()) }), st.Height(func() float32 { return min(740, size.Get().Height-48) }), st.Overflow(st.Clip),
-				st.Radius(26), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Background(kit.Bg), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: easeOut}, Opacity: true, Pose: true}),
-				st.Enter(st.Opacity(0), st.Scale(0.97), st.Y(6)),
-			).Children(func() {
-				c.nav(func() float32 { return navWidth(window()) })
-				ui.Column().Role(ui.RoleMain).Style(kit.Grow, st.Height(st.Fill)).Children(func() {
-					narrow := func() bool { return window() <= 900 }
-					c.titlebar(narrow)
-					ui.DynamicOn(c.tab.Get, func(tab string) { c.content(pageOf(tab), narrow) })
-					c.footer(narrow)
-				})
-			})
-		})
-		c.toastView()
+	ui.Watch(c.unsaved, func(edited, _ bool) {
+		if c.hooks.Edited != nil {
+			c.hooks.Edited(edited)
+		}
 	})
+	ui.Shortcut(0, ui.KeyEscape, c.requestClose)
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { c.search.Focus() })
+	ui.Shortcut(ui.Cmd, ui.KeyS, c.draft.saveAll)
+	size := c.window.Size()
+	window := func() float32 { return size.Get().Width }
+	narrow := func() bool { return window() <= 900 }
+	ui.Row().Role(ui.RoleGroup).Label("Biny 设置").Style(body, st.Size(st.Fill), st.Background(kit.Bg)).Children(func() {
+		c.nav(func() float32 { return navWidth(window()) })
+		c.main = ui.Column().Role(ui.RoleMain)
+		c.main.Style(kit.Grow, st.Height(st.Fill)).Children(func() {
+			c.titlebar(narrow)
+			c.otherProject(narrow)
+			// 换项目后页面从头建立，不把上一个项目的内容和操作带过来。
+			ui.DynamicOn(func() [2]string { return [2]string{c.tab.Get(), c.editing.Get().Project.ID} }, func(at [2]string) { c.content(pageOf(at[0]), narrow) })
+			c.footer(narrow)
+		})
+	})
+	c.toastView()
 	c.questionView()
 }
 
-// PanelBounds 是设置窗口在主窗口里的位置，没有打开时第二个值为 false。
-func (c *Center) PanelBounds() (ui.Rect, bool) {
-	if !ui.Untrack(c.open.Get) {
-		return ui.Rect{}, false
+// Surface 是设置窗口的大小和其中内容区的位置，供窗口截图使用。没有打开时第三个值为 false。
+func (c *Center) Surface() (window ui.Size, content ui.Rect, ok bool) {
+	if c.window == nil {
+		return ui.Size{}, ui.Rect{}, false
 	}
-	b := c.panel.Bounds()
-	return b, b.W > 0 && b.H > 0
-}
-
-func dialogWidth(window float32) float32 {
-	if window <= 720 {
-		return min(980, window-32)
-	}
-	return min(980, window-48)
+	return c.window.Size().Peek(), c.main.Bounds(), true
 }
 
 // narrower 表示页面的内容区不宽于 limit，在页面里调用。
@@ -73,25 +76,14 @@ func (c *Center) narrower(limit float32) func() bool {
 	size := ui.Current().Size()
 	return func() bool {
 		window := size.Get().Width
-		return dialogWidth(window)-navWidth(window) <= limit
+		return window-navWidth(window) <= limit
 	}
 }
 
-// modal 在整个窗口上方显示居中的内容，按 Esc 或点击外部时调用 dismiss。
-func (c *Center) modal(backdrop ui.Material, dismiss func(), content func()) {
-	ui.Overlay(func() {
-		layer := ui.Column().Modal().Style(st.Position(st.Absolute), st.Insets(0), st.Align(st.Center), st.Justify(st.Center)).OverlayShortcut(0, ui.KeyEscape, dismiss)
-		layer.Children(func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Insets(0)).Material(backdrop).OnPressInside(dismiss)
-			content()
-		})
-	})
-}
-
 func (c *Center) titlebar(narrow func() bool) {
-	ui.Row().Style(
-		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(7), st.Padding(16, 28, 14, 28), st.When(narrow, st.Padding(24, 24, 20, 24)),
-		st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle),
+	ui.Row().DragWindow().Style(
+		st.Width(st.Fill), st.Height(headerHeight), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 28), st.When(narrow, st.Padding(0, 24)),
+		st.PaddingRight(func() float32 { return 28 + kit.WindowControls() }), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle),
 	).Children(func() {
 		current := func() page { return pageOf(c.tab.Get()) }
 		c.title = ui.Row().Focusable().FocusRing(false).TabStop(false).Role(ui.RoleHeading).Label(func() string { return current().name() }).Style(kit.Grow, st.Align(st.Center), st.Gap(kit.Scaled(10)))
@@ -99,7 +91,21 @@ func (c *Center) titlebar(narrow func() bool) {
 			kit.IconOf(func() string { return current().icon }, 20).Style(st.TextColor(kit.Secondary))
 			ui.Text(func() string { return current().name() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeHeading), st.FontWeight(st.Semibold), st.LetterSpacing(-0.2), st.LineHeight(1.3)).AccessHidden(true)
 		})
-		kit.FilledIconButton("close", 28, 16, "关闭设置 · Esc", c.requestClose).Label("关闭设置").Style(st.Size(kit.Scaled(28)), st.MarginRight(-4), st.Radius(999))
+	})
+}
+
+// otherProject 在主窗口换了项目后说明这里仍在设置哪个项目。
+func (c *Center) otherProject(narrow func() bool) {
+	name := func() string { now, _ := c.elsewhere(); return now.Name }
+	ui.Show(func() bool { _, ok := c.elsewhere(); return ok && c.editing.Get().Project.ID != "" }, func() {
+		ui.Row().Role(ui.RoleStatus).Style(
+			st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(12), st.Padding(8, 28), st.When(narrow, st.Padding(8, 24)), st.Background(kit.Raised), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle),
+		).Children(func() {
+			ui.Text(func() string {
+				return "这里仍在设置「" + c.editing.Get().Project.Name + "」，主窗口已切换到「" + name() + "」。"
+			}).Style(kit.Grow, kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Secondary))
+			textButton("改为设置当前项目", c.switchProject)
+		})
 	})
 }
 
@@ -168,7 +174,7 @@ func (c *Center) openProject() {
 			ui.Text("此设置页需要关联本地项目文件夹。").Style(st.TextColor(kit.Secondary), st.LineHeight(1.5))
 		})
 		if c.hooks.OpenProject != nil {
-			button("打开项目…", primary, func() { c.closeThen(c.hooks.OpenProject) })
+			button("打开项目…", primary, c.hooks.OpenProject)
 		}
 	})
 }
@@ -231,7 +237,9 @@ func (c *Center) footer(narrow func() bool) {
 			})
 		})
 		ui.Row().Style(st.NoShrink(true), st.Gap(7)).Children(func() {
-			button("关闭", secondary, c.requestClose).Disabled(d.manual.Get).Style(st.MinWidth(76))
+			ui.Show(func() bool { return d.dirtyCount() > 0 && d.state.Get() != recoveryRequired }, func() {
+				button("放弃更改", secondary, d.discard).Disabled(d.manual.Get)
+			})
 			showSave := func() bool {
 				p := pageOf(c.tab.Get())
 				return !p.instant || d.dirtyCount() > 0 || d.isInvalid() || d.state.Get() == recoveryRequired
@@ -244,7 +252,7 @@ func (c *Center) footer(narrow func() bool) {
 	})
 }
 
-// toast 是设置中心顶部的一条提示。
+// toast 是设置窗口顶部的一条提示。
 type toast struct {
 	text string
 	warn bool

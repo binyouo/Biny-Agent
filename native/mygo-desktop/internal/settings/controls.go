@@ -43,7 +43,7 @@ func pad(vertical, horizontal float32) st.Attr {
 
 // section 是一组设置，标题在卡片外面。
 func section(title string, content func()) ui.Element {
-	return ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
+	return spot(title, ui.Column()).Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 		ui.Text(title).Role(ui.RoleHeading).Style(heading, st.Padding(0, 2))
 		content()
 	})
@@ -51,7 +51,7 @@ func section(title string, content func()) ui.Element {
 
 // sectionAbout 的标题下方带一行说明。
 func sectionAbout(title, about string, content func()) ui.Element {
-	return ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
+	return spot(title, ui.Column()).Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 		ui.Column().Style(st.Width(st.Fill), st.Gap(4), st.Padding(0, 2)).Children(func() {
 			ui.Text(title).Role(ui.RoleHeading).Style(heading)
 			ui.Text(about).Style(caption)
@@ -62,7 +62,7 @@ func sectionAbout(title, about string, content func()) ui.Element {
 
 // sectionWith 的标题右侧带控件。
 func sectionWith(title string, control, content func()) ui.Element {
-	return ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
+	return spot(title, ui.Column()).Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(8)), st.MinHeight(px(28)), st.Padding(0, 12, 0, 2)).Children(func() {
 			ui.Text(title).Role(ui.RoleHeading).Style(heading)
 			control()
@@ -87,7 +87,7 @@ func formatBytes(size int64) string {
 var desktopHeading = st.Of(kit.Font(12), st.LineHeight(1.5), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
 
 func desktopSection(icon, title string, action, body func()) {
-	ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
+	spot(title, ui.Column()).Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Padding(0, 2), st.Gap(8), desktopHeading, st.When(icon == "trash", st.TextColor(kit.Red))).Children(func() {
 			kit.Icon(icon, 16)
 			ui.Text(title).Role(ui.RoleHeading).Style(kit.Grow)
@@ -149,18 +149,18 @@ func note[D ui.StringValue](detail D) {
 }
 
 func row[L, D ui.StringValue](label L, detail D, control func()) ui.Element {
-	return line(func() {
+	return spot(label, line(func() {
 		labels(label, detail)
 		control()
-	})
+	}))
 }
 
 // switchRow 是带开关的设置行。disabled 可以为空。
 func switchRow[L, D ui.StringValue](label L, detail D, on func() bool, set func(bool), disabled func() bool) ui.Element {
-	return line(func() {
+	return spot(label, line(func() {
 		labels(label, detail)
 		toggle(label, on, set, disabled)
-	}).Style(st.Gap(px(16)))
+	})).Style(st.Gap(px(16)))
 }
 
 // chosenLook 是 Selected 为真时的外观，代替系统默认的强调色底。

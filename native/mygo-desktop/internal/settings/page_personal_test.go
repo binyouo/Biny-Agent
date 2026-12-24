@@ -108,8 +108,8 @@ func TestPersonalMainAndRuns(t *testing.T) {
 	}
 	r.backend.set("personalSetMain", doc{"projectId": "p1", "sessionId": "s2"})
 	r.click("切回")
-	if r.c.IsOpen() || len(r.opened) != 1 || r.opened[0] != "p1/s2" {
-		t.Errorf("切回后应关闭设置并打开会话：%v", r.opened)
+	if !r.c.IsOpen() || len(r.opened) != 1 || r.opened[0] != "p1/s2" {
+		t.Errorf("切回后应在主窗口打开会话，设置保持打开：%v", r.opened)
 	}
 	if strings.Join(r.failures, "") != "" {
 		t.Errorf("不应有失败：%v", r.failures)

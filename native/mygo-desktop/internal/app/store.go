@@ -35,12 +35,22 @@ type Platform struct {
 	Speak func(text string, done func()) (stop func())
 	// CaptureWindow 拍下主窗口当前的画面，结果是 PNG，可能在后台线程回调。
 	CaptureWindow func(done func(png []byte, err error))
+	// CaptureSettings 拍下设置窗口，其余与 CaptureWindow 相同。
+	CaptureSettings func(done func(png []byte, err error))
+	// Settings 控制设置所在的独立窗口。
+	Settings SettingsWindow
 	// CaptureBackgrounds 是截图背景图所在的目录。
 	CaptureBackgrounds string
 	// TextReader 是本机文字识别程序的路径，为空时截图不识别邮箱。
 	TextReader string
 	// Window 执行适配器转来的窗口请求，例如打开系统文件面板。
 	Window func(action string, params json.RawMessage, done func(result any, err error))
+}
+
+// SettingsWindow 是设置窗口的显示与关闭，ShowMain 显示主窗口。没有窗口系统时都可以为空。
+type SettingsWindow struct {
+	ShowMain, Show, Hide func()
+	Edited               func(bool)
 }
 
 // Row 是时间线的一行。整行变化写 data，正文增量只写 text，互不牵连。
@@ -187,6 +197,7 @@ type Store struct {
 	side                      *sidebar
 	panels                    *panels.Panels
 	settings                  *settings.Center
+	settingsNotices           *kit.Notices
 	renderMarkdown, streaming *ui.Signal[bool]
 	search                    *search
 	pointer                   *ui.Signal[kit.PointerAt]

@@ -54,10 +54,14 @@ func TestMainSettingsAndFiles(t *testing.T) {
 	r.store.currentComposer().text.Set("保留草稿")
 	r.KeyPress(ui.Cmd, ui.KeyComma)
 	r.settle()
-	r.want("Biny 设置")
-	r.want("搜索设置")
-	r.click("关闭设置")
+	if !r.store.SettingsOpen() {
+		t.Fatal("⌘, 没有打开设置")
+	}
+	// 设置在自己的窗口里，主窗口照常可用。
 	r.wantNo("Biny 设置")
+	if r.store.ModalOpen() {
+		t.Fatal("设置打开时主窗口的快捷键不应失效")
+	}
 	r.KeyPress(ui.Cmd, ui.KeyP)
 	r.Advance(500 * time.Millisecond)
 	r.settle()

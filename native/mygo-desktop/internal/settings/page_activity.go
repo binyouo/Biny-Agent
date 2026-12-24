@@ -238,7 +238,7 @@ func (a *activityPage) overview() {
 	}
 	ui.Column().Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 		rows(func() {
-			line(func() {
+			spot("启用 Computer History", line(func() {
 				ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
 					ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
 						ui.Text("启用 Computer History").Style(heading)
@@ -253,7 +253,7 @@ func (a *activityPage) overview() {
 				toggle("启用 Computer History", enabled, func(on bool) {
 					a.update(doc{"enabled": on}, nil)
 				}, a.work.busy)
-			})
+			}))
 			ui.Show(a.runtime.ready.Get, func() {
 				activityStats(a.runtime.get)
 			})

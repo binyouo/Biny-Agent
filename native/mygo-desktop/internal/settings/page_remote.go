@@ -339,7 +339,7 @@ func (r *remotePage) openRemoteProject(state *remoteBrowse) {
 		r.browse.Set(nil)
 		r.notice.Set("已添加远程项目：" + workspace.Project.Name)
 		if r.hooks.OpenWorkspace != nil {
-			r.closeThen(func() { r.hooks.OpenWorkspace(workspace) })
+			r.hooks.OpenWorkspace(workspace)
 		}
 	}, "remoteHostOpenProject", state.hostID, state.dir.Path)
 }

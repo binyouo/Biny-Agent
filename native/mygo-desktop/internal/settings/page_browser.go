@@ -32,13 +32,7 @@ func (c *Center) browserPage() {
 							c.ask(question{title: "清除当前项目的网站数据？", text: "会关闭普通标签页并清除登录状态、缓存和本地存储。其他项目不受影响。", action: "清除", yes: func() { c.hooks.ClearBrowser(project) }})
 						})
 					}
-					button("打开浏览器", secondary, func() {
-						c.RequestClose(func(ok bool) {
-							if ok {
-								c.hooks.OpenBrowser()
-							}
-						})
-					})
+					button("打开浏览器", secondary, c.hooks.OpenBrowser)
 				})
 			}
 		})

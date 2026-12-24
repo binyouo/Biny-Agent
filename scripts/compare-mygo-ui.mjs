@@ -247,9 +247,11 @@ async function comparePages() {
   for (const { name } of cases) {
     const title = { routines: "例行任务", history: "Computer History", computer: "Computer Use" }[name];
     const dir = path.join(output, name);
+    // 原版设置是主窗口里的弹层，MyGo 是同样大小的独立窗口，各取自己的内容区。
     const crop = name === "routines"
       ? { left: 502, top: 0, width: 730, height: 920 }
       : { left: 463, top: 91, width: 766, height: 738 };
+    const crops = { electron: crop, mygo: name === "routines" ? crop : { ...crop, left: 213, top: 1 } };
     const source = name === "routines" ? "routines.png" : "settings-" + name + "-dark-new.png";
     cpSync(path.join(tmp, source), path.join(dir, "mygo.png"));
     const expected = read(path.join(dir, "electron.json"));
@@ -261,12 +263,12 @@ async function comparePages() {
     const checked = checkLayout(name, actual, labels, () => 3);
     failures.push(...checked.failures);
     for (const engine of ["electron", "mygo"]) {
-      await sharp(path.join(dir, engine + ".png")).extract(crop).png().toFile(path.join(dir, engine + "-page.png"));
+      await sharp(path.join(dir, engine + ".png")).extract(crops[engine]).png().toFile(path.join(dir, engine + "-page.png"));
     }
     const pixels = await comparePixels(dir, "-page");
     failures.push(...checkPixels(name, name, pixels));
     if (failures.length) process.exitCode = 1;
-    writeFileSync(path.join(dir, "comparison.json"), JSON.stringify({ crop, expected, actual, deltas: checked.deltas, pixels, failures }, null, 2) + "\n");
+    writeFileSync(path.join(dir, "comparison.json"), JSON.stringify({ crops, expected, actual, deltas: checked.deltas, pixels, failures }, null, 2) + "\n");
     console.log(name, { deltas: checked.deltas, pixels, failures });
     html.push(`<section><h2>${title} · 像素差 ${(pixels * 100).toFixed(2)}% · <a href="${name}/comparison.json">查看测量结果</a></h2>
       <div>${["electron", "mygo"].map(engine => `<a href="${name}/${engine}.png"><img src="${name}/${engine}-page.png" alt="${engine} ${title}"></a>`).join("")}</div></section>`);
@@ -346,7 +348,7 @@ try {
     <style>body{font:14px system-ui;margin:2vw;color:#282828}h1,h2{font-size:16px}a{color:#256b72}
     div{display:grid;grid-template-columns:1fr 1fr;gap:1vw}img{width:100%}section{margin:32px 0}</style>
     <h1>左侧 Electron · 右侧 MyGo</h1>
-    ${pageMode ? "<p>1480 × 920 深色窗口，使用相同模拟数据。点击截图查看完整窗口。差异按内容区内任一颜色通道相差超过 24 的像素计算。</p>" : `<p>点击截图查看原图。原生交互截图包括 <a href="chat/mygo-reference.png">引用预览</a>、<a href="chat/mygo-backlinks.png">反向引用</a>、<a href="chat/mygo-selection.png">选区引用</a>。</p>`}
+    ${pageMode ? "<p>深色窗口，使用相同模拟数据。点击截图查看完整窗口。差异按内容区内任一颜色通道相差超过 24 的像素计算。</p>" : `<p>点击截图查看原图。原生交互截图包括 <a href="chat/mygo-reference.png">引用预览</a>、<a href="chat/mygo-backlinks.png">反向引用</a>、<a href="chat/mygo-selection.png">选区引用</a>。</p>`}
     ${sections.join("")}</html>`
   );
   if (!pageMode) checkReport();

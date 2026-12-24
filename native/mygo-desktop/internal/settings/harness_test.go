@@ -134,10 +134,11 @@ type rig struct {
 	committed []string
 	snapshot  doc
 	project   *ui.Signal[bool]
-	session   *ui.Signal[string]
 	running   *ui.Signal[bool]
 	tasks     *ui.Signal[bool]
 	files     []string
+	workspace *ui.Signal[desk.Workspace]
+	edited    []bool
 }
 
 // newRig 准备一个打开了示例项目的窗口。save 默认像适配器一样合并改动并返回新快照。
@@ -145,12 +146,12 @@ func newRig(t *testing.T, width, height float32) *rig {
 	t.Helper()
 	kit.FontSize.Set(13)
 	bootstrap, snapshot := fixture(t)
-	r := &rig{t: t, posts: make(chan func(), 10_000), snapshot: snapshot, project: ui.NewSignal(true), session: ui.NewSignal("s1"), running: ui.NewSignal(false), tasks: ui.NewSignal(false),
+	r := &rig{t: t, posts: make(chan func(), 10_000), snapshot: snapshot, project: ui.NewSignal(true), running: ui.NewSignal(false), tasks: ui.NewSignal(false),
 		backend: &fakeBackend{hold: map[string]bool{}, results: map[string]any{"settingsSnapshot": snapshot, "activitySettings": doc{"activity": snapshot["activity"], "configRevision": snapshot["configRevision"]}}}}
 	r.backend.results["saveSettings"] = func(args []any) any { return r.save(fields(args[1])) }
 	r.backend.results["quickChatSettings"] = bootstrap["quickChatSettings"]
 	r.backend.results["setQuickChatSettings"] = func(args []any) any { return args[0] }
-	workspace := as[desk.Workspace](bootstrap["workspace"])
+	r.workspace = ui.NewSignalFunc(as[desk.Workspace](bootstrap["workspace"]), nil)
 	projects := as[[]desk.Project](bootstrap["projects"])
 	client := desk.NewClient(r.backend, func(fn func()) { r.posts <- fn })
 	shell := desk.Shell{
@@ -159,8 +160,7 @@ func newRig(t *testing.T, width, height float32) *rig {
 		ChooseFiles: func(done func([]string)) { done(r.files) },
 	}
 	r.c = New(shell, Hooks{
-		Workspace:         func() (desk.Workspace, bool) { return workspace, r.project.Get() },
-		SessionID:         r.session.Get,
+		Workspace:         func() (desk.Workspace, bool) { return r.workspace.Get(), r.project.Get() },
 		SessionRunning:    r.running.Get,
 		TasksRunning:      r.tasks.Get,
 		Projects:          func() []desk.Project { return projects },
@@ -170,11 +170,12 @@ func newRig(t *testing.T, width, height float32) *rig {
 		Committed: func(_ json.RawMessage, scope string, applied []string) {
 			r.committed = append(r.committed, scope+":"+strings.Join(applied, ","))
 		},
+		Edited:      func(edited bool) { r.edited = append(r.edited, edited) },
 		OpenProject: func() { r.opened = append(r.opened, "project") },
 		OpenSession: func(ref desk.SessionRef) { r.opened = append(r.opened, ref.ProjectID+"/"+ref.SessionID) },
 	})
 	r.Tester = ui.NewTester(func() {
-		ui.Box().Style(st.Size(st.Fill), st.Background(kit.Surface)).Children(r.c.View)
+		ui.Box().Style(st.Size(st.Fill), st.Background(kit.Surface)).Children(func() { ui.Show(r.c.IsOpen, r.c.View) })
 	}, width, height)
 	r.SetDark(true)
 	t.Cleanup(func() {
@@ -200,10 +201,6 @@ func (r *rig) save(input doc) doc {
 			continue
 		}
 		applied = append(applied, key)
-		if key == "chat" {
-			next = put(next, at(value, "personalization"), "chat", "personalization")
-			continue
-		}
 		next = put(next, merge(fields(next, key), value), key)
 		if fields(value) == nil {
 			next = put(next, value, key)

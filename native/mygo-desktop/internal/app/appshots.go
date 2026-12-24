@@ -78,19 +78,14 @@ func (s *Store) listenNativeServices() {
 			c.files.Set(append(slices.Clone(c.files.Peek()), a))
 			c.touch()
 			s.tell("已将" + event.Source.AppName + "截图加入草稿")
-			s.settings.RequestClose(func(closed bool) {
-				if !closed {
-					return
+			if event.Target == "current" && s.currentComposer() != c {
+				if c.sessionID == "" {
+					s.NewTask(c.projectID, false, false)
+				} else {
+					s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: c.sessionID})
 				}
-				if event.Target == "current" && s.currentComposer() != c {
-					if c.sessionID == "" {
-						s.NewTask(c.projectID, false, false)
-					} else {
-						s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: c.sessionID})
-					}
-				}
-				s.FocusInput()
-			})
+			}
+			s.FocusInput()
 		}, "appshotsAttach", c.projectID, event.ID)
 	})
 	s.client.On("computerNavigate", func(target struct {
@@ -98,34 +93,29 @@ func (s *Store) listenNativeServices() {
 		RevealBrowser        bool
 	}) {
 		show()
-		s.settings.RequestClose(func(closed bool) {
-			if !closed {
-				return
-			}
-			if target.SessionID != "" {
-				if target.ProjectID == "" {
-					for _, session := range s.catalog.sessions.Peek() {
-						if session.ID == target.SessionID {
-							target.ProjectID = session.ProjectID
-							break
-						}
+		if target.SessionID != "" {
+			if target.ProjectID == "" {
+				for _, session := range s.catalog.sessions.Peek() {
+					if session.ID == target.SessionID {
+						target.ProjectID = session.ProjectID
+						break
 					}
 				}
-				if target.ProjectID == "" {
-					s.warn("找不到预览对应的会话。")
-					return
-				}
-				s.OpenSession(desk.SessionRef{ProjectID: target.ProjectID, SessionID: target.SessionID})
 			}
-			if target.RevealBrowser {
-				open := func() { s.panels.Show(panels.Browser) }
-				if target.SessionID != "" && s.going != nil {
-					s.going.afterOpen = open
-				} else if target.ProjectID == "" || target.ProjectID == s.project.Peek() {
-					open()
-				}
+			if target.ProjectID == "" {
+				s.warn("找不到预览对应的会话。")
+				return
 			}
-		})
+			s.OpenSession(desk.SessionRef{ProjectID: target.ProjectID, SessionID: target.SessionID})
+		}
+		if target.RevealBrowser {
+			open := func() { s.panels.Show(panels.Browser) }
+			if target.SessionID != "" && s.going != nil {
+				s.going.afterOpen = open
+			} else if target.ProjectID == "" || target.ProjectID == s.project.Peek() {
+				open()
+			}
+		}
 	})
 }
 

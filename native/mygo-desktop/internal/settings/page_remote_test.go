@@ -141,13 +141,9 @@ func TestRemoteAccessPage(t *testing.T) {
 	r.want("/home/dev", "src")
 	r.click("进入")
 	r.want("/home/dev/src")
-	// 打开项目会关掉设置，有未保存的更改时先问。
+	// 项目在主窗口打开，设置和没保存的更改都留着。
 	r.click("打开此目录为项目")
-	if opened.Project.ID != "" {
-		t.Fatal("没有询问就丢掉了未保存的更改")
-	}
-	r.clickIn("有未保存的更改，确定要关闭吗？", "关闭")
-	if opened.Project.ID != "p1" {
+	if opened.Project.ID != "p1" || !ui.Untrack(r.c.unsaved) {
 		t.Fatalf("未打开远程项目：%+v", opened)
 	}
 	r.open("远程访问")
