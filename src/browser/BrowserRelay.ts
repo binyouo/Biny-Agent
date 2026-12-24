@@ -13,6 +13,8 @@ interface Pending { id: string; connection: Connection; preview: boolean; comple
 export class BrowserRelay {
   private activity?: (target: { browserId: string; tabId: number; sessionId?: string; browserName: string }) => void;
   attachActivity(listener: typeof this.activity): void { this.activity = listener; }
+  /** 扩展目录里的版本。连接时告诉扩展，版本不同的会重新加载自己。没有装过扩展时为空。 */
+  extensionVersion?: string;
   private token = randomBytes(32).toString("hex");
   private port = 0;
   private readonly connections = new Map<string, Connection>();
@@ -160,7 +162,7 @@ export class BrowserRelay {
         const message = JSON.parse(raw.toString()) as Record<string, unknown>;
         if (!connection.name) {
           const hello = z.object({ type: z.literal("hello"), browserName: z.string().trim().min(1).max(80), version: z.literal(2) }).strict().parse(message);
-          connection.name = hello.browserName; clearTimeout(handshake); socket.send(JSON.stringify({ type: "ready" })); return;
+          connection.name = hello.browserName; clearTimeout(handshake); socket.send(JSON.stringify({ type: "ready", extensionVersion: this.extensionVersion })); return;
         }
         const reply = z.object({ id: z.string().uuid(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().max(1000).optional(), unknown: z.boolean().optional() }).strict().parse(message);
         const pending = connection.pending;

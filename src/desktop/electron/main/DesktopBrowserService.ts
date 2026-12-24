@@ -25,7 +25,8 @@ import { browserReadSchema } from "../../../browser/readSchema.js";
 import { loadUntilDomReady } from "./browserPageRead.js";
 import { googleWorkspaceExportFormats, googleWorkspaceExportUrl } from "../../../browser/googleWorkspaceExport.js";
 import { extractReadableHtml } from "../../../tools/web/html.js";
-import { prepareBrowserExtension } from "../../../browser/extensionAssets.js";
+import { prepareBrowserExtension, refreshBrowserExtension } from "../../../browser/extensionAssets.js";
+import { redactSecrets } from "../../../utils/redaction.js";
 import type { RelayStatus } from "../../../browser/relayProtocol.js";
 import {
   parseCookieJar,
@@ -84,6 +85,8 @@ export class DesktopBrowserService {
     if (this.relay) return;
     if (!this.relayStarting) this.relayStarting = (async () => {
       const relay = new BrowserRelay(browserRelayFile());
+      // 扩展文件换不成时照常连接，旧扩展还能用。
+      relay.extensionVersion = await refreshBrowserExtension().catch((error: unknown) => { console.warn("[BrowserRelay]", redactSecrets(String(error))); return undefined; });
       await relay.start();
       this.relay = relay;
       relay.attachActivity(target => {

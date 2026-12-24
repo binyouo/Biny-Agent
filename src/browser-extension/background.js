@@ -22,6 +22,15 @@ function markOperated(tabId) {
   }, 30000));
 }
 
+/** Biny 更新后扩展目录里的文件已经换新，重新加载才会用上。从别的目录安装时版本不会变，所以同一版本只试一次。 */
+async function reloadIfOutdated(latest) {
+  if (!latest || latest === chrome.runtime.getManifest().version_name) return;
+  const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+  if (reloadedFor === latest) return;
+  await chrome.storage.local.set({ reloadedFor: latest });
+  chrome.runtime.reload();
+}
+
 function setStatus(text) {
   status = text;
   void chrome.action.setBadgeText({ text: text === "已连接" ? "ON" : "" });
@@ -46,7 +55,7 @@ async function connect() {
     if (current !== socket) return;
     let command;
     try { command = JSON.parse(data); } catch { current.close(); return; }
-    if (command.type === "ready") { retryDelay = 1000; setStatus("已连接"); return; }
+    if (command.type === "ready") { retryDelay = 1000; setStatus("已连接"); void reloadIfOutdated(command.extensionVersion); return; }
     if (command.type === "heartbeat") return;
     if (typeof command.id !== "string") { current.close(); return; }
     if (busy) { current.send(JSON.stringify({ id: command.id, ok: false, error: "浏览器忙，请等待上一项操作完成。" })); return; }

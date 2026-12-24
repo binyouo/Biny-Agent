@@ -19,6 +19,7 @@ function fixture() {
   const attached = new Set<number>();
   const calls: string[] = [];
   const visibility: boolean[] = [];
+  const stored: Record<string, unknown> = { pairingUrl: `ws://127.0.0.1:12345/relay?token=${"a".repeat(64)}` };
   const timers = new Map<number, () => void>();
   let timerId = 0;
   class Socket {
@@ -40,7 +41,7 @@ function fixture() {
   }
   const chrome = {
     action: { setBadgeText: async () => undefined, onClicked: { addListener() {} } },
-    storage: { local: { get: async () => ({ pairingUrl: `ws://127.0.0.1:12345/relay?token=${"a".repeat(64)}` }) } },
+    storage: { local: { get: async () => ({ ...stored }), set: async (value: object) => { Object.assign(stored, value); } } },
     tabs: { get: async (id: number) => ({ id, url: "https://example.com/" }), onRemoved: { addListener() {} } },
     debugger: {
       attach: async ({ tabId }: { tabId: number }) => {
@@ -62,7 +63,10 @@ function fixture() {
       onDetach: { addListener(listener: typeof onDetach) { onDetach = listener; } },
       onEvent: { addListener() {} }
     },
-    runtime: { onMessage: { addListener(listener: typeof message) { message = listener; } } },
+    runtime: {
+      onMessage: { addListener(listener: typeof message) { message = listener; } },
+      getManifest: () => ({ version_name: "1.1.0 (00000000)" }), reload: () => { calls.push("reload"); }
+    },
     alarms: { create() {}, onAlarm: { addListener() {} } }
   };
   runInNewContext(source, {
@@ -169,4 +173,21 @@ test("an operated tab stays visible between commands and is released once the Ag
   state.retry();
   await flush();
   assert.deepEqual(state.visibility, [true, true, false, true]);
+});
+
+test("an outdated extension reloads itself once for each version Biny has on disk", async () => {
+  const state = fixture();
+  await flush();
+  const socket = state.sockets[0]!;
+  socket.open();
+  const ready = async (extensionVersion?: string): Promise<number> => {
+    await socket.receive({ type: "ready", extensionVersion });
+    await flush();
+    return state.calls.filter((call) => call === "reload").length;
+  };
+  assert.equal(await ready(), 0, "Biny does not know the installed version");
+  assert.equal(await ready("1.1.0 (00000000)"), 0, "already up to date");
+  assert.equal(await ready("1.1.0 (11111111)"), 1);
+  assert.equal(await ready("1.1.0 (11111111)"), 1, "an extension loaded from another folder must not reload forever");
+  assert.equal(await ready("1.1.0 (22222222)"), 2);
 });

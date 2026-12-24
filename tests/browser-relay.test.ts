@@ -26,6 +26,15 @@ async function fixture(run: (relay: BrowserRelay, file: string) => Promise<void>
   finally { await relay.close(); await rm(root, { recursive: true, force: true }); }
 }
 
+test("the extension learns which version Biny has on disk when it connects", async () => fixture(async (relay) => {
+  relay.extensionVersion = "1.1.0 (0123abcd)";
+  const socket = new WebSocket(relay.pairingUrl(), { origin });
+  await once(socket, "open");
+  const ready = once(socket, "message");
+  socket.send(JSON.stringify({ type: "hello", version: 2, browserName: "Chrome test" }));
+  assert.deepEqual(JSON.parse(String((await ready)[0])), { type: "ready", extensionVersion: "1.1.0 (0123abcd)" });
+}));
+
 test("multiple profiles route identical tab IDs independently and isolate pending requests", async () => fixture(async (relay, file) => {
   const first = await connect(relay);
   const second = await connect(relay);
