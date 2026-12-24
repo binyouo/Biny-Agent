@@ -30,7 +30,11 @@ async function renderInWindow(input: Input): Promise<Result> {
   const win = new BrowserWindow({
     show: false, focusable: false, width: 800, height: 600,
     ...(input.language === "math" && { transparent: true, frame: false }),
-    webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+    webPreferences: {
+      session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
+      // Windows 上从未显示的窗口不会持续出画面，字体加载和截图会一直等下去。
+      offscreen: process.platform === "win32"
+    }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", event => event.preventDefault());
