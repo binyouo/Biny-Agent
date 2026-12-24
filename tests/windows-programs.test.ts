@@ -37,7 +37,7 @@ test("Windows 只在 PATH 里查找程序，不看工作目录", () => {
 
 test("只有 Biny 要在里面运行命令的 Windows PowerShell 才放宽默认的脚本策略", () => {
   const relaxed = /if \(-not \$__binyPolicy -or \$__binyPolicy -eq 'Restricted'\) \{ \$env:PSExecutionPolicyPreference = 'RemoteSigned' \}/u;
-  const script = (kind: "powershell" | "pwsh"): string => Buffer.from(shellCommandInvocation({ kind, executable: kind }, "npm test", {}).args.at(-1)!, "base64").toString("utf16le");
+  const script = (kind: "powershell" | "pwsh"): string => shellCommandInvocation({ kind, executable: kind }, "npm test", {}).args.at(-1)!;
   assert.match(script("powershell"), relaxed);
   assert.doesNotMatch(script("pwsh"), /ExecutionPolicy/u);
   assert.match(interactiveShellInvocation(windowsPowerShell, true).args.join(" "), relaxed);

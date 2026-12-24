@@ -42,8 +42,7 @@ test("PowerShell carries command text outside argv and replaces inherited privat
   const invocation = shellCommandInvocation({ kind: "powershell", executable: "powershell.exe" }, command, { Path: "C:\\Tools", biny_shell_command: "stale-command" });
   assert.ok(!invocation.args.some((arg) => arg.includes(command)));
   assert.deepEqual(invocation.env, { Path: "C:\\Tools", BINY_SHELL_COMMAND: command });
-  const script = Buffer.from(invocation.args.at(-1)!, "base64").toString("utf16le");
-  assert.match(script, /SetEnvironmentVariable\('BINY_SHELL_COMMAND', \$null\)/u);
+  assert.match(invocation.args.at(-1)!, /SetEnvironmentVariable\('BINY_SHELL_COMMAND', \$null\)/u);
 });
 
 test("foreground Bash executes the declared Windows shell explicitly and preserves Unicode output", async (context) => {

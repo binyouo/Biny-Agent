@@ -66,8 +66,8 @@ export function shellCommandInvocation(shell: ShellPlan, command: string, env: N
   ].join("\n");
   return {
     executable: shell.executable,
-    // 不指定输出格式时，配合 EncodedCommand 的错误输出会变成一整段 XML。
-    args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    // 脚本是固定内容，直接作为参数传。改用 EncodedCommand 时，5.1 会把报错写成一整段 XML。
+    args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
     env: { ...Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "BINY_SHELL_COMMAND")), BINY_SHELL_COMMAND: command }
   };
 }
