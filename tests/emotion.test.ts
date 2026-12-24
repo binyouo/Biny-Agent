@@ -39,6 +39,7 @@ await testFatigueService();
 await testEmotionAnalysis();
 await testAgentSessionAutoAnalysis();
 await testAgentSessionFatigue();
+await testCompanionDisabled();
 testBuiltInEmotionConfig();
 console.log("emotion tests passed");
 
@@ -508,6 +509,54 @@ async function testAgentSessionFatigue(): Promise<void> {
     if (previousAgentDir === undefined) delete process.env[BINY_AGENT_DIR_ENV];
     else process.env[BINY_AGENT_DIR_ENV] = previousAgentDir;
     await rm(workspaceRoot, { recursive: true, force: true }, { diagnostic: true, primary: primaryFailure });
+  }
+}
+
+async function testCompanionDisabled(): Promise<void> {
+  for (const companionEnabled of [true, false]) {
+    const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-emotion-companion-test-"));
+    const previousAgentDir = process.env[BINY_AGENT_DIR_ENV];
+    process.env[BINY_AGENT_DIR_ENV] = path.join(workspaceRoot, "agent");
+    await ensureAgentDirs(workspaceRoot);
+    await fs.writeFile(path.join(workspaceRoot, "agent", "SOUL.md"), "我是测试人格。\n", "utf8");
+    let request = "";
+    const model: AgentModel = testModel({
+      provider: "test",
+      modelId: "companion-test",
+      stream: async ({ messages, systemPrompt }) => {
+        request = JSON.stringify({ messages, systemPrompt });
+        return (async function* () {
+          yield { type: "text-delta" as const, text: "ok" };
+          yield { type: "finish" as const, reason: "stop" as const };
+        })();
+      }
+    });
+    const config = configSchema.parse({
+      ...defaultConfig,
+      defaultModel: "companion-test",
+      providers: { test: { type: "openai-compatible", apiKey: "test-key", baseUrl: "https://example.test/v1" } },
+      models: { "companion-test": { provider: "test", model: "companion-test" } },
+      activity: { ...defaultConfig.activity, enabled: false },
+      chat: { ...defaultConfig.chat, companionEnabled },
+      context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, enabled: false, useMemories: false, generateMemories: false } }
+    });
+    const agent = new AgentSession({
+      workspaceRoot, config, model, toolRegistry: new ToolRegistry(),
+      permissionManager: new PermissionManager(config.permission), recorder: new SessionRecorder(workspaceRoot)
+    });
+    await agent.initialize();
+    try {
+      assert.equal((await agent.runTask("你好")).status, "completed");
+      assert.match(request, /我是测试人格/u, "关闭拟人陪伴仍保留用户写的人格");
+      for (const block of [/EMOTION SYSTEM/u, /FATIGUE SYSTEM|FATIGUE & SLEEP STATE/u, /PERSONALITY EVOLUTION/u]) {
+        assert.equal(block.test(request), companionEnabled, `${String(block)} companionEnabled=${String(companionEnabled)}`);
+      }
+    } finally {
+      await agent.close();
+      if (previousAgentDir === undefined) delete process.env[BINY_AGENT_DIR_ENV];
+      else process.env[BINY_AGENT_DIR_ENV] = previousAgentDir;
+      await rm(workspaceRoot, { recursive: true, force: true });
+    }
   }
 }
 

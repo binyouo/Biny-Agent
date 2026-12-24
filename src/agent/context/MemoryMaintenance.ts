@@ -6,13 +6,13 @@ import type { ModelUsageObserver } from "../../observability/usage.js";
 import { generateNativeText } from "../../llm/nativeJson.js";
 import { MemoryStorage, SleepOwnerLostError, StaleMemoryDecisionError } from "./memoryStorage.js";
 import { isExpiredTemporaryMemory, maxMemoryContentChars, memoryEntryExactKey, normalizeMemoryOriginAnchors, sanitizeMemoryEntryInput } from "./memoryFormat.js";
+import { maxSleepClusterSize, nearDuplicates, sleepSurvivorRank, splitCluster, storedMemoriesLanguage, type MemoryLanguage, type NearDuplicateMerge } from "./memorySleepHelpers.js";
 import { sleepMergePrompt } from "./sleepMergePrompt.js";
 import type { MemoryArchiveReason, MemoryBulkArchiveResult, MemoryDerivedIndexSink, MemoryEntriesResult, MemoryEntry, MemoryMaintenanceOptions, MemoryMaintenanceResult, MemoryMaintenanceStatus, MemoryReadOptions, MemorySleepPreview, MemorySleepProgressEvent, MemorySleepRun, MemorySleepStage, MemorySimilarityPair } from "./memoryTypes.js";
 
 const memoryModelTimeoutMs = 30_000;
 const defaultSleepSimilarityLow = 0.75;
 const sleepSimilarityMergeThreshold = 0.95;
-const maxSleepClusterSize = 50;
 
 const sleepMergeSchema = z.object({
   delete: z.array(z.unknown()).default([]),
@@ -151,11 +151,12 @@ export class MemoryMaintenance {
       const archiveProposed: NonNullable<MemorySleepPreview["archiveProposed"]> = [];
       const synthesisProposed: NonNullable<MemorySleepPreview["synthesisProposed"]> = [];
       const usage = { inputTokens: 0, outputTokens: 0 };
+      const language = storedMemoriesLanguage(active);
       let examined = 0;
       let skipped: string | undefined;
       try {
         for (const group of exactDuplicateGroups(active)) {
-          const survivor = selectSleepSurvivor(group, true);
+          const survivor = selectSleepSurvivor(group);
           for (const entry of group) if (entry.id !== survivor.id) archiveProposed.push({ id: entry.id, content: entry.content, reason: "exact_dup", mergedInto: survivor.id });
         }
         options.signal?.throwIfAborted();
@@ -172,28 +173,21 @@ export class MemoryMaintenance {
             options.signal?.throwIfAborted();
             for (const cluster of buildSimilarityClusters(namespace, scan.pairs, low)) {
               options.signal?.throwIfAborted();
-              if (cluster.entries.length > maxSleepClusterSize) continue;
-              const direct = cluster.entries.some((entry) => entry.durability === "temporary" || Boolean(entry.originAnchors?.length))
-                ? undefined
-                : directSimilarityDuplicates(cluster.entries, scan.pairs, clampSimilarity(options.similarityMergeThreshold, sleepSimilarityMergeThreshold));
-              if (direct?.duplicates.length) {
-                for (const entry of direct.duplicates) archiveProposed.push({ id: entry.id, content: entry.content, reason: "similarity_merge", mergedInto: direct.survivor.id });
-              } else if (options.useLlm !== false) {
-                const batchSize = normalizeSleepBatchSize(options.llmBatchSize);
-                const ordered = cluster.entries.length > batchSize ? [...cluster.entries].sort(compareSleepEntries) : cluster.entries;
-                for (let offset = 0; offset < ordered.length; offset += batchSize) {
-                  const batch = ordered.slice(offset, offset + batchSize);
-                  if (batch.length < 2) continue;
-                  const decision = await this.sleepMergeEntriesWithModel(batch, options.signal, usage);
-                  const ids = [...new Set(decision.delete.filter((id) => batch.some((entry) => entry.id === id)))];
-                  if (ids.length === batch.length && !decision.synthesize.length) continue;
-                  const mergedInto = decision.synthesize.length
-                    ? `preview-${synthesisProposed.length + 1}`
-                    : selectSleepSurvivor(batch.filter((entry) => !ids.includes(entry.id))).id;
-                  archiveProposed.push(...ids.map((id) => ({ id, content: batch.find((entry) => entry.id === id)?.content ?? "(unknown)", reason: "llm_merge" as const, mergedInto })));
-                  const sourceIds = ids.length ? ids : batch.map((entry) => entry.id);
-                  synthesisProposed.push(...decision.synthesize.map((item) => ({ ...item, sourceIds: [...sourceIds] })));
-                }
+              const plan = planSleepCluster(cluster, clampSimilarity(options.similarityMergeThreshold, sleepSimilarityMergeThreshold));
+              for (const { keep, losers } of plan.merges) {
+                for (const entry of losers) archiveProposed.push({ id: entry.id, content: entry.content, reason: "similarity_merge", mergedInto: keep.id });
+              }
+              if (options.useLlm === false) continue;
+              for (const batch of plan.groups.flatMap((group) => sleepBatches(group, options.llmBatchSize))) {
+                const decision = await this.sleepMergeEntriesWithModel(batch, language, options.signal, usage);
+                const ids = [...new Set(decision.delete.filter((id) => batch.some((entry) => entry.id === id)))];
+                if (ids.length === batch.length && !decision.synthesize.length) continue;
+                const mergedInto = decision.synthesize.length
+                  ? `preview-${synthesisProposed.length + 1}`
+                  : selectSleepSurvivor(batch.filter((entry) => !ids.includes(entry.id))).id;
+                archiveProposed.push(...ids.map((id) => ({ id, content: batch.find((entry) => entry.id === id)?.content ?? "(unknown)", reason: "llm_merge" as const, mergedInto })));
+                const sourceIds = ids.length ? ids : batch.map((entry) => entry.id);
+                synthesisProposed.push(...decision.synthesize.map((item) => ({ ...item, sourceIds: [...sourceIds] })));
               }
             }
           }
@@ -370,7 +364,7 @@ export class MemoryMaintenance {
 
       for (const group of exactDuplicateGroups(active)) {
         options.signal?.throwIfAborted();
-        const survivor = selectSleepSurvivor(group, true);
+        const survivor = selectSleepSurvivor(group);
         const duplicateIds = group.filter((entry) => entry.id !== survivor.id).map((entry) => entry.id);
         if (!duplicateIds.length) continue;
         try {
@@ -422,6 +416,7 @@ export class MemoryMaintenance {
       active = (await this.storage.listEntries({ signal: options.signal })).entries;
       const lowThreshold = clampSimilarity(options.llmMergeLow, defaultSleepSimilarityLow);
       const similarityMergeThreshold = clampSimilarity(options.similarityMergeThreshold, sleepSimilarityMergeThreshold);
+      const language = storedMemoriesLanguage(active);
       const namespaces = sleepUserNamespaces(active);
       if (derivedIndex?.findSimilarPairs) {
         for (const namespace of namespaces) {
@@ -431,19 +426,13 @@ export class MemoryMaintenance {
             const clusters = buildSimilarityClusters(namespace, scan.pairs, lowThreshold);
             for (const cluster of clusters) {
               options.signal?.throwIfAborted();
-              if (cluster.entries.length > maxSleepClusterSize) {
-                skippedOversizedClusters += 1;
-                continue;
-              }
               const activeIds = new Set(active.map((entry) => entry.id));
-              const current = cluster.entries.filter((entry) => activeIds.has(entry.id));
-              if (current.length < 2) continue;
-              const direct = current.some((entry) => entry.durability === "temporary" || Boolean(entry.originAnchors?.length))
-                ? undefined
-                : directSimilarityDuplicates(current, scan.pairs, similarityMergeThreshold);
-              if (direct?.duplicates.length) {
-                const duplicateIds = direct.duplicates.map((entry) => entry.id);
-                const result = await this.archiveForSleep(duplicateIds, "similarity_merge", options, direct.survivor.id, now, runId, current);
+              const current = { ...cluster, entries: cluster.entries.filter((entry) => activeIds.has(entry.id)) };
+              if (current.entries.length < 2) continue;
+              const plan = planSleepCluster(current, similarityMergeThreshold);
+              for (const { keep, losers } of plan.merges) {
+                const duplicateIds = losers.map((entry) => entry.id);
+                const result = await this.archiveForSleep(duplicateIds, "similarity_merge", options, keep.id, now, runId, [keep, ...losers]);
                 if (result.archived > 0) {
                   archived += result.archived;
                   similarity += result.archived;
@@ -453,14 +442,13 @@ export class MemoryMaintenance {
                 }
                 await persistProgress();
               }
-              if (direct?.duplicates.length || options.useLlm === false) continue;
-
-              const batchSize = normalizeSleepBatchSize(options.llmBatchSize);
-              const ordered = current.length > batchSize ? [...current].sort(compareSleepEntries) : current;
-              for (let offset = 0; offset < ordered.length; offset += batchSize) {
-                const batch = ordered.slice(offset, offset + batchSize);
-                if (batch.length < 2) continue;
-                const result = await this.mergeSleepBatch(batch, options, now, derivedIndex, sleepUsage, runId);
+              if (options.useLlm === false) {
+                // 过大的聚类只能交给模型判断，关闭模型合并时原样留下。
+                if (current.entries.length > maxSleepClusterSize) skippedOversizedClusters += 1;
+                continue;
+              }
+              for (const batch of plan.groups.flatMap((group) => sleepBatches(group, options.llmBatchSize))) {
+                const result = await this.mergeSleepBatch(batch, options, now, language, derivedIndex, sleepUsage, runId);
                 written += result.written;
                 archived += result.archived;
                 llm += result.archived;
@@ -605,12 +593,13 @@ export class MemoryMaintenance {
     entries: MemoryEntry[],
     options: MemoryMaintenanceOptions,
     now: Date,
+    language: MemoryLanguage | undefined,
     derivedIndex?: MemoryDerivedIndexSink,
     sleepUsage?: MemoryTokenUsage,
     archivedBy = "sleep"
   ): Promise<{ written: number; archived: number; archivedIds: string[]; synthesisFailed: number }> {
     let synthesisFailed = 0;
-    const parsed = await this.sleepMergeEntriesWithModel(entries, options.signal, sleepUsage);
+    const parsed = await this.sleepMergeEntriesWithModel(entries, language, options.signal, sleepUsage);
     const sourceIds = new Set(entries.map((entry) => entry.id));
     const deleteIds = [...new Set(parsed.delete.filter((id) => sourceIds.has(id)))];
     if (!deleteIds.length && !parsed.synthesize.length) {
@@ -635,7 +624,9 @@ export class MemoryMaintenance {
       threadId: first.threadId,
       messageId: first.messageId,
       userId: first.userId,
-      workspaceId: first.workspaceId
+      workspaceId: first.workspaceId,
+      activitySource: first.activitySource,
+      activitySessionId: first.activitySessionId
     }));
 
     let written = 0;
@@ -691,6 +682,7 @@ export class MemoryMaintenance {
 
   private async sleepMergeEntriesWithModel(
     entries: MemoryEntry[],
+    language: MemoryLanguage | undefined,
     signal?: AbortSignal,
     usage?: MemoryTokenUsage
   ): Promise<SleepMergeDecision> {
@@ -699,7 +691,7 @@ export class MemoryMaintenance {
         ? `source-message anchors: ${JSON.stringify(entry.originAnchors)}`
         : "original message time/timezone unknown";
       return `- id: "${entry.id}", content: "${entry.content}" [Memory saved-at: ${entry.createdAt}; ${source}; saved-at is NOT event/due/completion time.]`;
-    }).join("\n")}`;
+    }).join("\n")}${language ? `\n\nLANGUAGE: The user's memories are written in ${language}. Write every synthesis in ${language}, keeping names, code, file paths and product names as they are.` : ""}`;
     const response = await generateNativeText(this.getToolModel(), [{ role: "user", content: prompt }], {
       systemPrompt: sleepMergePrompt,
       signal,
@@ -737,7 +729,7 @@ export class MemoryMaintenance {
 
 }
 
-interface SleepSimilarityCluster { entries: MemoryEntry[]; }
+interface SleepSimilarityCluster { entries: MemoryEntry[]; pairs: MemorySimilarityPair[]; }
 
 function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] {
   const grouped = new Map<string, MemoryEntry[]>();
@@ -781,54 +773,59 @@ function buildSimilarityClusters(
     const rightRoot = find(right);
     if (leftRoot !== rightRoot) parent.set(rightRoot, leftRoot);
   };
-  const usablePairs: Array<{ leftId: string; rightId: string; similarity: number }> = [];
+  const usablePairs: MemorySimilarityPair[] = [];
   for (const pair of pairs) {
     if (!Number.isFinite(pair.similarity) || pair.similarity < minimumSimilarity || pair.leftId === pair.rightId) continue;
     const left = entriesById.get(pair.leftId);
     const right = entriesById.get(pair.rightId);
     if (!left || !right) continue;
     if (left.userId !== right.userId || left.workspaceId !== right.workspaceId) continue;
+    // 屏幕活动得来的记忆与对话得来的记忆互不合并。
+    if (Boolean(left.activitySource) !== Boolean(right.activitySource)) continue;
     usablePairs.push(pair);
     union(pair.leftId, pair.rightId);
   }
-  const grouped = new Map<string, Set<string>>();
+  const grouped = new Map<string, { ids: Set<string>; pairs: MemorySimilarityPair[] }>();
   for (const pair of usablePairs) {
     const root = find(pair.leftId);
-    const group = grouped.get(root) ?? new Set<string>();
-    group.add(pair.leftId);
-    group.add(pair.rightId);
+    const group = grouped.get(root) ?? { ids: new Set<string>(), pairs: [] };
+    group.ids.add(pair.leftId).add(pair.rightId);
+    group.pairs.push(pair);
     grouped.set(root, group);
   }
-  return [...grouped.entries()]
-    .map(([, group]) => ({
-      entries: [...group].map((id) => entriesById.get(id)!)
-    }));
+  return [...grouped.values()].map((group) => ({
+    entries: [...group.ids].map((id) => entriesById.get(id)!),
+    pairs: group.pairs
+  }));
 }
 
-function directSimilarityDuplicates(
-  entries: readonly MemoryEntry[],
-  pairs: readonly MemorySimilarityPair[],
-  threshold: number
-): { survivor: MemoryEntry; duplicates: MemoryEntry[] } {
-  const survivor = selectSleepSurvivor(entries);
-  const duplicates = entries.filter((entry) => entry.id !== survivor.id && pairs.some((pair) => (
-    Number.isFinite(pair.similarity) && pair.similarity >= threshold && (
-      pair.leftId === survivor.id && pair.rightId === entry.id
-      || pair.rightId === survivor.id && pair.leftId === entry.id
-    )
-  )));
-  return { survivor, duplicates };
+/** 一个聚类里不经模型即可合并的部分，以及交给模型判断的分组。预览与正式整理共用。 */
+function planSleepCluster(cluster: SleepSimilarityCluster, threshold: number): { merges: NearDuplicateMerge[]; groups: MemoryEntry[][] } {
+  const entriesById = new Map(cluster.entries.map((entry) => [entry.id, entry]));
+  const pairs = cluster.pairs.filter((pair) => entriesById.has(pair.leftId) && entriesById.has(pair.rightId));
+  if (cluster.entries.length > maxSleepClusterSize) {
+    return { merges: [], groups: splitCluster(pairs, maxSleepClusterSize).map((ids) => ids.map((id) => entriesById.get(id)!)) };
+  }
+  // 与某个时刻绑定的记忆再相似也由模型判断。
+  if (cluster.entries.some((entry) => entry.durability === "temporary" || Boolean(entry.originAnchors?.length))) {
+    return { merges: [], groups: [cluster.entries] };
+  }
+  const duplicates = new Set(pairs.filter((pair) => pair.similarity >= threshold)
+    .flatMap((pair) => [`${pair.leftId}\n${pair.rightId}`, `${pair.rightId}\n${pair.leftId}`]));
+  const { merges, rest } = nearDuplicates(cluster.entries, (left, right) => duplicates.has(`${left}\n${right}`));
+  return { merges, groups: [rest] };
 }
 
-function selectSleepSurvivor(entries: readonly MemoryEntry[], exactDuplicate = false): MemoryEntry {
-  const score = (entry: MemoryEntry): number => (
-    (entry.durability === "permanent" ? 1_000_000 : 0)
-    + (exactDuplicate ? 100_000 : 0)
-    + 1_000 * (entry.importance ?? 0)
-    + Math.min(entry.accessCount ?? 0, 10_000)
-    + Math.floor(Date.parse(entry.updatedAt) / 1_000) / 1_000_000_000
-  );
-  return [...entries].sort((left, right) => score(right) - score(left))[0]!;
+function sleepBatches(group: readonly MemoryEntry[], size: number | undefined): MemoryEntry[][] {
+  const batchSize = normalizeSleepBatchSize(size);
+  const ordered = group.length > batchSize ? [...group].sort(compareSleepEntries) : [...group];
+  const batches: MemoryEntry[][] = [];
+  for (let offset = 0; offset < ordered.length; offset += batchSize) batches.push(ordered.slice(offset, offset + batchSize));
+  return batches.filter((batch) => batch.length > 1);
+}
+
+function selectSleepSurvivor(entries: readonly MemoryEntry[]): MemoryEntry {
+  return [...entries].sort((left, right) => sleepSurvivorRank(right) - sleepSurvivorRank(left))[0]!;
 }
 
 function compareSleepEntries(left: MemoryEntry, right: MemoryEntry): number {

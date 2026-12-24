@@ -810,7 +810,7 @@ export class AgentSession {
     const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, personalAssistantPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
     signal?.throwIfAborted();
     const soulPrompt = soulSnapshot.source === "user"
-      ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path)
+      ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path, this.activeConfig.chat.companionEnabled)
       : undefined;
     const extensions = await this.extensionPrompt(selection, runId);
     const bundle = buildPromptBundle({
@@ -826,6 +826,7 @@ export class AgentSession {
       personalAssistantPrompt,
       emotionPrompt,
       soulSource: soulSnapshot.source,
+      companionEnabled: this.activeConfig.chat.companionEnabled,
       dailyNotesPrompt,
       activityGreetingPrompt: activityContextPrompt?.kind === "greeting" ? activityContextPrompt.text : undefined,
       activityRelevantPrompt: activityContextPrompt?.kind === "relevant" ? activityContextPrompt.text : undefined,
@@ -951,6 +952,7 @@ export class AgentSession {
   }
 
   private async currentEmotionPrompt(now = new Date()): Promise<string | undefined> {
+    if (!this.activeConfig.chat.companionEnabled) return undefined;
     const fatigue = await this.fatigueService.currentStatus();
     const blended = await this.emotionStorage.readBlended(this.recorder.sessionId, fatigue.fatigue, now);
     const recorder = this.recorder;
@@ -979,7 +981,7 @@ export class AgentSession {
   }
 
   private async analyzeContextEmotion(sessionId: string, signal: AbortSignal, messageId?: string): Promise<void> {
-    if (this.closed || sessionId !== this.recorder.sessionId) return;
+    if (this.closed || sessionId !== this.recorder.sessionId || !this.activeConfig.chat.companionEnabled) return;
     const recorder = this.recorder;
     await recorder.flush();
     const runtime = recorder.runtimeContextSnapshot();

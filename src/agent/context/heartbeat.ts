@@ -209,7 +209,7 @@ export class HeartbeatScheduler {
       const promptParts = [
         content ? `HEARTBEAT.md (the user's checklist):\n${content}` : undefined,
         "This is a quiet background check. If nothing needs the user's personal attention, reply HEARTBEAT_OK.",
-        refreshBaseEmotion ? "BASE EMOTION REFRESH: Reflect on your overall mood and energy since the last update. Check `biny emotion` and use `biny emotion set-base <mood> <energy> <valence> \"<reason>\"` if your state has meaningfully changed." : undefined,
+        refreshBaseEmotion ? "BASE EMOTION REFRESH: It's been a while since your last base emotion update. Check your current state with `biny emotion status`, reflect on how you're feeling right now overall, and update with `biny emotion set-base <mood> <energy> <valence> \"<reason>\"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?" : undefined,
         ...diaryHints.map(hint => hint.text),
         travelHeartbeatPrompt(travel, now)
       ].filter((value): value is string => Boolean(value));

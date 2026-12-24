@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { MemoryMaintenance, PersistedSleepRunError } from "../../agent/context/MemoryMaintenance.js";
+import { shouldBackOffSleep } from "../../agent/context/memorySleepHelpers.js";
 import { MemoryStorage } from "../../agent/context/memoryStorage.js";
 import { MemoryEmbeddingService } from "../../agent/context/MemoryEmbeddingService.js";
 import { MemoryVectorIndex } from "../../agent/context/MemoryVectorIndex.js";
@@ -285,7 +286,7 @@ export class AgentMemoryOwner {
     const today = now.toDateString();
     const runs = sleep.sleepRuns ?? [];
     if (runs.some(run => run.status === "completed" && new Date(run.startedAt).toDateString() === today)) return;
-    if (runs.filter(run => run.status === "failed" && new Date(run.startedAt).toDateString() === today).length >= 3) return;
+    if (shouldBackOffSleep(runs, now)) return;
     await this.sleep({ trigger: "scheduled", signal });
   }
 }

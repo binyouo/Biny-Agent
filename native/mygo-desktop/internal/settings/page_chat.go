@@ -24,6 +24,11 @@ func (c *Center) chatPage() {
 			}
 		})
 	})
+	section("陪伴人格", func() {
+		rows(func() {
+			switchRow("拟人陪伴", "在对话中使用情绪、疲劳、自拍与人格成长；关闭后只作为普通助手回复。", func() bool { return d.get("chatParams", "companionEnabled") != false }, func(on bool) { d.set(on, "chatParams", "companionEnabled") }, d.locked)
+		})
+	})
 	section("工具审批", func() {
 		rows(func() {
 			switchRow("自动批准所有工具请求", "适用于所有项目。开启后自动批准工具请求，无需逐次确认；项目明确拒绝的路径仍会拦截。", func() bool { return str(d.get("permission", "mode")) == "full-access" }, func(on bool) {
