@@ -245,8 +245,9 @@ async function atomicWriteFile(
     signal?.throwIfAborted();
 
     if (targetSnapshot === null) {
+      let moved: boolean;
       try {
-        await fs.link(temporaryPath, filePath);
+        moved = await placeNewFile(temporaryPath, filePath);
       } catch (error) {
         if (isAlreadyExists(error)) {
           throw new Error("The target file appeared before the atomic write could be committed.");
@@ -254,16 +255,22 @@ async function atomicWriteFile(
         throw error;
       }
       committed = true;
-      await fs.unlink(temporaryPath);
+      if (!moved) await fs.unlink(temporaryPath);
       temporarySnapshot = undefined;
     } else {
       backupPath = path.join(
         directory,
         `.biny-backup-${String(process.pid)}-${randomBytes(8).toString("hex")}.tmp`
       );
-      await fs.link(filePath, backupPath);
-      backupSnapshot = await requiredTargetSnapshot(backupPath);
-      if (!sameStableFileVersion(targetSnapshot, backupSnapshot)) {
+      try {
+        await fs.link(filePath, backupPath);
+        backupSnapshot = await requiredTargetSnapshot(backupPath);
+      } catch (error) {
+        // 刚核对过版本。磁盘不支持硬链接时留不住旧版本，直接替换。
+        if (!isHardLinkUnsupported(error)) throw error;
+        backupPath = undefined;
+      }
+      if (backupSnapshot && !sameStableFileVersion(targetSnapshot, backupSnapshot)) {
         throw new Error("The target file changed while its approved version was being pinned.");
       }
       signal?.throwIfAborted();
@@ -271,20 +278,22 @@ async function atomicWriteFile(
       await moveIntoPlace(temporaryPath, filePath);
       temporarySnapshot = undefined;
       committed = true;
-      const displacedSnapshot = await requiredTargetSnapshot(backupPath);
-      backupSnapshot = displacedSnapshot;
-      if (!sameStableFileVersion(targetSnapshot, displacedSnapshot)) {
-        preserveBackup = true;
-        await assertFileBinding(filePath, handle, true);
-        await moveIntoPlace(backupPath, filePath);
+      if (backupPath) {
+        const displacedSnapshot = await requiredTargetSnapshot(backupPath);
+        backupSnapshot = displacedSnapshot;
+        if (!sameStableFileVersion(targetSnapshot, displacedSnapshot)) {
+          preserveBackup = true;
+          await assertFileBinding(filePath, handle, true);
+          await moveIntoPlace(backupPath, filePath);
+          backupPath = undefined;
+          backupSnapshot = undefined;
+          committed = false;
+          throw new Error("The target file changed during the atomic commit and the external version was restored.");
+        }
+        await fs.unlink(backupPath);
         backupPath = undefined;
         backupSnapshot = undefined;
-        committed = false;
-        throw new Error("The target file changed during the atomic commit and the external version was restored.");
       }
-      await fs.unlink(backupPath);
-      backupPath = undefined;
-      backupSnapshot = undefined;
     }
     await assertFileBinding(filePath, handle, true);
     await syncDirectory(directory).catch(() => undefined);
@@ -442,7 +451,7 @@ export async function moveBoundRegularFile(
     }
 
     try {
-      await fs.link(source, destination);
+      sourceRemoved = await placeNewFile(source, destination);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EXDEV") {
         throw new Error("The move source and destination must be on the same filesystem.");
@@ -450,19 +459,21 @@ export async function moveBoundRegularFile(
       if (isAlreadyExists(error)) throw new Error("The move destination appeared before it could be moved.");
       throw error;
     }
-    linked = true;
+    linked = !sourceRemoved;
 
     const moved = await assertFileBinding(destination, handle);
     if (!sameStableFileVersion(moved, expectedSnapshot)) {
       throw new Error("The move destination does not contain the prepared source inode.");
     }
-    const sourceBeforeUnlink = await assertFileBinding(source, handle);
-    if (!sameStableFileVersion(sourceBeforeUnlink, expectedSnapshot)) {
-      throw new Error("The move source changed during the move commit.");
+    if (linked) {
+      const sourceBeforeUnlink = await assertFileBinding(source, handle);
+      if (!sameStableFileVersion(sourceBeforeUnlink, expectedSnapshot)) {
+        throw new Error("The move source changed during the move commit.");
+      }
+      await fs.unlink(source);
+      sourceRemoved = true;
+      linked = false;
     }
-    await fs.unlink(source);
-    sourceRemoved = true;
-    linked = false;
     await reportCommitted(onCommit, `Atomic file move committed from ${path.basename(source)} to ${path.basename(destination)}.`);
     await syncDirectory(sourceDirectory).catch(() => undefined);
     if (destinationDirectory !== sourceDirectory) await syncDirectory(destinationDirectory).catch(() => undefined);
@@ -483,6 +494,25 @@ export async function moveBoundRegularFile(
     throw error;
   } finally {
     await handle.close().catch(() => undefined);
+  }
+}
+
+/** 把文件放到还不存在的位置，已有文件时以 EEXIST 失败。返回 source 是否已经移走。 */
+async function placeNewFile(source: string, destination: string): Promise<boolean> {
+  try {
+    await fs.link(source, destination);
+    return false;
+  } catch (error) {
+    if (!isHardLinkUnsupported(error)) throw error;
+  }
+  // 先占住文件名再改名换上，别的程序同时新建的文件不会被覆盖。
+  await (await fs.open(destination, "wx")).close();
+  try {
+    await moveIntoPlace(source, destination);
+    return true;
+  } catch (error) {
+    await fs.unlink(destination).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -702,6 +732,12 @@ function isNotFound(error: unknown): boolean {
 
 function isAlreadyExists(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
+}
+
+/** exFAT、FAT32 和部分网络盘没有硬链接，各系统报告的错误不同。 */
+function isHardLinkUnsupported(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error
+    && ["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EISDIR"].includes(String(error.code));
 }
 
 function isSymbolicLinkError(error: unknown): boolean {

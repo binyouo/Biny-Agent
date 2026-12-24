@@ -108,11 +108,11 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   } catch (error) {
     if (!isAlreadyExists(error)) throw error;
   }
-  const identityAtPath = (): FileIdentity => {
+  const identityAtPath = (): FileIdentity & { size: number } => {
     assertDirectory();
     const stat = lstatSync(databasePath);
     const uid = process.getuid?.();
-    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1 || stat.size !== 0
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1 || stat.size > (process.platform === "darwin" ? 1 : 0)
       || (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || (uid !== undefined && stat.uid !== uid)))) {
       throw new Error("Local file lock authority must be an empty, private, owned single-link file.");
     }
@@ -123,9 +123,9 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
       }
       throw new Error("Local file lock authority has an unexpected SQLite side file.");
     }
-    return { dev: stat.dev, ino: stat.ino };
+    return { dev: stat.dev, ino: stat.ino, size: stat.size };
   };
-  const identity = identityAtPath();
+  let identity = identityAtPath();
   const assertBinding = (): void => {
     if (!sameIdentity(identity, identityAtPath())) throw new Error("Local file lock authority changed during access.");
   };
@@ -135,6 +135,9 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   }
   const database = new DatabaseSync(databasePath, { timeout: 0 });
   try {
+    // macOS 的 exFAT、FAT32 上，空文件没有固定编号，SQLite 打开时会先写入一个字节，此后才固定。
+    const opened = identityAtPath();
+    if (identity.size === 0 && opened.size === 1 && identity.dev === opened.dev) identity = opened;
     assertBinding();
     database.exec("PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE");
     assertBinding();
@@ -145,7 +148,7 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   }
   let closed = false;
   return {
-    identity,
+    identity: { dev: identity.dev, ino: identity.ino },
     assertBinding,
     close(): void {
       if (closed) return;
