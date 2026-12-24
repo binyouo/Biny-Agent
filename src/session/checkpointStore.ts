@@ -8,6 +8,7 @@ import { agentDir, ensureAgentDirs } from "./store.js";
 import { gitInspectionEnvironment } from "../tools/git/environment.js";
 import { moveIntoPlace } from "../utils/fs.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
+import { programPath } from "../utils/programs.js";
 
 const run = promisify(execFile);
 const checkpointRefPrefix = "refs/biny/checkpoints";
@@ -39,7 +40,7 @@ export class CheckpointStore {
 
   static async open(workspaceRoot: string): Promise<CheckpointStore | undefined> {
     try {
-      const { stdout } = await run("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspaceRoot, env: gitInspectionEnvironment() });
+      const { stdout } = await run(programPath("git"), ["rev-parse", "--absolute-git-dir"], { cwd: workspaceRoot, env: gitInspectionEnvironment() });
       return new CheckpointStore(path.resolve(workspaceRoot), stdout.trim());
     } catch {
       return undefined;
@@ -209,7 +210,7 @@ export class CheckpointStore {
   }
 
   private async gitPaths(args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
-    const { stdout } = await run("git", args, { cwd: this.workspaceRoot, env: env ?? gitInspectionEnvironment(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
+    const { stdout } = await run(programPath("git"), args, { cwd: this.workspaceRoot, env: env ?? gitInspectionEnvironment(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
     return stdout.toString("utf8").split("\0").filter(Boolean);
   }
 
@@ -258,7 +259,7 @@ export class CheckpointStore {
   }
 
   private async git(args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string> {
-    const invocation = run("git", args, {
+    const invocation = run(programPath("git"), args, {
       cwd: this.workspaceRoot,
       env: env ?? gitInspectionEnvironment(),
       maxBuffer: 64 * 1024 * 1024
