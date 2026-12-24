@@ -2,7 +2,7 @@ package app
 
 import (
 	"fmt"
-	"path"
+	"path/filepath"
 	"strings"
 
 	st "github.com/egoist/mygo/style"
@@ -46,7 +46,7 @@ func diffSpans(lines []string, marks, filename string) [][]ui.Span {
 		if size > diffHighlightBytes || name == "" {
 			return nil
 		}
-		return syntax.LanguageFor(path.Base(name))
+		return syntax.LanguageFor(filepath.Base(name))
 	}
 	lang := language(filename)
 	var before, after uint64

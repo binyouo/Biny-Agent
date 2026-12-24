@@ -3,7 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -379,7 +379,7 @@ func resolveCodeLanguage(hint, target, text string) *syntax.Language {
 		}
 	}
 	if target != "" {
-		if lang := syntax.LanguageFor(path.Base(target)); lang != nil {
+		if lang := syntax.LanguageFor(filepath.Base(target)); lang != nil {
 			return lang
 		}
 	}

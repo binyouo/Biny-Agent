@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"net/url"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -927,7 +926,7 @@ func (v *timelineView) section(id string, section DetailSection, output *outputF
 func (s *Store) diffFiles(files []string) {
 	shown := files[:min(2, len(files))]
 	for _, name := range shown {
-		label := ui.Text(path.Base(name)).Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Secondary), st.NoWrap(true))
+		label := ui.Text(filepath.Base(name)).Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Secondary), st.NoWrap(true))
 		if target, ok := s.localPath(name); ok {
 			label.Role(ui.RoleButton).Label("预览 "+target).Tooltip(target).Focusable().OnClick(func() { s.PreviewFile(target) }).Style(st.Radius(4), st.Hover(st.TextColor(kit.Accent)), kit.FocusRing)
 		}
