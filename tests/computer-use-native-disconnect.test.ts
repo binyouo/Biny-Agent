@@ -14,8 +14,9 @@ const dir = ${JSON.stringify(directory)};
 const socketPath = process.argv[process.argv.indexOf('--socket') + 1];
 fs.writeFileSync(path.join(dir, 'pid'), String(process.pid));
 let connectionNumber = 0;
+const held = new Map();
 const server = net.createServer(socket => {
-  const connection = ++connectionNumber, held = new Map();
+  const connection = ++connectionNumber;
   let buffer = '';
   socket.on('data', chunk => {
     buffer += chunk;
@@ -23,18 +24,18 @@ const server = net.createServer(socket => {
     while ((end = buffer.indexOf('\\n')) >= 0) {
       const request = JSON.parse(buffer.slice(0, end)); buffer = buffer.slice(end + 1);
       fs.appendFileSync(path.join(dir, 'requests.jsonl'), JSON.stringify({ ...request, connection }) + '\\n');
-      if (request.cmd === 'cancel') {
+      if (request.cmd === 'cancel_input') {
         const requestID = request.args.request_id;
         fs.appendFileSync(path.join(dir, 'cancelled.jsonl'), JSON.stringify({ requestID, connection, active: held.has(requestID) }) + '\\n');
-        held.delete(requestID); continue;
+        held.delete(requestID); socket.write(JSON.stringify({ id: request.id, ok: true, data: { cancelled: requestID } }) + '\\n'); continue;
       }
-      const reply = JSON.stringify({ id: request.id, ok: true, data: { version: 'test', uptime: 1 } }) + '\\n';
-      if (request.args?.hold === true) { held.set(request.id, reply); continue; }
+      const reply = JSON.stringify({ id: request.id, ok: true, data: { version: 'test', uptime_s: 1 } }) + '\\n';
+      if (request.args?.text?.startsWith('hold ')) { held.set(request.id, () => socket.write(reply)); continue; }
       if (request.cmd === 'test_release') {
         const pending = held.get(request.args.request_id);
-        if (pending) { held.delete(request.args.request_id); socket.write(pending); }
+        if (pending) { held.delete(request.args.request_id); pending(); }
       }
-      if (${JSON.stringify(selfIdle ?? null)} && request.cmd === 'doctor') {
+      if (${JSON.stringify(selfIdle ?? null)} && request.cmd === 'daemon_info') {
         setTimeout(() => { fs.writeFileSync(path.join(dir, 'self-idle'), String(process.pid)); ${selfIdle === "disconnect" ? "socket.destroy();" : `process.exit(${selfIdle === "crash" ? 9 : 0});`} }, 500);
         setTimeout(() => socket.write(reply), 150); continue;
       }
@@ -169,34 +170,35 @@ for (const route of ["same-socket", "separate-sockets"] as const) test(`aborted 
   const firstDriver = f.driver(() => undefined), secondDriver = route === "same-socket" ? firstDriver : f.driver(() => undefined);
   await firstDriver.start(); await secondDriver.start();
   const abort = new AbortController();
-  const first = firstDriver.actRaw("type_text", { hold: true, label: "first", text: "abc" }, 42, abort.signal).then(reply => ({ reply, error: undefined }), error => ({ reply: undefined, error: error as Error }));
-  const second = secondDriver.actRaw("type_text", { hold: true, label: "second", text: "def" }, 42);
+  const first = firstDriver.actRaw("type_text", { text: "hold first" }, 42, abort.signal).then(reply => ({ reply, error: undefined }), error => ({ reply: undefined, error: error as Error }));
+  const second = secondDriver.actRaw("type_text", { text: "hold second" }, 42);
   void second.catch(() => undefined);
   await waitFor(async () => (await f.requests()).filter(request => request.cmd === "type_text").length === 2);
   const requests = await f.requests();
-  const one = requests.find(request => request.args.label === "first")!, two = requests.find(request => request.args.label === "second")!;
+  const one = requests.find(request => request.args.text === "hold first")!, two = requests.find(request => request.args.text === "hold second")!;
   assert.ok(one.id); assert.ok(two.id); assert.notEqual(one.id, two.id);
   abort.abort();
   assert.match(String((await first).error), /driver_request_aborted/u);
   await waitFor(async () => (await f.cancellations()).length === 1);
-  assert.deepEqual(await f.cancellations(), [{ requestID: one.id, connection: one.connection, active: true }]);
-  const controls = (await f.requests()).filter(request => request.cmd === "cancel");
-  assert.equal(controls[0]?.id, undefined, "cancel control frames must not create another pending request");
+  const [cancelled] = await f.cancellations();
+  assert.equal(cancelled?.requestID, one.id); assert.equal(cancelled?.active, true);
+  assert.notEqual(cancelled?.connection, one.connection, "the engine reads one request at a time, so a cancel behind the input would arrive too late");
+  const controls = (await f.requests()).filter(request => request.cmd === "cancel_input");
   assert.deepEqual(controls[0]?.args, { request_id: one.id });
   await secondDriver.daemonCommand("test_release", { request_id: two.id });
   assert.equal((await second).data.version, "test");
   assert.equal((await f.cancellations()).some(cancel => cancel.requestID === two.id), false);
 });
 
-test("a timed out native request notifies its owning socket before returning", { timeout: 8_000 }, async t => {
+test("a timed out native request cancels the abandoned input before returning", { timeout: 8_000 }, async t => {
   const f = await fixture(t), driver = f.driver(() => undefined, undefined, 250);
   await driver.start();
-  const pending = driver.actRaw("type_text", { hold: true, label: "timeout", text: "abc" }, 42).then(reply => ({ reply, error: undefined }), error => ({ reply: undefined, error: error as Error }));
-  await waitFor(async () => (await f.requests()).some(request => request.args.label === "timeout"));
-  const input = (await f.requests()).find(request => request.args.label === "timeout")!;
+  const pending = driver.actRaw("type_text", { text: "hold timeout" }, 42).then(reply => ({ reply, error: undefined }), error => ({ reply: undefined, error: error as Error }));
+  await waitFor(async () => (await f.requests()).some(request => request.args.text === "hold timeout"));
+  const input = (await f.requests()).find(request => request.args.text === "hold timeout")!;
   assert.ok(input.id);
   await waitFor(async () => (await f.cancellations()).length === 1);
-  assert.deepEqual(await f.cancellations(), [{ requestID: input.id, connection: input.connection, active: true }]);
+  assert.deepEqual((await f.cancellations()).map(({ requestID, active }) => ({ requestID, active })), [{ requestID: input.id, active: true }]);
   assert.match(String((await pending).error), /driver_request_timeout/u);
   assert.equal((await driver.diagnostics()).data.version, "test");
 });
@@ -207,7 +209,7 @@ test("input cancelled before native dispatch sends neither input nor cancel fram
   const abort = new AbortController(); abort.abort();
   const reply = await driver.actRaw("type_text", { text: "abc" }, 42, abort.signal);
   assert.equal(reply.data.effect, "refused");
-  assert.equal((await f.requests()).some(request => ["type_text", "cancel"].includes(request.cmd)), false);
+  assert.equal((await f.requests()).some(request => ["type_text", "cancel_input"].includes(request.cmd)), false);
 });
 
 for (const action of ["stop", "dispose"] as const) {

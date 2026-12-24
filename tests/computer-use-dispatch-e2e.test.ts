@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import { Command } from "commander";
 import { registerComputerCommands } from "../src/cli/commands/computer.js";
 import { computerDesktopEndpoint } from "../src/computer/desktopActivity.js";
+import { fileURLToPath } from "node:url";
 import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -139,9 +140,8 @@ test("CLI revocation closes an existing Desktop mirror before acknowledging the 
   assert.ok(JSON.parse(output.at(-1)!).apps[0].revokedAt);
   assert.ok((await f.store.load()).computer.apps[0]?.revokedAt);
   const entries = await f.entries();
-  const open = entries.find(entry => entry.cmd === "pip_open");
-  assert.ok(open?.args.request_id);
-  assert.ok(entries.some(entry => entry.cmd === "pip_close" && entry.args.request_id === open.args.request_id));
+  assert.equal(entries.some(entry => entry.cmd === "pip_open"), false, "Desktop mirrors never open an engine window");
+  assert.deepEqual((await f.driver.daemonCommand("pip_list")).data, { sessions: [], armed: [] });
   await assert.rejects(f.invoke("ComputerObserve", target), /approval_required/);
 });
 
@@ -330,7 +330,7 @@ test("仅截图观察取得新凭据且不保留旧控件，原有完整观察�
 async function fixture(t: TestContext, apps: Record<string, unknown>[] = [
   { pid: 42, name: "Fixture", bundleId: "test.fixture", running: true },
   { name: "Recently Used", bundleId: "test.recent", running: false, lastUsed: "2026-10-07T00:00:00Z" }
-], options: { globalDir?: string; actionEffect?: "confirmed" | "unverified"; readbackEffect?: "confirmed" | "unverifiable"; autoInputMethod?: "physical" | "unicode"; partialScroll?: boolean; menuKeyboard?: boolean; emptyTree?: boolean; semanticElement?: boolean; observationElement?: Record<string, unknown>; observationPid?: number; observationWindowId?: number; holdActionReply?: boolean; nativeRefusal?: boolean; rejectDelivery?: boolean; nativeError?: string; nativeInputNotDispatched?: boolean | string; failPostObservation?: boolean; failObservationAt?: number; screenshotFailure?: "capture" | "missing-file" | "oversized"; observationWarning?: string; observationWarnings?: (string | null)[]; observationTitles?: string[]; observationRefs?: string[]; previewCursor?: { x: number; y: number; remainingMs: number }; launchFailure?: "pid-zero" | "system-error"; launchWindows?: { window_id: number; onscreen?: boolean }[]; launchWindowSequence?: { window_id: number; onscreen?: boolean }[][]; windowBundleSequence?: string[]; projectId?: string; onShareStopped?: (session: string) => void } = {}) {
+], options: { globalDir?: string; actionEffect?: "confirmed" | "unverified"; readbackEffect?: "confirmed" | "unverifiable"; autoInputMethod?: "physical" | "unicode"; partialScroll?: boolean; menuKeyboard?: boolean; emptyTree?: boolean; semanticElement?: boolean; observationElement?: Record<string, unknown>; observationPid?: number; windowFrame?: { x: number; y: number; w: number; h: number }; observationWindowId?: number; holdActionReply?: boolean; nativeRefusal?: boolean; nativeError?: string; nativeInputDispatched?: boolean; failPostObservation?: boolean; failObservationAt?: number; screenshotFailure?: "capture" | "missing-file" | "oversized"; observationWarning?: string; observationWarnings?: (string | null)[]; observationTitles?: string[]; observationRefs?: string[]; previewCursor?: { x: number; y: number; remainingMs: number }; launchFailure?: "pid-zero" | "system-error"; launchWindows?: { window_id: number; onscreen?: boolean }[]; launchWindowSequence?: { window_id: number; onscreen?: boolean }[][]; windowBundleSequence?: string[]; projectId?: string; onShareStopped?: (session: string) => void } = {}) {
   const firstWindow = previewWindows.length;
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-dispatch-"));
   previewUserData = directory;
@@ -352,6 +352,7 @@ async function fixture(t: TestContext, apps: Record<string, unknown>[] = [
   const journal = path.join(directory, "requests.jsonl");
   await writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path');
+const { readRequest, wireError, writeReply } = require(${JSON.stringify(fileURLToPath(new URL("./helpers/almaWire.cjs", import.meta.url)))});
 const journal = ${JSON.stringify(journal)}, directory = ${JSON.stringify(directory)};
 fs.writeFileSync(path.join(directory, 'native.pid'), String(process.pid));
 let generation = 0, windowReads = 0, ref, apps = ${JSON.stringify(apps)};
@@ -362,40 +363,42 @@ const server = net.createServer(socket => {
     let end;
     while ((end = buffer.indexOf('\\n')) >= 0) {
       const request = JSON.parse(buffer.slice(0, end)); buffer = buffer.slice(end + 1);
-      const { id, cmd, args } = request;
+      const { id, cmd, args, wire } = readRequest(request);
       fs.appendFileSync(journal, JSON.stringify({ cmd, args }) + '\\n');
       let data = {};
-      if (cmd === 'list_apps') {
+      if (cmd === 'list_apps' || cmd === 'apps') data = { apps };
+      else if (cmd === 'permissions') data = { accessibility: true, screen_recording: true, focus_guard: { armed: true, arm_failures: 0 } };
+      else if (cmd === 'daemon_info') data = { version: 'alma-0.1.0', uptime_s: 1 };
+      else if (cmd === 'windows') {
         const sequence = ${JSON.stringify(options.launchWindowSequence ?? null)};
-        const bundleSequence = ${JSON.stringify(options.windowBundleSequence ?? null)};
-        const readIndex = args.pid ? windowReads++ : 0;
-        const windows = args.pid && sequence ? sequence[Math.min(readIndex, sequence.length - 1)] : ${JSON.stringify(options.launchWindows ?? [{ window_id: 900, onscreen: true }])};
-        const bundleId = args.pid && bundleSequence ? bundleSequence[Math.min(readIndex, bundleSequence.length - 1)] : undefined;
-        data = { apps: args.pid && windows ? apps.map(app => ({ ...app, bundleId: bundleId || app.bundleId, windows })) : apps };
+        const readIndex = windowReads++;
+        const windows = sequence ? sequence[Math.min(readIndex, sequence.length - 1)] : ${JSON.stringify(options.launchWindows ?? [{ window_id: 900, onscreen: true }])};
+        data = { windows };
       }
       else if (cmd === 'app_identity') {
         const matches = apps.filter(app => app.running && (args.pid !== undefined ? app.pid === args.pid : app.bundleId === args.bundle));
         if (args.pid !== undefined && matches.length !== 1) {
           socket.write(JSON.stringify({ id, ok: false, error: { message: 'computer_app_identity_unavailable' } }) + '\\n'); continue;
         }
-        data = matches[0] ? { ...matches[0] } : { bundleId: args.bundle, name: 'Fixture', running: false };
+        const bundleSequence = ${JSON.stringify(options.windowBundleSequence ?? null)};
+        data = matches[0] ? { ...matches[0], ...(args.pid && bundleSequence ? { bundleId: bundleSequence[Math.min(windowReads, bundleSequence.length - 1)] } : {}) } : { bundleId: args.bundle, name: 'Fixture', running: false };
         if (matches.length > 1) delete data.pid;
       }
       else if (cmd === 'launch_app') {
         const failure = ${JSON.stringify(options.launchFailure ?? null)};
-        if (failure === 'system-error') { socket.write(JSON.stringify({ id, ok: false, error: { code: 'app_launch_failed: fixture error' } }) + '\\n'); continue; }
+        if (failure === 'system-error') { socket.write(JSON.stringify({ id, ok: false, error: { code: 'internal', message: 'app_launch_failed: fixture error' } }) + '\\n'); continue; }
         if (failure === 'pid-zero') data = { pid: 0, activated: false };
         else { apps = [{ pid: 42, bundleId: args.bundle, name: 'Fixture', running: true }]; data = { pid: 42, activated: false }; }
       }
-      else if (cmd === 'pip_open') data = { state: 'open', window_id: args.window_id };
+      else if (cmd === 'pip_status') data = { sessions: [], armed: [] };
       else if (cmd === 'get_app_state') {
         ++generation; ref = ${JSON.stringify(options.observationRefs ?? [])}[generation - 1] || 'e' + generation;
-        if ((generation === 2 && ${JSON.stringify(options.failPostObservation ?? false)}) || generation === ${JSON.stringify(options.failObservationAt ?? 0)}) { socket.write(JSON.stringify({ id, ok: false, error: { code: 'capture_timeout' } }) + '\\n'); continue; }
+        if ((generation === 2 && ${JSON.stringify(options.failPostObservation ?? false)}) || generation === ${JSON.stringify(options.failObservationAt ?? 0)}) { socket.write(JSON.stringify({ id, ok: false, error: { code: 'internal', message: 'capture_timeout' } }) + '\\n'); continue; }
         const imagePath = path.join(directory, 'state-' + generation + '.jpg');
         const screenshotFailure = generation === 2 ? ${JSON.stringify(options.screenshotFailure ?? null)} : null;
         if (!screenshotFailure) fs.writeFileSync(imagePath, Buffer.from([255, 216, 255, 217]));
         if (screenshotFailure === 'oversized') fs.writeFileSync(imagePath, Buffer.alloc(1_048_577));
-        data = { pid: ${JSON.stringify(options.observationPid ?? 42)}, bundleId: apps.find(app => app.pid === 42)?.bundleId, windowId: ${JSON.stringify(options.observationWindowId ?? 900)}, screenshot: imagePath, screenshotWidth: args.max_width || 100, screenshotHeight: 80, warning: ${JSON.stringify(options.observationWarnings ?? [])}[generation - 1] || ${JSON.stringify(options.observationWarning ?? null)} || undefined,
+        data = { pid: ${JSON.stringify(options.observationPid ?? 42)}, bundleId: apps.find(app => app.pid === 42)?.bundleId, windowId: ${JSON.stringify(options.observationWindowId ?? 900)}, windowFrame: ${JSON.stringify(options.windowFrame ?? null)} || undefined, screenshot: imagePath, screenshotWidth: args.max_width || 100, screenshotHeight: 80, warning: ${JSON.stringify(options.observationWarnings ?? [])}[generation - 1] || ${JSON.stringify(options.observationWarning ?? null)} || undefined,
           elements: args.max_depth === 0 || args.max_elements === 0 || ${JSON.stringify(options.emptyTree ?? false)} ? [] : [${JSON.stringify(options.observationElement ?? null)} ? { ref, ...${JSON.stringify(options.observationElement ?? null)} } : ${JSON.stringify(options.semanticElement ?? false)} ? { ref, role: 'AXButton', description: '开始播放', focused: true, enabled: false } : { ref, role: 'AXScrollArea', title: ${JSON.stringify(options.observationTitles ?? [])}[generation - 1] || 'Fixture' }] };
         if (screenshotFailure === 'capture') { delete data.screenshot; data.screenshotWidth = 0; data.screenshotHeight = 0; data.screenshot_error = 'screen_recording_not_granted'; }
       } else if (cmd === 'shot_display' || cmd === 'capture_screen') {
@@ -405,28 +408,28 @@ const server = net.createServer(socket => {
         fs.writeFileSync(args.out, Buffer.from([255, 216, 255, 217]));
         data = { path: args.out, width: 100, height: 80, windowId: args.window_id || 900, cursor: ${JSON.stringify(options.previewCursor ?? null)} || undefined };
       } else if (['click', 'scroll', 'type_text', 'press_key', 'perform_secondary_action', 'set_value', 'select_text'].includes(cmd)) {
-        if (${JSON.stringify(options.rejectDelivery ?? false)} && args.delivery !== undefined) { socket.write(JSON.stringify({ id, ok: false, error: { message: 'input_delivery_unsupported: 输入始终后台投递，不接受 delivery 参数', inputNotDispatched: true } }) + '\\n'); continue; }
-        if ((cmd === 'scroll' && !args.ref && (args.x === undefined || args.y === undefined)) || (args.ref && args.ref !== ref)) {
-          socket.write(JSON.stringify({ id, ok: false, error: { message: 'element_ref_not_observed', inputNotDispatched: true } }) + '\\n'); continue;
-        }
-        if (${JSON.stringify(options.nativeRefusal ?? false)}) { socket.write(JSON.stringify({ id, ok: false, error: { code: 'ax_not_granted', inputNotDispatched: true } }) + '\\n'); continue; }
+        const refuse = text => socket.write(JSON.stringify({ id, ok: false, error: wireError(text) }) + '\\n');
+        if (args.delivery !== undefined) { refuse('invalid_arg: delivery'); continue; }
+        if ((cmd === 'scroll' && !args.ref && (args.x === undefined || args.y === undefined)) || (args.ref && args.ref !== ref)) { refuse('element_not_found: ' + args.ref); continue; }
+        if (${JSON.stringify(options.nativeRefusal ?? false)}) { refuse('ax_not_granted: Accessibility permission not granted'); continue; }
         if (${JSON.stringify(options.nativeError ?? null)}) {
-          if (${JSON.stringify(options.nativeInputNotDispatched === false)}) fs.writeFileSync(path.join(directory, 'action.json'), JSON.stringify({ cmd, args }));
-          socket.write(JSON.stringify({ id, ok: false, error: ${JSON.stringify({ code: options.nativeError, inputNotDispatched: options.nativeInputNotDispatched })} }) + '\\n'); continue;
+          if (${JSON.stringify(options.nativeInputDispatched ?? false)}) fs.writeFileSync(path.join(directory, 'action.json'), JSON.stringify({ cmd, args }));
+          refuse(${JSON.stringify(options.nativeError ?? null)}); continue;
         }
         fs.writeFileSync(path.join(directory, 'action.json'), JSON.stringify({ cmd, args }));
         if (${JSON.stringify(options.holdActionReply ?? false)}) continue;
-        data = ${JSON.stringify(options.actionEffect === "unverified" ? { clicked: "e1", route: "physical", verification_note: "sent, but could not confirm it landed" } : { clicked: "e1", route: "ax" })};
+        data = ${JSON.stringify(options.actionEffect === "unverified" ? { clicked: "e1", verified: false, verification_note: "sent, but could not confirm it landed" } : { clicked: "e1", verified: true })};
+        if (["set_value", "select_text", "type_text"].includes(cmd)) delete data.verified;
         if (cmd === 'type_text' && ${JSON.stringify(options.autoInputMethod ?? null)}) data = { typed: args.text.length, inputMethod: ${JSON.stringify(options.autoInputMethod ?? null)} };
         if (${JSON.stringify(options.readbackEffect ?? null)}) {
-          data.effect = ${JSON.stringify(options.readbackEffect ?? null)};
-          if (data.effect === 'unverifiable') data.verification_note = 'The target attribute did not confirm the accepted write. Observe before deciding what remains.';
+          data.verified = ${JSON.stringify(options.readbackEffect === "confirmed")};
+          if (!data.verified) data.verification_note = 'The target attribute did not confirm the accepted write. Observe before deciding what remains.';
         }
-        if (cmd === 'press_key' && ${JSON.stringify(options.menuKeyboard ?? false)}) data = { pressed: args.key, route: 'ax', via: 'menu_ax_press' };
+        if (cmd === 'press_key' && ${JSON.stringify(options.menuKeyboard ?? false)}) data = { pressed: args.key, delivered: true, via: 'menu_action' };
         if (cmd === 'scroll' && ${JSON.stringify(options.partialScroll ?? false)}) data = { scrolled: args.direction, route: 'ax-page', unit: 'pages', outcome: 'partial', completedPages: 1, warning: 'observe before continuing' };
-        else if (cmd === 'scroll' && data.route === 'ax') data = { scrolled: args.direction, route: 'ax-page', unit: 'pages' };
+        else if (cmd === 'scroll') data = { scrolled: args.direction, pages: args.pages, verified: true };
       }
-      socket.write(JSON.stringify({ id, ok: true, data }) + '\\n');
+      socket.write(JSON.stringify({ id, ok: true, data: writeReply(wire, data) }) + '\\n');
     }
   });
 });
@@ -483,7 +486,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) for (const scenario 
     await call("get_app_state", { pid: 42, window_id: 900 });
     const action = scenario === "menu" ? "press_key" : "type_text";
     const result = await call(action, scenario === "menu" ? { pid: 42, window_id: 900, key: "cmd+s" } : { pid: 42, window_id: 900, text: "test", input_method: "unicode" });
-    assert.match(JSON.stringify(result), scenario === "menu" ? /menu_ax_press/ : /verification_note/);
+    assert.match(JSON.stringify(result), scenario === "menu" ? /menu_action/ : /verification_note/);
     assert.match(JSON.stringify(result), scenario === "menu" ? /cmd\+s/ : /could not confirm/);
     assert.equal((await f.entries()).filter(entry => entry.cmd === action).length, 1);
   } finally { await host.close(); }
@@ -713,7 +716,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky actions us
     await Promise.all([client.connect(left), server.connect(right)]);
     const cases: [string, Record<string, unknown>, string, Record<string, unknown>][] = [
       ["sky_click", { element_index: 0 }, "click", {}],
-      ["sky_press_key", { key: "Super_L+d" }, "press_key", { key: "Super_L+d" }],
+      ["sky_press_key", { key: "Super_L+d" }, "press_key", { key: "cmd+d" }],
       ["sky_type_text", { text: "hello" }, "type_text", { text: "hello" }],
       ["sky_scroll", { element_index: 0, direction: "d", pages: 2 }, "scroll", { direction: "down", pages: 2 }],
       ["sky_set_value", { element_index: 0, value: "new" }, "set_value", { value: "new" }],
@@ -732,7 +735,6 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky actions us
       const sent = (await f.entries()).slice(before).find(entry => entry.cmd === command);
       assert.ok(sent, `${name} did not dispatch ${command}`);
       assert.equal(sent.args.pid, 42); assert.equal(sent.args.window_id, 900);
-      assert.equal(typeof sent.args.client_id, "string"); assert.equal(typeof sent.args.capture_id, "string");
       for (const [key, value] of Object.entries(expected)) assert.equal(sent.args[key], value, `${name} ${key}`);
       if ("element_index" in args) assert.match(String(sent.args.ref), /^e\d+$/);
     }
@@ -777,10 +779,10 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`external MCP i
 });
 
 for (const route of ["builtin", "standalone", "desktop-mcp"] as const) test(`partial accessibility observations retain controls, warning and screenshot: ${route}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { launchWindows: [{ window_id: 900, onscreen: true }], observationElement: { role: "AXButton", title: "已读取的控件" }, observationWarning: "accessibility_tree_incomplete: 1 个分支读取失败" });
+  const f = await fixture(t, undefined, { launchWindows: [{ window_id: 900, onscreen: true }], observationElement: { role: "AXButton", title: "已读取的控件" }, observationWarning: "accessibility_window_unavailable: 窗口在另一个桌面空间，macOS 不提供它的控件树。" });
   if (route === "builtin") {
     const result = await f.invoke("ComputerObserve", target);
-    assert.match(JSON.stringify(result), /accessibility_tree_incomplete/);
+    assert.match(JSON.stringify(result), /accessibility_window_unavailable/);
     assert.match(String(result.tree), /已读取的控件/);
     assert.equal(result.imageReturned, true);
     return;
@@ -794,7 +796,7 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) test(`par
     const result = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     assert.notEqual(result.isError, true, JSON.stringify(result.content));
     const body = JSON.parse((result.content as { text: string }[])[0]!.text);
-    assert.match(body.text, /accessibility_tree_incomplete/);
+    assert.match(body.text, /accessibility_window_unavailable/);
     assert.match(body.text, /\[0\].*已读取的控件/);
     assert.match(body.screenshot.url, /^data:image\/jpeg;base64,/);
     assert.ok((result.content as { type: string }[]).some(part => part.type === "image"));
@@ -815,7 +817,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky observatio
     const result = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     assert.notEqual(result.isError, true);
     const body = JSON.parse((result.content as { text: string }[])[0]!.text);
-    assert.match(body.text, /empty_after_wakeup: accessibility tree unavailable/);
+    assert.match(body.text, /empty_after_wakeup: /);
     assert.match(body.text, /\[0\]/);
     assert.match(body.screenshot.url, /^data:image\/jpeg;base64,/);
   } finally { await client.close(); await server.close(); await policy.close(); }
@@ -948,11 +950,11 @@ for (const [route, held] of [["standalone", "action"], ["desktop-mcp", "action"]
   }
 });
 
-for (const route of ["builtin", "standalone", "desktop-mcp"] as const) test(`accessibility timeout remains visible with a usable screenshot: ${route}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { emptyTree: true, launchWindows: [{ window_id: 900, onscreen: true }], observationWarning: "accessibility_timeout: 无障碍树读取超时" });
+for (const route of ["builtin", "standalone", "desktop-mcp"] as const) test(`inaccessible window remains visible with a usable screenshot: ${route}`, { timeout: 12_000 }, async t => {
+  const f = await fixture(t, undefined, { emptyTree: true, launchWindows: [{ window_id: 900, onscreen: true }], observationWarning: "accessibility_window_unavailable: other space" });
   if (route === "builtin") {
     const result = await f.invoke("ComputerObserve", target);
-    assert.match(JSON.stringify(result), /accessibility_timeout/);
+    assert.match(JSON.stringify(result), /accessibility_window_unavailable/);
     assert.equal(result.imageReturned, true);
     return;
   }
@@ -965,7 +967,7 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) test(`acc
     const result = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     assert.notEqual(result.isError, true, JSON.stringify(result.content));
     const body = JSON.parse((result.content as { text: string }[])[0]!.text);
-    assert.match(body.text, /accessibility_timeout/);
+    assert.match(body.text, /accessibility_window_unavailable/);
     assert.match(body.screenshot.url, /^data:image\/jpeg;base64,/);
     assert.ok((result.content as { type: string }[]).some(part => part.type === "image"));
     const clicked = await client.callTool({ name: "sky_click", arguments: { app: "test.fixture", x: 20, y: 30 } });
@@ -1000,14 +1002,13 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky reuses an 
     const inputs = (await f.entries()).filter(entry => entry.cmd === "click");
     assert.equal(inputs.length, 2);
     assert.deepEqual(inputs.map(entry => entry.args.ref), ["e1", "e1"]);
-    assert.notEqual(inputs[0]!.args.capture_id, inputs[1]!.args.capture_id);
     assert.equal((await f.entries()).filter(entry => entry.cmd === "get_app_state").length, 3);
     if (route === "standalone") assert.equal((await f.entries()).filter(entry => entry.cmd === "shot_display").length, 0);
   } finally { await client.close(); await server.close(); await policy.close(); }
 });
 
 for (const route of ["standalone", "desktop-mcp"] as const) test(`sky diff does not claim unseen controls were removed from an incomplete observation: ${route}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { launchWindows: [{ window_id: 900, onscreen: true }], observationRefs: ["e1", "e2"], observationWarnings: [null, "accessibility_timeout: 无障碍树读取超时"] });
+  const f = await fixture(t, undefined, { launchWindows: [{ window_id: 900, onscreen: true }], observationRefs: ["e1", "e2"], observationWarnings: [null, "accessibility_window_unavailable: other space"] });
   const policy = new LocalComputerMcpPolicy(f.driver, f.store, new ComputerAuditStore(), async () => undefined, async () => route === "desktop-mcp" ? f.endpoint : undefined);
   const server = createComputerUseMcpServer(f.driver, policy);
   const client = new Client({ name: "sky-incomplete-diff", version: "1" });
@@ -1018,7 +1019,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky diff does 
     assert.notEqual((await observe()).isError, true);
     const next = await observe();
     const body = JSON.parse((next.content as { text: string }[])[0]!.text);
-    assert.match(body.text, /accessibility_timeout/);
+    assert.match(body.text, /accessibility_window_unavailable/);
     assert.match(body.text, /unavailable indices: 0/);
     assert.doesNotMatch(body.text, /removed indices/);
     const rejected = await client.callTool({ name: "sky_click", arguments: { app: "test.fixture", element_index: 0 } });
@@ -1028,7 +1029,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky diff does 
 });
 
 for (const route of ["standalone", "desktop-mcp"] as const) test(`sky reports an incomplete post-action observation without claiming removal: ${route}`, { timeout: 12_000 }, async t => {
-  const warning = "accessibility_tree_incomplete: 1 个分支读取失败";
+  const warning = "accessibility_window_unavailable: 窗口在另一个桌面空间，macOS 不提供它的控件树。";
   const f = await fixture(t, undefined, { launchWindows: [{ window_id: 900, onscreen: true }], observationRefs: ["e1", "e2"], observationWarnings: [null, warning] });
   const policy = new LocalComputerMcpPolicy(f.driver, f.store, new ComputerAuditStore(), async () => undefined, async () => route === "desktop-mcp" ? f.endpoint : undefined);
   const server = createComputerUseMcpServer(f.driver, policy);
@@ -1039,7 +1040,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky reports an
     assert.notEqual((await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } })).isError, true);
     const result = await client.callTool({ name: "sky_click", arguments: { app: "test.fixture", element_index: 0 } });
     assert.notEqual(result.isError, true, JSON.stringify(result.content));
-    assert.match(JSON.stringify(result.content), /accessibility_tree_incomplete/);
+    assert.match(JSON.stringify(result.content), /accessibility_window_unavailable/);
     assert.doesNotMatch(JSON.stringify(result.content), /removed indices/);
     assert.equal(result.structuredContent?.observationWarning, warning);
     assert.deepEqual(result.structuredContent?.unavailableIndices, [0]);
@@ -1303,7 +1304,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`normalized sky
 });
 
 for (const route of ["standalone", "desktop-mcp"] as const) test(`normalized sky results retain incomplete refresh warnings: ${route}`, { timeout: 12_000 }, async t => {
-  const warning = "accessibility_tree_incomplete: 1 个分支读取失败";
+  const warning = "accessibility_window_unavailable: 窗口在另一个桌面空间，macOS 不提供它的控件树。";
   const f = await fixture(t, undefined, { launchWindows: [{ window_id: 900, onscreen: true }], observationRefs: ["e1", "e2"], observationWarnings: [null, warning] });
   const host = new McpToolHost();
   await host.attachLocalServer("computer-use", "native", undefined, async () => {
@@ -1581,8 +1582,8 @@ test("custom windows without AX elements accept focused keyboard input but still
   const pressed = await f.invoke("ComputerAction", { ...target, action: "press_key", captureId: typed.capture_id, key: "Return" });
   assert.equal(pressed.imageReturned, true);
   const requests = await f.entries();
-  assert.deepEqual(requests.filter(entry => entry.cmd === "type_text"), [{ cmd: "type_text", args: { pid: 42, window_id: 900, client_id: requests.find(entry => entry.cmd === "get_app_state")!.args.client_id, capture_id: observed.capture_id, text: "一半一半", input_method: "unicode" } }]);
-  assert.deepEqual(requests.filter(entry => entry.cmd === "press_key"), [{ cmd: "press_key", args: { pid: 42, window_id: 900, client_id: requests.find(entry => entry.cmd === "get_app_state")!.args.client_id, capture_id: typed.capture_id, key: "Return" } }]);
+  assert.deepEqual(requests.filter(entry => entry.cmd === "type_text"), [{ cmd: "type_text", args: { pid: 42, window_id: 900, text: "一半一半", input_method: "unicode" } }]);
+  assert.deepEqual(requests.filter(entry => entry.cmd === "press_key"), [{ cmd: "press_key", args: { pid: 42, window_id: 900, key: "Return" } }]);
 });
 
 test("model inputs reject the removed delivery option and only dispatch background requests", { timeout: 8_000 }, async t => {
@@ -1618,7 +1619,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`running app wi
     const result = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     assert.notEqual(result.isError, true, JSON.stringify(result.content));
     const entries = await f.entries();
-    assert.ok(entries.filter(entry => entry.cmd === "list_apps" && entry.args.pid === 42).length >= 2);
+    assert.ok(entries.filter(entry => entry.cmd === "windows" && entry.args.pid === 42).length >= 2);
     assert.equal(entries.some(entry => entry.cmd === "launch_app"), false);
     assert.equal(entries.find(entry => entry.cmd === "get_app_state")?.args.window_id, 900);
   } finally { await client.close(); await server.close(); await policy.close(); }
@@ -1732,7 +1733,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) for (const scenario 
     const result = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     const entries = await f.entries();
     assert.equal(entries.filter(entry => entry.cmd === "launch_app").length, 1);
-    assert.ok(entries.filter(entry => entry.cmd === "list_apps" && entry.args.pid === 42).length >= 2);
+    assert.ok(entries.filter(entry => entry.cmd === "windows" && entry.args.pid === 42).length >= 2);
     if (scenario === "delayed" || scenario === "focused") {
       assert.notEqual(result.isError, true, JSON.stringify(result.content));
       assert.equal(entries.find(entry => entry.cmd === "get_app_state")?.args.window_id, scenario === "focused" ? 901 : 900);
@@ -1775,7 +1776,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`disabling cont
     await Promise.all([client.connect(left), server.connect(right)]);
     const pending = client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     const deadline = Date.now() + 4_000;
-    while (!(await f.entries().catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; })).some(entry => entry.cmd === "list_apps" && entry.args.pid === 42)) {
+    while (!(await f.entries().catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; })).some(entry => entry.cmd === "windows" && entry.args.pid === 42)) {
       assert.ok(Date.now() < deadline, "window discovery did not start");
       await new Promise<void>(resolve => setImmediate(resolve));
     }
@@ -1801,7 +1802,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`cancelling lau
     const cancellation = new AbortController();
     const pending = client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } }, undefined, { signal: cancellation.signal }).then(() => false, () => true);
     const deadline = Date.now() + 4_000;
-    while (!(await f.entries().catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; })).some(entry => entry.cmd === "list_apps" && entry.args.pid === 42)) {
+    while (!(await f.entries().catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; })).some(entry => entry.cmd === "windows" && entry.args.pid === 42)) {
       assert.ok(Date.now() < deadline, "window discovery did not start");
       await new Promise<void>(resolve => setImmediate(resolve));
     }
@@ -1892,9 +1893,7 @@ test("product observation options survive Desktop and native transport and post-
   const reads = (await f.entries()).filter(entry => entry.cmd === "get_app_state");
   assert.equal(reads.length, 2);
   for (const entry of reads) {
-    const { client_id, capture_id, ...options } = entry.args;
-    assert.equal(typeof client_id, "string"); assert.equal(typeof capture_id, "string");
-    assert.deepEqual(options, { pid: 42, window_id: 900, max_depth: 3, max_width: 320, interactive_only: false });
+    assert.deepEqual(entry.args, { pid: 42, window_id: 900, max_depth: 3, max_width: 320, interactive_only: false });
   }
   assert.ok((await f.store.load()).computer.apps[0]?.approvedAt, "real app approval persisted before capture");
 });
@@ -2008,7 +2007,7 @@ test("原生派发前权限拒绝不锁死观察，也不产生输入副作用",
 });
 
 test("后台输入兼容不接受 delivery 字段的原生服务，并取得动作后的观察", { timeout: 8_000 }, async t => {
-  const f = await fixture(t, undefined, { rejectDelivery: true });
+  const f = await fixture(t, undefined, {});
   const observed = await f.invoke("ComputerObserve", target);
   const result = await f.invoke("ComputerAction", { ...target, action: "click", x: 1, y: 2, captureId: observed.capture_id });
   assert.equal(result.status, "completed");
@@ -2017,17 +2016,16 @@ test("后台输入兼容不接受 delivery 字段的原生服务，并取得动�
   assert.equal(JSON.parse(await readFile(path.join(f.directory, "action.json"), "utf8")).cmd, "click");
 });
 
-for (const [action, code, marker, refused] of [
-  ["click", "background_window_unavailable: exact window-local delivery is required; input was not dispatched", true, true],
-  ["click", "background_window_unavailable: exact window-local delivery is required; input was not dispatched", false, false],
-  ["click", "background_window_unavailable: exact window-local delivery is required; input was not dispatched", undefined, false],
-  ["click", "background_window_unavailable: exact window-local delivery is required; input was not dispatched", "true", false],
-  ["click", "click_action_unsupported", false, false],
-  ["press_key", "keyboard_event_creation_failed", false, false],
-  ["type_text", "background_keyboard_target_not_focused", true, true],
-  ["type_text", "background_keyboard_target_not_focused", false, false]
-] as const) test(`native dispatch evidence reaches capability and recovery: ${action}, ${String(marker)}, ${code}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { nativeError: code, nativeInputNotDispatched: marker });
+for (const [action, code, refused] of [
+  ["click", "ref_stale: Element e1 is no longer valid", true],
+  ["click", "forbidden_target: this app cannot be controlled", true],
+  ["click", "ax_failure: AX error cannotComplete while pressing", false],
+  ["click", "event creation failed after the pointer was pressed", false],
+  ["press_key", "ax_failure: AX error cannotComplete while pressing the menu item", false],
+  ["type_text", "ax_not_granted: Accessibility permission not granted", true],
+  ["type_text", "input_cancelled: 输入已取消，部分内容可能已经写入。", false]
+] as const) test(`native dispatch evidence reaches capability and recovery: ${action}, ${code}`, { timeout: 12_000 }, async t => {
+  const f = await fixture(t, undefined, { nativeError: code, nativeInputDispatched: !refused });
   await ensureAgentDirs(f.directory);
   const authority = await RuntimeEventAuthority.open(f.directory, { reconcileSessions: false });
   const capabilities = await CapabilityStore.open(f.directory, authority);
@@ -2068,7 +2066,7 @@ for (const [action, code, marker, refused] of [
       assert.equal((await observe.execute("observe-after-refusal", target)).isError, false);
     } else assert.throws(() => coordinator.assertCanContinue(), /unknown side effect/u);
     assert.equal((await f.entries()).filter(entry => entry.cmd === action).length, 1, "classification must not replay input");
-    if (marker === false) assert.equal(JSON.parse(await readFile(path.join(f.directory, "action.json"), "utf8")).cmd, action);
+    if (!refused) assert.equal(JSON.parse(await readFile(path.join(f.directory, "action.json"), "utf8")).cmd, action);
     else await assert.rejects(stat(path.join(f.directory, "action.json")), { code: "ENOENT" });
   } finally {
     await coordinator.waitForIdle();
@@ -2079,7 +2077,7 @@ for (const [action, code, marker, refused] of [
 });
 
 for (const route of ["standalone", "desktop-mcp"] as const) for (const refused of [true, false]) test(`external MCP preserves dispatch uncertainty through capability and recovery: ${route}, refused=${refused}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { nativeError: "background_window_unavailable: input was not dispatched", nativeInputNotDispatched: refused });
+  const f = await fixture(t, undefined, { nativeError: refused ? "element_not_found: No element known for ref e1" : "ax_failure: AX error cannotComplete while pressing", nativeInputDispatched: !refused });
   const policy = new LocalComputerMcpPolicy(f.driver, f.store, new ComputerAuditStore(), async () => undefined, async () => route === "desktop-mcp" ? f.endpoint : undefined);
   const server = createComputerUseMcpServer(f.driver, policy);
   const host = new McpToolHost();
@@ -2123,7 +2121,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) for (const refused o
 });
 
 for (const refused of [true, false]) test(`controlled CLI preserves native dispatch evidence: refused=${refused}`, { timeout: 8_000 }, async t => {
-  const f = await fixture(t, undefined, { nativeError: "background_window_unavailable: input was not dispatched", nativeInputNotDispatched: refused });
+  const f = await fixture(t, undefined, { nativeError: refused ? "element_not_found: No element known for ref e1" : "ax_failure: AX error cannotComplete while pressing", nativeInputDispatched: !refused });
   const endpointPath = computerDesktopEndpoint();
   await mkdir(path.dirname(endpointPath), { recursive: true });
   await writeFile(endpointPath, JSON.stringify(f.endpoint), { mode: 0o600 });
@@ -2150,7 +2148,7 @@ test("native requests rejected before socket dispatch release their budget and r
   const f = await fixture(t);
   await f.driver.observeRaw({ pid: 42, window_id: 900 });
   for (let index = 0; index < 40; index++) {
-    const result = await f.driver.actRaw("click", { ref: "e1", value: 1n }, 42);
+    const result = await f.driver.actRaw("click", { ref: "e1", show_cursor: 1n }, 42);
     assert.equal(result.data.effect, "refused");
     assert.match(String(result.errorCode), /BigInt/u);
   }
@@ -2188,12 +2186,12 @@ for (const action of ["set_value", "select_text", "type_text"] as const) for (co
   assert.ok((await f.invoke("ComputerObserve", target)).capture_id);
 });
 
-for (const [action, code] of [["click", "input_delivery_unsupported"], ["click", "click_action_unsupported"], ["click", "click_action_unavailable"], ["perform_secondary_action", "secondary_action_unsupported"], ["set_value", "element_value_unsupported"], ["select_text", "selection_unsupported"], ["type_text", "text_input_ax_unsupported"], ["type_text", "text_input_target_not_focused"], ["press_key", "background_keyboard_target_not_focused"], ["press_key", "menu_shortcut_unsupported"], ["press_key", "keyboard_event_creation_failed"], ["scroll", "scroll_event_creation_failed"], ["scroll", "scroll_target_unavailable"], ["scroll", "element_ref_not_observed"]] as const) test(`明确不支持的原生动作报告未执行: ${code}`, { timeout: 8_000 }, async t => {
-  const f = await fixture(t, undefined, { nativeError: code, nativeInputNotDispatched: true });
+for (const [action, code] of [["click", "action_unsupported"], ["click", "ref_stale"], ["click", "element_not_found"], ["perform_secondary_action", "action_unsupported"], ["set_value", "action_unsupported"], ["select_text", "element_not_found"], ["type_text", "ax_not_granted"], ["type_text", "type_text delivered no text"], ["press_key", "forbidden_target"], ["press_key", "app_not_found"], ["scroll", "action_unsupported"], ["scroll", "ref_stale"], ["scroll", "invalid_arg"]] as const) test(`明确不支持的原生动作报告未执行: ${action}, ${code}`, { timeout: 8_000 }, async t => {
+  const f = await fixture(t, undefined, { nativeError: code });
   const observed = await f.invoke("ComputerObserve", target);
   const result = await f.invoke("ComputerAction", { ...target, action, elementToken: "e1", captureId: observed.capture_id,
     secondaryAction: action === "perform_secondary_action" ? "AXPress" : undefined, value: action === "set_value" ? "abc" : undefined,
-    matchText: action === "select_text" ? "abc" : undefined, text: action === "type_text" ? "abc" : undefined, inputMethod: action === "type_text" ? code === "text_input_target_not_focused" ? "auto" : "ax" : undefined, key: action === "press_key" ? "cmd+s" : undefined, direction: action === "scroll" ? "down" : undefined });
+    matchText: action === "select_text" ? "abc" : undefined, text: action === "type_text" ? "abc" : undefined, inputMethod: action === "type_text" ? code === "type_text delivered no text" ? "auto" : "ax" : undefined, key: action === "press_key" ? "cmd+s" : undefined, direction: action === "scroll" ? "down" : undefined });
   assert.equal(result.status, "refused");
   assert.match(String(result.error), new RegExp(code));
   assert.equal(f.service.controller.status().state, "ready");
@@ -2226,7 +2224,7 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) test(`aut
 });
 
 for (const route of ["standalone", "desktop-mcp"] as const) test(`unfocused automatic text fallback is a pre-dispatch refusal: ${route}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { nativeError: "text_input_target_not_focused", nativeInputNotDispatched: true });
+  const f = await fixture(t, undefined, { nativeError: "type_text delivered no text: the target app has no key window" });
   const policy = new LocalComputerMcpPolicy(f.driver, f.store, new ComputerAuditStore(), async () => undefined, async () => route === "desktop-mcp" ? f.endpoint : undefined);
   const server = createComputerUseMcpServer(f.driver, policy);
   const client = new Client({ name: "auto-text-focus-refusal", version: "1" });
@@ -2237,7 +2235,7 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`unfocused auto
     assert.notEqual((await observe()).isError, true);
     const result = await client.callTool({ name: "type_text", arguments: { pid: 42, window_id: 900, ref: "e1", text: "abc", input_method: "auto" } });
     assert.equal(result.isError, true);
-    assert.match(JSON.stringify(result.content), /text_input_target_not_focused/);
+    assert.match(JSON.stringify(result.content), /type_text delivered no text/);
     assert.doesNotMatch(JSON.stringify(result), /outcome_unknown/);
     await assert.rejects(stat(path.join(f.directory, "action.json")), { code: "ENOENT" });
     assert.notEqual((await observe()).isError, true);
@@ -2245,8 +2243,8 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`unfocused auto
   } finally { await client.close(); await server.close(); await policy.close(); }
 });
 
-for (const route of ["standalone", "desktop-mcp"] as const) for (const code of ["scroll_target_unavailable", "element_ref_not_observed"] as const) test(`scroll target rejection stays pre-dispatch: ${route}, ${code}`, { timeout: 12_000 }, async t => {
-  const f = await fixture(t, undefined, { nativeError: code, nativeInputNotDispatched: true });
+for (const route of ["standalone", "desktop-mcp"] as const) for (const code of ["action_unsupported", "ref_stale"] as const) test(`scroll target rejection stays pre-dispatch: ${route}, ${code}`, { timeout: 12_000 }, async t => {
+  const f = await fixture(t, undefined, { nativeError: code });
   const policy = new LocalComputerMcpPolicy(f.driver, f.store, new ComputerAuditStore(), async () => undefined, async () => route === "desktop-mcp" ? f.endpoint : undefined);
   const server = createComputerUseMcpServer(f.driver, policy);
   const client = new Client({ name: "scroll-target-refusal", version: "1" });
@@ -2299,7 +2297,7 @@ test("无控件引用的窗口按截图坐标滚动，坐标必须完整且位�
   const f = await fixture(t, undefined, { emptyTree: true });
   const observed = await f.invoke("ComputerObserve", target);
   await assert.rejects(f.invoke("ComputerAction", { ...target, action: "scroll", captureId: observed.capture_id, x: 10, direction: "down" }), /scroll/);
-  await assert.rejects(f.invoke("ComputerAction", { ...target, action: "scroll", captureId: observed.capture_id, x: 110, y: 10, direction: "down" }), /bounds/);
+  await assert.rejects(f.invoke("ComputerAction", { ...target, action: "scroll", captureId: observed.capture_id, x: 1290, y: 10, direction: "down" }), /bounds/);
   await f.invoke("ComputerAction", { ...target, action: "scroll", captureId: observed.capture_id, x: 10, y: 20, direction: "down", pages: 2 });
   const action = (await f.entries()).find(entry => entry.cmd === "scroll")!;
   assert.equal(action.args.x, 10); assert.equal(action.args.y, 20);
@@ -2352,17 +2350,12 @@ test("launch preview discovers and captures the authorized app window without cr
   await assert.rejects(f.service.controller.act("fixture-session", { ...target, captureId: "unobserved", action: "click", x: 1, y: 2 }), /capture_target_mismatch/);
 });
 
-test("原生输入携带观察身份和调用方身份，不允许只靠进程编号解析控件", { timeout: 8_000 }, async t => {
-  const f = await fixture(t);
+test("截图坐标按本调用方自己的观察换成屏幕点，不受其他调用方观察同一应用的影响", { timeout: 8_000 }, async t => {
+  const f = await fixture(t, undefined, { windowFrame: { x: 100, y: 200, w: 640, h: 40 } });
   const observed = await f.invoke("ComputerObserve", target);
-  await f.invoke("ComputerAction", { ...target, action: "click", elementToken: "e1", captureId: observed.capture_id });
-  const requests = await f.entries();
-  const observation = requests.find(entry => entry.cmd === "get_app_state")!;
-  const action = requests.find(entry => entry.cmd === "click")!;
-  assert.equal(action.args.capture_id, observed.capture_id);
-  assert.equal(observation.args.capture_id, observed.capture_id);
-  assert.equal(typeof action.args.client_id, "string");
-  assert.equal(action.args.client_id, observation.args.client_id);
+  await f.invoke("ComputerAction", { ...target, action: "click", x: 10, y: 20, captureId: observed.capture_id });
+  const { x, y, coord_space, pid, window_id } = (await f.entries()).find(entry => entry.cmd === "click")!.args;
+  assert.deepEqual({ x, y, coord_space, pid, window_id }, { x: 105, y: 210, coord_space: "screen", pid: 42, window_id: 900 });
 });
 
 test("外部客户端遵守桌面暂停和接管，不得转到独立原生输入", { timeout: 8_000 }, async t => {
@@ -2389,8 +2382,7 @@ test("外部客户端接入桌面后保留列表期限和观察数量选项，�
     await policy.run("list_apps", { days: 7 }, fallback);
     await policy.run("get_app_state", { pid: 42, window_id: 900, maxElements: 12 }, fallback);
     const entries = await f.entries();
-    assert.equal(entries.find(entry => entry.cmd === "list_apps")!.args.recent_days, 7);
-    assert.equal(entries.find(entry => entry.cmd === "get_app_state")!.args.max_elements, 12);
+    assert.equal(entries.find(entry => entry.cmd === "list_apps")!.args.days, 7);
     const result = await policy.run("scroll", { pid: 42, window_id: 900, ref: "e1", direction: "down" }, fallback);
     assert.equal(result.isError, false);
     assert.equal(result.content.some(part => part.type === "image"), true);
@@ -2442,17 +2434,17 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) {
         return result;
       };
       const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
-        ["click", { ref: "REF", button: "right", click_count: 2, strategy: "ax", coord_space: "screen" }, { ref: "REF", button: "right", clicks: 2, strategy: "ax", coord_space: "screen" }],
+        ["click", { ref: "REF", button: "right", click_count: 2, strategy: "ax", coord_space: "screen" }, { ref: "REF", button: "right", clicks: 2, strategy: "ax" }],
         ["type_text", { ref: "REF", text: "中文", inputMethod: "ax" }, { ref: "REF", text: "中文", input_method: "ax" }],
         ["press_key", { key: "Return" }, { key: "Return" }],
         ["press_key", { key: "F1" }, { key: "F1" }],
         ["press_key", { key: "cmd+opt+esc" }, { key: "cmd+opt+esc" }],
-        ["press_key", { key: "Super_L+d" }, { key: "Super_L+d" }],
+        ["press_key", { key: "Super_L+d" }, { key: "cmd+d" }],
         ["scroll", { ref: "REF", direction: "left" }, { ref: "REF", direction: "left", pages: 1 }],
-        ["drag", { ...(route === "builtin" ? { x1: 1, y1: 2, x2: 30, y2: 40 } : { start_x: 1, start_y: 2, end_x: 30, end_y: 40 }), button: "right", coord_space: "screenshot" }, { x1: 1, y1: 2, x2: 30, y2: 40, button: "right", coord_space: "screenshot" }],
+        ["drag", { ...(route === "builtin" ? { x1: 1, y1: 2, x2: 30, y2: 40 } : { start_x: 1, start_y: 2, end_x: 30, end_y: 40 }), button: "right", coord_space: "screenshot" }, { x1: 1, y1: 2, x2: 30, y2: 40, button: "right", coord_space: "screen" }],
         ["perform_secondary_action", { ref: "REF" }, { ref: "REF" }],
         ["perform_secondary_action", { ref: "REF", ...(route === "builtin" ? { secondaryAction: "AXPress" } : { secondary_action: "AXPress" }) }, { ref: "REF", secondary_action: "AXPress" }],
-        ["perform_secondary_action", { x: 31, y: 24, coord_space: "screenshot" }, { x: 31, y: 24, coord_space: "screenshot" }],
+        ["perform_secondary_action", { x: 31, y: 24, coord_space: "screenshot" }, { x: 31, y: 24, coord_space: "screen" }],
         ["perform_secondary_action", { x: -150, y: 500, coord_space: "screen" }, { x: -150, y: 500, coord_space: "screen" }],
         ["set_value", { ref: "REF", value: false }, { ref: "REF", value: false }],
         ["select_text", { ref: "REF", location: 0, length: 2 }, { ref: "REF", location: 0, length: 2 }],
@@ -2464,7 +2456,6 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) {
         assert.notEqual(observation.isError, true);
         const entries = await f.entries();
         const reads = entries.filter(entry => entry.cmd === "get_app_state");
-        assert.equal(reads.at(-1)!.args.max_elements, 20);
         assert.equal(reads.at(-1)!.args.max_depth, 3);
         assert.equal(reads.at(-1)!.args.max_width, 320);
         assert.equal(reads.at(-1)!.args.interactive_only, false);
@@ -2477,10 +2468,8 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) {
         await invoke(action, { ...fields, show_cursor: false }, ref, captureId);
         const dispatched = (await f.entries()).slice(entries.length).filter(entry => entry.cmd === action);
         assert.equal(dispatched.length, 1);
-        const { client_id, capture_id, delivery, ...actual } = dispatched[0]!.args;
-        assert.equal(typeof client_id, "string");
+        const { delivery, ...actual } = dispatched[0]!.args;
         assert.equal(delivery, undefined);
-        if (route !== "standalone") assert.equal(typeof capture_id, "string");
         assert.deepEqual(actual, { pid: 42, window_id: 900, show_cursor: false, ...Object.fromEntries(Object.entries(expected).map(([key, value]) => [key, value === "REF" ? ref : value])) });
       }
     } finally { await client.close(); await server.close(); }

@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -53,8 +53,14 @@ writeFileSync(
 </dict></plist>
 `
 );
-const computerSources = ["main.swift", "NativeConnection.swift", "InputDispatch.swift", "Hotkey.swift", "AppshotIcon.swift", "AppshotCapture.swift", "Observations.swift", "ObservationDiff.swift", "StableElementRefs.swift", "AccessibilityAction.swift", "AccessibilityElement.swift", "AccessibilityEnablement.swift", "TextSelection.swift", "MirrorSessions.swift", "WindowMirrors.swift", "PhysicalInput.swift", "CaptureDeadline.swift", "WindowGeometry.swift", "WindowListing.swift", "ModifierDoubleTap.swift", "BackgroundInput.swift", "ActionCursor.swift", "ActionIndicator.swift", "CursorOverlay.swift", "ActionFeedback.swift", "ActionExecutor.swift", "ScrollPages.swift", "ScrollRouting.swift", "MenuShortcuts.swift", "RecentApplications.swift", "RemoteControl.swift"].map(name => path.join(root, "native/computer-use", name));
-const built = spawnSync("xcrun", ["swiftc", "-O", "-swift-version", "5", "-o", bundleBinary, ...computerSources, "-framework", "AppKit", "-framework", "ScreenCaptureKit", "-framework", "ApplicationServices", "-framework", "CoreGraphics"], { stdio: "inherit" });
+const computerRoot = path.join(root, "native/computer-use");
+// alma/ 是 Alma 的引擎，外层是 Biny 的接入代码，一起编译成一个模块。
+const computerSources = [path.join(computerRoot, "alma"), computerRoot].flatMap(directory =>
+  readdirSync(directory).filter(name => name.endsWith(".swift")).sort().map(name => path.join(directory, name)));
+const computerFrameworks = ["AppKit", "ApplicationServices", "AVFoundation", "Carbon", "IOKit", "CoreGraphics", "CoreMedia", "CoreServices", "CoreVideo", "ImageIO", "Network", "ScreenCaptureKit", "Security", "Vision"];
+// 引擎用到 macOS 15 起标为停用的截图接口，必须按 13.0 的部署目标编译。
+const target = `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macosx13.0`;
+const built = spawnSync("xcrun", ["swiftc", "-O", "-swift-version", "5", "-target", target, "-module-name", "BinyComputerUse", "-o", bundleBinary, ...computerSources, ...computerFrameworks.flatMap(name => ["-framework", name])], { stdio: "inherit" });
 if (built.error) throw built.error;
 if (built.status !== 0) process.exit(built.status ?? 1);
 chmodSync(bundleBinary, 0o755);

@@ -72,11 +72,11 @@ test("set_value preserves empty text and whitespace while retaining numeric and 
 for (const [args, expected] of [
   [["e1", "down"], { ref: "e1", direction: "down", pages: 1 }],
   [["e1", "left", "--pages", "2"], { ref: "e1", direction: "left", pages: 2 }],
-  [["e1", "up", "--amount", "3"], { ref: "e1", direction: "up", amount: 3 }],
+  [["e1", "up", "--amount", "3"], { ref: "e1", direction: "up", pages: 3 }],
   [["e1", "down", "--pages", "2", "--amount", "3"], { ref: "e1", direction: "down", pages: 2 }],
-  [["down", "--pid", "12"], { pid: 12, direction: "down", amount: 1 }],
+  [["down", "--pid", "12"], { pid: 12, direction: "down", pages: 1 }],
   [["right", "--pid", "12", "--pages", "2"], { pid: 12, direction: "right", pages: 2 }]
-] as const) test(`cu scroll uses pages for a reference and preserves explicit units: ${args.join(" ")}`, async context => {
+] as const) test(`cu scroll always sends whole pages: ${args.join(" ")}`, async context => {
   context.mock.method(console, "log", () => undefined);
   const calls: unknown[] = [];
   context.mock.method(NativeProcessDriver.prototype, "daemonCommand", async (command: string, fields: Record<string, unknown>) => {

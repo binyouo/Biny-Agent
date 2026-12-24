@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -22,7 +22,7 @@ const nativeKey = [process.platform, process.arch, electronVersion, nodePtyVersi
 const previous = readStamp();
 const actions = [];
 
-if (process.platform === "darwin" && (force || activityBinaries.some(name => isOlder(path.join(root, "out/native", name), path.join(root, "native", name, "main.swift"))))) {
+if (process.platform === "darwin" && (force || activityBinaries.some(name => swiftSources(path.join(root, "native", name)).some(source => isOlder(path.join(root, "out/native", name), source))))) {
   actions.push("activity-sidecar");
 }
 if (process.platform === "darwin" && (force || isOlder(calendarOutput, calendarSource) || isOlder(calendarOutput, calendarPlist))) {
@@ -68,6 +68,10 @@ function readStamp() {
   } catch {
     return undefined;
   }
+}
+
+function swiftSources(directory) {
+  return readdirSync(directory, { recursive: true }).filter(name => name.endsWith(".swift")).map(name => path.join(directory, name));
 }
 
 function isOlder(output, source) {
