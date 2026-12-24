@@ -52,7 +52,8 @@ export class DesktopTerminalManager {
       }
       if (!existing) {
         const shell = this.sessions.get(handle.terminalId)!.shell;
-        this.write(handle.terminalId, `${command}${shell.kind === "cmd" ? " & exit" : "; exit"}\r`);
+        // PowerShell 的 exit 不带参数时总是返回 0，服务器崩溃会被当成正常结束。
+        this.write(handle.terminalId, `${command}${shell.kind === "cmd" ? " & exit" : shell.kind === "posix" ? "; exit" : "; exit $LASTEXITCODE"}\r`);
       }
       return handle;
     };
@@ -124,7 +125,7 @@ export class DesktopTerminalManager {
     const { spawn } = await import("node-pty");
     if (generation !== this.generation) throw new Error("终端创建已取消：窗口正在关闭。");
     const shell = defaultShell();
-    const invocation = interactiveShellInvocation(shell);
+    const invocation = interactiveShellInvocation(shell, slotId === "preview");
     const pty = spawn(invocation.executable, invocation.args, {
       name: "xterm-256color",
       cwd,

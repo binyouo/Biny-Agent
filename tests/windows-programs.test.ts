@@ -7,12 +7,16 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { AcpClient } from "../src/acp/client.js";
 import { acpConfigSchema } from "../src/config/schema.js";
+import { DesktopTerminalManager } from "../src/desktop/electron/main/DesktopTerminalManager.js";
 import { findClaudeSubagentCli, runSubagentCli } from "../src/extensions/subagentCli.js";
 import { readGitBranch } from "../src/tui/runtime/gitBranch.js";
+import { runShellCommand } from "../src/tools/shell/runCommand.js";
+import { interactiveShellInvocation, shellCommandInvocation } from "../src/tools/shell/shell.js";
 import { programPath } from "../src/utils/programs.js";
 
 const skip = process.platform === "win32" ? false : "requires Windows";
 const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+const windowsPowerShell = { kind: "powershell" as const, executable: path.win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") };
 
 test("Windows 只在 PATH 里查找程序，不看工作目录", () => {
   const files = new Set(["C:\\Shims\\git.cmd", "C:\\Tools\\git.exe", "C:\\Program Files\\nodejs\\npx.cmd", "C:\\Agents\\claude.cmd", "D:\\Other\\git.exe"]);
@@ -27,6 +31,16 @@ test("Windows 只在 PATH 里查找程序，不看工作目录", () => {
   assert.equal(find("tools\\agent.exe"), "tools\\agent.exe");
   for (const [name, env] of [["npx", undefined], ["missing", undefined], ["git", {}]] as const) assert.throws(() => find(name, false, env), { code: "ENOENT", message: `spawn ${name} ENOENT` });
   assert.equal(programPath("git", { platform: "linux", isFile: () => false }), "git");
+});
+
+test("只有 Biny 要在里面运行命令的 Windows PowerShell 才放宽默认的脚本策略", () => {
+  const relaxed = /if \(-not \$__binyPolicy -or \$__binyPolicy -eq 'Restricted'\) \{ \$env:PSExecutionPolicyPreference = 'RemoteSigned' \}/u;
+  const script = (kind: "powershell" | "pwsh"): string => Buffer.from(shellCommandInvocation({ kind, executable: kind }, "npm test", {}).args.at(-1)!, "base64").toString("utf16le");
+  assert.match(script("powershell"), relaxed);
+  assert.doesNotMatch(script("pwsh"), /ExecutionPolicy/u);
+  assert.match(interactiveShellInvocation(windowsPowerShell, true).args.join(" "), relaxed);
+  assert.deepEqual(interactiveShellInvocation(windowsPowerShell).args, ["-NoLogo"]);
+  assert.deepEqual(interactiveShellInvocation({ kind: "pwsh", executable: "pwsh" }, true).args, ["-NoLogo"]);
 });
 
 /** 与 npm 在 Windows 上生成的三个文件相同，程序本身放在 node_modules 里。 */
@@ -117,4 +131,38 @@ test("连接 npm 安装的外部 Agent", { skip, timeout: 60_000 }, async (t) =>
     await client.close();
   }
   await assert.rejects(readFile(path.join(workspace, "planted.txt")), { code: "ENOENT" });
+});
+
+test("默认禁止脚本时，Agent 的命令仍能运行 npm 这类程序", { skip, timeout: 60_000 }, async (t) => {
+  const { workspace } = await sandbox(t, "npm", 'console.log(process.argv.slice(2).join(" ")); process.exit(5);');
+  await rm(path.join(workspace, "npm.cmd"));
+  const result = await runShellCommand(workspace, "npm run build", { shell: windowsPowerShell, env: { PSExecutionPolicyPreference: "Restricted" }, timeoutMs: 30_000 });
+  assert.deepEqual([result.exitCode, result.stdout.trim()], [5, "run build"], result.stderr);
+});
+
+test("默认禁止脚本时，项目预览照常启动，服务器崩溃后说明原因", { skip, timeout: 90_000 }, async (t) => {
+  const { workspace } = await sandbox(t, "npm", `import { createServer } from "node:http";
+const server = createServer((request, response) => { response.end("ok"); if (request.url === "/crash") setTimeout(() => { console.log("server crashed"); process.exit(7); }, 100); });
+server.listen(0, "127.0.0.1", () => console.log("http://127.0.0.1:" + server.address().port + "/"));`);
+  const previous = { ProgramFiles: process.env.ProgramFiles, PSExecutionPolicyPreference: process.env.PSExecutionPolicyPreference };
+  const manager = new DesktopTerminalManager(() => undefined);
+  t.after(() => {
+    manager.disposeAll();
+    for (const [name, value] of Object.entries(previous)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  });
+  process.env.ProgramFiles = path.join(workspace, "missing"); // 不用 PowerShell 7
+  process.env.PSExecutionPolicyPreference = "Restricted";
+  const settled = async (done: (kind: string) => boolean): Promise<ReturnType<typeof manager.previewStatus>> => {
+    for (const deadline = Date.now() + 40_000; ; await delay(100)) {
+      const status = manager.previewStatus("project");
+      if (done(status.kind)) return status;
+      assert.ok(Date.now() < deadline, `预览停在 ${JSON.stringify(status)}：${manager.list("project").map(({ terminalId }) => manager.read(terminalId).replay).join("")}`);
+    }
+  };
+  await manager.startPreview("project", workspace, "npm run dev");
+  const running = await settled((kind) => kind !== "starting");
+  assert.ok(running.kind === "running", JSON.stringify(running));
+  await fetch(new URL("/crash", running.url));
+  const failed = await settled((kind) => kind !== "running");
+  assert.ok(failed.kind === "failed" && failed.error.includes("server crashed"), JSON.stringify(failed));
 });

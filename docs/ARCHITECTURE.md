@@ -75,7 +75,7 @@ flowchart LR
 
 ## 跨平台边界
 
-- **Shell 检测**：Windows 环境下依次探测 PowerShell 7、Windows PowerShell 5.1 与 cmd。
+- **Shell 检测**：Windows 环境下依次探测 PowerShell 7、Windows PowerShell 5.1 与 cmd。使用 5.1 且没有设置过脚本策略时，Agent 命令和项目预览只在自己的进程内允许运行本机脚本，否则 `npm`、`pnpm` 都无法使用。
 - **系统特有功能**：原生应用控制、桌面 Activity 采集、原生日历读取与 LaunchAgent 守护进程限定于 macOS。
 
 ## 继续阅读
