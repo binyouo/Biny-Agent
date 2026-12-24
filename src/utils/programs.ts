@@ -24,7 +24,12 @@ export function programPath(name: string, { env = process.env, batch = false, pl
   const { win32 } = path;
   const extensions = batch ? [...executables, ...batchFiles] : executables;
   const names = extensions.includes(win32.extname(name).toLowerCase()) ? [name] : extensions.map((extension) => name + extension);
-  if (win32.isAbsolute(name)) return names.find(isFile) ?? name;
+  const missing = (): Error => Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" });
+  if (win32.isAbsolute(name)) {
+    const file = [...names, name].find(isFile);
+    if (!file) throw missing();
+    return file;
+  }
   if (/[\\/]/u.test(name)) return name;
   const key = Object.keys(env).findLast((entry) => entry.toUpperCase() === "PATH");
   for (const entry of (key && env[key] || "").split(";")) {
@@ -33,7 +38,7 @@ export function programPath(name: string, { env = process.env, batch = false, pl
     const found = names.map((file) => win32.join(directory, file)).find(isFile);
     if (found) return found;
   }
-  throw Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" });
+  throw missing();
 }
 
 /** 启动用户安装的命令行程序。npm 在 Windows 上安装的是 .cmd，只能经 cmd 启动，参数也要按它的规则转义。 */

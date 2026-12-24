@@ -29,7 +29,7 @@ test("Windows 只在 PATH 里查找程序，不看工作目录", () => {
   assert.equal(find("git", false, { Path: "C:\\Tools", PATH: "D:\\Other" }), "D:\\Other\\git.exe", "服务器配置里的 PATH 覆盖继承的");
   assert.equal(find("C:\\Agents\\claude", true), "C:\\Agents\\claude.cmd");
   assert.equal(find("tools\\agent.exe"), "tools\\agent.exe");
-  for (const [name, env] of [["npx", undefined], ["missing", undefined], ["git", {}]] as const) assert.throws(() => find(name, false, env), { code: "ENOENT", message: `spawn ${name} ENOENT` });
+  for (const [name, env] of [["npx", undefined], ["missing", undefined], ["git", {}], ["C:\\Agents\\missing", undefined]] as const) assert.throws(() => find(name, false, env), { code: "ENOENT", message: `spawn ${name} ENOENT` });
   assert.equal(programPath("git", { platform: "linux", isFile: () => false }), "git");
 });
 
@@ -60,7 +60,7 @@ async function installProgram(directory: string, name: string, source: string): 
 /** 工作目录里放着同名文件，运行到它就会留下 planted.txt。 */
 async function sandbox(t: TestContext, name: string, source: string): Promise<{ bin: string; workspace: string }> {
   const root = await mkdtemp(path.join(tmpdir(), "biny programs 中文 "));
-  const bin = path.join(root, "bin & tools"), workspace = path.join(root, "workspace");
+  const bin = path.join(root, "bin (x86) tools"), workspace = path.join(root, "workspace");
   const previous = process.env.PATH;
   t.after(async () => {
     process.env.PATH = previous;
