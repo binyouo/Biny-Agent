@@ -39,7 +39,7 @@ const methodCalls = new Set([
   "replace", "map", "has", "add", "delete", "entries", "fromEntries", "toLowerCase", "endsWith",
   "stringify", "isArray", "byteLength", "floor", "max", "min", "from", "subarray", "toString",
   "isFinite", "includes", "test", "archiveResult", "keys", "join", "parse", "shift", "pop", "update",
-  "digest", "match", "startsWith", "split", "trim", "charCodeAt", "slice", "filter", "sort", "push"
+  "digest", "match", "startsWith", "split", "trim", "charCodeAt", "slice", "search", "filter", "sort", "push"
 ]);
 function checkCalls(node: ts.Node): void {
   if (ts.isCallExpression(node)) {
