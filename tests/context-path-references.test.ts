@@ -8,6 +8,7 @@ import test from "node:test";
 import { ContextMemory } from "../src/agent/context/ContextMemory.js";
 import { WorkspaceContext, extractPathReferences } from "../src/agent/context/WorkspaceContext.js";
 import type { AgentMessage, AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";
+import { slashedPath } from "../src/workspace/resolvePath.js";
 
 const exactPaths = ["src/App.tsx", "src/View.jsx", "package.json", "src/core.ts", "src/legacy.js"];
 const unsupportedPaths = [
@@ -37,8 +38,14 @@ const model: AgentModel = testModel({
 test("explicit paths preserve complete supported extensions and reject longer suffixes", () => {
   assert.deepEqual(extractPathReferences("`src/App.tsx`, (src/View.jsx); package.json. src/core.ts... src/legacy.js!"), exactPaths);
   assert.deepEqual(extractPathReferences(unsupportedPaths.join(" ")), []);
-  assert.deepEqual(extractPathReferences(String.raw`C:\src\App.tsx C:\src\View.jsx C:\repo\package.json`), ["App.tsx", "View.jsx", "package.json"]);
+  assert.deepEqual(extractPathReferences(String.raw`src\App.tsx C:\src\View.jsx C:\repo\package.json`), path.sep === "\\"
+    ? ["src/App.tsx", "C:/src/View.jsx", "C:/repo/package.json"]
+    : ["App.tsx", "View.jsx", "package.json"]);
 });
+
+function compactingMemory(root: string): ContextMemory {
+  return new ContextMemory(() => model, new WorkspaceContext(root, [], 32_768, path.join(root, "missing-global.md")), undefined, 8_000, 32_768, undefined, undefined, { keepRecentTokens: 1 });
+}
 
 test("prepareTurn injects the exact user-referenced filenames", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-context-paths-"));
@@ -57,8 +64,8 @@ test("prepareTurn injects the exact user-referenced filenames", async () => {
 test("compaction file claims keep exact tool paths without inventing suffix-truncated files", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-checkpoint-paths-"));
   try {
-    const memory = new ContextMemory(() => model, new WorkspaceContext(root, [], 32_768, path.join(root, "missing-global.md")), undefined, 8_000, 32_768, undefined, undefined, { keepRecentTokens: 1 });
-    const paths = [...exactPaths, "src/module.mjs", "src/module.cjs", ...unsupportedPaths];
+    const memory = compactingMemory(root);
+    const paths = [...exactPaths, "src/module.mjs", "src/module.cjs", ...unsupportedPaths].map(slashedPath);
     const messages: AgentMessage[] = [{ role: "user", content: "Update the requested files" }];
     for (const [index, filePath] of paths.entries()) {
       const toolName = index % 2 ? "Write" : "Read";
@@ -72,7 +79,7 @@ test("compaction file claims keep exact tool paths without inventing suffix-trun
     memory.replaceHistory(messages);
     const compacted = await memory.compact();
     assert.equal(compacted.compacted, true);
-    const expectedClaims = paths.slice(0, exactPaths.length + 2).map((filePath, index) => `${index % 2 ? "Modified" : "Read"} file: ${filePath}`);
+    const expectedClaims = paths.map((filePath, index) => `${index % 2 ? "Modified" : "Read"} file: ${filePath}`);
     assert.deepEqual(compacted.checkpoint?.state.criticalContext.toSorted(), expectedClaims.toSorted());
     const fileClaims = compacted.checkpoint?.evidence.filter((entry) => entry.field === "criticalContext") ?? [];
     assert.equal(fileClaims.length, expectedClaims.length);
@@ -81,6 +88,36 @@ test("compaction file claims keep exact tool paths without inventing suffix-trun
       assert.ok(source?.role === "assistant" && source.content[0]?.type === "toolCall");
       assert.ok(compacted.checkpoint!.state.criticalContext[claim.itemIndex]!.endsWith((source.content[0].arguments as { path: string }).path));
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("压缩后只记录真正读过、改过的文件，不算内容里提到的和失败的", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-checkpoint-changes-"));
+  try {
+    const memory = compactingMemory(root);
+    const calls: [name: string, args: Record<string, unknown>, isError?: boolean][] = [
+      ["Write", { path: "docs/plan.md", content: "先看 src/untouched.ts，再改 package.json" }],
+      ["Edit", { path: "Dockerfile", old_string: "COPY a.js", new_string: "COPY b.js" }],
+      ["Edit", { operation: "move", path: "src/old.ts", to: "src/新名字.ts" }],
+      ["Edit", { path: "src/failed.ts", old_string: "missing", new_string: "x" }, true],
+      ["apply_patch", { callId: "call", operation: { type: "update_file", path: "src/patched.ts", diff: "@@\n-import './c.js'\n+import './d.js'\n" } }],
+      ["Read", { path: "src/main.rb" }],
+      ["Grep", { pattern: "config.json", path: "src" }]
+    ];
+    memory.replaceHistory([
+      { role: "user", content: "Update the requested files" },
+      ...calls.flatMap(([toolName, args, isError], index): AgentMessage[] => [
+        { role: "assistant", content: [{ type: "toolCall", id: `file-${index}`, name: toolName, arguments: args }] },
+        { role: "toolResult", toolName, toolCallId: `file-${index}`, isError, content: [{ type: "text", text: "result" }] }
+      ]),
+      { role: "user", content: "Continue" }
+    ]);
+    assert.deepEqual((await memory.compact()).checkpoint?.state.criticalContext, [
+      "Read file: src/main.rb",
+      ...["Dockerfile", "docs/plan.md", "src/old.ts", "src/patched.ts", "src/新名字.ts"].map((file) => `Modified file: ${file}`)
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
