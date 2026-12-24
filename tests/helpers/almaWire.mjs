@@ -2,7 +2,7 @@
 const defined = value => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined));
 
 /** 引擎请求 → 场景字段。 */
-exports.readRequest = ({ id, cmd, args = {} }) => {
+export const readRequest = ({ id, cmd, args = {} }) => {
   switch (cmd) {
     case "get_app_state": {
       const { depth, screenshot_max_width, include_screenshot, screenshot_path: _path, disable_diff: _diff, wakeup_seconds: _wakeup, ...rest } = args;
@@ -34,13 +34,13 @@ exports.readRequest = ({ id, cmd, args = {} }) => {
 const app = ({ bundleId, useCount, lastUsed, ...rest }) => defined({ ...rest, bundle: bundleId, use_count: useCount, last_used_at: lastUsed });
 
 /** "错误码: 说明" → 引擎的错误对象。 */
-exports.wireError = text => {
+export const wireError = text => {
   const [, code, message] = /^([a-z_]+)(?:: (.*))?$/su.exec(text) ?? [undefined, "internal", text];
   return { code, message: message ?? code, hint: null };
 };
 
 /** 场景字段 → 引擎回包。 */
-exports.writeReply = (wire, data) => {
+export const writeReply = (wire, data) => {
   switch (wire) {
     case "get_app_state": {
       const { pid, bundleId, windowId, windowTitle, elements = [], screenshot, screenshotWidth, screenshotHeight, warning, windowFrame, ...rest } = data;

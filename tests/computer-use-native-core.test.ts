@@ -27,4 +27,3 @@ print("gesture contracts passed")`);
     assert.match(execFileSync(binary, { encoding: "utf8", timeout: 5000 }), /gesture contracts passed/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
-

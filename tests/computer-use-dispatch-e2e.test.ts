@@ -352,7 +352,7 @@ async function fixture(t: TestContext, apps: Record<string, unknown>[] = [
   const journal = path.join(directory, "requests.jsonl");
   await writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path');
-const { readRequest, wireError, writeReply } = require(${JSON.stringify(fileURLToPath(new URL("./helpers/almaWire.cjs", import.meta.url)))});
+const { readRequest, wireError, writeReply } = require(${JSON.stringify(fileURLToPath(new URL("./helpers/almaWire.mjs", import.meta.url)))});
 const journal = ${JSON.stringify(journal)}, directory = ${JSON.stringify(directory)};
 fs.writeFileSync(path.join(directory, 'native.pid'), String(process.pid));
 let generation = 0, windowReads = 0, ref, apps = ${JSON.stringify(apps)};

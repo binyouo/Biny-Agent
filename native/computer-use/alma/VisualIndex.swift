@@ -79,4 +79,3 @@ enum VisualIndex {
         return out
     }
 }
-
