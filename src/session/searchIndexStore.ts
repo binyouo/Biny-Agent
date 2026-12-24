@@ -11,6 +11,7 @@ import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
 import { publicAssistantMessage } from "./publicMessage.js";
 import { isQueuedMessageReceipt } from "./queuedMessages.js";
 import { deleteSessionSearchRows, type SessionSearchCleanupScope } from "./searchCleanup.js";
+import { enableWal } from "../utils/sqlite.js";
 
 export interface SessionTranscriptHit {
   sessionId: string;
@@ -396,9 +397,7 @@ export class SessionSearchStore {
       throw new Error(`Failed to open session search index at ${databasePath}: ${String(error)}`);
     }
     try {
-      if (database.prepare("PRAGMA journal_mode").get()?.journal_mode !== "wal") {
-        database.exec("PRAGMA journal_mode = WAL;");
-      }
+      enableWal(database);
       const version = Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
       const tables = Number(database.prepare(
         "SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' " +

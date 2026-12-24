@@ -23,6 +23,7 @@ import type {
 import { activityEventData, ensureActivityTables, activityEventProjection } from "./schema.js";
 import { activitySummary, redactActivityOcrText, redactActivityText } from "./redaction.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
+import { enableWal } from "../utils/sqlite.js";
 import { AGENT_DATABASE_FILE } from "../config/paths.js";
 import { defaultActivityDirectory } from "./settings.js";
 
@@ -377,11 +378,12 @@ export class ActivityStore {
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
     }
-    const database = new DatabaseSync(databasePath);
+    const database = new DatabaseSync(databasePath, { timeout: 5_000 });
     try {
       await chmod(databasePath, 0o600);
-      // 先设等待时间：切换日志模式也要加锁，Runtime Host 可能正在打开同一个库。
-      database.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+      enableWal(database);
+      // 桌面和命令行可能同时打开。检查和补齐表结构放在同一个写事务里，不会重复添加字段。重建旧版的表要先关闭外键，事务里不能再改。
+      database.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
       database.exec("CREATE TABLE IF NOT EXISTS activity_generation (id INTEGER PRIMARY KEY CHECK (id = 1), revision TEXT NOT NULL);");
       database.prepare("INSERT OR IGNORE INTO activity_generation (id, revision) VALUES (1, ?)").run(randomUUID());
       if (!(database.prepare("PRAGMA table_info(activity_generation)").all() as Array<{ name: string }>).some((column) => column.name === "data_revision")) {
@@ -437,6 +439,7 @@ export class ActivityStore {
             END;`);
         }
       }
+      database.exec("COMMIT; PRAGMA foreign_keys = ON;");
       this.database = database;
       this.root = root;
       this.defaultRoot = defaultRoot;

@@ -32,6 +32,7 @@ import {
   type MemoryWriteResult
 } from "./memoryTypes.js";
 import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { enableWal } from "../../utils/sqlite.js";
 
 const memorySchemaVersion = 6;
 const sqliteBusyTimeoutMs = 5_000;
@@ -685,7 +686,7 @@ export class MemoryStorage {
     });
     try {
       await assertSafeDatabaseFile(databasePath);
-      await initializeDatabase(database);
+      initializeDatabase(database);
       return database;
     } catch (error) {
       database.close();
@@ -705,7 +706,14 @@ export class MemoryStorage {
   }
 }
 
-async function initializeDatabase(database: DatabaseSync): Promise<void> {
+function initializeDatabase(database: DatabaseSync): void {
+  // 首次启动时桌面、Host 和记忆进程会同时打开这个库。检查和建表放在同一个写事务里，建到一半的库才不会被当成旧版本。
+  runTransaction(database, undefined, createSchema);
+  enableWal(database);
+  database.exec("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
+}
+
+function createSchema(database: DatabaseSync): void {
   const row = database.prepare("PRAGMA user_version").get() as Record<string, unknown> | undefined;
   const version = safeCounter(row?.user_version);
   const unsupportedSchema = (): Error => new Error(
@@ -719,9 +727,6 @@ async function initializeDatabase(database: DatabaseSync): Promise<void> {
     .filter(Boolean);
   if (version === 0 && existingTables.includes("memories")) throw unsupportedSchema();
   database.exec(
-    "PRAGMA journal_mode = WAL; " +
-    "PRAGMA synchronous = NORMAL; " +
-    "PRAGMA foreign_keys = ON; " +
     "CREATE TABLE IF NOT EXISTS memory_meta (" +
     "key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL" +
     "); " +

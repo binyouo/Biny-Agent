@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LocalReferenceUnavailableError, localReferenceUri, parseLocalReferenceUri, type LocalReferenceKind, type LocalReferenceResult, type LocalReferenceSearchScope, type LocalReferenceService } from "./localReferences.js";
+import { enableWal } from "../utils/sqlite.js";
 
 export interface LocalReferenceLink { sourceUri: string; targetUri: string; kind: "explicit" | "automatic" }
 
@@ -20,9 +21,10 @@ export class LocalReferenceGraph {
     const file = path.join(this.root, "local-references.sqlite");
     try { if (lstatSync(file).isSymbolicLink()) throw new Error("Reference state symlink is not allowed."); }
     catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause; }
-    const db = new DatabaseSync(file);
+    const db = new DatabaseSync(file, { timeout: 5_000 });
     try {
-      db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON");
+      enableWal(db);
+      db.exec("PRAGMA foreign_keys=ON");
       db.exec(`
         CREATE TABLE IF NOT EXISTS ref_links(project_id TEXT NOT NULL, source_uri TEXT NOT NULL, target_uri TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(project_id,source_uri,target_uri,kind));
         CREATE INDEX IF NOT EXISTS ref_links_target ON ref_links(project_id,target_uri);

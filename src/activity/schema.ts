@@ -56,74 +56,66 @@ CREATE INDEX IF NOT EXISTS activity_events_session_idx ON activity_events(sessio
         CREATE INDEX IF NOT EXISTS activity_ocr_frames_fp_idx ON activity_ocr_frames(model_fingerprint);
 `;
 
+/** 在调用方的写事务里执行，调用方已关闭外键。 */
 export function ensureActivityTables(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(activity_events)").all() as { name: string }[];
-  if (!columns.some(row => row.name === "occurred_at")) {
-    db.exec(schema);
-    ensureSnapshotColumns(db);
-    migrateEventData(db);
-    return;
-  }
-  db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
-  try {
-    if (!(db.prepare("PRAGMA table_info(activity_events)").all() as { name: string }[]).some(row => row.name === "occurred_at")) {
-      db.exec(schema); db.exec("COMMIT;"); return;
-    }
-    const events = db.prepare("SELECT * FROM activity_events").all();
-    const readRows = (table: string) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
-      ? db.prepare(`SELECT * FROM ${table}`).all() : [];
-    const snapshots = readRows("activity_snapshots");
-    const frames = readRows("activity_ocr_frames");
-    for (const row of events) {
-      if (!row.snapshot_path || snapshots.some(snapshot => String(snapshot.event_id) === String(row.id))) continue;
-      const snapshotId = randomUUID();
-      snapshots.push({
-        id: snapshotId, event_id: row.id!, session_id: row.session_id!,
-        captured_at: row.occurred_at!, file_path: row.snapshot_path, bytes: row.snapshot_bytes ?? 0,
-        app_name: row.application ?? null, window_title: row.window_title ?? null, trigger: "fallback_capture"
-      });
-      if (row.ocr_text) frames.push({
-        id: randomUUID(), session_id: row.session_id!, snapshot_id: snapshotId,
-        occurred_at: row.occurred_at!, text: row.ocr_text, application: row.application ?? null
-      });
-    }
-    const eventsById = new Map(events.map(row => [String(row.id), row]));
-    db.exec("DROP TABLE IF EXISTS activity_fts; DROP TABLE IF EXISTS activity_fts_metadata; DROP TABLE IF EXISTS activity_ocr_frames; DROP TABLE IF EXISTS activity_snapshots; DROP TABLE activity_events;");
-    db.exec(schema);
-    const insert = db.prepare("INSERT INTO activity_events VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const row of events) {
-      if (row.source === "screenshot_fallback" || (!row.source && row.snapshot_path)) continue;
-      const data: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(row)) {
-        if (!["id", "session_id", "timestamp", "kind", "app_name", "created_at", "data", "source", "snapshot_path", "snapshot_bytes", "event_type", "application", "occurred_at"].includes(key) && value !== null) data[key] = value;
-      }
-      insert.run(String(row.id), String(row.session_id), Number(row.timestamp ?? Date.parse(String(row.occurred_at))),
-        String(row.kind ?? row.event_type ?? "system"), row.app_name ?? row.application ?? null, JSON.stringify(data), Number(row.timestamp ?? Date.parse(String(row.occurred_at))));
-    }
-    for (const row of snapshots) {
-      const { event_id: eventId, ...snapshot } = row;
-      snapshot.id = String(row.id);
-      snapshot.session_id = String(row.session_id);
-      snapshot.capture_id = eventsById.get(String(eventId))?.capture_id ?? null;
-      const keys = Object.keys(snapshot);
-      db.prepare(`INSERT INTO activity_snapshots (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...Object.values(snapshot) as SQLInputValue[]);
-    }
-    for (const row of frames) {
-      row.id = String(row.id); row.snapshot_id = String(row.snapshot_id); row.session_id = String(row.session_id);
-      const keys = Object.keys(row);
-      db.prepare(`INSERT INTO activity_ocr_frames (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...Object.values(row) as SQLInputValue[]);
-    }
-    db.exec(`UPDATE activity_sessions SET
-      event_count = (SELECT COUNT(*) FROM activity_events WHERE session_id = activity_sessions.id),
-      snapshot_count = (SELECT COUNT(*) FROM activity_snapshots WHERE session_id = activity_sessions.id),
-      total_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM activity_snapshots WHERE session_id = activity_sessions.id);
-    `);
-    if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Error("Activity migration found invalid references");
-    db.exec("COMMIT;");
-  } catch (error) { db.exec("ROLLBACK;"); throw error; }
-  finally { db.exec("PRAGMA foreign_keys = ON;"); }
+  if (columns.some(row => row.name === "occurred_at")) rebuildActivityTables(db);
+  else db.exec(schema);
   ensureSnapshotColumns(db);
   migrateEventData(db);
+}
+
+function rebuildActivityTables(db: DatabaseSync): void {
+  const events = db.prepare("SELECT * FROM activity_events").all();
+  const readRows = (table: string) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    ? db.prepare(`SELECT * FROM ${table}`).all() : [];
+  const snapshots = readRows("activity_snapshots");
+  const frames = readRows("activity_ocr_frames");
+  for (const row of events) {
+    if (!row.snapshot_path || snapshots.some(snapshot => String(snapshot.event_id) === String(row.id))) continue;
+    const snapshotId = randomUUID();
+    snapshots.push({
+      id: snapshotId, event_id: row.id!, session_id: row.session_id!,
+      captured_at: row.occurred_at!, file_path: row.snapshot_path, bytes: row.snapshot_bytes ?? 0,
+      app_name: row.application ?? null, window_title: row.window_title ?? null, trigger: "fallback_capture"
+    });
+    if (row.ocr_text) frames.push({
+      id: randomUUID(), session_id: row.session_id!, snapshot_id: snapshotId,
+      occurred_at: row.occurred_at!, text: row.ocr_text, application: row.application ?? null
+    });
+  }
+  const eventsById = new Map(events.map(row => [String(row.id), row]));
+  db.exec("DROP TABLE IF EXISTS activity_fts; DROP TABLE IF EXISTS activity_fts_metadata; DROP TABLE IF EXISTS activity_ocr_frames; DROP TABLE IF EXISTS activity_snapshots; DROP TABLE activity_events;");
+  db.exec(schema);
+  const insert = db.prepare("INSERT INTO activity_events VALUES (?, ?, ?, ?, ?, ?, ?)");
+  for (const row of events) {
+    if (row.source === "screenshot_fallback" || (!row.source && row.snapshot_path)) continue;
+    const data: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (!["id", "session_id", "timestamp", "kind", "app_name", "created_at", "data", "source", "snapshot_path", "snapshot_bytes", "event_type", "application", "occurred_at"].includes(key) && value !== null) data[key] = value;
+    }
+    insert.run(String(row.id), String(row.session_id), Number(row.timestamp ?? Date.parse(String(row.occurred_at))),
+      String(row.kind ?? row.event_type ?? "system"), row.app_name ?? row.application ?? null, JSON.stringify(data), Number(row.timestamp ?? Date.parse(String(row.occurred_at))));
+  }
+  for (const row of snapshots) {
+    const { event_id: eventId, ...snapshot } = row;
+    snapshot.id = String(row.id);
+    snapshot.session_id = String(row.session_id);
+    snapshot.capture_id = eventsById.get(String(eventId))?.capture_id ?? null;
+    const keys = Object.keys(snapshot);
+    db.prepare(`INSERT INTO activity_snapshots (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...Object.values(snapshot) as SQLInputValue[]);
+  }
+  for (const row of frames) {
+    row.id = String(row.id); row.snapshot_id = String(row.snapshot_id); row.session_id = String(row.session_id);
+    const keys = Object.keys(row);
+    db.prepare(`INSERT INTO activity_ocr_frames (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...Object.values(row) as SQLInputValue[]);
+  }
+  db.exec(`UPDATE activity_sessions SET
+    event_count = (SELECT COUNT(*) FROM activity_events WHERE session_id = activity_sessions.id),
+    snapshot_count = (SELECT COUNT(*) FROM activity_snapshots WHERE session_id = activity_sessions.id),
+    total_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM activity_snapshots WHERE session_id = activity_sessions.id);
+  `);
+  if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Error("Activity migration found invalid references");
 }
 
 function ensureSnapshotColumns(db: DatabaseSync): void {
@@ -152,15 +144,10 @@ function migrateEventData(db: DatabaseSync): void {
     json_type(data,'$.input_event_count') IS NOT NULL OR json_type(data,'$.ax_role') IS NOT NULL OR
     json_type(data,'$.ax_title') IS NOT NULL OR json_type(data,'$.window_title') IS NOT NULL OR
     json_type(data,'$.summary') IS NOT NULL OR json_type(data,'$.redacted_text') IS NOT NULL`).all();
-  if (!rows.length) return;
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    for (const row of rows) {
-      const kind = row.kind === "browser_tab_changed" ? "browser_visit" : String(row.kind);
-      db.prepare("UPDATE activity_events SET kind=?, data=? WHERE id=?").run(kind, JSON.stringify(activityEventData(kind, { ...JSON.parse(String(row.data)), timestamp: row.timestamp })), row.id!);
-    }
-    db.exec("COMMIT");
-  } catch (error) { db.exec("ROLLBACK"); throw error; }
+  for (const row of rows) {
+    const kind = row.kind === "browser_tab_changed" ? "browser_visit" : String(row.kind);
+    db.prepare("UPDATE activity_events SET kind=?, data=? WHERE id=?").run(kind, JSON.stringify(activityEventData(kind, { ...JSON.parse(String(row.data)), timestamp: row.timestamp })), row.id!);
+  }
 }
 
 export const activityEventProjection = `(SELECT id, session_id, timestamp, kind, app_name, data,

@@ -6,6 +6,7 @@ import { ensureAgentDirs, agentDir, listSessionFilePaths, resolveSessionFile, se
 import { readSessionEvents, readSessionEventsForBackfill } from "../session/events.js";
 import type { SessionEvent } from "../session/recorder.js";
 import { assertRuntimeEventSequence, validateRuntimeEventStream, type RuntimeEventIdentity, type RuntimeEventSink, type RuntimeEventSinkInput } from "../session/runtimeEvent.js";
+import { enableWal } from "../utils/sqlite.js";
 
 const schemaVersion = 16;
 const busyTimeoutMs = 5_000;
@@ -208,6 +209,11 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     const authority = new RuntimeEventAuthority(path.resolve(persistenceRoot), database, workspaceIdForRoot(persistenceRoot));
     try {
       const revision = authority.schemaRevision();
+      // 另一个进程刚创建文件，还没有写入表，和文件不存在一样。
+      if (revision === 0 && !database.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
+        authority.close();
+        return undefined;
+      }
       if (revision !== schemaVersion) throw new Error(`Runtime schema revision ${String(revision)} is unsupported; projections require the current runtime schema.`);
       return authority;
     } catch (error) {
@@ -760,7 +766,8 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
   private migrate(): void {
     // WAL 模式下 synchronous = NORMAL 保证进程崩溃原子性与结构完整，避免每次提交触发 APFS 全盘 F_FULLFSYNC；
     // 会话事实本身已先经 SessionRecorder fsync 到 JSONL，启动对账会补齐任何未落盘投影。
-    this.database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
+    enableWal(this.database);
+    this.database.exec("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
     const revision = this.schemaRevision();
     if (revision !== 0 && revision !== schemaVersion) throw new Error(`Unsupported runtime schema revision ${String(revision)}.`);
     if (revision === 0) {
