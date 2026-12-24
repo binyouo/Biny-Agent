@@ -372,6 +372,18 @@ jobs:
           node scripts/run-tests.mjs runtime-host-connection-options
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/run-tests.mjs runtime-host-lifecycle
+      - name: Test files, undo, context and sessions
+        timeout-minutes: 10
+        shell: bash
+        env:
+          # 默认的临时目录是 8.3 短路径，和项目的真实路径对不上。
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          for suite in exfat-project checkpoint-git-settings context-path-references workspace-repomap-concurrency grep-literal-columns \
+            database-first-open-race session-lease session-search-cjk runtime-host-attachment-context tui-submission; do
+            node scripts/run-tests.mjs "$suite" || exit 1
+          done
       - uses: actions/cache@v5
         with:
           path: |
@@ -449,16 +461,12 @@ jobs:
           path: out/mygo/release/*.exe
           if-no-files-found: error
 
-  # 临时：在 Windows 上完整跑一遍标准测试，不影响结果，整理完问题后删除。
+  # 临时：看清 Windows 上移动硬盘、网络驱动器和图表截图的行为，不影响结果，整理完问题后删除。
   windows_survey:
-    name: Windows survey (${{ matrix.shard }}/4)
+    name: Windows survey
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 20
     continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -471,13 +479,13 @@ jobs:
       - name: Install dependencies and Electron
         shell: bash
         run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
-      - name: Run the standard tests and keep going
+      - name: Look at drives, windows and the remaining test
         shell: bash
-        run: node scripts/windows-survey.mjs ${{ matrix.shard }} 4
+        run: node scripts/windows-survey.mjs 1 1
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: windows-survey-${{ matrix.shard }}
+          name: windows-survey
           path: |
             survey/*.log
             survey/*.json*

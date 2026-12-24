@@ -1,5 +1,5 @@
 // 临时：在真实的 exFAT 卷上试一遍 Agent 会做的文件操作，整理完问题后删除。用法：windows-survey-exfat.ts <卷上的目录>
-import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { atomicWriteUtf8File, deleteBoundRegularFile, moveBoundRegularFile, snapshotRegularFile } from "../src/tools/file/safeFileIo.js";
 import { loadProjectSettings, saveProjectSettings } from "../src/config/projectSettings.js";
@@ -20,6 +20,14 @@ await step("inode", () => { writeFileSync(file("i"), ""); const { ino } = lstatS
 await step("create", async () => await atomicWriteUtf8File(file("new.txt"), "one", null));
 await step("edit", async () => { await atomicWriteUtf8File(file("new.txt"), "two!", await snapshotRegularFile(file("new.txt"))); return readFileSync(file("new.txt"), "utf8"); });
 await step("move", async () => { await moveBoundRegularFile(file("new.txt"), file("moved.txt"), await snapshotRegularFile(file("new.txt"))); return readFileSync(file("moved.txt"), "utf8"); });
+await step("rename", () => {
+  mkdirSync(file("folder"));
+  const before = lstatSync(file("moved.txt"), { bigint: true }), long = path.join(file("folder"), `${"long-name-".repeat(12)}.txt`);
+  renameSync(file("moved.txt"), long);
+  const after = lstatSync(long, { bigint: true });
+  renameSync(long, file("moved.txt"));
+  return { sameInode: before.ino === after.ino, sameTime: before.mtimeNs === after.mtimeNs };
+});
 await step("delete", async () => { await deleteBoundRegularFile(file("moved.txt"), await snapshotRegularFile(file("moved.txt"))); });
 await step("project settings", async () => { await saveProjectSettings(project, {}); return await loadProjectSettings(project); });
 await step("lock", async () => await withLocalFileWriteLock(project, ".x.lock", async () => "locked"));

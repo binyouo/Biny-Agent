@@ -18,7 +18,16 @@ if (shard === 1) {
   const disk = path.join(logs, "exfat.vhdx"), commands = path.join(logs, "diskpart.txt");
   writeFileSync(commands, [`create vdisk file="${disk}" maximum=256 type=expandable`, `select vdisk file="${disk}"`, "attach vdisk", "create partition primary", "format fs=exfat quick label=SURVEY", "assign letter=X"].join("\r\n"));
   console.log("SURVEY diskpart", await run("diskpart.exe", ["/s", commands], { stdio: ["ignore", "ignore", "inherit"] }, 60_000));
-  await run(process.execPath, ["--import", "tsx", "scripts/windows-survey-exfat.ts", "X:\\"], { stdio: ["ignore", "inherit", "inherit"] }, 60_000);
+  const files = async (directory) => {
+    console.log(`SURVEY files on ${directory}`);
+    await run(process.execPath, ["--import", "tsx", "scripts/windows-survey-exfat.ts", directory], { stdio: ["ignore", "inherit", "inherit"] }, 60_000);
+  };
+  await files("X:\\");
+  // 映射的网络驱动器，指向这台机器自己的共享。
+  mkdirSync(path.join(logs, "network"));
+  const { root } = path.parse(logs);
+  console.log("SURVEY net use", await run("net.exe", ["use", "Z:", `\\\\localhost\\${root[0]}$`], { stdio: ["ignore", "inherit", "inherit"] }, 60_000));
+  await files(path.join("Z:\\", path.relative(root, path.join(logs, "network"))));
 
   const electron = path.resolve("node_modules/electron/dist/electron.exe"), probe = path.resolve("scripts/windows-survey-electron.mjs");
   const notes = path.join(logs, "electron.jsonl");
@@ -43,6 +52,9 @@ if (shard === 1) {
   const home = path.join(logs, "view");
   mkdirSync(home, { recursive: true });
   await launch(home, "view");
+  const diagrams = path.join(logs, "diagram");
+  mkdirSync(diagrams, { recursive: true });
+  console.log("SURVEY diagram", await run(electron, [path.resolve("scripts/windows-survey-diagram.mjs"), diagrams], { env: { ...process.env, SURVEY_OUT: notes }, stdio: ["ignore", "inherit", "inherit"] }));
   console.log(`SURVEY electron notes\n${readFileSync(notes, "utf8")}`);
 }
 

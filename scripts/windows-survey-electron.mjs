@@ -8,7 +8,7 @@ import { app, BaseWindow, safeStorage, WebContentsView } from "electron";
 const [home, mode] = process.argv.slice(-2);
 if (home === "--biny-encryption-key") {
   app.setPath("userData", mode);
-  void app.whenReady().then(() => { app.exit(0); });
+  void app.whenReady().then(() => { app.quit(); });
 } else {
   const note = (name, value) => appendFileSync(process.env.SURVEY_OUT, JSON.stringify([`${path.basename(home)} ${name}`, value]) + "\n");
   const limit = (task, ms = 6_000) => Promise.race([Promise.resolve().then(task).then((value) => value ?? "done", (error) => `error: ${error.message}`), new Promise((resolve) => setTimeout(() => resolve("timeout"), ms))]);
