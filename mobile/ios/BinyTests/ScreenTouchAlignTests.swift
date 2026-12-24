@@ -85,11 +85,14 @@ final class ScreenTouchAlignTests: XCTestCase {
                 // The corners and middle; zoomed in, also the pixels at
                 // the box's own corners and middle (what is in sight).
                 let l = ScreenStage.layout(aspect, room: form.room.size, steady: form.room.size, scale: zoom.scale)
-                let inSight = [CGPoint(x: 1, y: 1), CGPoint(x: l.viewport.width - 1, y: 1), CGPoint(x: 1, y: l.viewport.height - 1),
-                               CGPoint(x: l.viewport.width - 1, y: l.viewport.height - 1),
-                               CGPoint(x: l.viewport.width / 2, y: l.viewport.height / 2)].map {
-                    CGPoint(x: ($0.x - zoom.offset.width) / (l.fit.width * zoom.scale) * mac.width,
-                            y: ($0.y - zoom.offset.height) / (l.fit.height * zoom.scale) * mac.height)
+                let right: CGFloat = l.viewport.width - 1, bottom: CGFloat = l.viewport.height - 1
+                let corners: [CGPoint] = [CGPoint(x: 1, y: 1), CGPoint(x: right, y: 1), CGPoint(x: 1, y: bottom),
+                                          CGPoint(x: right, y: bottom),
+                                          CGPoint(x: l.viewport.width / 2, y: l.viewport.height / 2)]
+                let inSight: [CGPoint] = corners.map { (p: CGPoint) -> CGPoint in
+                    let x: CGFloat = (p.x - zoom.offset.width) / (l.fit.width * zoom.scale)
+                    let y: CGFloat = (p.y - zoom.offset.height) / (l.fit.height * zoom.scale)
+                    return CGPoint(x: x * mac.width, y: y * mac.height)
                 }
                 for t in Self.targets(mac) + inSight {
                     guard let back = Self.roundTrip(t, mac: mac, drawn: frames, room: form.room.size, zoom: zoom) else { continue }
