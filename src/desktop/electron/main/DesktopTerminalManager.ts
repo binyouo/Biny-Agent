@@ -159,6 +159,9 @@ export class DesktopTerminalManager {
       if (drained) { pty.pause(); void drained.then(() => { pty.resume(); }); }
     });
     pty.onExit(({ exitCode }) => {
+      // node-pty 在 Windows 上只在主动结束终端时才释放输出线程，程序自己退出后会一直留着。
+      // 这时也不能补调 kill：它会按已经失效、可能分给别人的进程号结束进程。上游修复后移除。
+      (pty as { _agent?: { _conoutSocketWorker?: { dispose(): void } } })._agent?._conoutSocketWorker?.dispose();
       const launchAtExit = slotId === "preview" ? this.previews.get(projectId) : undefined;
       if (slotId === "preview") {
         const launch = this.previews.get(projectId);

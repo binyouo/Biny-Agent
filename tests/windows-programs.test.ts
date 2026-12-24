@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import type { Worker } from "node:worker_threads";
 import { AcpClient } from "../src/acp/client.js";
 import { acpConfigSchema } from "../src/config/schema.js";
 import { DesktopTerminalManager } from "../src/desktop/electron/main/DesktopTerminalManager.js";
@@ -146,7 +148,11 @@ const server = createServer((request, response) => { response.end("ok"); if (req
 server.listen(0, "127.0.0.1", () => console.log("http://127.0.0.1:" + server.address().port + "/"));`);
   const previous = { ProgramFiles: process.env.ProgramFiles, PSExecutionPolicyPreference: process.env.PSExecutionPolicyPreference };
   const manager = new DesktopTerminalManager(() => undefined);
+  const threads: Promise<unknown>[] = [];
+  const observe = (worker: Worker): void => { threads.push(once(worker, "exit")); };
+  process.on("worker", observe);
   t.after(() => {
+    process.off("worker", observe);
     manager.disposeAll();
     for (const [name, value] of Object.entries(previous)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
   });
@@ -165,4 +171,6 @@ server.listen(0, "127.0.0.1", () => console.log("http://127.0.0.1:" + server.add
   await fetch(new URL("/crash", running.url));
   const failed = await settled((kind) => kind !== "running");
   assert.ok(failed.kind === "failed" && failed.error.includes("server crashed"), JSON.stringify(failed));
+  assert.equal(threads.length, 1);
+  await Promise.race([threads[0], delay(10_000, undefined, { ref: false }).then(() => assert.fail("终端结束后，读取输出的线程没有释放"))]);
 });
