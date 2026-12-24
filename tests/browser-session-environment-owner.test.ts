@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { BrowserEnvironmentStore, browserPartitionForEnvironment } from "../src/desktop/browserEnvironments.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 function deferred() {
   let resolve!: () => void;
@@ -26,6 +27,7 @@ class Page extends EventEmitter {
     attach() {},
     sendCommand: async (method: string, params: Record<string, unknown>) => {
       assert.equal(this.destroyed, false);
+      if (preparesPage(method, params)) return { result: {} };
       if (method === "Input.insertText") { this.inputs.push(params.text); return {}; }
       assert.equal(method, "Runtime.evaluate");
       const expression = String(params.expression);

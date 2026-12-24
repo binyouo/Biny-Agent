@@ -10,6 +10,7 @@ import { JSDOM } from "jsdom";
 import { BrowserEnvironmentStore, browserPartitionForEnvironment } from "../src/desktop/browserEnvironments.js";
 import { createBrowserTools, requestBrowser, type BrowserAutomationEndpoint, type BrowserDomSnapshot } from "../src/tools/browser.js";
 import { ToolOutcomeUnknownError } from "../src/tools/types.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -62,6 +63,7 @@ class NavigationContents extends EventEmitter {
     attach() {},
     sendCommand: async (method: string, params: Record<string, unknown>) => {
       assert.equal(this.destroyed, false, "never dispatch to a destroyed page");
+      if (preparesPage(method, params)) return { result: {} };
       if (method === "Input.dispatchKeyEvent") {
         assert.ok(params.type === "keyDown" || params.type === "keyUp");
         this.keyEvents.push({ type: params.type, key: params.key });
@@ -516,7 +518,7 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
     const originalSend = f.a.contents.debugger.sendCommand;
     let reads = 0;
     f.a.contents.debugger.sendCommand = async (method, params) => {
-      if (method !== "Runtime.evaluate") return originalSend(method, params);
+      if (method !== "Runtime.evaluate" || preparesPage(method, params)) return originalSend(method, params);
       const value: unknown = await window.eval(String(params.expression));
       if (pageOperationName(String(params.expression)) === "read" && ++reads === 1) window.document.body.innerHTML = '<main><h1>Command documentation</h1><a id="cli" href="/reference/cli">CLI</a></main>';
       return { result: { value } };
@@ -569,7 +571,8 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
     const observed = deferred();
     const controller = new AbortController();
     let reads = 0;
-    f.a.contents.debugger.sendCommand = async (_method, params) => {
+    f.a.contents.debugger.sendCommand = async (method, params) => {
+      if (preparesPage(method, params)) return { result: {} };
       if (params.expression === "document.readyState") return { result: { value: "interactive" } };
       reads++;
       observed.resolve();

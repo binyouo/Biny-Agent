@@ -1,3 +1,13 @@
+/**
+ * 网页画出过画面才接收点击，没画过时先等一帧，画不出来也不一直等。
+ * 已经画过就不再等：没有显示出来的网页一秒可能只画一帧。
+ */
+export const paintedExpression = `new Promise((done) => {
+  if (performance.getEntriesByType("paint").length) return done();
+  requestAnimationFrame(() => requestAnimationFrame(done));
+  setTimeout(done, 1000);
+})`;
+
 export async function pageOperation(operation, args, backendElement) {
   const roots = (root) => {
     const result = [root];

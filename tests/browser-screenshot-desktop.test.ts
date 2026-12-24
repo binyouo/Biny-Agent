@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { requestBrowser } from "../src/tools/browser.js";
 import { BrowserEnvironmentStore } from "../src/desktop/browserEnvironments.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 class Contents extends EventEmitter {
   static instances: Contents[] = [];
@@ -32,6 +33,7 @@ class Contents extends EventEmitter {
   debugger = Object.assign(new EventEmitter(), {
     isAttached: () => true,
     sendCommand: async (method: string, params: Record<string, unknown>) => {
+      if (preparesPage(method, params)) return { result: {} };
       this.commands.push({ method, params });
       if (method === "Page.getLayoutMetrics") { this.entered?.(); await this.release; return { cssContentSize: this.size }; }
       if (method === "Page.captureScreenshot") return { data: Buffer.from(`full-${this.id}`).toString("base64") };

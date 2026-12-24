@@ -119,7 +119,6 @@ class LiveTab {
     contents.debugger.on("detach", this.stop);
     this.showDialog();
     await this.send("Page.enable");
-    await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     // 网页里的拖放若交给系统，会从看不见的窗口开始拖动。
     await this.send("Input.setInterceptDrags", { enabled: true });
     await this.cast();
@@ -188,7 +187,7 @@ class LiveTab {
       contents.debugger.off("message", this.onMessage);
       contents.debugger.off("detach", this.stop);
       if (contents.debugger.isAttached()) {
-        for (const [method, params] of [["Page.stopScreencast", {}], ["Input.setInterceptDrags", { enabled: false }], ["Emulation.setFocusEmulationEnabled", { enabled: false }]] as const) void this.send(method, params);
+        for (const [method, params] of [["Page.stopScreencast", {}], ["Input.setInterceptDrags", { enabled: false }]] as const) void this.send(method, params);
       }
       // 浮窗打开时网页已经移过去了，只收回仍在宿主窗口里的。
       if (!this.host.isDestroyed() && this.host.contentView.children.includes(this.tab.view)) this.host.contentView.removeChildView(this.tab.view);

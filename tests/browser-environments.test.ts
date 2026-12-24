@@ -9,6 +9,7 @@ import { Command } from "commander";
 import { BrowserEnvironmentStore, browserPartitionForEnvironment } from "../src/desktop/browserEnvironments.js";
 import { registerInAppBrowserCommands } from "../src/cli/commands/iab.js";
 import { requestBrowser, type BrowserAutomationEndpoint } from "../src/tools/browser.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 test("browser environments persist user entries and keep default partition stable", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-browser-environments-"));
@@ -48,7 +49,8 @@ class EnvironmentContents extends EventEmitter {
   debugger = Object.assign(new EventEmitter(), {
     isAttached: () => true,
     attach() {},
-    sendCommand: async (method: string) => {
+    sendCommand: async (method: string, params: Record<string, unknown>) => {
+      if (preparesPage(method, params)) return { result: {} };
       assert.equal(method, "Runtime.evaluate");
       return { result: { value: { url: this.url, title: this.partition } } };
     }

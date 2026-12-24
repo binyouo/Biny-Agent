@@ -12,7 +12,7 @@ import { desktopIpc, type DesktopCookieJarStatus, type DesktopBrowserSnapshot, t
 import type { BrowserAutomationEndpoint, BrowserDomSnapshot } from "../../../tools/browser.js";
 import { BrowserRelay } from "../../../browser/BrowserRelay.js";
 import type { AskUser, PageViewer } from "./webPermissions.js";
-import { pageOperation as browserPageOperation } from "../../../browser-extension/page.js";
+import { pageOperation as browserPageOperation, paintedExpression } from "../../../browser-extension/page.js";
 import { browserRelayFile } from "../../../browser/relayClient.js";
 import { relayBinarySchema, relaySchemas } from "../../../browser/relayProtocol.js";
 import { browserLocatorActionSchema, browserLocatorReadSchema } from "../../../browser/locatorSchema.js";
@@ -46,6 +46,8 @@ const browserPartition = "persist:biny-browser";
 const xiaohongshuPartition = "persist:biny-xiaohongshu";
 const homeUrl = "https://www.google.com";
 const syncDebounceMs = 800;
+/** Agent 停下这么久后，没有显示出来的网页恢复隐藏。 */
+const operatedIdleMs = 30_000;
 
 class BrowserInputNotDispatchedError extends Error {}
 
@@ -136,6 +138,8 @@ export class DesktopBrowserService {
   private automationCredentials: BrowserAutomationEndpoint | undefined;
   private automationTail: Promise<void> = Promise.resolve();
   private readonly dialogWatchers = new Map<number, BrowserDialogWatcher>();
+  /** Agent 刚操作过的网页，停下一会儿后移除。 */
+  private readonly operated = new Map<WebContents, NodeJS.Timeout>();
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
   private syncTail = Promise.resolve();
   private cookieListenerAttached = false;
@@ -560,6 +564,7 @@ export class DesktopBrowserService {
     const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);
     if (!tab || tab.popup || !tab.state.url || tab.view.webContents.isDestroyed()) throw new Error("浏览器标签不可用。");
     this.watched = { tab, viewer };
+    void this.syncRunning(tab.view.webContents).catch(() => undefined);
     return tab;
   }
 
@@ -568,6 +573,35 @@ export class DesktopBrowserService {
     if (tab?.state.id !== tabId) return;
     this.watched = undefined;
     this.settleDialog(tab);
+    void this.syncRunning(tab.view.webContents).catch(() => undefined);
+  }
+
+  /**
+   * 没有显示在窗口里的网页处于隐藏状态：点击会被丢掉，移动和滚动一直等不到画面。
+   * 用户在面板里查看或 Agent 正在操作时让它照常运行，其余时间恢复隐藏，后台网页不会一直占用处理器。
+   */
+  private async syncRunning(contents: WebContents, signal?: AbortSignal): Promise<void> {
+    if (contents.isDestroyed()) return;
+    const enabled = this.operated.has(contents) || this.watched?.tab.view.webContents === contents;
+    if (enabled || contents.debugger.isAttached()) await this.sendDebuggerCommand("Emulation.setFocusEmulationEnabled", { enabled }, signal, contents);
+  }
+
+  private markOperated(contents: WebContents): void {
+    clearTimeout(this.operated.get(contents));
+    this.operated.set(contents, setTimeout(() => {
+      this.operated.delete(contents);
+      void this.syncRunning(contents).catch(() => undefined);
+    }, operatedIdleMs).unref());
+  }
+
+  /** Agent 操作网页前调用。停在弹窗上的网页画不出新画面，直接返回；网页正在跳转等原因造成的失败由后面的操作报告。 */
+  private async prepareOperation(contents: WebContents, signal?: AbortSignal): Promise<void> {
+    this.markOperated(contents);
+    if (this.tabOf(contents)?.dialog) return;
+    try {
+      await this.syncRunning(contents, signal);
+      await this.evaluate(paintedExpression, signal, contents);
+    } catch { signal?.throwIfAborted(); }
   }
 
   private receiveDialogs(tab: EmbeddedTab): void {
@@ -1187,6 +1221,9 @@ export class DesktopBrowserService {
         contents = tab.view.webContents;
         this.automationContents = contents;
         this.leavePage(tab);
+        // 新标签还没有渲染进程，命令要等开始加载才返回，这里不等。
+        this.markOperated(contents);
+        void this.syncRunning(contents).catch(() => undefined);
         if (observe) await loadUntilDomReady(contents, url, signal, () => this.evaluate("document.readyState", signal, contents));
         else await contents.loadURL(url);
         this.browserSessionManaged ||= environment.id === "default";
@@ -1222,6 +1259,7 @@ export class DesktopBrowserService {
     if (["back", "forward", "reload", "close", "scroll", "locator_action", "select_option", "set_checked", "viewport", "evaluate", "cdp", "cdp_agent", "click", "fill", "press", "upload", "cua"].includes(method)) {
       this.domSnapshots.delete(contents);
     }
+    if (!["close", "back", "forward", "reload", "history"].includes(method)) await this.prepareOperation(contents, signal);
     if (method === "evaluate") return await this.evaluate(readString(args.code, "code"), signal, contents);
     if (method === "cdp") return await this.sendDebuggerCommand(readString(args.method, "method"), z.record(z.string(), z.unknown()).parse(args.params), signal, contents);
     if (method === "cdp_agent") {
@@ -1391,6 +1429,7 @@ export class DesktopBrowserService {
     if (projectId !== undefined && !active) throw new Error("当前项目未打开浏览器页面。");
     const owner = await this.ensureContents(active);
     signal?.throwIfAborted();
+    await this.prepareOperation(owner, signal);
     let data: Buffer;
     if (fullPage) {
       const metrics = asRecord(await this.sendDebuggerCommand("Page.getLayoutMetrics", {}, signal, owner));
@@ -1761,7 +1800,7 @@ export class DesktopBrowserService {
     const debuggerSession = contents.debugger;
     if (!debuggerSession.isAttached()) debuggerSession.attach("1.3");
     signal?.throwIfAborted();
-    if (this.tabOf(contents)?.dialog && !/^(?:Input\.|Page\.(?:enable|handleJavaScriptDialog)$)/u.test(method)) throw new Error("网页正停在弹窗上，回答弹窗后才能继续。");
+    if (this.tabOf(contents)?.dialog && !/^(?:Input\.|Emulation\.setFocusEmulationEnabled$|Page\.(?:enable|handleJavaScriptDialog)$)/u.test(method)) throw new Error("网页正停在弹窗上，回答弹窗后才能继续。");
     const command = debuggerSession.sendCommand(method, params);
     const result = await (method.startsWith("Input.") ? this.untilDialog(contents, command) : command);
     onAction?.(contents);
