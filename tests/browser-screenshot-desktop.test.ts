@@ -29,14 +29,17 @@ class Contents extends EventEmitter {
   stop() {}
   close() { this.destroyed = true; this.emit("destroyed"); }
   navigationHistory = { canGoBack: () => false, canGoForward: () => false };
-  async capturePage() { this.captures++; this.entered?.(); await this.release; return { toPNG: () => Buffer.from(`viewport-${this.id}`) }; }
+  async capturePage() { this.captures++; return { toPNG: () => Buffer.from(`stale-${this.id}`) }; }
   debugger = Object.assign(new EventEmitter(), {
     isAttached: () => true,
     sendCommand: async (method: string, params: Record<string, unknown>) => {
       if (preparesPage(method, params)) return { result: {} };
       this.commands.push({ method, params });
       if (method === "Page.getLayoutMetrics") { this.entered?.(); await this.release; return { cssContentSize: this.size }; }
-      if (method === "Page.captureScreenshot") return { data: Buffer.from(`full-${this.id}`).toString("base64") };
+      if (method === "Page.captureScreenshot") {
+        if (!params.captureBeyondViewport) { this.entered?.(); await this.release; }
+        return { data: Buffer.from(`${params.captureBeyondViewport ? "full" : "viewport"}-${this.id}`).toString("base64") };
+      }
       throw new Error(`Unexpected command ${method}`);
     }
   });
@@ -92,7 +95,8 @@ test("Desktop screenshots bind the project page, bound full-page capture, and di
           assert.equal(Buffer.from(result.data!, "base64").toString(), `${fullPage ? "full" : "viewport"}-${owner.id}`);
           assert.equal(result.url, "https://example.test/first");
           if (fullPage) assert.deepEqual(owner.commands.at(-1), { method: "Page.captureScreenshot", params: { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1200, height: 2400, scale: 1 } } });
-        } else if (interruption !== "cancel") assert.equal(owner.commands.length, fullPage ? 1 : 0);
+        } else if (interruption !== "cancel") assert.equal(owner.commands.length, 1);
+        assert.equal(owner.captures, 0, "a screenshot must not reuse the last frame the window happens to have");
         await assert.rejects(requestBrowser(endpoint, "screenshot", { projectId: "missing" }), /未打开|不可用/);
       } finally {
         release?.(); await pending?.catch(() => {});

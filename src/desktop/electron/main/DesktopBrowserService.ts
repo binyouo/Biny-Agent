@@ -512,11 +512,10 @@ export class DesktopBrowserService {
     const contents = tab.view.webContents;
     const url = tab.state.url;
     const navigation = tab.navigation;
-    const image = await this.capturePage(contents);
+    const data = await this.capturePNG(contents);
     if (contents.isDestroyed() || contents.getURL() !== url || tab.navigation !== navigation || this.embeddedProjects.get(projectId)?.tabs.get(tabId) !== tab) {
       throw new Error("页面已导航，请重新截图。");
     }
-    const data = image.toPNG();
     if (!data.length || data.length > 10 * 1024 * 1024) throw new Error("截图为空或超过 10 MiB，请缩小浏览器窗口重试。");
     return data.toString("base64");
   }
@@ -1439,23 +1438,32 @@ export class DesktopBrowserService {
       signal?.throwIfAborted();
       const size = z.object({ width: z.number().positive().finite(), height: z.number().positive().finite() }).parse(metrics.cssContentSize);
       if (size.width * size.height > 32_000_000 || size.width > 8192 || size.height > 16_000) throw new Error("页面过大，请分段截图。");
-      const result = asRecord(await this.sendDebuggerCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } }, signal, owner));
-      data = Buffer.from(z.string().max(Math.ceil(8 * 1024 * 1024 / 3) * 4).parse(result.data), "base64");
-    } else data = (await this.capturePage(owner, signal)).toPNG();
+      data = await this.drawPNG(owner, signal, { captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } });
+    } else data = await this.capturePNG(owner, signal);
     signal?.throwIfAborted();
     if (owner.isDestroyed()) throw new Error("Browser screenshot page is closed.");
     if (data.length > 8 * 1024 * 1024) throw new Error("浏览器截图超过 8 MiB 限制，请缩小范围。");
     return { mimeType: "image/png", data: data.toString("base64"), url: owner.getURL(), title: owner.getTitle() };
   }
 
-  /** 没有显示在任何窗口里的网页没有现成的画面可截，改由调试协议让它画一帧。 */
+  /** 网页现在的样子。弹窗打开时网页停住，没法重绘也不会再变，取现成的画面。 */
+  private async capturePNG(contents: WebContents, signal?: AbortSignal): Promise<Buffer> {
+    return this.tabOf(contents)?.dialog ? (await this.capturePage(contents, signal)).toPNG() : await this.drawPNG(contents, signal);
+  }
+
+  /** 现成的画面，网页刚变化时可能还是上一帧，适合持续刷新的预览。没有显示在任何窗口里的网页没有现成的画面，只能让它画一帧。 */
   private async capturePage(contents: WebContents, signal?: AbortSignal): Promise<NativeImage> {
-    try {
-      return await contents.capturePage();
-    } catch {
-      const { data } = z.object({ data: z.string() }).parse(await this.sendDebuggerCommand("Page.captureScreenshot", { format: "png" }, signal, contents));
-      return (await import("electron")).nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    try { return await contents.capturePage(); }
+    catch {
+      const image = await this.drawPNG(contents, signal);
+      return (await import("electron")).nativeImage.createFromBuffer(image);
     }
+  }
+
+  /** 由调试协议重绘一帧再截。 */
+  private async drawPNG(contents: WebContents, signal?: AbortSignal, area: Record<string, unknown> = {}): Promise<Buffer> {
+    const { data } = z.object({ data: z.string() }).parse(await this.sendDebuggerCommand("Page.captureScreenshot", { format: "png", ...area }, signal, contents));
+    return Buffer.from(data, "base64");
   }
 
   private async ensureContents(owner?: WebContents): Promise<WebContents> {

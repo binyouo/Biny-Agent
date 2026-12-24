@@ -144,7 +144,7 @@ test("MyGo 环境页复用分区、浮窗和检查器，导航后拒绝迟到的
     await browser.inspectEmbeddedPage("p", tabId, true);
     assert.equal(events.at(-1)?.tabs[0]?.inspecting, true);
     const data = Buffer.from("fixture");
-    Object.assign(view.webContents, { capturePage: async () => ({ toPNG: () => data }) });
+    Object.assign(view.webContents.debugger, { sendCommand: async (method: string) => method === "Page.captureScreenshot" ? { data: data.toString("base64") } : {} });
     assert.equal(await browser.captureEmbeddedPNG("p", tabId), data.toString("base64"));
     await assert.rejects(browser.captureEmbeddedPNG("p2", tabId), /标签/);
     const pending = browser.captureEmbeddedPNG("p", tabId);

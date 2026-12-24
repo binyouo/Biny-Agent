@@ -57,7 +57,7 @@ class BrowserContents extends EventEmitter {
     if (method === "Page.enable" || preparesPage(method, params)) return { result: {} };
     if (method === "Page.getLayoutMetrics") return { cssContentSize: { width: 1200, height: 2400 } };
     if (method === "Page.captureScreenshot") {
-      assert.deepEqual(params, { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1200, height: 2400, scale: 1 } });
+      assert.deepEqual(params, { format: "png", ...(params.captureBeyondViewport ? { captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1200, height: 2400, scale: 1 } } : {}) });
       return { data: "iVBORw0KGgo=" };
     }
     if (method === "Emulation.setDeviceMetricsOverride") { this.viewport = params; return {}; }
@@ -101,7 +101,6 @@ class BrowserContents extends EventEmitter {
   send() {}
   stop() {}
   close() { this.destroyed = true; this.resumeDialog?.(); this.emit("destroyed"); }
-  async capturePage() { return { toPNG: () => Buffer.from("89504e470d0a1a0a", "hex") }; }
   async printToPDF() { return Buffer.from("%PDF-1.7\nCLI page export"); }
 }
 class BrowserFileInput {

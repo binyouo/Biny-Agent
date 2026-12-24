@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
+import sharp from "sharp";
 import { defaultConfig } from "../src/config/schema.js";
 import type { BrowserLiveUpdate } from "../src/desktop/bridge/browserLive.js";
 import type { DesktopBrowserSnapshot } from "../src/desktop/protocol.js";
@@ -23,6 +24,7 @@ const page = `<!doctype html><meta charset="utf-8"><title>实时页面</title><b
 <button id="ask" style="position:absolute;left:20px;top:200px;width:80px;height:30px">确认</button>
 <button id="notify" style="position:absolute;left:20px;top:240px;width:80px;height:30px">通知</button>
 <a id="save" href="/report.txt" style="position:absolute;left:20px;top:280px">下载</a>
+<button id="paint" style="position:absolute;left:120px;top:200px;width:80px;height:30px">换色</button><div id="haze"></div>
 <script>
 window.log = [];
 drag.ondragstart = e => e.dataTransfer.setData("text/plain", "拖动内容");
@@ -32,6 +34,11 @@ pick.onchange = () => log.push("pick " + pick.value);
 ask.onclick = () => log.push("confirm " + confirm("继续吗？"));
 const request = async () => log.push("notify " + await Notification.requestPermission());
 notify.onclick = request;
+let painted = 0;
+paint.onclick = () => {
+  document.body.style.background = "rgb(" + 60 * ++painted + ",0,0)";
+  haze.innerHTML = '<p style="position:absolute;left:400px;top:20px;filter:blur(5px);will-change:transform">画面</p>'.repeat(300);
+};
 if (location.pathname === "/unwatched") request();
 if (location.pathname === "/guard") onbeforeunload = e => { e.preventDefault(); };
 field.onkeydown = e => { if (e.key === "Enter") log.push("enter"); };
@@ -239,5 +246,15 @@ test("Agent 在没有显示出来的标签里操作和截图，网页申请权�
     await shows(([name, scroll, , , log]) => name === "由 Agent 填写" && scroll === 120 && log.join() === "notify denied,enter,notify denied", "填写、按键、点击和滚动");
     assert.match(JSON.stringify(await agent("read_dom")), /下载/u);
     assert.equal((await shot()).equals(before), false, "截图是当时的画面");
+    const { activeId } = client.events.findLast((event: { method?: string }) => event.method === "browserState").payload as DesktopBrowserSnapshot;
+    for (const round of [1, 2, 3, 4]) {
+      if (round === 3) {
+        await client.desktop("browserLiveShow", project.id, activeId, { x: 100, y: 100, width: 700, height: 500 });
+        void (async () => { while (await client.desktop("browserLiveNext", project.id, activeId)); })().catch(() => undefined);
+      }
+      await agent("click", { selector: "#paint" });
+      const { channels: [red] } = await sharp(await shot()).extract({ left: 0, top: 0, width: 8, height: 8 }).stats();
+      assert.ok(Math.abs(red!.mean - 60 * round) < 20, `点击后立刻截图应当是点击后的画面，第 ${round} 次是 ${red!.mean}`);
+    }
   });
 });
