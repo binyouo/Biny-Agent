@@ -184,7 +184,7 @@ func (v *composerView) thinkingButton() {
 	}).Style(pill, st.NoShrink(true), st.When(v.thinking.open, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)))
 	v.thinking.hover(button)
 	kit.Popover(button, v.thinking.open, "推理强度", 168, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
-		v.thinking.hoverPanel(panel).Style(st.Padding(4), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}))
+		v.thinking.hoverPanel(panel).Style(st.Padding(4))
 		v.thinkingMenu(level())
 	})
 }
@@ -207,7 +207,7 @@ func (v *composerView) thinkingMenu(current string) {
 				v.s.SelectModel(model.Alias, level)
 			}).Style(
 				st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Width(st.Fill), st.MinHeight(kit.Scaled(30)), st.Padding(0, 8), st.Radius(8), kit.Font(13), st.FontWeight(weight),
-				st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)), kit.FocusRing,
+				st.Hover(st.Background(kit.HoverTint)), st.Focused(st.Background(kit.HoverTint)), kit.FocusRing,
 			).Children(func() {
 				ui.Text(thinkingLabel(level))
 				if selected {
@@ -408,8 +408,7 @@ func (v *composerView) usage() {
 	})
 	kit.Popover(button, v.usageMenu.open, "上下文容量", 350, ui.Placement{Side: ui.SideTop, Align: st.End}, func(panel ui.Element) {
 		v.usageMenu.hoverPanel(panel).Style(
-			st.Padding(14), st.BorderColor(kit.BorderStrong), st.TextColor(kit.Secondary),
-			st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.ShadowHeavy}),
+			st.Padding(14), st.TextColor(kit.Secondary),
 		)
 		ui.Dynamic(func() { usageDetail(usage(), approx(usage())) })
 	})

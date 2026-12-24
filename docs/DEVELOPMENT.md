@@ -51,6 +51,7 @@
 - 开发时先更新运行依赖，再进入 `native/mygo-desktop` 执行 `BINY_MYGO_RUNTIME=<仓库>/out/mygo/runtime BINY_MYGO_DATA_DIR=<临时目录> go run .`。使用不同的隔离目录可以与已打开的 Beta 同时运行。
 - Windows 版在 Windows 上用同样的 `pnpm mygo:dev`、`pnpm mygo:build` 开发和构建，运行时含原生模块，不能从 macOS 交叉打包。加 `--installer` 会在 `out/mygo/release` 生成未签名的安装程序，可用 `node scripts/verify-mygo-setup.mjs <setup.exe>` 验证安装、启动和卸载，本机已装有 Beta 时会拒绝运行。
 - 普通 Node 在 Windows 上没有可持久保存凭据的位置，因此 Windows 打包版默认使用共享模式，由包内 Electron 加密保存；指定 `BINY_MYGO_MODE=isolated` 时模型凭据只能来自环境变量。Computer Use、Appshots、屏幕文字识别、日历和导入浏览器登录态依赖 macOS 接口，在 Windows 上不提供。截取窗口仍可用，但不能自动查找画面里的邮箱，需要自行打码。
+- 外观取值集中在 `internal/kit`：高度用 `Lift`、`Float`、`Modal`，滑块用 `ThumbShadow`，浮层用 `Floating` 配 `Material(Glass{})`，每组动作里最主要的一个用 `PrimaryFill`。玻璃等半透明底上的悬停用 `HoverTint`。新界面直接复用，不另写阴影和弹簧参数。界面测试用 CPU 绘制，玻璃会显示为实色，真实效果要在窗口里看。
 - 平台差异集中在 `internal/kit/platform.go`、`internal/host`、`internal/bridge/link_*.go` 和 `speech_*.go`。在 macOS 上可用 `CGO_ENABLED=0 GOOS=windows go vet ./...` 检查 Windows 版能否编译。
 - 界面测试在同一目录执行 `go test -race ./...`，适配器测试执行 `node scripts/run-tests.mjs mygo-bridge`。后者启动真实 Host，模型与 Keychain 使用本地替身。
 - 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny MyGo Beta.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。`mygo-bridge-everyday`、`mygo-bridge-diagram` 和 `mygo-bridge-browser-live` 在 Windows 上也能运行，运行时取 `out/mygo/runtime`。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。

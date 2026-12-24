@@ -89,6 +89,8 @@ func TestToolsPanelShowsSkillsAndCallDetails(t *testing.T) {
 		{"key": "u/actions", "turn": "u", "kind": "actions", "actions": params{"messageId": "m", "skills": []string{"review"}}},
 	}})
 	r.settle()
+	// 等工具条滑进窗口再点。
+	r.Advance(400 * time.Millisecond)
 	r.click("工具")
 	r.Advance(time.Second)
 	started := time.Date(2026, 12, 20, 8, 5, 9, 0, time.UTC).Local().Format("15:04:05")

@@ -629,8 +629,8 @@ func (s *Store) planBar(plan Plan, busy bool) {
 				ui.ButtonBase().Label("确认并开始").FocusRing(false).Disabled(func() bool { return busy || s.state.Get().Busy }).OnClick(func() {
 					s.runtimeMutation("plan.start", params{"graphId": plan.GraphID, "revision": plan.Revision}, nil)
 				}).Style(
-					st.Height(24), st.Padding(0, 10), st.Radius(6), st.NoShrink(true), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
-					st.Hover(st.Background(kit.AccentHover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
+					st.Height(24), st.Padding(0, 10), st.Radius(6), st.NoShrink(true), kit.PrimaryFill, kit.Font(12), st.FontWeight(st.Medium),
+					st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Interactive(kit.Quick),
 				).Children(func() { ui.Text("确认并开始") })
 			}
 		})
@@ -669,8 +669,8 @@ func (s *Store) planBar(plan Plan, busy bool) {
 					ui.ButtonBase().Label("批准验收").FocusRing(false).Disabled(busy).OnClick(func() {
 						s.runtimeMutation("task.approve", params{"taskRunId": approval.TaskRunID, "approvalId": approval.ApprovalID}, nil)
 					}).Style(
-						st.Height(24), st.Padding(0, 10), st.Radius(6), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
-						st.Hover(st.Background(kit.AccentHover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
+						st.Height(24), st.Padding(0, 10), st.Radius(6), kit.PrimaryFill, kit.Font(12), st.FontWeight(st.Medium),
+						st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Interactive(kit.Quick),
 					).Children(func() { ui.Text("批准验收") })
 				})
 				if approval.Reason != "" {

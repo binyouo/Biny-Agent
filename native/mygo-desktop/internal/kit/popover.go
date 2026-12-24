@@ -2,6 +2,7 @@ package kit
 
 import (
 	"slices"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -15,12 +16,7 @@ func Popover(anchor ui.Element, open *ui.Signal[bool], label string, width float
 	place.EdgeMargin = 8
 	anchor.Expanded(open).HasPopup(ui.PopupDialog)
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Label(label).Style(
-			st.Background(Raised), st.BorderWidth(1), st.BorderColor(Border), st.Radius(12), st.Padding(6), st.TextColor(Text), st.Width(width), st.Overflow(st.Clip),
-			st.Shadow(st.BoxShadow{Y: 16, Blur: 40, Color: ShadowHeavy}),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: Base, Ease: EaseEmphasized}, Opacity: true, Pose: true, ExitDuration: Quick, Flip: true}),
-			st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.98)), st.Exit(st.Opacity(0), st.Y(4), st.Scale(0.98)),
-		)
+		panel.Label(label).Material(Glass{}).Style(Floating, st.Padding(6), st.Width(width), st.Overflow(st.Clip))
 		content(panel)
 	}, place)
 }
@@ -91,7 +87,7 @@ func (l *PickList) Options(label string, height float32, content func()) ui.Elem
 
 var pickRow = st.Of(
 	st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(10), st.Padding(5, 8), st.Radius(8), Font(13),
-	st.Hover(st.Background(Hover)), st.Focused(st.Background(Hover)), st.Disabled(st.Opacity(0.45)), Colors(Quick),
+	st.Hover(st.Background(HoverTint)), st.Focused(st.Background(HoverTint)), st.Pressed(st.Background(PressTint)), st.Disabled(st.Opacity(0.45)), Colors(80*time.Millisecond),
 )
 
 // Option 是一行选项，height 为最小高度。

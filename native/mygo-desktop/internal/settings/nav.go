@@ -191,7 +191,7 @@ func (c *Center) tabs() {
 			row := ui.ButtonBase().Group().Label(p.name()).AccessSelected(selected).FocusRing(false).OnClick(func() { c.choose(p.tab) }).Style(
 				st.Width(st.Fill), st.MinHeight(kit.Scaled(34)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(9), st.Padding(6, 10), st.Radius(8),
 				st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Fade(kit.Text, 0.05)), st.TextColor(kit.Text)),
-				st.When(selected, st.Background(actionHover), st.Hover(st.Background(actionHover)), st.TextColor(kit.Text), st.FontWeight(st.Medium)),
+				st.When(selected, st.Background(kit.SelectedTint), st.Hover(st.Background(kit.SelectedTint)), st.TextColor(kit.Text), st.FontWeight(st.Medium)),
 				st.Pressed(st.Background(actionActive)), focusOutline, kit.Colors(instant),
 			).Children(func() {
 				ui.Row().Style(

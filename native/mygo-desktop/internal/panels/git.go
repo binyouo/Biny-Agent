@@ -378,8 +378,8 @@ func (c *commit) form() {
 				return "提交"
 			}).FocusRing(false).OnClick(func() { c.run("commit", "") }).Style(
 				st.Direction(st.Horizontal), st.NoShrink(true), st.Height(30), st.Padding(0, 14), st.Radius(8), st.Align(st.Center), st.Justify(st.Center), text12,
-				st.FontWeight(st.Medium), st.Background(kit.Accent), st.TextColor(kit.OnAccent), st.Hover(st.Background(kit.AccentHover)),
-				st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
+				st.FontWeight(st.Medium), kit.PrimaryFill, st.Pressed(st.Scale(0.97)),
+				st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Interactive(kit.Quick),
 			).Disabled(func() bool {
 				return c.busy.Get() || c.loading.Get() || strings.TrimSpace(c.message.Get()) == "" || c.selected.Len() == 0
 			}).Children(func() {

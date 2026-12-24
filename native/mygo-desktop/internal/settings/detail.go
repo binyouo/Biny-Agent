@@ -37,8 +37,8 @@ func (c *Center) layer(d detail, content func()) {
 				}
 			})
 			ui.Column().Role(ui.RoleDialog).Label(d.label).Style(
-				body, st.Width(d.width), st.MaxWidth(st.Percent(100)), st.MaxHeight(func() float32 { return min(760, window.Get().Height-96) }), st.Overflow(st.Clip), st.Radius(16), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Background(kit.Raised),
-				st.Shadow(st.BoxShadow{Y: 18, Blur: 48, Color: kit.ShadowHeavy}),
+				body, st.Width(d.width), st.MaxWidth(st.Percent(100)), st.MaxHeight(func() float32 { return min(760, window.Get().Height-96) }), st.Overflow(st.Clip), st.Radius(16), st.Background(kit.Raised),
+				kit.Modal, kit.PopIn(kit.Quick),
 			).Children(content)
 		})
 	})

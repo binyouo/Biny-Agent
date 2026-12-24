@@ -166,7 +166,7 @@ func (m *capabilityMenu) head() {
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(12, 14, 10, 14), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border), section(0)).Children(func() {
 		ui.Show(func() bool { return !m.skillsTab.Get() }, func() {
 			ui.Row().Style(st.Gap(6)).Children(func() {
-				roundPill("自动", m.selectAuto, ghostPill, st.When(auto, st.Background(kit.Fade(kit.Text, 0.82)), st.TextColor(kit.Bg), st.Hover(st.Background(kit.Fade(kit.Text, 0.82))))).Checked(auto)
+				roundPill("自动", m.selectAuto, ghostPill, st.When(auto, st.Background(kit.SwitchOn), st.TextColor(kit.OnBrand), st.Hover(st.Background(kit.SwitchOnHover)))).Checked(auto)
 				roundPill("全选", m.selectAll, solidPill)
 				roundPill("全不选", m.selectNone, ghostPill)
 			})
@@ -304,7 +304,7 @@ func (m *capabilityMenu) tile(group menuGroup, entry menuEntry) {
 	checked, toggle := m.entry(entry)
 	ui.ButtonBase().Role(ui.RoleCheckBox).Label(entry.Label).Tooltip(entry.Label+"："+entry.Detail).Checked(checked).FocusRing(false).OnClick(toggle).Style(
 		st.Size(32), st.Align(st.Center), st.Justify(st.Center), st.Radius(8), st.Background(kit.Hover), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, kit.Colors(150*time.Millisecond),
-		st.When(checked, st.Background(kit.Fade(kit.Text, 0.18)), st.TextColor(kit.Text), st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Fade(kit.Text, 0.28)})),
+		st.When(checked, st.Background(kit.SelectedTint), st.TextColor(kit.Accent), st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Fade(kit.Accent, 0.4)})),
 	).Children(func() { kit.Icon(icon, 16) })
 }
 
@@ -314,8 +314,8 @@ func (m *capabilityMenu) row(entry menuEntry) {
 		st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Justify(st.Start), st.Gap(10), st.Padding(7, 8), st.Radius(8), st.TextColor(kit.Text), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
 	).Children(func() {
 		ui.Row().Style(
-			st.Size(15), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1.5), st.BorderColor(kit.Tertiary), st.Radius(4), st.TextColor(kit.Bg),
-			st.When(checked, st.BorderColor(kit.Text), st.Background(kit.Text)),
+			st.Size(15), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1.5), st.BorderColor(kit.Tertiary), st.Radius(4), st.TextColor(kit.OnBrand), kit.Colors(kit.Quick),
+			st.When(checked, st.BorderColor(kit.SwitchOn), st.Background(kit.SwitchOn)),
 		).Children(func() { ui.Show(checked, func() { kit.Icon("check", 11) }) })
 		ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
 			ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
@@ -437,7 +437,7 @@ func (m *capabilityMenu) serverList(servers []mcpServer, chosen func() []string,
 
 func (m *capabilityMenu) footer() {
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Border), section(3)).Children(func() {
-		ui.Row().Style(st.Height(30), st.Margin(8, 10), st.Align(st.Center), st.Gap(6), st.Padding(0, 10), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(8), st.TextColor(kit.Tertiary), st.FocusWithin(st.BorderColor(kit.BorderStrong))).Children(func() {
+		ui.Row().Style(st.Height(30), st.Margin(8, 10), st.Align(st.Center), st.Gap(6), st.Padding(0, 10), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(8), st.TextColor(kit.Tertiary), kit.FieldRingWithin, kit.Colors(kit.Quick)).Children(func() {
 			kit.Icon("search", 13)
 			input := ui.TextInputBase(m.query).Placeholder("搜索工具与技能…")
 			input.Label("搜索工具与技能").FocusRing(false).Style(kit.Grow, kit.Font(13), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary))
@@ -486,7 +486,7 @@ func (m *capabilityMenu) tab(label string, skills bool, count func() int) {
 		})
 		// 指示线在页签上边缘，盖住分隔线。
 		ui.Show(selected, func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Top(-1), st.Left(6), st.Right(6), st.Height(2), st.Background(kit.Text))
+			ui.Box().Style(st.Position(st.Absolute), st.Top(-1), st.Left(6), st.Right(6), st.Height(2), st.Radius(1), st.Background(kit.Accent), ui.Animate(&ui.Transition{Animation: kit.Snappy, Match: m}))
 		})
 	})
 }

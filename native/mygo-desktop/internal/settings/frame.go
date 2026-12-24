@@ -245,8 +245,10 @@ func (c *Center) footer(narrow func() bool) {
 				return !p.instant || d.dirtyCount() > 0 || d.isInvalid() || d.state.Get() == recoveryRequired
 			}
 			ui.Show(showSave, func() {
-				button("保存", primary, d.saveAll).Disabled(func() bool { return !d.canSave() || d.manual.Get() }).Busy(d.manual.Get).Style(
-					st.MinWidth(76), st.Disabled(st.Opacity(1), st.TextColor(kit.Tertiary), st.Background(kit.Soft)))
+				blocked := func() bool { return !d.canSave() || d.manual.Get() }
+				// 渐变画在底色之上，不可用时要整个去掉，文字才看得清。
+				button("保存", secondary, d.saveAll).Disabled(blocked).Busy(d.manual.Get).Style(
+					st.MinWidth(76), st.When(func() bool { return !blocked() }, kit.PrimaryFill), st.Disabled(st.Opacity(1), st.TextColor(kit.Tertiary), st.Background(kit.Soft)))
 			})
 		})
 	})

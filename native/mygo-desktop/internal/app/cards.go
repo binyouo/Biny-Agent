@@ -67,7 +67,7 @@ func (s *Store) Resolve(permission Permission, decision string) {
 
 var cardStyle = st.Of(
 	st.Gap(10), st.Padding(12, 14), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), st.Width(st.Fill),
-	st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft}), kit.FadeRise(kit.Base, 4),
+	kit.Lift, kit.FadeRise(kit.Base, 4),
 )
 
 func (v *timelineView) permission(row *Row) {

@@ -8,10 +8,10 @@ import (
 )
 
 var dialogPanel = st.Of(
-	st.Background(Raised), st.BorderWidth(1), st.BorderColor(Border), st.Radius(16), st.TextColor(Text), st.MaxWidth(st.Percent(96)), st.MaxHeight(st.Percent(94)), st.Overflow(st.Clip),
-	st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: ShadowHeavy}),
-	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.CubicBezier(0.24, 1, 0.4, 1)}, Opacity: true, Pose: true, ExitDuration: 125 * time.Millisecond}),
-	st.Enter(st.Opacity(0), st.Scale(0.98)), st.Exit(st.Opacity(0)),
+	st.Background(Raised), st.Radius(16), st.TextColor(Text), st.MaxWidth(st.Percent(96)), st.MaxHeight(st.Percent(94)), st.Overflow(st.Clip),
+	Modal,
+	ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.12}}, Opacity: true, Pose: true, ExitDuration: 125 * time.Millisecond}),
+	st.Enter(st.Opacity(0), st.Y(10), st.Scale(0.95)), st.Exit(st.Opacity(0), st.Scale(0.98)),
 )
 
 // Dialog 是居中的模态窗口，背后内容变暗并模糊。Esc 和单击外部关闭，busy 为真时不关闭。
@@ -59,7 +59,15 @@ func Field(value *ui.Signal[string], label, placeholder string) *ui.TextInputEle
 	return input
 }
 
+// FieldRing 是输入框获得焦点时的强调色描边。内圈保证在会裁剪的容器里也完整可见。
+var FieldRing = st.Focused(FieldGlow)
+
+var FieldGlow = st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: FieldFocusRing}, st.BoxShadow{Spread: 2.5, Color: Fade(Accent, 0.16)})
+
+// FieldRingWithin 用于由外框描边、内含输入框的控件。
+var FieldRingWithin = st.FocusWithin(FieldGlow)
+
 var FieldStyle = st.Of(
 	st.Width(st.Fill), st.MinHeight(32), st.Padding(6, 9), st.Radius(8), st.BorderWidth(1), st.BorderColor(Border), st.Background(Raised), st.TextColor(Text),
-	st.PlaceholderColor(Tertiary), st.Focused(st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: FieldFocusRing})), st.Disabled(st.Opacity(0.5)),
+	st.PlaceholderColor(Tertiary), st.Hover(st.BorderColor(BorderStrong)), FieldRing, st.Disabled(st.Opacity(0.5)), Colors(Quick),
 )

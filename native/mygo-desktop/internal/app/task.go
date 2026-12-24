@@ -67,7 +67,7 @@ func (s *Store) taskCard(row *Row, parents []string) {
 		}
 		ui.Column().Role(ui.RoleGroup).Label("子代理执行记录").Style(
 			st.Width(st.Fill), st.MinWidth(0), st.Margin(10, 0), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(12),
-			st.Overflow(st.Clip), st.Background(kit.Raised), st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft}),
+			st.Overflow(st.Clip), st.Background(kit.Raised), kit.Lift,
 			kit.FadeRise(kit.Base, 4),
 		).Children(func() {
 			card.header()

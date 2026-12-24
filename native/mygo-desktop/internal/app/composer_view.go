@@ -191,14 +191,16 @@ func (v *composerView) unsureBar() {
 
 func (v *composerView) form() {
 	chatting := func() bool { return !v.s.hero() }
-	ui.Column().Style(
+	box := ui.Column().Style(
 		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)),
 		st.BorderWidth(1), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
-		// 聚焦时只把边框提亮一点。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
-		st.BorderColor(kit.BorderSubtle), st.Shadow(st.BoxShadow{Y: 1, Blur: 6, Color: kit.Fade(kit.ShadowSoft, 0.05)}),
-		st.FocusWithin(st.BorderColor(kit.Border)),
+		// 聚焦时边框只带一点强调色，不加外圈。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
+		st.BorderColor(kit.BorderSubtle), kit.Lift,
+		st.FocusWithin(st.BorderColor(kit.Fade(kit.Accent, 0.38))),
 		kit.Interactive(kit.Quick),
-	).Children(func() {
+	)
+	kit.RunningEdge(box, 16, v.running)
+	box.Children(func() {
 		ui.Show(func() bool { return v.attachments() > 0 }, v.attachmentList)
 		ui.DynamicOn(v.field, v.editor)
 		v.toolbar()
@@ -481,7 +483,7 @@ func (v *composerView) stopButton() {
 	})
 }
 
-var sendStyle = st.Of(st.Size(30), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(15), st.Pressed(st.Scale(0.93)), kit.FocusRing, kit.Interactive(kit.Quick), kit.PopIn(kit.Quick))
+var sendStyle = st.Of(st.Size(30), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(15), st.Pressed(st.Scale(0.88)), kit.FocusRing, kit.Interactive(kit.Quick), kit.PopIn(kit.Quick))
 
 func (v *composerView) sendButton() {
 	blocked := func() bool { return v.blocked() != "" }
@@ -513,7 +515,7 @@ func (v *composerView) sendButton() {
 		}
 		return "发送消息"
 	}).FocusRing(false).DimDisabled(false).Disabled(blocked).OnClick(func() { v.Send("") }).Style(
-		sendStyle, st.Background(kit.Accent), st.TextColor(kit.OnAccent), st.Hover(st.Background(kit.AccentHover)), st.Disabled(st.Background(kit.Hover), st.TextColor(kit.Tertiary)),
+		sendStyle, st.When(blocked, st.Background(kit.Hover), st.TextColor(kit.Tertiary)), st.When(func() bool { return !blocked() }, kit.PrimaryFill),
 	).Children(func() {
 		ui.Show(v.resuming, func() { kit.Icon("play", 16) }, func() { kit.Icon("arrow-up", 16) })
 	})

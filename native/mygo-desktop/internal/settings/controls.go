@@ -13,12 +13,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-// 与正文区分的主色：深色下是浅底深字，浅色下相反。
 var (
-	strong       = kit.Text
-	strongHover  = blend(0.84)
-	strongActive = blend(0.72)
-	onStrong     = kit.Raised
 	actionBg     = kit.Fade(kit.Text, 0.07)
 	actionHover  = kit.Fade(kit.Text, 0.12)
 	actionActive = kit.Fade(kit.Text, 0.16)
@@ -27,12 +22,6 @@ var (
 	heading = st.Of(kit.Font(kit.SizeSettings), st.LineHeight(1.45), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
 	faint   = st.Of(kit.Font(kit.SizeLabel), st.TextColor(kit.Tertiary))
 )
-
-func blend(part float32) st.Color {
-	day, night, _ := kit.Text.Pair()
-	dayBase, nightBase, _ := kit.Raised.Pair()
-	return st.LightDark(dayBase.Mix(day, part), nightBase.Mix(night, part))
-}
 
 func px(size float32) func() float32 { return kit.Scaled(size) }
 
@@ -176,15 +165,15 @@ func toggle[L ui.StringValue](label L, on func() bool, set func(bool), disabled 
 	}
 	return ui.ButtonBase().Role(ui.RoleSwitch).Label(label).Checked(on).Disabled(disabled).FocusRing(false).OnClick(func() { set(!ui.Untrack(on)) }).Style(
 		st.Width(px(36)), st.Height(px(21)), st.NoShrink(true), st.Radius(999), st.Background(kit.Fade(kit.Text, 0.18)), st.Hover(st.Background(kit.Fade(kit.Text, 0.26))),
-		st.When(on, st.Background(strong), st.Hover(st.Background(strongHover))), st.Disabled(st.Opacity(0.5)), focusOutline, colors(fast),
+		st.When(on, st.Background(kit.SwitchOn), st.Hover(st.Background(kit.SwitchOnHover))), st.Disabled(st.Opacity(0.5)), focusOutline, colors(fast),
 	).Children(func() {
 		// 按下状态里的尺寸只能是常量，字号变化时整块重建。
 		ui.DynamicOn(kit.Scale, func(scale float32) {
 			ui.Box().Style(
 				st.Position(st.Absolute), st.Top(2*scale), st.Left(2*scale), st.Width(17*scale), st.Height(17*scale), st.Radius(999), st.Background(kit.SwitchThumb),
-				st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.ShadowSoft}, st.BoxShadow{Spread: 0.5, Color: kit.Fade(kit.Text, 0.08)}),
-				st.GroupPressed(st.Width(21*scale)), st.When(on, st.Left(17*scale), st.Background(onStrong), st.GroupPressed(st.Left(13*scale))),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: steady, Ease: easeOut}, Position: true, Width: true, Colors: true}),
+				kit.ThumbShadow,
+				st.GroupPressed(st.Width(21*scale)), st.When(on, st.Left(17*scale), st.GroupPressed(st.Left(13*scale))),
+				ui.Animate(&ui.Transition{Animation: kit.Lively, Position: true, Width: true}),
 			).IgnoreInput(true)
 		})
 	})
@@ -226,8 +215,8 @@ func Segmented(label string, options []kit.SelectOption, value func() string, se
 }
 
 func segmentThumb(match any) {
-	ui.Box().Style(st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1), st.Radius(999), st.Background(kit.SegmentThumb), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow}, st.BoxShadow{Spread: 0.5, Color: kit.Fade(kit.Text, 0.10)}),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond}}, Match: match})).IgnoreInput(true)
+	ui.Box().Style(st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1), st.Radius(999), st.Background(kit.SegmentThumb), kit.ThumbShadow,
+		ui.Animate(&ui.Transition{Animation: kit.Snappy, Match: match})).IgnoreInput(true)
 }
 
 // choices 是工具条里的单选按钮组，外观与 segmented 一致。
@@ -274,7 +263,7 @@ var buttonBase = st.Of(
 func buttonStyle(k kind) st.Attr {
 	switch k {
 	case primary:
-		return st.Of(buttonBase, st.Background(strong), st.TextColor(onStrong), st.Hover(st.Background(strongHover)), st.Pressed(st.Background(strongActive)))
+		return st.Of(buttonBase, kit.PrimaryFill, focusOutline)
 	case quiet:
 		return st.Of(buttonBase, pad(5.6, 6), st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)), st.Pressed(st.Background(actionHover)))
 	case danger:
@@ -355,18 +344,15 @@ var fieldBase = st.Of(
 	st.TextColor(kit.Text), kit.Font(13), st.LineHeight(1.4), st.Hover(st.BorderColor(kit.Border)), st.Disabled(st.Opacity(0.5)), colors(fast),
 )
 
-var fieldRing = st.Shadow(st.BoxShadow{Inset: true, Spread: 1, Color: kit.FieldFocusRing})
+var fieldRing = kit.FieldGlow
 
 var optionRow = st.Of(
 	st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.MinHeight(px(30)), st.Padding(6, 8), st.Radius(6), st.TextColor(kit.Text),
-	st.Hover(st.Background(kit.Hover)), st.Disabled(st.Opacity(0.5)),
+	st.Hover(st.Background(kit.HoverTint)), st.Disabled(st.Opacity(0.5)),
 )
 
 var popupPanel = st.Of(
-	st.Padding(4), st.Gap(2), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), body, st.Overflow(st.Scroll),
-	st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}),
-	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: kit.EaseEmphasized}, Opacity: true, Pose: true, ExitDuration: fast, Flip: true}),
-	st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.98)), st.Exit(st.Opacity(0), st.Y(4), st.Scale(0.98)),
+	kit.Floating, st.Padding(4), st.Gap(2), body, st.Overflow(st.Scroll),
 )
 
 // choose 是单选下拉框。选项和当前值都跟随变化更新，disabled 可以为空。
@@ -398,10 +384,10 @@ func choose(label string, options func() []option, value func() string, set func
 	})
 	size := ui.Current().Size()
 	parts.Popup(func(panel ui.Element) {
-		panel.Label(label).Style(popupPanel, st.MaxHeight(min(320, ui.Untrack(size.Get).Height*0.7)))
+		panel.Label(label).Material(kit.Glass{}).Style(popupPanel, st.MaxHeight(min(320, ui.Untrack(size.Get).Height*0.7)))
 		for _, item := range ui.Untrack(options) {
 			selected := item.value == ui.Untrack(value)
-			parts.Item(item.value).Label(item.label).FocusRing(false).Style(optionRow, st.Focused(st.Background(kit.Hover)), st.When(selected, st.Background(kit.Selected))).Children(func() {
+			parts.Item(item.value).Label(item.label).FocusRing(false).Style(optionRow, st.Focused(st.Background(kit.HoverTint)), st.When(selected, st.Background(kit.SelectedTint))).Children(func() {
 				ui.Text(item.label).Style(kit.Grow)
 				ui.Box().Style(st.Size(16), st.NoShrink(true)).Children(func() {
 					if selected {
@@ -499,11 +485,11 @@ func slider[L ui.StringValue](label L, value func() float64, set func(float64), 
 	part := func() float32 { return float32(min(max((position.Get()-low)/(high-low), 0), 1)) }
 	return ui.SliderBase(position, low, high, ui.SliderOptions{Step: step}).Label(label).Disabled(disabled).FocusRing(false).Style(st.Width(st.Fill), st.Height(22), st.Align(st.Center), st.Disabled(st.Opacity(0.5))).Children(func() {
 		ui.Row().Style(st.Position(st.Absolute), st.Left(0), st.Right(0), st.Top(8), st.Height(6), st.Radius(999), st.Background(actionActive), st.Overflow(st.Clip)).IgnoreInput(true).Children(func() {
-			ui.Box().Style(st.Height(st.Fill), st.Width(func() st.Length { return st.Percent(part() * 100) }), st.Background(strong))
+			ui.Box().Style(st.Height(st.Fill), st.Width(func() st.Length { return st.Percent(part() * 100) }), st.Background(kit.SwitchOn))
 		})
 		ui.Row().Style(st.Position(st.Absolute), st.Left(0), st.Right(16), st.Top(3), st.Height(16)).IgnoreInput(true).Children(func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Left(func() st.Length { return st.Percent(part() * 100) }), st.Size(16), st.Radius(999), st.BorderWidth(1), st.BorderColor(strong), st.Background(kit.Surface),
-				st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.ShadowSoft}), st.GroupHover(st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.ShadowSoft}, st.BoxShadow{Spread: 4, Color: kit.Fade(kit.Text, 0.14)})))
+			ui.Box().Style(st.Position(st.Absolute), st.Left(func() st.Length { return st.Percent(part() * 100) }), st.Size(16), st.Radius(999), st.Background(kit.SwitchThumb), kit.ThumbShadow,
+				st.GroupHover(st.Scale(1.12)), st.GroupPressed(st.Scale(1.2)), ui.Animate(&ui.Transition{Animation: kit.Lively, Pose: true}))
 		})
 	})
 }

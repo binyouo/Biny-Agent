@@ -26,7 +26,7 @@ func Colors(duration time.Duration) st.Attr {
 }
 
 // FocusRing 是键盘焦点的描边。
-var FocusRing = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 1, Color: Accent}))
+var FocusRing = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 2, Color: Fade(Accent, 0.62)}))
 
 // IconButton 是只有图标的圆形按钮，悬停只提亮图标。名称同时是提示和无障碍名称。
 func IconButton(name string, size, icon float32, label string, run func()) ui.Element {
@@ -37,7 +37,7 @@ func IconButton(name string, size, icon float32, label string, run func()) ui.El
 func IconButtonOf(name func() string, size, icon float32, label string, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
 		st.Size(size), st.NoShrink(true), st.Radius(size/2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(Secondary),
-		st.Hover(st.TextColor(Text)), st.Pressed(st.Scale(0.94)), st.Disabled(st.Opacity(0.4)), FocusRing, Interactive(120*time.Millisecond),
+		st.Hover(st.TextColor(Text)), st.Pressed(st.Scale(0.88)), st.Disabled(st.Opacity(0.4)), FocusRing, Interactive(120*time.Millisecond),
 	).Children(func() { IconOf(name, icon) })
 }
 
@@ -48,7 +48,7 @@ func FilledIconButton(name string, size, icon float32, label string, run func())
 
 var dialogButton = st.Of(
 	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(7, 11), st.Radius(8), st.BorderWidth(1), st.NoShrink(true),
-	st.BorderColor(Border), st.Background(Surface), st.TextColor(Text), st.Hover(st.Background(Hover)), st.Pressed(st.Scale(0.97)), st.Disabled(st.Opacity(0.5)), FocusRing, Interactive(Quick),
+	st.BorderColor(Border), st.Background(Raised), st.TextColor(Text), Lift, st.Hover(st.Background(Soft), st.BorderColor(BorderStrong)), st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.5)), FocusRing, Interactive(Quick),
 )
 
 // Button 是弹窗和页面里的普通按钮。
@@ -58,7 +58,7 @@ func Button(label string, run func()) ui.Element {
 
 // PrimaryButton 是一组按钮里的主要动作。
 func PrimaryButton(label string, run func()) ui.Element {
-	return Button(label, run).Style(st.BorderColor(st.RGBA(0, 0, 0, 0)), st.Background(Accent), st.TextColor(OnAccent), st.Hover(st.Background(AccentHover)))
+	return Button(label, run).Style(st.BorderWidth(0), st.Padding(8, 12), PrimaryFill, st.FontWeight(st.Medium), FocusRing)
 }
 
 // Grow 让元素占满剩余宽度并允许内容截断。
@@ -76,6 +76,10 @@ func Ellipsis[V ui.StringValue](text V) ui.Element {
 func CheckBox[V ui.StringValue](checked func() bool, label V, toggle func()) ui.Element {
 	return ui.ButtonBase().Role(ui.RoleCheckBox).Label(label).Checked(checked).FocusRing(false).OnClick(toggle).Style(
 		st.Size(14), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(3), st.BorderWidth(1), st.BorderColor(BorderStrong), st.Background(Raised),
-		st.When(checked, st.BorderColor(Accent), st.Background(Accent)), st.TextColor(OnAccent), FocusRing,
-	).Children(func() { ui.Show(checked, func() { Icon("check", 11) }) })
+		st.When(checked, st.BorderColor(SwitchOn), st.Background(SwitchOn)), st.TextColor(OnBrand), st.Pressed(st.Scale(0.86)), FocusRing, Interactive(Quick),
+	).Children(func() {
+		ui.Show(checked, func() {
+			Icon("check", 11).Style(ui.Animate(&ui.Transition{Animation: Lively, Opacity: true, Pose: true, ExitDuration: 80 * time.Millisecond}), st.Enter(st.Opacity(0), st.Scale(0.3)), st.Exit(st.Opacity(0), st.Scale(0.6)))
+		})
+	})
 }

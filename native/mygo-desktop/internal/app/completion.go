@@ -276,10 +276,7 @@ func (p *completion) attach(box ui.Element, input *ui.TextAreaElement) {
 	mentioning := func() bool { _, ok := p.mention(); return ok }
 	panel := func(label string, width, height float32, content func(), footer func()) {
 		ui.AttachTo(box, ui.Placement{Side: ui.SideTop, Offset: 8, EdgeMargin: 8}, func(panel ui.Element) {
-			panel.Style(
-				st.Width(width), st.Padding(6), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Radius(12), st.Background(kit.Raised), st.TextColor(kit.Text), st.Overflow(st.Clip),
-				st.Shadow(st.BoxShadow{Y: 16, Blur: 40, Color: kit.ShadowHeavy}),
-			)
+			panel.Material(kit.Glass{}).Style(kit.Floating, st.Width(width), st.Padding(6), st.Overflow(st.Clip))
 			ui.ScrollView().Role(ui.RoleListBox).Label(label).Style(st.Width(st.Fill), st.MaxHeight(height)).Children(func() { ui.Dynamic(content) })
 			if footer != nil {
 				footer()
@@ -298,7 +295,7 @@ func completionEmpty(text string, role ui.AccessRole) {
 func (p *completion) option(index int, label string, content func()) {
 	c, selected := ui.Current(), func() bool { return p.selected() == index }
 	row := ui.ButtonBase().Role(ui.RoleOption).Label(label).KeepFocus().FocusRing(false).AccessSelected(selected).OnClick(func() { p.choose(index) }).Style(
-		st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(9), st.Padding(6, 9), st.Radius(8), st.Hover(st.Background(kit.Hover)), st.When(selected, st.Background(kit.Hover)),
+		st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(9), st.Padding(6, 9), st.Radius(8), st.Hover(st.Background(kit.HoverTint)), st.When(selected, st.Background(kit.HoverTint)),
 	).Children(content)
 	ui.Watch(selected, func(now, _ bool) {
 		if now {

@@ -177,7 +177,7 @@ func (d *sidebar) sections() {
 		st.Size(56), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(2, 0, 0, 0), st.Padding(3), st.Radius(28),
 		st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.SidebarBorder}), st.Hover(st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Border})),
 		st.Pressed(st.Scale(0.96)),
-		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Secondary})), kit.FocusRing, kit.Interactive(kit.Quick),
+		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Accent}, st.BoxShadow{Y: 2, Blur: 14, Color: kit.Fade(kit.Accent, 0.30)})), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() { kit.Mascot(s.pointer) })
 
 	ui.Show(func() bool { return len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0 }, func() {
@@ -459,7 +459,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 		d.scrollTo(row, ref)
 	}
 	row.Group().OnHover(hovered.Set).Busy(func() bool { return phase() != 0 }).IgnoreInput(func() bool { return phase() != 0 }).Style(
-		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), st.When(func() bool { return d.selecting.Get() && d.selected.Has(ref) }, st.Background(kit.Selected)),
+		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), st.When(func() bool { return d.selecting.Get() && d.selected.Has(ref) }, st.Background(kit.SelectedTint)),
 		st.When(func() bool { return phase() == deleteExiting }, st.Opacity(0), st.Scale(0.98), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Pose: true})),
 		enter, d.reflow(),
 	).Children(func() {
@@ -496,7 +496,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 		}).Style(kit.Grow, st.MinHeight(31), st.Padding(4, 8), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
 			// 悬停不换底色，只让右侧操作出现并在标题上扫过亮带；选中行保留圆角底。
 			st.When(deletable, st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50))),
-			st.When(selected, st.Background(kit.Selected)), hoverFade,
+			st.When(selected, st.Background(kit.SelectedTint)), hoverFade,
 			st.When(func() bool { return session.Get().Archived }, st.Opacity(0.72))).Children(func() {
 			ui.DynamicOn(func() string {
 				switch {

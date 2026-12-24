@@ -141,7 +141,7 @@ func (p modelPicker) view() ui.Element {
 		kit.Icon("chevron", 14).Style(st.TextColor(kit.Tertiary))
 	})
 	kit.Popover(trigger, open, p.label, 280, ui.Placement{Offset: 4, MatchWidth: true}, func(panel ui.Element) {
-		panel.Style(body, st.Width(max(280, trigger.Bounds().W)), st.Padding(0), st.Radius(8), st.MaxHeight(420), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}))
+		panel.Style(body, st.Width(max(280, trigger.Bounds().W)), st.Padding(0), st.MaxHeight(420))
 		p.panel(func() { open.Set(false) })
 	})
 	return trigger
@@ -187,7 +187,7 @@ func (p modelPicker) panel(dismiss func()) {
 	row := func(selected, disabled bool, name string, run func()) ui.Element {
 		item := ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(name).Checked(selected).Disabled(disabled).FocusRing(false).OnClick(run).Style(
 			st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.MinHeight(px(36)), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(6, 8), st.Radius(4), st.TextColor(kit.Text),
-			st.When(selected, st.Background(kit.Selected)), st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)), st.Disabled(st.Opacity(0.5)),
+			st.When(selected, st.Background(kit.SelectedTint)), st.Hover(st.Background(kit.HoverTint)), st.Focused(st.Background(kit.HoverTint)), st.Disabled(st.Opacity(0.5)),
 		)
 		keys.Add(item)
 		return item

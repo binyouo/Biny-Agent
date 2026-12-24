@@ -75,12 +75,6 @@ func compactNotice(text string) string {
 	return normalized
 }
 
-var (
-	noticeBackground = pair("#0a1317", "#ffffff")
-	noticeText       = pair("#ffffff", "#171717")
-	noticeError      = pair("#aa071e", "#e3193b")
-)
-
 // View 把提示放在右下角，避开输入区。悬停时暂停自动消失，错误提示支持复制。
 func (n *Notices) View() {
 	c := ui.Current()
@@ -122,28 +116,26 @@ func (n *Notices) View() {
 				if notice.Text == "" {
 					return
 				}
-				background, role := noticeBackground, ui.RoleStatus
+				role, icon, color := ui.RoleStatus, "circle-check", Green
 				if notice.Error {
-					background, role = noticeError, ui.RoleAlert
+					role, icon, color = ui.RoleAlert, "circle-alert", Red
 				}
 				ui.Row().Style(st.Position(st.Absolute), st.Top(12), st.Left(0), st.Right(0), st.Justify(st.Center)).PassThrough(true).Children(func() {
-					ui.Row().Role(role).Label(notice.Text).OnHover(hovered.Set).Style(
-						st.MaxWidth(400), st.Align(st.Start), st.Gap(10), st.Padding(10, 14), st.Radius(10),
-						st.Background(background), st.TextColor(noticeText), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: ShadowHeavy}), Font(SizeSmall), st.LineHeight(1.45),
-						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 125 * time.Millisecond, Ease: ui.CubicBezier(0.24, 1, 0.4, 1)}, Opacity: true, Pose: true}),
-						st.Enter(st.Opacity(0), st.Y(-8)), st.Exit(st.Opacity(0), st.Y(-8)),
+					ui.Row().Role(role).Label(notice.Text).OnHover(hovered.Set).Material(Glass{}).Style(
+						st.MaxWidth(400), st.Align(st.Start), st.Gap(9), st.Padding(10, 14), st.Radius(14),
+						st.TextColor(Text), Float, Font(SizeSmall), st.LineHeight(1.45),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond, Bounce: 0.22}}, Opacity: true, Pose: true, ExitDuration: 140 * time.Millisecond}),
+						st.Enter(st.Opacity(0), st.Y(-22), st.Scale(0.92)), st.Exit(st.Opacity(0), st.Y(-10), st.Scale(0.96)),
 					).Children(func() {
-						if notice.Error {
-							Icon("warning", 14).Style(st.MarginTop(1))
-						}
+						Icon(icon, 16).Style(st.MarginTop(1), st.TextColor(color))
 						ui.Text(notice.Text).Selectable().Style(Grow, st.MaxLines(4)).TooltipTruncated()
 						if notice.Error {
-							IconButton("copy", 20, 13, "复制错误信息", func() { c.WriteClipboard(notice.Text) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, 0))
+							IconButton("copy", 20, 13, "复制错误信息", func() { c.WriteClipboard(notice.Text) }).Style(st.Margin(-2, 0))
 						}
 						if notice.Path != "" && n.Reveal != nil {
-							IconButton("folder", 20, 13, RevealLabel(), func() { n.Reveal(notice.Path) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, 0))
+							IconButton("folder", 20, 13, RevealLabel(), func() { n.Reveal(notice.Path) }).Style(st.Margin(-2, 0))
 						}
-						IconButton("close", 20, 13, "关闭提示", func() { n.dismiss(notice.seq) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, -4, -2, 0))
+						IconButton("close", 20, 13, "关闭提示", func() { n.dismiss(notice.seq) }).Style(st.Margin(-2, -4, -2, 0))
 					})
 				})
 			})

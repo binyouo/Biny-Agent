@@ -7,11 +7,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 统一弹簧与缓动参数，对应 motionTokens.ts 与桌面端过渡节奏。
+// 弹簧参数：Snappy 有几乎看不出的回弹，Lively 用于开关、勾选等需要存在感的反馈。
 var (
-	SpringFast     = ui.Animation{Spring: ui.SpringOptions{Duration: 120 * time.Millisecond}}
-	SpringModerate = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond}}
-	SpringGentle   = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.06}}
+	Snappy = ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.14}}
+	Lively = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.30}}
 )
 
 // PressScale 为可点击控件提供克制的按压反馈。
@@ -20,9 +19,9 @@ var PressScale = st.Of(
 	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: Quick, Ease: EaseHover}, Colors: true, Opacity: true, Pose: true, Shadow: true}),
 )
 
-// Interactive 过渡背景、描边、文字、透明度和微位移。
+// Interactive 过渡背景、描边、文字、透明度和微位移。按压用弹簧，松手时轻微回弹。
 func Interactive(duration time.Duration) st.Attr {
-	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: duration, Ease: EaseHover}, Colors: true, Opacity: true, Pose: true, Shadow: true})
+	return ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: duration * 17 / 10, Bounce: 0.2}}, Colors: true, Opacity: true, Pose: true, Shadow: true})
 }
 
 // FadeRise 让新出现或切换的卡片、横幅和面板以短淡入和微上浮进场、对称退场。
@@ -43,7 +42,7 @@ func FadeRise(duration time.Duration, offsetY float32) st.Attr {
 func PopIn(duration time.Duration) st.Attr {
 	return st.Of(
 		ui.Animate(&ui.Transition{
-			Animation:    ui.Animation{Duration: duration, Ease: EaseEmphasized},
+			Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: duration * 2, Bounce: 0.24}},
 			Opacity:      true,
 			Pose:         true,
 			ExitDuration: Quick,
@@ -58,8 +57,8 @@ func SlidingThumb(match any, radius float32) ui.Element {
 	return ui.Box().IgnoreInput(true).Style(
 		st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1), st.Radius(radius),
 		st.Background(SegmentThumb),
-		st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: Shadow}, st.BoxShadow{Spread: 0.5, Color: Fade(Text, 0.08)}),
-		ui.Animate(&ui.Transition{Animation: SpringModerate, Match: match}),
+		ThumbShadow,
+		ui.Animate(&ui.Transition{Animation: Snappy, Match: match}),
 	)
 }
 

@@ -430,8 +430,8 @@
       }
     },
     "pixels": {
-      "mixed": 0.0488,
-      "mixed-expanded": 0.0683
+      "mixed": 0.0821,
+      "mixed-expanded": 0.1
     }
   },
   "source": {
@@ -800,8 +800,8 @@
       }
     },
     "pixels": {
-      "tools": 0.03,
-      "tools-expanded": 0.0469
+      "tools": 0.0537,
+      "tools-expanded": 0.0689
     }
   },
   "routines": {

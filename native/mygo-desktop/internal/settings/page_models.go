@@ -253,7 +253,7 @@ func (p *providers) testButton() {
 		ui.Show(many, func() { kit.Icon("chevron", 16).Style(st.TextColor(kit.Tertiary)) })
 	})
 	kit.Popover(trigger, open, "选择要测试的模型", 264, ui.Placement{Offset: 4, Align: st.End}, func(panel ui.Element) {
-		panel.Style(body, st.Padding(0), st.BorderColor(kit.BorderStrong), st.Shadow(st.BoxShadow{Y: 10, Blur: 28, Color: kit.ShadowHeavy}))
+		panel.Style(body, st.Padding(0))
 		query, keys := ui.NewSignal(""), &kit.PickList{}
 		ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Padding(7, 10), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Fade(kit.Border, 0.6)), st.TextColor(kit.Tertiary)).Children(func() {
 			kit.Icon("search", 12)

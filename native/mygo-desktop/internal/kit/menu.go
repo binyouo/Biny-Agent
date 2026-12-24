@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"time"
+
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -22,15 +24,12 @@ type MenuOption struct {
 }
 
 var menuPanel = st.Of(
-	st.Background(Raised), st.BorderWidth(1), st.BorderColor(Border), st.Radius(12), st.TextColor(Text), st.Overflow(st.Scroll), st.MaxWidth(st.Percent(98)),
-	st.Shadow(st.BoxShadow{Y: 10, Blur: 28, Color: ShadowHeavy}),
-	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: Base, Ease: EaseEmphasized}, Opacity: true, Pose: true, ExitDuration: Quick, Flip: true}),
-	st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.98)), st.Exit(st.Opacity(0), st.Y(4), st.Scale(0.98)),
+	Floating, st.Overflow(st.Scroll), st.MaxWidth(st.Percent(98)),
 )
 
 var menuItem = st.Of(
 	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Width(st.Fill), st.Radius(8), Font(13),
-	st.Hover(st.Background(Hover)), st.Focused(st.Background(Hover)), st.Disabled(st.Opacity(0.45)), Colors(Quick),
+	st.Hover(st.Background(HoverTint)), st.Focused(st.Background(HoverTint)), st.Pressed(st.Background(PressTint)), st.Disabled(st.Opacity(0.45)), Colors(80*time.Millisecond),
 )
 
 // DropMenu 把菜单接到按钮上，单击按钮打开或关闭。
@@ -57,7 +56,7 @@ func popup(parts *ui.MenuParts, option MenuOption, build func(m *Menu)) {
 		if option.Session {
 			padding = 4
 		}
-		panel.Label(option.Label).Style(menuPanel, st.Width(Scaled(width)), st.Padding(padding))
+		panel.Label(option.Label).Material(Glass{}).Style(menuPanel, st.Width(Scaled(width)), st.Padding(padding))
 		build(&Menu{parts: parts, Option: option})
 	}, option.Place)
 }
@@ -81,7 +80,7 @@ func (m *Menu) Item(icon, label string, run func()) ui.Element {
 
 // Danger 是删除、移除等不可恢复的动作。
 func (m *Menu) Danger(icon, label string, run func()) ui.Element {
-	return m.Item(icon, label, run).Style(st.TextColor(Red))
+	return m.Item(icon, label, run).Style(st.TextColor(Red), st.Hover(st.Background(RedBg)), st.Focused(st.Background(RedBg)))
 }
 
 // Choice 是单选项，选中时前面有勾。
@@ -139,7 +138,7 @@ func (m *Menu) Submenu(label string, width float32, trigger func(item ui.Element
 		width = 248
 	}
 	sub.Popup(func(panel ui.Element) {
-		panel.Label(label).Style(menuPanel, st.Width(Scaled(width)), st.MaxHeight(480))
+		panel.Label(label).Material(Glass{}).Style(menuPanel, st.Width(Scaled(width)), st.MaxHeight(480))
 		build(panel)
 	}, ui.Placement{Side: ui.SideRight, Offset: 6, EdgeMargin: 8})
 	return sub.Trigger

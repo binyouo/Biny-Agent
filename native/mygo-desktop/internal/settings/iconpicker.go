@@ -39,7 +39,7 @@ func iconPicker(value func() string, set func(string), disabled func() bool) {
 		kit.Icon("chevron", 16).Style(st.Opacity(0.5))
 	})
 	kit.Popover(trigger, open, "选择图标", 300, ui.Placement{Offset: 4}, func(panel ui.Element) {
-		panel.Style(body, st.Width(max(300, trigger.Bounds().W)), st.Padding(0), st.Shadow(st.BoxShadow{Y: 12, Blur: 32, Color: kit.ShadowSoft}))
+		panel.Style(body, st.Width(max(300, trigger.Bounds().W)), st.Padding(0))
 		query := ui.NewSignal("")
 		pick := func(id string) func() { return func() { open.Set(false); set(id) } }
 		ui.Row().Style(st.Width(st.Fill), st.Height(40), st.NoShrink(true), st.Align(st.Center), st.Gap(8), st.Padding(0, 12), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border)).Children(func() {

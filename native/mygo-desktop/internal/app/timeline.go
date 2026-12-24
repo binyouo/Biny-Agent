@@ -102,7 +102,7 @@ func (s *Store) timelineView() {
 					st.Size(34), st.Radius(17), st.Align(st.Center), st.Justify(st.Center),
 					st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.Border),
 					st.TextColor(kit.Secondary),
-					st.Shadow(st.BoxShadow{Y: 4, Blur: 14, Color: kit.ShadowSoft}),
+					kit.Lift,
 					st.Hover(st.Background(kit.Hover), st.BorderColor(kit.BorderStrong), st.TextColor(kit.Text)),
 					st.Pressed(st.Scale(0.93)), kit.FocusRing, kit.Interactive(kit.Quick), kit.PopIn(kit.Base),
 				).OnClick(func() { view.list.ScrollToEnd() }).Children(func() {
@@ -394,11 +394,10 @@ func (v *timelineView) selectionQuoteBar() {
 					st.TextColor(kit.Text), st.Hover(st.Background(kit.Hover)), st.Pressed(st.Scale(0.96)),
 					kit.FocusRing, kit.Interactive(kit.Quick),
 				)
-				ui.Row().KeepFocus().Role(ui.RoleToolbar).Label("选区操作").Style(
+				ui.Row().KeepFocus().Role(ui.RoleToolbar).Label("选区操作").Material(kit.Glass{}).Style(
 					st.Position(st.Absolute), st.Left(left), st.Top(top),
 					st.Align(st.Center), st.Gap(2), st.Padding(4), st.Radius(10),
-					st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.Border),
-					st.Shadow(st.BoxShadow{Y: 6, Blur: 20, Color: kit.ShadowHeavy}),
+					kit.Float,
 					kit.PopIn(kit.Quick),
 				).Children(func() {
 					if !v.s.remote {
@@ -483,9 +482,10 @@ func (v *timelineView) user(row *Row) {
 			v.selectableMessage(row, true, func() {
 				ui.Row().Style(st.Width(st.Fill), st.Justify(st.End)).Children(func() {
 					style := st.Of(
-						st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText),
+						// 默认选区是半透明蓝色，在渐变底上看不出来。
+						ui.GradientFill(kit.Brand), st.TextColor(kit.OnBrand), st.SelectionColor(st.RGBA(255, 255, 255, 0.32)),
 						st.Padding(11, 16), st.Radius(18, 4, 18, 18), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.62),
-						st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft}),
+						kit.Lift,
 					)
 					menu := func(m *ui.Menu) {
 						m.Item("复制").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
@@ -496,8 +496,14 @@ func (v *timelineView) user(row *Row) {
 					}
 					ui.Show(func() bool { return strings.ContainsAny(row.text.Get(), "[*_`#>$\n") }, func() {
 						opts := s.markdownOptions(kit.ProseSize(kit.FontSize.Peek()))
-						opts.Theme.Text, opts.Theme.Link, opts.Theme.Code = kit.ChatUserText, kit.ChatUserText, kit.ChatUserText
-						opts.Theme.CodeBackground = st.RGBA(255, 255, 255, 0.14)
+						theme, soft := opts.Theme, kit.Fade(kit.OnBrand, 0.86)
+						theme.Text, theme.Strong, theme.Link, theme.Code = kit.OnBrand, kit.OnBrand, kit.OnBrand, kit.OnBrand
+						theme.Muted, theme.QuoteText, theme.QuoteBar = soft, soft, kit.Fade(kit.OnBrand, 0.5)
+						for i := range theme.Headings {
+							theme.Headings[i].Color = kit.OnBrand
+						}
+						theme.TableHeader, theme.TableBorder = st.RGBA(255, 255, 255, 0.14), kit.Fade(kit.OnBrand, 0.3)
+						theme.CodeBackground = st.RGBA(255, 255, 255, 0.14)
 						ui.Column().Style(style).ContextMenu(menu).Children(func() {
 							body := s.newChatDoc()
 							body.plainTables = true

@@ -285,7 +285,7 @@ func (p *Panels) tab(info viewInfo, compact *ui.Signal[bool], thumb any) ui.Elem
 			ui.Box().IgnoreInput(true).Style(
 				st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1), st.Radius(8), st.When(compact, st.Radius(14)),
 				st.Background(kit.Selected),
-				ui.Animate(&ui.Transition{Animation: kit.SpringModerate, Match: thumb}),
+				ui.Animate(&ui.Transition{Animation: kit.Snappy, Match: thumb}),
 			)
 		})
 		ui.Show(compact, func() {

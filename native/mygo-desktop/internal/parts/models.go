@@ -97,9 +97,7 @@ func filterModels(groups []modelGroup, query string) []modelGroup {
 }
 
 var pickerPanel = st.Of(
-	st.Padding(0), st.Gap(0), st.MaxHeight(480), st.Direction(st.Vertical), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}),
-	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: kit.EaseEmphasized}, Opacity: true, Pose: true, Flip: true}),
-	st.Enter(st.Opacity(0), st.Scale(0.99)), st.Exit(st.Opacity(0), st.Scale(0.99)),
+	st.Padding(0), st.Gap(0), st.MaxHeight(480), st.Direction(st.Vertical),
 )
 
 // Attach 把选择面板接到按钮上。
@@ -218,7 +216,7 @@ func (p ModelPicker) option(list *kit.PickList, name string, selected bool, run,
 	}
 	row := ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(name).Checked(selected).FocusRing(false).OnClick(run).Style(
 		st.Direction(st.Horizontal), st.Justify(st.Start), st.Align(st.Start), st.Width(st.Fill), st.NoShrink(true), st.MinHeight(kit.Scaled(32)), st.Gap(6), st.Padding(6, 8), st.Radius(8), kit.Font(13), st.TextColor(kit.Text),
-		st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)), st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick),
+		st.Hover(st.Background(kit.HoverTint)), st.Focused(st.Background(kit.HoverTint)), st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
 		ui.Row().Style(st.Width(16), st.Height(kit.Scaled(20)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
 			if selected {

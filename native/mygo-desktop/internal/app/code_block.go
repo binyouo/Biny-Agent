@@ -216,14 +216,14 @@ func chatCode(block *markdown.CodeBlockView, theme *markdown.Theme) {
 		st.Background(theme.CodeBlockBackground), st.BorderWidth(1), st.BorderColor(theme.CodeBlockBorder), st.Radius(theme.CodeBlockRadius), st.Overflow(st.Clip),
 	).Children(func() {
 		ui.Row().Style(st.Position(st.Sticky), st.Top(0), st.Background(theme.CodeBlockBackground), st.Align(st.Center), st.Padding(em(0.35), em(0.4), 0, em(theme.CodeBlockPadding))).Children(func() {
-			ui.Text(block.Language).Style(st.FontSize(em(0.8)), st.TextColor(theme.Muted)).Unselectable()
+			ui.Text(block.Language).Style(st.FontSize(em(0.8)), st.TextColor(kit.Tertiary)).Unselectable()
 			ui.Spacer()
 			ui.ButtonBase().Label("复制代码").FocusRing(false).OnClick(func() {
 				c.WriteClipboard(block.Code())
 				copied.Set(true)
 				stop()
 				stop = c.After(2*time.Second, func() { copied.Set(false) })
-			}).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(em(0.2), em(0.45)), st.Radius(5), st.Gap(em(0.3)), st.TextColor(theme.Muted), st.FontSize(em(0.8)), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() {
+			}).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(em(0.2), em(0.45)), st.Radius(5), st.Gap(em(0.3)), st.TextColor(kit.Tertiary), st.FontSize(em(0.8)), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() {
 				kit.IconOf(func() string {
 					if copied.Get() {
 						return "check"
