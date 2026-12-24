@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import filesystem, { promises as fs } from "node:fs";
+import filesystem, { promises as fs, type BigIntStats } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { atomicWriteUtf8File, moveBoundRegularFile, snapshotRegularFile } from "../src/tools/file/safeFileIo.js";
+import { atomicWriteUtf8File, deleteBoundRegularFile, moveBoundRegularFile, snapshotRegularFile } from "../src/tools/file/safeFileIo.js";
 import { withLocalFileWriteLock } from "../src/utils/localFileLock.js";
 
 const unsupported = (): never => { throw Object.assign(new Error("operation not supported"), { code: "ENOTSUP" }); };
@@ -48,6 +48,27 @@ test("磁盘不支持硬链接时，不覆盖别的程序刚刚新建的文件",
   await assert.rejects(atomicWriteUtf8File(target, "mine", null), /disk removed/u);
   rename.mock.restore();
   assert.deepEqual(await fs.readdir(root), ["source.txt"], "没写成时不留下空文件");
+});
+
+test("Windows 的 exFAT 上文件改名后编号改变时，仍能移动和删除", async (t) => {
+  const root = await project(t), file = path.join(root, "a.txt"), moved = path.join(root, "b.txt");
+  await fs.writeFile(file, "one");
+  const { rename, lstat, open } = fs;
+  let renames = 0n;
+  const renumber = (stat: BigIntStats): BigIntStats => Object.assign(stat, { ino: stat.ino + (stat.isFile() ? renames : 0n) });
+  t.mock.method(fs, "link", async () => unsupported());
+  t.mock.method(fs, "rename", async (...args: Parameters<typeof rename>) => { await rename(...args); renames += 1n; });
+  t.mock.method(fs, "lstat", async (target: string) => renumber(await lstat(target, { bigint: true })));
+  t.mock.method(fs, "open", async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args), stat = handle.stat.bind(handle);
+    return Object.assign(handle, { stat: async () => renumber(await stat({ bigint: true })) });
+  });
+
+  await moveBoundRegularFile(file, moved, await snapshotRegularFile(file));
+  assert.deepEqual(await fs.readdir(root), ["b.txt"]);
+  await deleteBoundRegularFile(moved, await snapshotRegularFile(moved));
+  assert.equal(renames, 2n);
+  assert.deepEqual(await fs.readdir(root), []);
 });
 
 test("macOS 的 exFAT 上 SQLite 先写入一个字节、文件编号随之改变时，仍能加锁", async (t) => {

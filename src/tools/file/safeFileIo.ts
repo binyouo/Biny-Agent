@@ -385,8 +385,7 @@ export async function deleteBoundRegularFile(
 
     await moveIntoPlace(filePath, quarantinePath);
     quarantined = true;
-    const moved = await assertFileBinding(quarantinePath, handle);
-    if (!sameStableFileVersion(moved, expectedSnapshot)) {
+    if (!sameFileContent(await assertFileBinding(quarantinePath, handle), expectedSnapshot)) {
       throw new Error("The delete target changed during the atomic removal.");
     }
     await fs.unlink(quarantinePath);
@@ -463,9 +462,8 @@ export async function moveBoundRegularFile(
     }
     linked = !sourceRemoved;
 
-    const moved = await assertFileBinding(destination, handle);
-    if (!sameStableFileVersion(moved, expectedSnapshot)) {
-      throw new Error("The move destination does not contain the prepared source inode.");
+    if (!sameFileContent(await assertFileBinding(destination, handle), expectedSnapshot)) {
+      throw new Error("The move destination does not contain the prepared source file.");
     }
     if (linked) {
       const sourceBeforeUnlink = await assertFileBinding(source, handle);
@@ -717,9 +715,12 @@ export function sameFileSnapshot(left: FileSnapshot, right: FileSnapshot): boole
 }
 
 function sameStableFileVersion(left: FileSnapshot, right: FileSnapshot): boolean {
-  return left.device === right.device
-    && left.inode === right.inode
-    && left.size === right.size
+  return sameIdentity(left, right) && sameFileContent(left, right);
+}
+
+/** 只比内容，用在已经由同一个句柄证明是同一文件的地方。Windows 的 exFAT 改名后文件编号会变。 */
+function sameFileContent(left: FileSnapshot, right: FileSnapshot): boolean {
+  return left.size === right.size
     && left.mode === right.mode
     && left.modifiedAt === right.modifiedAt;
 }

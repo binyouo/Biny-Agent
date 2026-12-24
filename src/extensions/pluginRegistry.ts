@@ -446,6 +446,10 @@ export async function setGlobalPluginEnabled(pluginId: string, enabled: boolean)
   });
 }
 
+async function withManifestLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
+  return await withLocalFileWriteLock(root, ".manifest.lock", operation, { inProject: root !== globalPluginRoot() });
+}
+
 async function setManagedPluginEnabled(options: {
   pluginId: string;
   enabled: boolean;
@@ -453,7 +457,7 @@ async function setManagedPluginEnabled(options: {
   readManifest(): Promise<ProjectPluginManifest>;
   writeManifest(manifest: ProjectPluginManifest): Promise<void>;
 }): Promise<ManagedPlugin> {
-  return await withLocalFileWriteLock(options.root, ".manifest.lock", async () => {
+  return await withManifestLock(options.root, async () => {
     const manifest = await options.readManifest();
     const plugin = manifest.plugins.find((candidate) => candidate.id === options.pluginId);
     if (!plugin) throw new Error(`Plugin 不存在：${options.pluginId}`);
@@ -494,7 +498,7 @@ async function setManagedPluginSettings(options: {
   readManifest(): Promise<ProjectPluginManifest>;
   writeManifest(manifest: ProjectPluginManifest): Promise<void>;
 }): Promise<ManagedPlugin> {
-  return await withLocalFileWriteLock(options.root, ".manifest.lock", async () => {
+  return await withManifestLock(options.root, async () => {
     const manifest = await options.readManifest();
     const plugin = manifest.plugins.find((candidate) => candidate.id === options.pluginId);
     if (!plugin) throw new Error(`Plugin 不存在：${options.pluginId}`);
@@ -534,7 +538,7 @@ async function uninstallManagedPlugin(options: {
   readManifest(): Promise<ProjectPluginManifest>;
   writeManifest(manifest: ProjectPluginManifest): Promise<void>;
 }): Promise<void> {
-  await withLocalFileWriteLock(options.root, ".manifest.lock", async () => {
+  await withManifestLock(options.root, async () => {
     const manifest = await options.readManifest();
     const plugin = manifest.plugins.find((candidate) => candidate.id === options.pluginId);
     if (!plugin) throw new Error(`Plugin 不存在：${options.pluginId}`);

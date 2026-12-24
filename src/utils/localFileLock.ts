@@ -35,13 +35,16 @@ export interface LocalFileWriteLockOptions {
   /** 默认等 5 秒；持有者要等网络时放宽。 */
   waitMs?: number;
   signal?: AbortSignal;
+  /** 锁放在项目里。移动硬盘可能没有访问权限可设，也可能换到别的电脑用，Windows 上不把目录收紧给当前用户。 */
+  inProject?: boolean;
 }
 
 export async function withLocalFileWriteLock<T>(root: string, lockFileName: string, operation: () => Promise<T>, options: LocalFileWriteLockOptions = {}): Promise<T> {
   const legacyGraceMs = options.unownedLegacyMarkerGraceMs ?? 0;
   if (!Number.isSafeInteger(legacyGraceMs) || legacyGraceMs < 0) throw new Error("Legacy lock grace must be a non-negative integer.");
   if (!lockFileName || lockFileName === "." || lockFileName === ".." || path.basename(lockFileName) !== lockFileName) throw new Error("Lock name must be a file name.");
-  await ensureRealDirectory(root);
+  const restrict = process.platform === "win32" && !options.inProject;
+  await ensureRealDirectory(root, restrict);
   const directory = await fs.realpath(path.resolve(root));
   const directoryIdentity = await fs.lstat(directory);
   const lockPath = path.join(directory, lockFileName);
@@ -49,7 +52,7 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
   let authority: LockAuthority | undefined;
   while (!authority) {
     options.signal?.throwIfAborted();
-    authority = await tryAcquireAuthority(lockPath, directoryIdentity);
+    authority = await tryAcquireAuthority(lockPath, directoryIdentity, restrict);
     if (!authority) await waitForLock(deadline);
   }
 
@@ -93,7 +96,7 @@ async function waitForLock(deadline: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, lockPollMs));
 }
 
-async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIdentity): Promise<LockAuthority | undefined> {
+async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIdentity, restrict: boolean): Promise<LockAuthority | undefined> {
   const directory = path.dirname(lockPath);
   const databasePath = `${lockPath}.authority.sqlite`;
   const assertDirectory = (): void => {
@@ -129,7 +132,7 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   const assertBinding = (): void => {
     if (!sameIdentity(identity, identityAtPath())) throw new Error("Local file lock authority changed during access.");
   };
-  if (process.platform === "win32") {
+  if (restrict) {
     await restrictOnce(databasePath, "file", identity);
     assertBinding();
   }
@@ -158,7 +161,7 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   };
 }
 
-async function ensureRealDirectory(root: string): Promise<void> {
+async function ensureRealDirectory(root: string, restrict: boolean): Promise<void> {
   try {
     const stat = await fs.lstat(root);
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error("Local storage root must be a real directory.");
@@ -170,8 +173,8 @@ async function ensureRealDirectory(root: string): Promise<void> {
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error("Local storage root must be a real directory.");
   }
-  if (process.platform === "win32") await restrictOnce(root, "directory", stat);
-  else await fs.chmod(root, 0o700);
+  if (restrict) await restrictOnce(root, "directory", stat);
+  else if (process.platform !== "win32") await fs.chmod(root, 0o700);
 }
 
 const restrictedPaths = new Map<string, { identity: FileIdentity; done: Promise<void> }>();

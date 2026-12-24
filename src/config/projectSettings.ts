@@ -117,7 +117,7 @@ export async function saveProjectSettings(
   const canonicalWorkspace = await fs.realpath(path.resolve(workspaceRoot));
   return await withGlobalConfigWriteLock(projectBinyDir(canonicalWorkspace), async () => (
     await saveProjectSettingsUnlocked(canonicalWorkspace, settings)
-  ));
+  ), { inProject: true });
 }
 
 async function saveProjectSettingsUnlocked(
@@ -142,7 +142,7 @@ export async function updateProjectSettings(
   return await withGlobalConfigWriteLock(projectBinyDir(canonicalWorkspace), async () => {
     const current = await loadProjectSettings(canonicalWorkspace);
     return await saveProjectSettingsUnlocked(canonicalWorkspace, await update(structuredClone(current)));
-  });
+  }, { inProject: true });
 }
 
 function projectSettingsFromDocument(document: ProjectSettingsDocument): ProjectSettings {

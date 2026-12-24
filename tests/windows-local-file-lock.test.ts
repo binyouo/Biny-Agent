@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { loadProjectSettings, saveProjectSettings } from "../src/config/projectSettings.js";
 import { withLocalFileWriteLock } from "../src/utils/localFileLock.js";
 
 for (const failure of [undefined, "directory", "file", "replacement", "hardlink", "nonempty", "side-file"] as const) {
@@ -75,7 +76,7 @@ for (const failure of [undefined, "directory", "file", "replacement", "hardlink"
   });
 }
 
-test("Windows file lock restricts each directory and authority once per process", async (context) => {
+test("Windows file lock restricts each private directory and authority once per process", async (context) => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), "biny-windows-lock-once-")));
   const directory = path.join(root, "state");
   const authorityPath = path.join(directory, "state.lock.authority.sqlite");
@@ -109,6 +110,12 @@ test("Windows file lock restricts each directory and authority once per process"
     await fs.mkdir(directory);
     await lock();
     assert.deepEqual(calls.splice(0), expected);
+    // 项目可能在没有访问权限可设的移动硬盘上，也可能换到别的电脑用。
+    const project = path.join(root, "project");
+    await fs.mkdir(project);
+    await saveProjectSettings(project, {});
+    assert.deepEqual(await loadProjectSettings(project), {});
+    assert.deepEqual(calls, []);
   } finally {
     Object.defineProperty(process, "platform", platform);
     if (systemRoot === undefined) delete process.env.SystemRoot;
