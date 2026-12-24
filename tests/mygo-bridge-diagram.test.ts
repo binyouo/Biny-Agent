@@ -61,6 +61,10 @@ test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后
       const alpha = (await sharp(await png.extract(strip).png().toBuffer()).stats()).channels[3];
       assert.ok(alpha && alpha.max > 100, `公式${edge}端没有画出来`);
     }
+    // 窗口现成的画面可能还停在上一个公式。同一批里大小相同的公式必须各是各的图。
+    const alike = Array.from({ length: 6 }, (_, digit) => ({ tex: `\\begin{pmatrix}${Array.from({ length: 20 }, () => Array(20).fill(digit).join("&")).join("\\\\")}\\end{pmatrix}`, display: true, size: 16 }));
+    const matrices: Array<{ image: string }> = (await client.call("render.diagram", { language: "math", dark: false, formulas: alike })).formulas;
+    assert.equal(new Set(matrices.map(({ image }) => image)).size, alike.length);
     await assert.rejects(client.call("render.diagram", { language: "math", dark: false, formulas: Array(33).fill(formulas[0]) }),
       { code: "invalid_request" });
     // 图标默认不联网；点按加载后只放行 https，失败时单独计数，图照常画出。

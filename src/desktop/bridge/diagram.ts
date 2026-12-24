@@ -17,14 +17,6 @@ const formulaPixels = 24_000_000;
 const formulaBytes = 12 * 1024 * 1024;
 const renderer = path.join(runtime, "shared/out/renderer");
 
-function painted(pixels: Buffer): boolean {
-  let clear = false, ink = false;
-  for (let i = 3; i < pixels.length && !(clear && ink); i += 4) {
-    if (pixels[i] === 0) clear = true; else ink = true;
-  }
-  return clear && ink;
-}
-
 async function renderInWindow(input: Input): Promise<Result> {
   const { app, BrowserWindow, session } = await import("electron");
   await app.whenReady();
@@ -37,7 +29,7 @@ async function renderInWindow(input: Input): Promise<Result> {
   isolated.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !url.startsWith(allowed) && !url.startsWith("data:") && !(network && url.startsWith("https://")) }));
   const win = new BrowserWindow({
     show: false, focusable: false, width: 800, height: 600,
-    ...(input.language === "math" && { transparent: true, frame: false, width: 2048, height: 768, enableLargerThanScreen: true }),
+    ...(input.language === "math" && { transparent: true, frame: false }),
     webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -48,6 +40,9 @@ async function renderInWindow(input: Input): Promise<Result> {
       // 同一批次共用隔离页面。返回逻辑尺寸和基线，单个 TeX 解析失败时只回退这一项。
       // 截图的像素数还要乘上窗口所在屏幕的缩放，排版时先除掉，图片大小才不随屏幕变化。
       const screen: number = await win.webContents.executeJavaScript("window.devicePixelRatio");
+      const { debugger: page } = win.webContents;
+      page.attach("1.3");
+      await page.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
       const formulas = [];
       let bytes = 0;
       for (const formula of input.formulas) {
@@ -59,21 +54,12 @@ async function renderInWindow(input: Input): Promise<Result> {
         let layout = await measure(ratio);
         if (layout && !fits(layout, ratio)) layout = await measure(ratio = 1);
         if (!layout || !fits(layout, ratio)) { formulas.push(null); continue; }
-        const area = { width: Math.round(layout.width * ratio / screen), height: Math.round((layout.height + layout.depth) * ratio / screen) };
-        const [width = 0, height = 0] = win.getContentSize();
-        if (area.width > width || area.height > height) {
-          win.setContentSize(Math.max(width, area.width), Math.max(height, area.height));
-          await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
-        }
-        let bitmap = await win.webContents.capturePage({ x: 0, y: 0, ...area });
-        // 窗口首次绘制可能还没就绪。公式四周留了透明边，画好后必然同时有透明和不透明的像素。
-        for (let retry = 0; retry < 5 && !painted(bitmap.toBitmap()); retry++) {
-          await new Promise(resolve => setTimeout(resolve, 50));
-          bitmap = await win.webContents.capturePage({ x: 0, y: 0, ...area });
-        }
-        const image = bitmap.isEmpty() ? "" : "data:image/png;base64," + bitmap.toPNG({ scaleFactor: 1 }).toString("base64");
+        const clip = { x: 0, y: 0, width: Math.round(layout.width * ratio / screen), height: Math.round((layout.height + layout.depth) * ratio / screen), scale: 1 };
+        // 窗口现成的画面可能还停在上一个公式。调试协议先重绘再截，超出窗口的部分也会画出来。
+        const { data }: { data: string } = await page.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip });
+        const image = "data:image/png;base64," + data;
         // 一项太大只影响它自己，同一批的其他公式照常返回。
-        if (!image || bytes + image.length > formulaBytes) { formulas.push(null); continue; }
+        if (bytes + image.length > formulaBytes) { formulas.push(null); continue; }
         bytes += image.length;
         formulas.push({ ...layout, image });
       }

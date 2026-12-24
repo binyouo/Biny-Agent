@@ -64,7 +64,6 @@ async function layoutFormula({ tex, size, display }: { tex: string; size: number
   document.body.replaceChildren(box);
   box.getBoundingClientRect();
   await document.fonts.ready;
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const rect = box.getBoundingClientRect();
   const baseline = display ? Math.ceil(rect.height) - ratio : Math.round(probe.getBoundingClientRect().top * devicePixelRatio) / devicePixelRatio;
   return { width: Math.ceil(rect.width) / ratio, height: baseline / ratio, depth: (Math.ceil(rect.height) - baseline) / ratio };
