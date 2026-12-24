@@ -334,6 +334,8 @@ export async function analyzeActivitySession(
   if (serviceUnavailable) return { status: "error", error: failure ?? "Model service unavailable", serviceUnavailable };
   if (!parsed) {
     const error = failure ?? "LLM did not return parseable JSON";
+    // 手动重新分析失败时，保留原来已经成功的结果。
+    if (force && (existing?.analysisStatus === "analyzed" || existing?.analysisStatus === "not_worth")) return { status: "error", error };
     if (!store.commitAnalysisIfCurrent(snapshot, { status: "failed", details: { model: model.modelId, error, analyzedAt } })) {
       return { status: "skipped", reason: "session_changed" };
     }

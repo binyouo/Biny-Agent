@@ -18,12 +18,16 @@ export function SettingsActivity(): React.JSX.Element {
 
 function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshPermissions, onRuntimeChange, permissions, permissionError, runtime }: { activity: DesktopActivitySettingsInput; onChange(patch: Partial<DesktopActivitySettingsInput>): Promise<void>; onRefreshRuntime(): Promise<ActivityRuntimeSnapshot>; onRefreshPermissions(): Promise<ActivityPermissionStatus>; onRuntimeChange(next: ActivityRuntimeSnapshot): void; permissions: ActivityPermissionStatus | undefined; permissionError: string | undefined; runtime: ActivityRuntimeSnapshot | undefined }): React.JSX.Element {
   const [languagesText, setLanguagesText] = useState(activity.ocrLanguages.join(", "));
+  const [rulesText, setRulesText] = useState(activity.ocrRedactRules.join("\n"));
+  const [analyzing, setAnalyzing] = useState<string>();
+  const [analysisError, setAnalysisError] = useState<string>();
   const [clearing, setClearing] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [feedback, setFeedback] = useState<string>();
   const [requestingPermission, setRequestingPermission] = useState<"screen-recording" | "accessibility">();
   const [activityUpdateCount, setActivityUpdateCount] = useState(0);
   const languagesEditRef = useRef({ dirty: false, revision: 0 });
+  const rulesDirtyRef = useRef(false);
   const pendingLanguagesRef = useRef<{ value: string; revision: number } | undefined>(undefined);
   const activityFocusRestoreRef = useRef<{ id?: string; ariaLabel?: string } | undefined>(undefined);
   const updateActivity = (patch: Partial<DesktopActivitySettingsInput>): Promise<boolean> => {
@@ -69,6 +73,10 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
     if (!languagesEditRef.current.dirty) setLanguagesText(activity.ocrLanguages.join(", "));
   }, [activity.ocrLanguages]);
 
+  useEffect(() => {
+    if (!rulesDirtyRef.current) setRulesText(activity.ocrRedactRules.join("\n"));
+  }, [activity.ocrRedactRules]);
+
   const refreshRuntime = (): void => {
     void onRefreshRuntime().catch((error: unknown) => setFeedback(activityErrorMessage(error)));
   };
@@ -97,6 +105,27 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
       pendingLanguagesRef.current = undefined;
       if (saved && languagesEditRef.current.revision === pending.revision) languagesEditRef.current.dirty = false;
     });
+  };
+  const commitRules = (): void => {
+    if (!rulesDirtyRef.current) return;
+    const text = rulesText;
+    const rules = text.split("\n").map((value) => value.trim()).filter(Boolean);
+    void updateActivity({ ocrRedactRules: rules }).then((saved) => {
+      // 保存失败或保存期间又有修改时，保留输入框里的内容。
+      if (saved) setRulesText((current) => {
+        if (current !== text) return current;
+        rulesDirtyRef.current = false;
+        return rules.join("\n");
+      });
+    });
+  };
+  const runAnalysis = (id: string, run: () => Promise<ActivityRuntimeSnapshot>): void => {
+    if (analyzing !== undefined) return;
+    setAnalyzing(id);
+    setAnalysisError(undefined);
+    void run().then(onRuntimeChange)
+      .catch((error: unknown) => setAnalysisError(activityErrorMessage(error)))
+      .finally(() => setAnalyzing(undefined));
   };
   const openPermissionSettings = async (pane: "screen-recording" | "accessibility"): Promise<void> => {
     if (requestingPermission !== undefined) return;
@@ -171,7 +200,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
               </span>
               {isRuntimeRunning && runtime?.screenLocked ? <span className="activity-status-badge is-locked"><Icon name="lock" size={12} />已锁屏</span> : null}
             </div>
-            <p>开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。</p>
+            <p>定期截屏并在本机识别文字，让 Biny 能回答“我刚才在做什么”。截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。</p>
           </div>
           <ActivitySwitch busy={activityUpdating} checked={activity.enabled} disabled={activityUpdating} label="启用 Computer History" onChange={(enabled) => updateActivity({ enabled })} />
         </div>
@@ -238,7 +267,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
             <small id="activity-output-directory-hint">全局目录，不写入当前项目。</small>
           </label>
         </div>
-        <p className="activity-storage-note">事件和脱敏摘要不受容量上限影响。</p>
+        <p className="activity-storage-note">事件和脱敏摘要不受容量上限影响。截图会随时间自动降低分辨率和画质，节省空间。</p>
       </ActivitySection>
 
       <ActivitySection id="activity-ocr" icon="file" title="OCR 与输入">
@@ -253,6 +282,11 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
             <small id="activity-ocr-languages-hint">例如 en-US, zh-Hans。</small>
           </label>
           <ActivityNumberField disabled={!activity.enabled} id="activity-ocr-every" label="每 N 张快照 OCR 一次" unit="" max={20} min={1} step={1} value={activity.ocrEveryNFrames} onCommit={(value) => updateActivity({ ocrEveryNFrames: value })} />
+          <label className="activity-field activity-rules-label" htmlFor="activity-redact-rules">
+            <span>脱敏规则</span>
+            <textarea className="settings-field activity-rules-field" aria-describedby="activity-redact-rules-hint" disabled={!activity.enabled} id="activity-redact-rules" name="activity-redact-rules" onBlur={commitRules} onChange={(event) => { rulesDirtyRef.current = true; setRulesText(event.target.value); }} placeholder={"1[3-9]\\d{9}\n\\d{17}[\\dXx]"} rows={3} spellCheck={false} value={rulesText} />
+            <small id="activity-redact-rules-hint">每行一条正则表达式。匹配到的文字在保存前隐藏。密钥、令牌和银行卡号会自动隐藏。</small>
+          </label>
         </div>
       </ActivitySection>
 
@@ -269,7 +303,10 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
 
       {activity.enabled && runtime !== undefined && runtime.recentSessions.length > 0 ? (
         <ActivitySection
-          action={<button aria-label="刷新最近会话" className="activity-icon-button" onClick={refreshRuntime} title="刷新最近会话" type="button"><Icon name="refresh" size={14} /></button>}
+          action={<div className="activity-session-actions">
+            {runtime.analysis?.failed ? <button aria-busy={analyzing === "retry"} className="settings-action settings-secondary-button activity-secondary-button" disabled={analyzing !== undefined} onClick={() => runAnalysis("retry", async () => await window.biny.retryFailedActivity())} type="button">重试失败的（{runtime.analysis.failed}）</button> : null}
+            <button aria-label="刷新最近会话" className="activity-icon-button" onClick={refreshRuntime} title="刷新最近会话" type="button"><Icon name="refresh" size={14} /></button>
+          </div>}
           id="activity-recent-sessions"
           icon="timer"
           title="最近会话"
@@ -277,14 +314,20 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
           <div className="activity-session-list">
             {runtime.recentSessions.slice(0, 8).map((session) => (
               <div className="activity-session-row" key={session.id}>
-                <div className="activity-session-title">{session.analysisTitle || session.applications.join(", ") || "会话"}</div>
+                <div className="activity-session-heading">
+                  <div className="activity-session-title">{session.analysisTitle || session.applications.join(", ") || "会话"}</div>
+                  {session.endedAt ? <button aria-busy={analyzing === session.id} aria-label={`重新分析 ${session.analysisTitle || session.applications.join(", ") || "会话"}`} className={`activity-icon-button activity-session-reanalyze${session.analysisStatus === "failed" || analyzing === session.id ? " is-visible" : ""}`} disabled={analyzing !== undefined} onClick={() => runAnalysis(session.id, async () => await window.biny.reanalyzeActivitySession(session.id))} title="重新分析" type="button"><Icon name="refresh" size={13} /></button> : null}
+                </div>
                 <div className="activity-session-meta">
                   {formatActivityRelative(session.startedAt)} · {session.endedAt ? formatActivityDuration(session.startedAt, session.endedAt) : "活跃"} · {session.snapshotCount} 张快照 · {session.eventCount} 个事件
                 </div>
-                {session.analysisDescription ? <div className="activity-session-description">{session.analysisDescription}</div> : null}
+                {analyzing === session.id ? <div aria-live="polite" className="activity-session-description">正在重新分析…</div>
+                  : session.analysisStatus === "failed" ? <div className="activity-session-description is-error">分析失败{session.analysisError ? `：${session.analysisError}` : ""}</div>
+                    : session.analysisDescription ? <div className="activity-session-description">{session.analysisDescription}</div> : null}
               </div>
             ))}
           </div>
+          {analysisError ? <p className="activity-section-description is-error" role="alert">{analysisError}</p> : null}
         </ActivitySection>
       ) : null}
 

@@ -73,6 +73,7 @@ await testSweepPrioritizesNewestPendingSession();
 await testSweepRetriesAfterModelError();
 await testSweepBacksOffFailedSessions();
 await testPromptKeepsLatePagesOfBusySessions();
+await testFailedReanalysisKeepsEarlierResult();
 await testSweepStopsWhileModelServiceIsUnavailable();
 await testSweepCancellationKeepsRemainingSessionsPending();
 await testCancelledAnalysisAndSummaryLeaveNoResult();
@@ -524,6 +525,18 @@ async function testSweepBacksOffFailedSessions(): Promise<void> {
     at += 30 * 60_000;
     assert.equal(await sweep([ANALYSIS_JSON]), 1, "手动重新排队后重新计次");
     assert.ok(store.getAnalysis(sessionId));
+  });
+}
+
+async function testFailedReanalysisKeepsEarlierResult(): Promise<void> {
+  await withStore(async (store) => {
+    const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
+    await analyzeActivitySession(deps(store, scriptedModel([ANALYSIS_JSON]).model), sessionId);
+    const before = store.getAnalysis(sessionId);
+    assert.ok(before);
+    const outcome = await analyzeActivitySession(deps(store, scriptedModel([new Error("boom")]).model), sessionId, true);
+    assert.equal(outcome.status, "error");
+    assert.deepEqual(store.getAnalysis(sessionId), before, "重新分析失败不能丢掉原来的结果");
   });
 }
 

@@ -93,8 +93,12 @@ var pages = []page{
 		{label: "输出目录", keywords: "路径 位置"},
 		{label: "本地截图文字识别（OCR）", keywords: "文字"},
 		{label: "全局键盘与鼠标监听", keywords: "输入 点击"},
+		{label: "采集", keywords: "截图防抖 心跳 空闲 轮询 JPEG 质量 间隔"},
+		{label: "OCR 语言", keywords: "识别 Vision"},
+		{label: "脱敏规则", keywords: "正则 隐私 隐藏"},
 		{label: "定期读取浏览器网址", keywords: "URL 隐私"},
 		{label: "历史搜索与报告", keywords: "摘要 日报"},
+		{label: "危险区", keywords: "清除 删除"},
 	}},
 	{tab: "隐私脱敏", project: true, icon: "shield-check", snapshot: true, about: "发送给模型厂商前遮掉密钥和个人信息。", keywords: "脱敏 隐私 masking 密钥 API Key 个人信息 邮箱 手机号 身份证 银行卡 占位符", group: "数据与隐私", fields: []string{"redaction"}, items: []setting{
 		{label: "启用隐私脱敏", keywords: "masking 密钥 邮箱 手机号"},

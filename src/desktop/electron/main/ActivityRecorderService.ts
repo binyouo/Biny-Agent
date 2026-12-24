@@ -13,8 +13,10 @@ import { globalAgentDir } from "../../../config/paths.js";
 import { activitySettingsSchema, type ActivitySettings } from "../../../activity/settings.js";
 import { ConfigRevisionConflictError } from "../../../config/versioned.js";
 import { ActivityStore, type ActivitySearchResult } from "../../../activity/store.js";
+import { redactActivityText } from "../../../activity/redaction.js";
 import { createActivityOperation } from "../../../activity/operation.js";
 import {
+  analyzeActivitySession,
   analyzePendingActivitySessions,
   buildActivityReport,
   formatActivityDailyNote,
@@ -349,6 +351,29 @@ export class ActivityRecorderService {
       this.emit?.(snapshot);
       return { queued, snapshot };
     });
+  }
+
+  /** 用当前工具模型重新分析一个已结束的会话。失败时抛出原因，已有的成功结果保留。 */
+  async reanalyzeSession(sessionId: string): Promise<ActivityRuntimeSnapshot> {
+    const signal = this.analysisAbort.signal;
+    const model = await loadToolModel(this.configStore);
+    if (!model) throw new Error("暂无可用工具模型，请先在通用设置中选择工具模型。");
+    const settings = await this.runtimeSettingsSnapshot();
+    const store = new ActivityStore();
+    await store.open(settings.outputDirectory, this.agentDir);
+    try {
+      const operation = createActivityOperation(store, settings, () => this.runtimeSettingsSnapshot(), signal);
+      const outcome = await analyzeActivitySession({ store, model, ...operation, writeMemories: this.writeMemories, onAnalyzed: this.onAnalyzed }, sessionId, true);
+      if (outcome.status === "error") throw new Error(`重新分析失败：${redactActivityText(outcome.error) ?? "模型没有返回可用的结果"}`);
+      if (outcome.status === "skipped") {
+        throw new Error(outcome.reason === "session_not_ended" ? "会话还没有结束或已被清理。" : "会话内容刚刚有变化，请再试一次。");
+      }
+    } finally {
+      await store.close();
+      this.invalidateStoreSnapshot();
+      this.publish();
+    }
+    return this.snapshot();
   }
 
   httpCaptureStatus(): { running: boolean; frontmost: { bundleId: string | null; appName: string | null } } {

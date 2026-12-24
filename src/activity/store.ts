@@ -86,6 +86,8 @@ export interface ActivitySessionRecord {
   applications: string[];
   analysisTitle?: string;
   analysisDescription?: string;
+  analysisStatus?: string;
+  analysisError?: string;
 }
 
 export interface ActivityStoreSnapshot {
@@ -560,11 +562,11 @@ export class ActivityStore {
     `).get() as { sessions: number; events: number; fallback_captures: number; storage_bytes: number };
     const rows = database.prepare(`
       SELECT s.id, s.started_at, s.ended_at, s.event_count,
-        s.analysis_title, s.analysis_description,
+        s.analysis_title, s.analysis_description, s.analysis_status, s.analysis_error,
         COUNT(DISTINCT snap.id) AS snapshot_count,
         s.app_names AS applications
       FROM (
-        SELECT id, started_at, ended_at, event_count, analysis_title, analysis_description, app_names
+        SELECT id, started_at, ended_at, event_count, analysis_title, analysis_description, analysis_status, analysis_error, app_names
         FROM activity_sessions
         ORDER BY started_at DESC
         LIMIT ?
@@ -603,7 +605,9 @@ export class ActivityStore {
         eventCount: Number(row.event_count),
         applications: parseJsonArray<string>(row.applications),
         analysisTitle: row.analysis_title === null ? undefined : String(row.analysis_title),
-        analysisDescription: row.analysis_description === null ? undefined : String(row.analysis_description)
+        analysisDescription: row.analysis_description === null ? undefined : String(row.analysis_description),
+        analysisStatus: nullableString(row.analysis_status),
+        analysisError: redactActivityText(nullableString(row.analysis_error))?.slice(0, 500)
       }))
     };
   }
