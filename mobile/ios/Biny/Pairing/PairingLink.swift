@@ -229,6 +229,8 @@ enum PairingStore {
 /// Mac's code again pairs as a new phone instead of staying refused.
 enum DeviceIdentity {
     static let header = "x-biny-device"
+    /// The phone's name, percent-encoded, for the Mac's list of paired devices.
+    static let nameHeader = "x-biny-device-name"
 
     private static func key(_ link: PairingLink) -> String {
         let digest = SHA256.hash(data: Data("\(link.target.absoluteString)|\(link.code)".utf8))
@@ -252,16 +254,19 @@ enum DeviceIdentity {
 /// it tells when the Mac answers that this phone was removed.
 final class BackendIdentity: Sendable {
     let deviceId: String
+    let deviceName: String
     let onRevoked: @Sendable () -> Void
 
-    init(deviceId: String, onRevoked: @escaping @Sendable () -> Void) {
+    init(deviceId: String, name: String, onRevoked: @escaping @Sendable () -> Void) {
         self.deviceId = deviceId
+        deviceName = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "iPhone"
         self.onRevoked = onRevoked
     }
 
     func headers(_ headers: [String: String]) -> [String: String] {
         var h = headers
         h[DeviceIdentity.header] = deviceId
+        h[DeviceIdentity.nameHeader] = deviceName
         return h
     }
 

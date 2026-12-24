@@ -1016,137 +1016,7 @@ struct ScreenStage: View {
             // Dragging brings that part up.
             // Laying it out in the shorter room shrank the 1× picture and
             // moved it, a zoom along with it.
-            GeometryReader { room in
-                let side = clearOfSides ? Self.side(room.safeAreaInsets) : 0
-                // What the picture is laid out in: the room less a side
-                // bar's width off both sides, so it stays in the middle.
-                let inner = CGSize(width: max(0, room.size.width - 2 * side), height: room.size.height)
-                let top = room.frame(in: .global).minY
-                let open = Self.rested(Self.open(inner, maxY: room.frame(in: .global).maxY, underTop: underTop),
-                                       top: top, restBottom: restBottom)
-                let keptSteady = Self.rested(followsRoom ? inner : steady, top: top, restBottom: restBottom)
-                let g = Self.layout(aspect, room: open, steady: keptSteady, scale: zoom.scale,
-                                    mode: live.scaleMode, displaySize: live.displaySize)
-                let fit = g.fit
-                let viewport = g.viewport
-                let modeSig = Self.modeSignature(mode: live.scaleMode, laid: g.room, aspect: aspect,
-                                                 displaySize: live.displaySize, resetNonce: live.zoomResetNonce)
-                stageCanvas(fit: fit, viewport: viewport)
-                .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil && !live.unlockAtComputer).padding(.top, 10) }
-                .overlay(alignment: .topLeading) {
-                    ScreenMinimap(live: live, zoom: zoom, fit: fit, viewport: viewport)
-                        .padding(.leading, 12)
-                        .padding(.top, max(12, room.safeAreaInsets.top - g.lift + 8))
-                }
-                // A view, not a colour: a colour background runs into the
-                // safe area its box touches. Fitted sideways with the keys
-                // bar, the box (749.9 of a 750 room) met both sides' edges
-                // and the picture's element grew to the screen's 874.
-                .background { Color.black }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Computer screen")
-                .accessibilityIdentifier("screen.stage")
-                #if DEBUG
-                .accessibilityValue(stageDebugValue(roomSize: room.size, laid: g.room, fit: fit, viewport: viewport))
-                #endif
-                .frame(width: g.room.width, height: g.room.height)
-                .offset(y: -g.lift)
-                .frame(width: room.size.width, height: room.size.height, alignment: .top)
-                .clipped()
-                #if DEBUG
-                // The room the picture fills, from the room's top, for a UI
-                // test to measure the picture against (ScreenTopBandUITests):
-                // behind the picture, which stays the one hit there. Not the
-                // Screen tab's under the full page: its room isn't shown.
-                .background(alignment: .topLeading) {
-                    if tellsCanvas {
-                        Color.black.opacity(0.01)
-                            .frame(width: inner.width, height: open.height)
-                            .offset(x: side)
-                            .accessibilityElement()
-                            .accessibilityLabel(Text(verbatim: "room"))
-                            .accessibilityIdentifier("screen.room")
-                            .allowsHitTesting(false)
-                    }
-                }
-                #endif
-                // One touch view over the whole room, the box at `origin` in
-                // it, so finger and picture agree. The black beside or below
-                // the picture takes a pinch, and a trackpad's moves (its own,
-                // not where the finger is), as the picture does, up to the
-                // screen's edges (`clearOfSides`). With one window shown
-                // that black is most of the screen sideways: a pinch landing
-                // on it, or on it and the picture, did nothing (Discord: Been).
-                .overlay(alignment: .topLeading) {
-                    stageTouchOverlay(roomSize: room.size, fit: fit, viewport: viewport, top: g.top, covered: g.covered, side: side)
-                }
-                .onChange(of: inner, initial: true) { [open, side, top] _, size in
-                    let turned = steady != .zero && size.width != steady.width
-                    if turned { live.screenResized() }
-                    if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
-                    canvas = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
-                    tellCanvas()
-                    let shown = CGSize(width: size.width, height: min(size.height, open.height))
-                    let kept = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
-                    let l = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale,
-                                        mode: live.scaleMode, displaySize: live.displaySize)
-                    Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale)) mode \(live.scaleMode.rawValue)\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
-                    // The room changed shape (the phone turned): reset zoom and
-                    // re-center for the current display mode.
-                    if turned {
-                        let base = Self.layout(aspect, room: shown, steady: kept, scale: 1,
-                                               mode: live.scaleMode, displaySize: live.displaySize)
-                        zoom = ScreenScaleMode.defaultZoom(fit: base.fit, viewport: base.viewport)
-                        return
-                    }
-                    // The keyboard went down: what it covered must be
-                    // picture again, not black.
-                    let now = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale,
-                                          mode: live.scaleMode, displaySize: live.displaySize)
-                    let floorX = now.viewport.width - now.fit.width * zoom.scale
-                    let floorY = now.viewport.height - now.covered - now.fit.height * zoom.scale
-                    if zoom.offset.width < floorX { zoom.offset.width = min(0, floorX) }
-                    if zoom.offset.height < floorY { zoom.offset.height = min(0, floorY) }
-                }
-                .onChange(of: modeSig, initial: true) { _, sig in
-                    let first = layoutSignature.isEmpty
-                    guard sig != layoutSignature else { return }
-                    layoutSignature = sig
-                    if first, live.scaleMode == .fit { return }
-                    if first, zoom.scale != 1 { return }
-                    let base = Self.layout(aspect, room: open, steady: keptSteady, scale: 1,
-                                           mode: live.scaleMode, displaySize: live.displaySize)
-                    zoom = ScreenScaleMode.defaultZoom(fit: base.fit, viewport: base.viewport)
-                }
-                // The keyboard over the picture's bottom: one end of the
-                // computer's screen above it, its bottom unless the click
-                // that brought the keyboard was up top, and the keys bar's
-                // button flips between them, as Yosei's (2026-12-07): kept
-                // where it was, the keyboard hid a chat's field at the
-                // bottom of the Mac's screen.
-                .onChange(of: g.covered, initial: true) { _, covered in
-                    if tellsCanvas {
-                        live.keyboardCovers = covered > 0.5
-                        let picture = g.fit.height * zoom.scale
-                        live.keyboardSeen = picture > 0 ? min((g.viewport.height - covered) / picture, 1) : 1
-                    }
-                    placeUnderKeyboard(g, covered: covered)
-                }
-                .onChange(of: live.keyboardShown) { placeUnderKeyboard(g, covered: g.covered) }
-                .onChange(of: live.localInputShown) { placeUnderKeyboard(g, covered: g.covered) }
-                .onChange(of: live.keyboardShowsBottom) { placeUnderKeyboard(g, covered: g.covered) }
-                .onDisappear { if tellsCanvas { live.keyboardCovers = false } }
-                // The keys bar shown or hidden: the room the picture fills
-                // changes shape, and so does the one the Mac is asked for.
-                .onChange(of: restBottom) { [top, inner] _, rest in
-                    canvas = Self.rested(followsRoom ? inner : steady, top: top, restBottom: rest)
-                    tellCanvas()
-                }
-                // How big the picture is shown: the Mac sends no more.
-                .task(id: CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale)) {
-                    live.noteView(CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale))
-                }
-            }
+            GeometryReader { room in stage(in: room) }
             .transaction { if $0.animation != Self.morph { $0.animation = nil } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { Self.logKeyboard("shows", $0, live) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { Self.logKeyboard("hides", $0, live) }
@@ -1168,6 +1038,143 @@ struct ScreenStage: View {
                 .clipped()
                 .background(Color.black)
                 .transaction { if $0.animation != Self.morph { $0.animation = nil } }
+        }
+    }
+
+    /// The interactive stage in its room. Each step is a statement of its own:
+    /// as one expression Xcode 26 gives up type-checking it.
+    private func stage(in room: GeometryProxy) -> some View {
+        let side = clearOfSides ? Self.side(room.safeAreaInsets) : 0
+        // What the picture is laid out in: the room less a side
+        // bar's width off both sides, so it stays in the middle.
+        let inner = CGSize(width: max(0, room.size.width - 2 * side), height: room.size.height)
+        let top = room.frame(in: .global).minY
+        let open = Self.rested(Self.open(inner, maxY: room.frame(in: .global).maxY, underTop: underTop),
+                               top: top, restBottom: restBottom)
+        let keptSteady = Self.rested(followsRoom ? inner : steady, top: top, restBottom: restBottom)
+        let g = Self.layout(aspect, room: open, steady: keptSteady, scale: zoom.scale,
+                            mode: live.scaleMode, displaySize: live.displaySize)
+        let fit = g.fit
+        let viewport = g.viewport
+        let modeSig = Self.modeSignature(mode: live.scaleMode, laid: g.room, aspect: aspect,
+                                         displaySize: live.displaySize, resetNonce: live.zoomResetNonce)
+        let framed = stageCanvas(fit: fit, viewport: viewport)
+        .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil && !live.unlockAtComputer).padding(.top, 10) }
+        .overlay(alignment: .topLeading) {
+            ScreenMinimap(live: live, zoom: zoom, fit: fit, viewport: viewport)
+                .padding(.leading, 12)
+                .padding(.top, max(12, room.safeAreaInsets.top - g.lift + 8))
+        }
+        // A view, not a colour: a colour background runs into the
+        // safe area its box touches. Fitted sideways with the keys
+        // bar, the box (749.9 of a 750 room) met both sides' edges
+        // and the picture's element grew to the screen's 874.
+        .background { Color.black }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Computer screen")
+        .accessibilityIdentifier("screen.stage")
+        #if DEBUG
+        .accessibilityValue(stageDebugValue(roomSize: room.size, laid: g.room, fit: fit, viewport: viewport))
+        #endif
+        .frame(width: g.room.width, height: g.room.height)
+        .offset(y: -g.lift)
+        .frame(width: room.size.width, height: room.size.height, alignment: .top)
+        .clipped()
+        let touchable = framed
+        #if DEBUG
+        // The room the picture fills, from the room's top, for a UI
+        // test to measure the picture against (ScreenTopBandUITests):
+        // behind the picture, which stays the one hit there. Not the
+        // Screen tab's under the full page: its room isn't shown.
+        .background(alignment: .topLeading) {
+            if tellsCanvas {
+                Color.black.opacity(0.01)
+                    .frame(width: inner.width, height: open.height)
+                    .offset(x: side)
+                    .accessibilityElement()
+                    .accessibilityLabel(Text(verbatim: "room"))
+                    .accessibilityIdentifier("screen.room")
+                    .allowsHitTesting(false)
+            }
+        }
+        #endif
+        // One touch view over the whole room, the box at `origin` in
+        // it, so finger and picture agree. The black beside or below
+        // the picture takes a pinch, and a trackpad's moves (its own,
+        // not where the finger is), as the picture does, up to the
+        // screen's edges (`clearOfSides`). With one window shown
+        // that black is most of the screen sideways: a pinch landing
+        // on it, or on it and the picture, did nothing (Discord: Been).
+        .overlay(alignment: .topLeading) {
+            stageTouchOverlay(roomSize: room.size, fit: fit, viewport: viewport, top: g.top, covered: g.covered, side: side)
+        }
+        let measured = touchable
+        .onChange(of: inner, initial: true) { [open, side, top] _, size in
+            let turned = steady != .zero && size.width != steady.width
+            if turned { live.screenResized() }
+            if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
+            canvas = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
+            tellCanvas()
+            let shown = CGSize(width: size.width, height: min(size.height, open.height))
+            let kept = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
+            let l = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale,
+                                mode: live.scaleMode, displaySize: live.displaySize)
+            Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale)) mode \(live.scaleMode.rawValue)\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
+            // The room changed shape (the phone turned): reset zoom and
+            // re-center for the current display mode.
+            if turned {
+                let base = Self.layout(aspect, room: shown, steady: kept, scale: 1,
+                                       mode: live.scaleMode, displaySize: live.displaySize)
+                zoom = ScreenScaleMode.defaultZoom(fit: base.fit, viewport: base.viewport)
+                return
+            }
+            // The keyboard went down: what it covered must be
+            // picture again, not black.
+            let now = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale,
+                                  mode: live.scaleMode, displaySize: live.displaySize)
+            let floorX = now.viewport.width - now.fit.width * zoom.scale
+            let floorY = now.viewport.height - now.covered - now.fit.height * zoom.scale
+            if zoom.offset.width < floorX { zoom.offset.width = min(0, floorX) }
+            if zoom.offset.height < floorY { zoom.offset.height = min(0, floorY) }
+        }
+        .onChange(of: modeSig, initial: true) { _, sig in
+            let first = layoutSignature.isEmpty
+            guard sig != layoutSignature else { return }
+            layoutSignature = sig
+            if first, live.scaleMode == .fit { return }
+            if first, zoom.scale != 1 { return }
+            let base = Self.layout(aspect, room: open, steady: keptSteady, scale: 1,
+                                   mode: live.scaleMode, displaySize: live.displaySize)
+            zoom = ScreenScaleMode.defaultZoom(fit: base.fit, viewport: base.viewport)
+        }
+        return measured
+        // The keyboard over the picture's bottom: one end of the
+        // computer's screen above it, its bottom unless the click
+        // that brought the keyboard was up top, and the keys bar's
+        // button flips between them, as Yosei's (2026-12-07): kept
+        // where it was, the keyboard hid a chat's field at the
+        // bottom of the Mac's screen.
+        .onChange(of: g.covered, initial: true) { _, covered in
+            if tellsCanvas {
+                live.keyboardCovers = covered > 0.5
+                let picture = g.fit.height * zoom.scale
+                live.keyboardSeen = picture > 0 ? min((g.viewport.height - covered) / picture, 1) : 1
+            }
+            placeUnderKeyboard(g, covered: covered)
+        }
+        .onChange(of: live.keyboardShown) { placeUnderKeyboard(g, covered: g.covered) }
+        .onChange(of: live.localInputShown) { placeUnderKeyboard(g, covered: g.covered) }
+        .onChange(of: live.keyboardShowsBottom) { placeUnderKeyboard(g, covered: g.covered) }
+        .onDisappear { if tellsCanvas { live.keyboardCovers = false } }
+        // The keys bar shown or hidden: the room the picture fills
+        // changes shape, and so does the one the Mac is asked for.
+        .onChange(of: restBottom) { [top, inner] _, rest in
+            canvas = Self.rested(followsRoom ? inner : steady, top: top, restBottom: rest)
+            tellCanvas()
+        }
+        // How big the picture is shown: the Mac sends no more.
+        .task(id: CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale)) {
+            live.noteView(CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale))
         }
     }
 

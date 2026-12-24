@@ -469,7 +469,7 @@ final class AppModel {
         guard let pairing else { return }
         if backend != nil { return }
         let pairingId = pairing.id
-        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link)) { [weak self] in
+        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link), name: UIDevice.current.name) { [weak self] in
             Task { @MainActor in self?.removedByMac(pairingId) }
         }
         let b: any Backend = pairing.link.e2e
@@ -634,7 +634,7 @@ final class AppModel {
 
     private func makeBackend(_ pairing: Pairing) -> any Backend {
         let pairingId = pairing.id
-        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link)) { [weak self] in
+        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link), name: UIDevice.current.name) { [weak self] in
             Task { @MainActor in self?.removedByMac(pairingId) }
         }
         return pairing.link.e2e

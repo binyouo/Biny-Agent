@@ -1969,7 +1969,9 @@ final class ScreenLiveModel: Identifiable {
             // A clean status clears a complaint from before, such as the
             // ask to approve sharing, so it isn't shown as a failure later.
             lastError = json["error"]?.string ?? (bound ? nil : lastError)
-            if bound { boundWatchdog?.cancel(); boundWatchdog = nil }
+            // `waiting`: the computer is asking its user to allow this phone, which
+            // can take half a minute; redialling meanwhile would ask again.
+            if bound || json["waiting"]?.bool == true { boundWatchdog?.cancel(); boundWatchdog = nil }
             if !bound { frame = nil; scrollInfo = nil }
             if bound { requestRTC() }
             if bound { sendMouseMode() }
