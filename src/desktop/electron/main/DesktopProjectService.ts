@@ -52,6 +52,7 @@ import { programPath } from "../../../utils/programs.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../../workspace/resolvePath.js";
 import { readDesktopWorkspaceFileIndex } from "../../workspaceFileIndex.js";
 import { saveAttachmentContext, savePendingAttachmentContext, updatePendingAttachmentContext, attachmentFilePath, attachmentPathPrefix, saveAttachment as saveProjectAttachment } from "../../../attachments/store.js";
+import { moveIntoPlace } from "../../../utils/fs.js";
 import type {
   DesktopAttachment,
   DesktopGitBranch,
@@ -835,7 +836,7 @@ export class DesktopProjectService {
       } finally {
         await handle.close();
       }
-      await fs.rename(temporary, filePath);
+      await moveIntoPlace(temporary, filePath);
       created = false;
     } finally {
       if (created) await fs.unlink(temporary).catch(() => undefined);

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { WebCookiesConfig } from "../../config/schema.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 
 export interface StoredCookie {
   name: string;
@@ -64,7 +65,7 @@ export async function writeCookieJar(filePath: string, cookies: StoredCookie[]):
   const temporaryPath = `${filePath}.${String(process.pid)}-${randomBytes(8).toString("hex")}.tmp`;
   try {
     await fs.writeFile(temporaryPath, serializeCookieJar(cookies), { encoding: "utf8", mode: 0o600 });
-    await fs.rename(temporaryPath, filePath);
+    await moveIntoPlace(temporaryPath, filePath);
   } catch (error) {
     await fs.unlink(temporaryPath).catch(() => undefined);
     throw error;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 export type BrowserProxyMode = "system" | "direct" | "fixed_servers";
 
@@ -163,7 +163,7 @@ export class BrowserEnvironmentStore {
     const temporary = `${this.filePath}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporary, JSON.stringify(this.environments, null, 2), { mode: 0o600 });
-      await fs.rename(temporary, this.filePath);
+      await moveIntoPlace(temporary, this.filePath);
     } catch (error) {
       await fs.rm(temporary, { force: true }).catch(() => undefined);
       throw error;

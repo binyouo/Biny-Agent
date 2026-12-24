@@ -10,6 +10,7 @@ import { extendImportedSession, parseSessionImport, parsePreparedChatGptImport, 
 import { ensureAgentDirs, resolveSessionFile, SessionNotFoundError } from "../session/store.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "../runtime/SessionLease.js";
 import { prepareChatGptSource, type PreparedChatGptSource } from "../session/import/chatgpt.js";
+import { moveIntoPlace, syncDirectory } from "../utils/fs.js";
 import { discoverConfigurationImports, type ConfigurationImportCandidate } from "./configuration.js";
 import { applicationImportSources, type ApplicationImportHistory, type ApplicationImportPreview, type ApplicationImportResult, type ApplicationImportSnapshot, type ApplicationImportSource, type ApplicationImportSyncOutcome } from "./types.js";
 
@@ -422,9 +423,8 @@ export class ApplicationImportService {
     try {
       try { identity = await handle.stat(); await handle.writeFile(bytes); await handle.sync(); }
       finally { await handle.close(); }
-      await fs.rename(temporary, target);
-      const directory = await fs.open(this.stateRoot, constants.O_RDONLY);
-      try { await directory.sync(); } finally { await directory.close(); }
+      await moveIntoPlace(temporary, target);
+      await syncDirectory(this.stateRoot);
     } finally {
       if (identity) await removeOwnedTemporaryFile(temporary, identity);
     }

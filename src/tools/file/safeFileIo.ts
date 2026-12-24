@@ -4,6 +4,7 @@ import { constants, promises as fs, type BigIntStats } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
+import { moveIntoPlace, syncDirectory } from "../../utils/fs.js";
 import { FileChangeUncertainError } from "./fileChange.js";
 
 export const maxEditFileBytes = 1024 * 1024;
@@ -267,7 +268,7 @@ async function atomicWriteFile(
       }
       signal?.throwIfAborted();
 
-      await fs.rename(temporaryPath, filePath);
+      await moveIntoPlace(temporaryPath, filePath);
       temporarySnapshot = undefined;
       committed = true;
       const displacedSnapshot = await requiredTargetSnapshot(backupPath);
@@ -275,7 +276,7 @@ async function atomicWriteFile(
       if (!sameStableFileVersion(targetSnapshot, displacedSnapshot)) {
         preserveBackup = true;
         await assertFileBinding(filePath, handle, true);
-        await fs.rename(backupPath, filePath);
+        await moveIntoPlace(backupPath, filePath);
         backupPath = undefined;
         backupSnapshot = undefined;
         committed = false;
@@ -371,7 +372,7 @@ export async function deleteBoundRegularFile(
       throw new Error("The delete target changed before it could be removed.");
     }
 
-    await fs.rename(filePath, quarantinePath);
+    await moveIntoPlace(filePath, quarantinePath);
     quarantined = true;
     const moved = await assertFileBinding(quarantinePath, handle);
     if (!sameStableFileVersion(moved, expectedSnapshot)) {
@@ -387,7 +388,7 @@ export async function deleteBoundRegularFile(
         await assertDirectoryBinding(directory, directoryIdentity);
         await assertFileBinding(quarantinePath, handle);
         if (await snapshotTarget(filePath) === null) {
-          await fs.rename(quarantinePath, filePath);
+          await moveIntoPlace(quarantinePath, filePath);
           quarantined = false;
         }
       } catch {}
@@ -650,16 +651,6 @@ async function removeBoundAuxiliaryFile(
     const current = await requiredTargetSnapshot(auxiliaryPath);
     if (sameFileSnapshot(current, auxiliarySnapshot)) await fs.unlink(auxiliaryPath);
   } catch {}
-}
-
-async function syncDirectory(directory: string): Promise<void> {
-  if (process.platform === "win32") return;
-  const handle = await fs.open(directory, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
 }
 
 function fileSnapshot(stat: BigIntStats): FileSnapshot {

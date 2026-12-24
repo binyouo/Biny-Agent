@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { renderSoulPrompt, type SoulPromptSource } from "../builtinSoul.js";
-import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { isAlreadyExists, isNotFound, moveIntoPlace } from "../../utils/fs.js";
 
 type SoulMarkdownParser = { parse(content: string): { children: Array<{ type: string; depth?: number; value?: string; ordered?: boolean | null; position?: { start: { line: number }; end: { line: number } }; children?: Array<{ position?: { start: { line: number }; end: { line: number } } }> }> } };
 let soulMarkdownParserPromise: Promise<SoulMarkdownParser> | undefined;
@@ -168,7 +168,7 @@ export class SoulStorage {
       await handle.sync();
       await handle.close();
       handle = undefined;
-      await fs.rename(temporary, filePath);
+      await moveIntoPlace(temporary, filePath);
     } finally {
       await handle?.close().catch(() => undefined);
       await fs.unlink(temporary).catch(() => undefined);

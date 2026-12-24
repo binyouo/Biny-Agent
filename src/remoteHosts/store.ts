@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { moveIntoPlace } from "../utils/fs.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 import type { SshHost } from "./ssh.js";
 
@@ -80,7 +81,7 @@ export class RemoteHostStore {
       if (!hosts) return;
       const temporary = `${this.file}.${process.pid}.tmp`;
       await writeFile(temporary, JSON.stringify({ version: 1, hosts }, null, 2), { mode: 0o600 });
-      await rename(temporary, this.file);
+      await moveIntoPlace(temporary, this.file);
     });
   }
 }

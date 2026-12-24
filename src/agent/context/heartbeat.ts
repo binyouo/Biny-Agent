@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
@@ -7,7 +7,7 @@ import { withGlobalConfigWriteLock } from "../../config/versioned.js";
 import { TravelStorage, travelHeartbeatPrompt } from "./travel.js";
 import { readDailyMemoryNote, readDailyMemorySection } from "../../activity/dailyNotes.js";
 import { hasReflectionDate, markReflectionDate, readReflectionDiary } from "./reflectionDates.js";
-import { isNotFound } from "../../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../../utils/fs.js";
 export { isHeartbeatQuietOutput } from "./quietReply.js";
 
 export interface HeartbeatSchedule {
@@ -323,7 +323,7 @@ async function writeDiaryReminderState(configDir: string, state: z.infer<typeof 
   const temporary = `${statePath}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    await rename(temporary, statePath);
+    await moveIntoPlace(temporary, statePath);
   } finally {
     await rm(temporary, { force: true });
   }

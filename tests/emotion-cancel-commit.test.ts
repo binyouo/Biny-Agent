@@ -60,7 +60,7 @@ const calls = new Set([
   "Math.min", "Math.max",
   "this.writeState", "path.join", "safeFileName", "path.dirname", "fs.mkdir", "fs.chmod",
   "randomUUID", "fs.open", "handle.writeFile", "renderEmotionDocument", "handle.sync", "handle.close",
-  "signal?.throwIfAborted", "fs.rename", "handle?.close", "handle?.close().catch", "fs.unlink",
+  "signal?.throwIfAborted", "moveIntoPlace", "handle?.close", "handle?.close().catch", "fs.unlink",
   "fs.unlink(temporary).catch", "withGlobalConfigWriteLock", "state.trigger?.trim", "state.mood.trim",
   "parseEmotionDocument", "content.replace", "normalized.match", "match[1]?.split", "line.trim", "line.indexOf", "line.slice", "line.slice(0, separator).trim", "line.slice(separator + 1).trim", "Number", "Number.isFinite", "Date.parse", "match[2]?.trim",
   "String", "frontmatter.join", "value.replace(/[^a-zA-Z0-9._-]/gu, \"-\").slice"
@@ -168,7 +168,7 @@ function fixture(gateName?: GateName) {
   };
   const extracted = runInNewContext(transpiled.outputText, {
     z,
-    fs,
+    fs, moveIntoPlace: fs.rename,
     path: { join: (...parts: string[]) => parts.join("/"), dirname: (file: string) => file.slice(0, file.lastIndexOf("/")) },
     randomUUID: () => `fixture-${++sequence}`,
     withGlobalConfigWriteLock: async (_root: string, effect: () => Promise<void>) => { locks += 1; await effect(); },

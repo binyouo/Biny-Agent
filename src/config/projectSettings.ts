@@ -9,7 +9,7 @@ import {
 import { projectBinyDir, projectSettingsPath } from "./paths.js";
 import { reasoningEffortSchema } from "./schema.js";
 import { withGlobalConfigWriteLock } from "./versioned.js";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 const maxConfigFileBytes = 1024 * 1024;
 
@@ -183,7 +183,7 @@ async function writeProjectSettingsDocument(
     await handle.chmod(0o600);
     await handle.sync();
     await assertOptionalSettingsFile(target);
-    await fs.rename(temporaryPath, target);
+    await moveIntoPlace(temporaryPath, target);
     await fs.chmod(target, 0o600);
   } finally {
     await handle?.close().catch(() => undefined);

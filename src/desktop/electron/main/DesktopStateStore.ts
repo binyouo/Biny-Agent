@@ -5,7 +5,7 @@ import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH } from "../../sidebarSizing.js
 import { clampStoredFilePanelWidth, DEFAULT_FILE_PANEL_WIDTH } from "../../filePanelSizing.js";
 import { DEFAULT_FONT_PREFERENCE, normalizeFontPreference } from "../../fontPreference.js";
 import type { DesktopActiveView, DesktopFontPreference, DesktopProject, DesktopQuickChatSettings, DesktopThemePreference } from "../../protocol.js";
-import { isNotFound } from "../../../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../../../utils/fs.js";
 
 export interface DesktopWindowBounds {
   x?: number;
@@ -365,7 +365,7 @@ export class DesktopStateStore {
     await fs.mkdir(path.dirname(this.filePath), { recursive: true });
     const temporaryPath = `${this.filePath}.tmp`;
     await fs.writeFile(temporaryPath, `${serialized}\n`, "utf8");
-    await fs.rename(temporaryPath, this.filePath);
+    await moveIntoPlace(temporaryPath, this.filePath);
   }
 }
 

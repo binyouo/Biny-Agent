@@ -15,6 +15,7 @@ function loadAcpSdk(): Promise<AcpSdk> {
 import { killWindowsProgram, spawnProgram } from "../utils/programs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import type { AcpConfig, AgentConfig } from "../config/schema.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 export interface AcpSessionInfo {
   sessionId: string;
@@ -314,7 +315,7 @@ export class AcpClient {
     if (!file) return;
     await fs.mkdir(path.dirname(file), { recursive: true });
     const temporary = `${file}.${randomUUID()}.tmp`;
-    try { await fs.writeFile(temporary, JSON.stringify(binding), { mode: 0o600 }); await fs.rename(temporary, file); }
+    try { await fs.writeFile(temporary, JSON.stringify(binding), { mode: 0o600 }); await moveIntoPlace(temporary, file); }
     finally { await fs.rm(temporary, { force: true }); }
   }
 }

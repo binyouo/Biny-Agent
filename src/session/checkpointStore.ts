@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { agentDir, ensureAgentDirs } from "./store.js";
 import { gitInspectionEnvironment } from "../tools/git/environment.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 
 const run = promisify(execFile);
@@ -134,7 +135,7 @@ export class CheckpointStore {
         const destination = path.join(this.workspaceRoot, trashDirectory, file);
         await fs.mkdir(path.dirname(destination), { recursive: true });
         try {
-          await fs.rename(path.join(this.workspaceRoot, file), destination);
+          await moveIntoPlace(path.join(this.workspaceRoot, file), destination);
           movedAside.push(file);
         } catch (error) {
           if (isMissingFile(error)) continue;
@@ -228,7 +229,7 @@ export class CheckpointStore {
       const temporary = `${target}.${randomUUID()}.tmp`;
       try {
         await fs.writeFile(temporary, `${JSON.stringify({ version: 1, checkpoints: retained })}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-        await fs.rename(temporary, target);
+        await moveIntoPlace(temporary, target);
       } finally {
         await fs.rm(temporary, { force: true }).catch(() => undefined);
       }

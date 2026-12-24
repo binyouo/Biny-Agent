@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
-import { mkdir, open, readdir, realpath, lstat, rmdir, rename } from "node:fs/promises";
+import { mkdir, open, readdir, realpath, lstat, rmdir } from "node:fs/promises";
 import path from "node:path";
+import { moveIntoPlace } from "../utils/fs.js";
 import type { ManagedProcessOutput, ReadManagedProcessOutputOptions } from "./ManagedProcessService.js";
 import { assertManagedLogBinding, bindManagedProcessLog, readManagedProcessLog, readBoundManagedLogBytes, removeBoundManagedLog, type ManagedProcessLogBinding } from "./managedProcessLog.js";
 
@@ -132,7 +133,7 @@ export class ManagedProcessLogStore {
         const size = Number((await file.stat()).size);
         if (size + Buffer.byteLength(entry) + 1 > 1024 * 1024) {
           await file.close();
-          await rename(target, `${target}.1`);
+          await moveIntoPlace(target, `${target}.1`);
           file = await open(target, flags | constants.O_EXCL, 0o600);
           await bindManagedProcessLog(target, file);
         }

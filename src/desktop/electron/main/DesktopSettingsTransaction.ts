@@ -36,7 +36,7 @@ import {
   type PreparedDesktopSettingsChat,
   type PreparedDesktopSettingsConfig
 } from "./DesktopAgentManager.js";
-import { isNotFound } from "../../../utils/fs.js";
+import { isNotFound, moveIntoPlace, syncDirectory } from "../../../utils/fs.js";
 
 const journalVersion = 1 as const;
 const recoveryPayloadVersion = 1 as const;
@@ -891,7 +891,7 @@ export class DesktopSettingsTransaction {
     await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     await fs.writeFile(temporary, `${JSON.stringify(journal, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
     await fs.chmod(temporary, 0o600);
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   }
 
   protected async deleteJournal(): Promise<void> {
@@ -1359,16 +1359,6 @@ async function removeRecoveryFileIfBound(
     await fs.unlink(target);
   } catch (error) {
     if (!isNotFound(error)) throw error;
-  }
-}
-
-async function syncDirectory(directory: string): Promise<void> {
-  let handle: FileHandle | undefined;
-  try {
-    handle = await fs.open(directory, constants.O_RDONLY);
-    await handle.sync();
-  } finally {
-    await handle?.close().catch(() => undefined);
   }
 }
 

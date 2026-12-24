@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { CredentialStore } from "../../../config/credentials.js";
 import { assertTestStatePathIsolated } from "../../../config/paths.js";
+import { moveIntoPlace } from "../../../utils/fs.js";
 
 const CREDENTIALS_FILE = "credentials.enc";
 
@@ -132,7 +133,7 @@ export class DesktopSafeStorageCredentialStore implements CredentialStore {
     await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
     await fs.writeFile(temporary, encrypted.toString("base64"), { encoding: "utf8", mode: 0o600 });
     await fs.chmod(temporary, 0o600);
-    await fs.rename(temporary, this.filePath);
+    await moveIntoPlace(temporary, this.filePath);
     this.cache = undefined;
     this.cacheRevision = undefined;
   }

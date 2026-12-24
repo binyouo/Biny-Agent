@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AgentConfig, McpServerConfig } from "./schema.js";
 import { configDocumentRevision } from "./versioned.js";
 import { isTestProcess } from "./paths.js";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 export const BINY_KEYCHAIN_SERVICE = "com.biny.agent";
 
@@ -496,7 +496,7 @@ async function writeCredentialJournal(journalPath: string, journal: CredentialTr
   await fs.mkdir(path.dirname(journalPath), { recursive: true, mode: 0o700 });
   await fs.writeFile(temporary, `${JSON.stringify(journal, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   await fs.chmod(temporary, 0o600);
-  await fs.rename(temporary, journalPath);
+  await moveIntoPlace(temporary, journalPath);
 }
 
 const KEYCHAIN_COMMAND_TIMEOUT_MS = 30_000;

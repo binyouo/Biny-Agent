@@ -10,6 +10,7 @@ import path from "node:path";
 import { z } from "zod";
 import { isReactionEmoji } from "../session/reactions.js";
 import { agentDir } from "../session/store.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { isPersonalWorkspace, personalStateDir } from "./personalMain.js";
 
 export const personalPermissionCategories = ["web", "browser", "files", "send", "spend"] as const;
@@ -90,7 +91,7 @@ export async function writePersonalRunSettings(settings: PersonalRunSettings): P
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporary, content, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }

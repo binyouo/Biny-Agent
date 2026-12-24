@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { ModelCatalogEntry } from "../ai/types.js";
 import type { ProviderConfig } from "../config/schema.js";
 import { globalModelsStorePath } from "../config/paths.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 export interface ModelsStoreEntry {
   models: ModelCatalogEntry[];
@@ -272,7 +273,7 @@ async function writeStoreFile(filePath: string, data: ModelsStoreFile): Promise<
   const temporary = `${filePath}.${String(process.pid)}.${randomBytes(8).toString("hex")}.tmp`;
   try {
     await fs.writeFile(temporary, `${JSON.stringify(data, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, filePath);
+    await moveIntoPlace(temporary, filePath);
     await fs.chmod(filePath, 0o600);
   } finally {
     await fs.unlink(temporary).catch(() => undefined);

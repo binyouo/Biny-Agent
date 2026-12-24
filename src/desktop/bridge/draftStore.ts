@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { isNotFound } from "../../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../../utils/fs.js";
 import { bridgeOperations, type BridgeDraft } from "./protocol.js";
 
 /** 草稿按“项目:会话”保存，关窗、退出或适配器异常后都能取回。 */
@@ -45,7 +45,7 @@ export class BridgeDraftStore {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
       const temporary = `${this.filePath}.tmp`;
       await fs.writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
-      await fs.rename(temporary, this.filePath);
+      await moveIntoPlace(temporary, this.filePath);
     });
     this.dirty = false;
     this.tail = write.catch(() => { this.dirty = true; });

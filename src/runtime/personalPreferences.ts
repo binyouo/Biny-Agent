@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import { personalStateDir } from "./personalMain.js";
 
@@ -86,7 +87,7 @@ async function write(items: PersonalPreference[]): Promise<void> {
   const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, `${JSON.stringify(fileSchema.parse({ version: 1, items }))}\n`, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }

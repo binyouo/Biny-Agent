@@ -11,6 +11,7 @@ import { writePersonalMainPointer } from "../../../runtime/personalMain.js";
 import {
   defaultPersonalRunSettings, isPersonalQuietTime, personalEmojiSchema, personalPermissionsSchema, personalQuietHoursSchema, storedReceiptEmojiSchema, writePersonalRunSettings, type PersonalRunSettings
 } from "../../../runtime/personalPolicy.js";
+import { moveIntoPlace } from "../../../utils/fs.js";
 import type { DesktopPersonalPastMain, DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../protocol.js";
 
 /** 个人助手的名字：工作区名、主对话标题和手机主页显示的都是它。 */
@@ -405,6 +406,6 @@ export class DesktopPersonalService {
     await fs.mkdir(path.dirname(this.statePath), { recursive: true });
     const temporary = `${this.statePath}.${process.pid}.tmp`;
     await fs.writeFile(temporary, `${JSON.stringify(stateSchema.parse(state))}\n`, { mode: 0o600 });
-    await fs.rename(temporary, this.statePath);
+    await moveIntoPlace(temporary, this.statePath);
   }
 }

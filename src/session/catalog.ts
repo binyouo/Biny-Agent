@@ -11,6 +11,7 @@ import {
   type ChatPersonalizationOverride
 } from "../personalization/index.js";
 import { sessionToolSelectionSchema, type SessionToolSelection } from "../agent/capabilitySelection.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { listSessionSummaries, readSessionSummary, type SessionSummary } from "./events.js";
 import { sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
 import { ensureAgentDirs } from "./store.js";
@@ -791,7 +792,7 @@ async function writeAtomically(target: string, content: string): Promise<void> {
   try {
     await fs.writeFile(temporary, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
     await fs.chmod(temporary, 0o600);
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
   }

@@ -15,7 +15,7 @@ import {
   resolvePluginSettings,
   retainPluginSettings
 } from "./pluginSettings.js";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 export const BINY_PLUGIN_REGISTRY_URL = "https://raw.githubusercontent.com/Thinkya1/Biny/main/plugins/registry.json";
 const githubApiBase = "https://api.github.com";
@@ -342,12 +342,12 @@ async function installManagedPlugin(options: {
           const oldStat = await fs.lstat(targetDirectory);
           if (oldStat.isSymbolicLink() || !oldStat.isDirectory()) throw new Error("现有 Plugin 目录不安全。");
           if (old?.directory !== options.plugin.id) throw new Error("现有 Plugin 目录未登记为此插件的受管目录，无法安全覆盖；请先移走或备份该目录。");
-          await fs.rename(targetDirectory, backupDirectory);
+          await moveIntoPlace(targetDirectory, backupDirectory);
           hadOldDirectory = true;
         } catch (error) {
           if (!isNotFound(error)) throw error;
         }
-        await fs.rename(tempDirectory, targetDirectory);
+        await moveIntoPlace(tempDirectory, targetDirectory);
         installedReplacement = true;
         await options.writeManifest({
           format: 1,
@@ -356,7 +356,7 @@ async function installManagedPlugin(options: {
       } catch (error) {
         try {
           if (installedReplacement) await fs.rm(targetDirectory, { recursive: true, force: true });
-          if (hadOldDirectory) await fs.rename(backupDirectory, targetDirectory);
+          if (hadOldDirectory) await moveIntoPlace(backupDirectory, targetDirectory);
         } catch (rollbackError) {
           throw new AggregateError([error, rollbackError], `Plugin 安装失败，恢复原目录也失败；请检查备份：${backupDirectory}`);
         }
@@ -540,7 +540,7 @@ async function uninstallManagedPlugin(options: {
     if (!plugin) throw new Error(`Plugin 不存在：${options.pluginId}`);
     const directory = await assertContainedDirectory(options.root, path.join(options.root, plugin.directory));
     const backupDirectory = path.join(options.root, `.uninstall-${options.pluginId}-${randomUUID()}`);
-    await fs.rename(directory, backupDirectory);
+    await moveIntoPlace(directory, backupDirectory);
     try {
       await options.writeManifest({
         format: 1,
@@ -548,7 +548,7 @@ async function uninstallManagedPlugin(options: {
       });
     } catch (error) {
       try {
-        await fs.rename(backupDirectory, directory);
+        await moveIntoPlace(backupDirectory, directory);
       } catch (rollbackError) {
         throw new AggregateError([error, rollbackError], `Plugin 卸载失败，恢复原目录也失败；请检查备份：${backupDirectory}`);
       }
@@ -680,7 +680,7 @@ async function writeJsonAtomic(target: string, value: unknown): Promise<void> {
     } finally {
       await handle.close();
     }
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
   }

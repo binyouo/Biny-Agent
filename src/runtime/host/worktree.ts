@@ -7,7 +7,7 @@ import { gitUserEnvironment } from "../../tools/git/environment.js";
 import { listSessionCatalog, readSessionCatalogRecord } from "../../session/catalog.js";
 import { agentDir, listSessionFiles } from "../../session/store.js";
 import type { RuntimeHostFactoryOptions } from "./types.js";
-import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { isAlreadyExists, isNotFound, moveIntoPlace } from "../../utils/fs.js";
 import { programPath } from "../../utils/programs.js";
 
 const execFileAsync = promisify(execFile);
@@ -521,7 +521,7 @@ export class WorktreeManager {
     try {
       await fs.writeFile(temporary, `${JSON.stringify({ version: registryVersion, records }, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
       await fs.chmod(temporary, 0o600);
-      await fs.rename(temporary, this.registryPath);
+      await moveIntoPlace(temporary, this.registryPath);
     } finally {
       await fs.rm(temporary, { force: true }).catch(() => undefined);
     }

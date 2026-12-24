@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { withGlobalConfigWriteLock } from "../../config/versioned.js";
 import { globalConfigDir } from "../../config/paths.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 import { blendEmotion, DEFAULT_EMOTION_STATE, type BlendedEmotion, type EmotionState } from "./emotionTypes.js";
 
 const baseFileName = "base.md";
@@ -98,7 +99,7 @@ export class EmotionStorage {
       await handle.close();
       handle = undefined;
       signal?.throwIfAborted();
-      await fs.rename(temporary, filePath);
+      await moveIntoPlace(temporary, filePath);
     } finally {
       await handle?.close().catch(() => undefined);
       await fs.unlink(temporary).catch(() => undefined);

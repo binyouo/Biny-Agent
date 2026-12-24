@@ -38,6 +38,7 @@ const { ApplicationImportService } = load('src/imports/service.ts', {
   'node:crypto': crypto, 'node:fs': { constants: {}, promises: fs },
   'node:os': { homedir: deny('real home') }, 'node:path': path, zod,
   '../config/paths.js': { globalConfigDir: deny('global config') },
+  '../utils/fs.js': { moveIntoPlace: deny('replace file'), syncDirectory: deny('sync directory') },
   '../utils/localFileLock.js': { withLocalFileWriteLock: async (root: string, name: string, action: () => Promise<unknown>) => { guard(root); assert.equal(name, '.imports.lock'); return action(); } },
   '../session/transfer.js': { ...forbiddenProxy, SessionImportCleanupError: class extends Error {} },
   '../session/store.js': forbiddenProxy, '../session/import/chatgpt.js': forbiddenProxy, '../runtime/SessionLease.js': forbiddenProxy,

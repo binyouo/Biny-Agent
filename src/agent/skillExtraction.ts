@@ -10,6 +10,7 @@ import { diagnoseSkill } from "../extensions/skillDiagnostics.js";
 import { defaultManagedSkillRoot } from "../extensions/managedSkillSources.js";
 import { redactSecrets } from "../utils/secrets.js";
 import type { SessionEvent } from "../session/recorder.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 export type SkillExtractionStage = "analyzing" | "extracting" | "saving" | "done" | "skipped" | "failed";
 
@@ -96,7 +97,7 @@ export async function runSkillExtraction(input: SkillExtractionInput): Promise<S
       input.onNotice?.({ stage: "saving", skillName: name, skillDescription: description, updated });
       const temporary = path.join(skillDirectory, `.skill-write-${process.pid}-${randomBytes(6).toString("hex")}.md`);
       await fs.writeFile(temporary, document.raw, "utf8");
-      await fs.rename(temporary, documentPath);
+      await moveIntoPlace(temporary, documentPath);
       return { updated };
     });
     if (!saved) {

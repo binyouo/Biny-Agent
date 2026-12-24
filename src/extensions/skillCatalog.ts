@@ -15,7 +15,7 @@ import { globalConfigDir } from "../config/paths.js";
 import { createSkillId, createSkillRef, normalizeSkillName } from "./skillRef.js";
 import { builtinSkillRoot } from "./builtinSkills.js";
 import { isManagedSkillVersionPath } from "./skillVersions.js";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 const maxMetadataBytes = 64 * 1024;
 const maxEditorBytes = 512 * 1024;
@@ -212,7 +212,7 @@ export async function writeSkillCatalogFile(entry: SkillCatalogEntry, relativePa
   const temporaryPath = `${filePath}.biny-tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
     await fs.writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode: stat.mode & 0o777 });
-    await fs.rename(temporaryPath, filePath);
+    await moveIntoPlace(temporaryPath, filePath);
   } finally {
     await fs.rm(temporaryPath, { force: true }).catch(() => undefined);
   }

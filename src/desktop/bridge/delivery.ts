@@ -9,7 +9,7 @@ import {
 import { readGitChanges } from "../../git/changes.js";
 import { readPullRequest } from "../../git/pullRequest.js";
 import { isTerminalRunEvent, type AgentHostEvent } from "../../runtime/agentEvents.js";
-import { isNotFound } from "../../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../../utils/fs.js";
 import { redactSecrets } from "../../utils/redaction.js";
 
 const pollMs = 30_000;
@@ -319,7 +319,7 @@ export class DeliveryRunner {
       await fs.mkdir(path.dirname(this.port.file), { recursive: true, mode: 0o700 });
       const temporary = `${this.port.file}.tmp`;
       await fs.writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
-      await fs.rename(temporary, this.port.file);
+      await moveIntoPlace(temporary, this.port.file);
     });
     this.writes = write.catch(() => undefined);
     await write;

@@ -5,7 +5,7 @@ import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
 import { withGlobalConfigWriteLock } from "../config/versioned.js";
 import { scanSkillCatalog, type SkillCatalogEngine, type SkillCatalogEntry, type SkillCatalogSnapshot } from "./skillCatalog.js";
-import { isAlreadyExists, isNotFound } from "../utils/fs.js";
+import { isAlreadyExists, isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 const maxImportedFileCount = 1_024;
 const maxImportedBytes = 32 * 1024 * 1024;
@@ -80,7 +80,7 @@ async function importSkillDirectory(entry: SkillCatalogEntry, managedRoot: strin
   try {
     await fs.mkdir(temporary, { recursive: false, mode: 0o755 });
     await copySkillDirectory(entry.absolutePath, temporary);
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
     return { id: entry.id, name: entry.name, installedPath: target, alreadyInstalled: false };
   } catch (error) {
     await fs.rm(temporary, { recursive: true, force: true }).catch(() => undefined);
