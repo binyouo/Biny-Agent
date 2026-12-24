@@ -1,5 +1,5 @@
 // 适配器的测试客户端：独立临时目录、假的 security 命令，绝不接触正式数据与真实 Keychain。
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -42,6 +42,30 @@ else process.stdout.write(items[key] + "\\n");
       BINY_AGENT_DIR: path.join(root, "data", "agent"), BINY_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test"
     }
   };
+}
+
+/** 打包版随带的 Electron。 */
+export const packagedElectron = (runtime) => path.resolve(runtime, "../electron", windows ? "electron.exe" : "Electron.app/Contents/MacOS/Electron");
+
+/** 共享模式用的临时主目录，正式数据、配置和系统目录都落在里面。 */
+export function createSharedSandbox(name) {
+  // macOS 限制本地套接字的路径长度，临时目录要短。
+  const root = windows ? realpathSync.native(mkdtempSync(path.join(os.tmpdir(), name))) : mkdtempSync(path.join("/tmp", name));
+  const project = path.join(root, "project"), roaming = path.join(root, "AppData", "Roaming");
+  for (const directory of [project, path.join(windows ? roaming : path.join(root, "Library/Application Support"), "Biny"), path.join(root, "Downloads"), path.join(root, ".config/biny")]) mkdirSync(directory, { recursive: true });
+  // Windows 的程序依赖 PATHEXT、ProgramFiles 等系统变量，其余照旧，只换掉用户目录。Electron 在 macOS 上找“下载”等系统目录不看 HOME，要用 CFFIXED_USER_HOME。
+  const system = windows
+    ? { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HOME|(BINY|NODE)_.*)$/iu.test(name))), USERPROFILE: root, APPDATA: roaming, LOCALAPPDATA: path.join(root, "AppData", "Local") }
+    : { HOME: root, CFFIXED_USER_HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8" };
+  return { root, project, env: { ...system, BINY_MYGO_SHARED: "1" } };
+}
+
+/** 命令行里带有这段文字的进程，每行以进程号开头。 */
+export function processesWith(text) {
+  const listing = windows
+    ? execFileSync("powershell.exe", ["-NoProfile", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"], { encoding: "utf8", maxBuffer: 16_000_000 })
+    : execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" });
+  return listing.split(/\r?\n/u).filter((line) => line.includes(text));
 }
 
 export class BridgeClient {

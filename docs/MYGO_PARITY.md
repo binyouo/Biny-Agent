@@ -109,7 +109,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 1. **真机验收**：Appshots、Computer Use 和 Computer History 的系统授权、热键、截图与输入监听，快速对话、菜单栏图标、通知和终端接力，远程客户端窗口与手机远程控制，真实浏览器登录态与扩展配对，音乐播放。
 2. **浏览器**：共享环境的页面仍由 Electron 进程运行。跨域嵌入页里的下拉框、日期和颜色选择器可能要在浮动窗口里操作，网页的 `prompt()` 不可用。
 3. **Git**：工作树合并时的冲突要在终端处理；提交面板覆盖状态、分支切换、提交、快进拉取和推送。
-4. **Windows**：代码已适配并能编译，安装、启动和卸载由 CI 的 `MyGo Windows package` 检查。窗口按钮、菜单、快捷键、终端、通知、托盘和界面缩放没有在真实 Windows 设备上验收；安装包未签名。
+4. **Windows**：代码已适配。CI 的 `MyGo Windows package` 检查安装、启动和卸载，并用打包后的后台完成对话、工具、终端、提交、预览、图表和共享浏览器操作。窗口按钮、菜单、快捷键、终端界面、通知、托盘和界面缩放没有在真实 Windows 设备上验收；安装包未签名。
 5. **后端**：业务逻辑仍在随包的 Node 和 Electron 进程里，加密存储、共享浏览器、屏幕画面和图表渲染依赖 Electron。
 
 ## 自动检查

@@ -35,7 +35,7 @@ func personalRig(t *testing.T) *rig {
 	})
 	r.backend.set("personalSetCheckIn", func(args []any) any { return args[0] })
 	r.backend.set("personalPreferences", []any{doc{"id": "x1", "text": "周末不要提醒工作上的事"}})
-	r.backend.set("personalPastMains", []any{doc{"projectId": "p1", "projectName": "示例项目", "sessionId": "s2", "title": "上周的主对话", "endedAt": "2026-12-11T02:00:00Z"}})
+	r.backend.set("personalPastMains", []any{doc{"projectId": "p1", "projectName": "示例项目", "sessionId": "s2", "title": "上周的主对话", "endedAt": "2026-12-11T12:00:00Z"}})
 	r.backend.set("personalOverview", doc{"runs": []any{
 		doc{"id": "r1", "kind": "dispatch", "title": "整理下载文件夹", "status": "running", "startedAt": time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339), "projectId": "personal", "sessionId": "s9", "costUsd": 0.0123},
 		doc{"id": "r2", "kind": "heartbeat", "title": "例行检查", "status": "completed", "startedAt": "2026-12-11T02:00:00Z"},

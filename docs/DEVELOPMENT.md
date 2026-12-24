@@ -51,7 +51,7 @@
 - 普通 Node 在 Windows 上没有可持久保存凭据的位置，因此 Windows 打包版默认使用共享模式，由包内 Electron 加密保存；指定 `BINY_MYGO_MODE=isolated` 时模型凭据只能来自环境变量。Computer Use、Appshots、屏幕文字识别、日历和导入浏览器登录态依赖 macOS 接口，在 Windows 上不提供。截取窗口仍可用，但不能自动查找画面里的邮箱，需要自行打码。
 - 平台差异集中在 `internal/kit/platform.go`、`internal/host`、`internal/bridge/link_*.go` 和 `speech_*.go`。在 macOS 上可用 `CGO_ENABLED=0 GOOS=windows go vet ./...` 检查 Windows 版能否编译。
 - 界面测试在同一目录执行 `go test -race ./...`，适配器测试执行 `node scripts/run-tests.mjs mygo-bridge`。后者启动真实 Host，模型与 Keychain 使用本地替身。
-- 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny MyGo Beta.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。
+- 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny MyGo Beta.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。`mygo-bridge-everyday`、`mygo-bridge-diagram` 和 `mygo-bridge-browser-live` 在 Windows 上也能运行，运行时取 `out/mygo/runtime`。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。
 - [功能审计和验收边界](MYGO_PARITY.md) 与 [桌面协议清单](MYGO_IPC_AUDIT.md) 随代码维护。运行 `node scripts/audit-mygo-parity.mjs --check` 核对清单。
 - 分帧、操作和消息结构定义在 `src/desktop/bridge/protocol.ts` 与 `framing.ts`，两端一起发布。结构不兼容时递增 `bridgeProtocolVersion`，并同步 Go 端常量。
 

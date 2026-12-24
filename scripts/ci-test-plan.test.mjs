@@ -636,6 +636,10 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.ok(workflow.jobs.validate.needs.includes("mygo_windows"));
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
+  const everyday = setup.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
+  assert.equal(setup.steps[packaged].id, "mygo_build");
+  assert.equal(everyday.if, afterBuild);
+  assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);
   const windows = workflow.jobs.windows.steps;
   assert.equal(windows.find(step => step.name === "Package Windows application").if, "needs.plan.outputs.windows_package == 'true'");
   assert.equal(windows.find(step => step.with?.name === "windows-x64").if, "needs.plan.outputs.windows_package == 'true'");

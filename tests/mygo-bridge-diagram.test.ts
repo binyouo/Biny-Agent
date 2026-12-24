@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
-import { BridgeClient } from "./fixtures/mygo-bridge-client.mjs";
+import { BridgeClient, createSharedSandbox, packagedElectron } from "./fixtures/mygo-bridge-client.mjs";
 
 const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
 test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后仍可继续", {
-  skip: process.platform !== "darwin" || !runtime, timeout: 60_000
+  skip: !runtime, timeout: 60_000
 }, async () => {
-  const root = mkdtempSync("/tmp/biny-diagram-");
-  mkdirSync(path.join(root, "Library/Application Support/Biny"), { recursive: true });
-  const client = new BridgeClient(path.join(runtime!, "shared"), {
-    root, env: { HOME: root, PATH: process.env.PATH, BINY_MYGO_SHARED: "1" }
-  }, { node: path.resolve(runtime!, "../electron/Electron.app/Contents/MacOS/Electron") });
+  const sandbox = createSharedSandbox("biny-diagram-");
+  const client = new BridgeClient(path.join(runtime!, "shared"), sandbox, { node: packagedElectron(runtime) });
   try {
     await client.call("hello", { protocol: 2 });
     const render = async (code: string, dark = false, language = "mermaid") => {
@@ -83,6 +80,6 @@ test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后
     await render("infographic list-row-simple-horizontal-arrow\ndata\n  items\n    - label 第一步\n    - label 第二步", false, "infographic");
   } finally {
     await client.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

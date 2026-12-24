@@ -429,10 +429,17 @@ jobs:
           (cd native/mygo-desktop && go vet ./... && go test -mod=readonly -count=1 ./internal/bridge ./internal/host)
           node scripts/run-tests.mjs mygo-bridge-channel
       - name: Build MyGo installer
+        id: mygo_build
         run: node scripts/build-mygo-beta.mjs --installer
       - name: Verify install, startup and uninstall
         shell: bash
         run: node scripts/verify-mygo-setup.mjs out/mygo/release/*.exe
+      - name: Use the packaged runtime for everyday work
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
+        shell: bash
+        env:
+          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
+        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts
       - uses: actions/upload-artifact@v7
         if: needs.plan.outputs.windows_package == 'true'
         with:
