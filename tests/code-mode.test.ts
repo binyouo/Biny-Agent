@@ -271,7 +271,7 @@ try {
     code: "return await import('node:fs');", parentToolCallId: "import", tools: [], isCurrent: () => false
   });
   assert.equal(importEscape.ok, false);
-  assert.match(importEscape.error ?? "", /could not load module/u);
+  assert.match(importEscape.error ?? "", /Module imports are unavailable/u);
 
   const shortPolicy = { ...codeModePolicy, timeoutMs: 1_000, hostCallTimeoutMs: 1_000, maxCellDurationMs: 2_000 };
   let permissionWaitAborted = false;

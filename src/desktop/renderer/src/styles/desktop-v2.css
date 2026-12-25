@@ -2085,6 +2085,36 @@ select option:disabled {
   min-width: 0;
 }
 
+.activity-session-heading,
+.activity-session-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.activity-session-heading {
+  justify-content: space-between;
+}
+
+.activity-session-reanalyze:not(.is-visible) {
+  opacity: 0;
+}
+
+.activity-session-row:hover .activity-session-reanalyze,
+.activity-session-reanalyze:focus-visible {
+  opacity: 1;
+}
+
+.activity-ocr-fields .activity-rules-label {
+  grid-column: 1 / -1;
+}
+
+textarea.settings-field.activity-rules-field {
+  min-height: 72px;
+  font-family: var(--font-mono, monospace);
+  resize: vertical;
+}
+
 .activity-session-title {
   overflow: hidden;
   color: var(--text);
@@ -2109,6 +2139,10 @@ select option:disabled {
   color: var(--text-secondary);
   font-size: calc(11px * var(--font-scale));
   line-height: 1.45;
+}
+
+.activity-session-description.is-error {
+  color: var(--red-text);
 }
 
 .activity-feedback {
@@ -2157,6 +2191,15 @@ select option:disabled {
   border-radius: 50%;
   background: currentColor;
   content: "";
+  animation: activity-recording-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes activity-recording-pulse {
+  50% { opacity: 0.4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-status-badge.is-recording::before { animation: none; }
 }
 
 .activity-status-badge.is-locked {

@@ -71,6 +71,9 @@ await testExternalModelWithoutExtraConsent();
 await testSweepUsesExternalModel();
 await testSweepPrioritizesNewestPendingSession();
 await testSweepRetriesAfterModelError();
+await testSweepBacksOffFailedSessions();
+await testPromptKeepsLatePagesOfBusySessions();
+await testFailedReanalysisKeepsEarlierResult();
 await testSweepStopsWhileModelServiceIsUnavailable();
 await testSweepCancellationKeepsRemainingSessionsPending();
 await testCancelledAnalysisAndSummaryLeaveNoResult();
@@ -498,6 +501,62 @@ async function testSweepRetriesAfterModelError(): Promise<void> {
   });
 }
 
+/** 单条失败的会话等 30 分钟后自动重试，间隔翻倍，5 次后不再自动重试；手动重新排队会清零。 */
+async function testSweepBacksOffFailedSessions(): Promise<void> {
+  await withStore(async (store) => {
+    const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
+    let at = NOW.getTime();
+    const sweep = async (replies: Array<string | Error>): Promise<number> => {
+      const { model, calls } = scriptedModel(replies);
+      await analyzePendingActivitySessions({ ...deps(store, model), now: () => new Date(at) });
+      return calls();
+    };
+    assert.equal(await sweep([new Error("boom")]), 1);
+    for (const minutes of [30, 60, 120, 240]) {
+      at += minutes * 60_000 - 1;
+      assert.equal(await sweep([ANALYSIS_JSON]), 0, `第 ${minutes} 分钟之前不重试`);
+      at += 1;
+      assert.equal(await sweep([new Error("boom")]), 1);
+    }
+    at += 30 * 24 * 60 * 60_000;
+    assert.equal(await sweep([ANALYSIS_JSON]), 0, "失败 5 次后不再自动重试");
+    assert.equal(store.retryFailedAnalysis(), 1);
+    assert.equal(await sweep([new Error("boom")]), 1);
+    at += 30 * 60_000;
+    assert.equal(await sweep([ANALYSIS_JSON]), 1, "手动重新排队后重新计次");
+    assert.ok(store.getAnalysis(sessionId));
+  });
+}
+
+async function testFailedReanalysisKeepsEarlierResult(): Promise<void> {
+  await withStore(async (store) => {
+    const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
+    await analyzeActivitySession(deps(store, scriptedModel([ANALYSIS_JSON]).model), sessionId);
+    const before = store.getAnalysis(sessionId);
+    assert.ok(before);
+    const outcome = await analyzeActivitySession(deps(store, scriptedModel([new Error("boom")]).model), sessionId, true);
+    assert.equal(outcome.status, "error");
+    assert.deepEqual(store.getAnalysis(sessionId), before, "重新分析失败不能丢掉原来的结果");
+  });
+}
+
+async function testPromptKeepsLatePagesOfBusySessions(): Promise<void> {
+  await withStore(async (store) => {
+    const startedAt = todayAt(9);
+    const sessionId = store.startSession(startedAt);
+    const time = (seconds: number): string => new Date(Date.parse(startedAt) + seconds * 1_000).toISOString();
+    for (let index = 0; index < 120; index++) store.recordEvent({ sessionId, occurredAt: time(index), eventType: "click", application: "Editor" });
+    const page = { sessionId, occurredAt: time(200), application: "Arc", bundleId: "company.thebrowser.Browser", url: "https://example.test/late", windowTitle: "Late page" };
+    store.recordEvent({ ...page, eventType: "browser_visit" });
+    store.recordEvent({ ...page, eventType: "window_title" });
+    store.endSession(sessionId, todayAt(10));
+    const { model, prompts } = scriptedModel([ANALYSIS_JSON]);
+    await analyzeActivitySession(deps(store, model), sessionId);
+    assert.match(prompts().join("\n"), /example\.test\/late/u, "前 80 条之后的网址也要交给模型");
+    assert.match(prompts().join("\n"), /Late page/u);
+  });
+}
+
 /** 网关 5xx、DNS 失败等服务不可用：本轮立即停下，失败的与其余会话都保持 pending 等退避后重试。 */
 async function testSweepStopsWhileModelServiceIsUnavailable(): Promise<void> {
   for (const error of [
@@ -830,15 +889,17 @@ function analysisRow(sessionId: string, overrides: Partial<ActivitySessionAnalys
 function scriptedModel(
   script: Array<string | Error>,
   identity: { runtime?: ActivityModelRuntime; dataResidency?: ActivityDataResidency } = {}
-): { model: AgentModel; calls: () => number } {
+): { model: AgentModel; calls: () => number; prompts: () => string[] } {
   let calls = 0;
+  const prompts: string[] = [];
   const model: AgentModel = testModel({
     provider: "test",
     modelId: "analyzer-test-model",
     runtime: identity.runtime ?? "builtin-llama.cpp",
     dataResidency: identity.dataResidency ?? "local",
-    stream: async () => {
+    stream: async (request) => {
       calls += 1;
+      prompts.push(JSON.stringify(request));
       const next = script.length > 0 ? script.shift()! : "{}";
       return (async function* (): AsyncGenerator<ModelStreamEvent> {
         if (next instanceof Error) {
@@ -850,7 +911,7 @@ function scriptedModel(
       })();
     }
   });
-  return { model, calls: () => calls };
+  return { model, calls: () => calls, prompts: () => prompts };
 }
 
 async function withStore(run: (store: ActivityStore) => Promise<void>): Promise<void> {

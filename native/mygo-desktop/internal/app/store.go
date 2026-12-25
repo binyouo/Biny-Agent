@@ -148,6 +148,7 @@ type Store struct {
 	personal     *ui.Signal[*personalUI]
 	personalPath string
 	personalMain *ui.Signal[desk.SessionRef]
+	presence     presence
 
 	// clock 每分钟递增一次，让相对时间保持准确。
 	clock *ui.Signal[int]
@@ -268,6 +269,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.client.On("appearanceChanged", s.useAppearance)
 	s.listenNativeServices()
 	s.listenChatNotices()
+	s.listenPresence()
 	s.handledRecipes, s.projects, s.runtime = map[string]bool{}, newProjectSuggestions(s), newRuntimeView(s)
 	s.delivery = newDeliveryView(s)
 	s.capture = newCaptureEditor(s)
@@ -584,6 +586,7 @@ func (s *Store) bootstrap() {
 		s.catalog.start(boot.Bootstrap)
 		s.projects.load()
 		s.loadActivityState()
+		s.loadPresence()
 		if !first {
 			// 适配器重启：保留当前选择和草稿，重新读取事实。
 			s.reconnect(boot.Bootstrap)

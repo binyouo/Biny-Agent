@@ -92,6 +92,8 @@ func TestImagesInsideText(t *testing.T) {
 	for _, call := range r.backend.named("readInlineImage") {
 		paths = append(paths, call.Args[1].(string))
 	}
+	// 各张图片同时读取，先后不定。
+	slices.Sort(paths)
 	if !slices.Equal(paths, []string{"a.png", "b.png", "c.png", "d.png"}) {
 		t.Fatalf("图文混排的段落应读取每张图片：%q", paths)
 	}

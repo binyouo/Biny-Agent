@@ -18,6 +18,7 @@ func TestChatPage(t *testing.T) {
 	r.shot("chat-default")
 	r.click("全部工具")
 	r.click("禁用技能")
+	r.click("拟人陪伴")
 	r.click("自动批准所有工具请求")
 	r.click("启用 Markdown 渲染")
 	r.click("渲染单美元符号数学公式")
@@ -34,7 +35,7 @@ func TestChatPage(t *testing.T) {
 	r.shot("chat-bottom")
 	input := r.saved()
 	params = fields(input, "chatParams")
-	if str(params, "defaultToolSelection") != "all" || str(params, "defaultSkillSelection") != "none" || num(params, "temperature") != 0.3 || num(params, "maxOutputTokens") != 8192 || at(params, "hashlineEdit") != true {
+	if str(params, "defaultToolSelection") != "all" || str(params, "defaultSkillSelection") != "none" || num(params, "temperature") != 0.3 || num(params, "maxOutputTokens") != 8192 || at(params, "companionEnabled") != false || at(params, "hashlineEdit") != true {
 		t.Errorf("聊天参数不对：%v", params)
 	}
 	// 关闭 Markdown 后，单美元公式不能再切换。

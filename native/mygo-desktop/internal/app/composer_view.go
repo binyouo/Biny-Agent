@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
@@ -219,7 +220,11 @@ func (v *composerView) editor(f *field) {
 				f.input = nil
 			}
 		})
-		input.Lines(2, 8).Placeholder(c.placeholder).ReadOnly(c.locked).OnChange(func() { f.edited(); v.complete.typed() }).OnPaste(c.paste).OnTextKey(v.onKey)
+		input.Lines(2, 8).Placeholder(c.placeholder).ReadOnly(c.locked).OnChange(func() {
+			f.edited()
+			v.complete.typed()
+			c.s.typedTo(desk.SessionRef{ProjectID: c.projectID, SessionID: c.sessionID})
+		}).OnPaste(c.paste).OnTextKey(v.onKey)
 		// 撤销和重做不触发 OnChange，从内容本身得知。
 		ui.Watch(f.text.Get, func(value, _ string) {
 			if value != f.last.Value {

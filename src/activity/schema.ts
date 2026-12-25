@@ -54,6 +54,7 @@ CREATE INDEX IF NOT EXISTS activity_events_session_idx ON activity_events(sessio
         CREATE INDEX IF NOT EXISTS activity_ocr_frames_time_idx ON activity_ocr_frames(occurred_at);
         CREATE INDEX IF NOT EXISTS activity_ocr_frames_session_idx ON activity_ocr_frames(session_id);
         CREATE INDEX IF NOT EXISTS activity_ocr_frames_fp_idx ON activity_ocr_frames(model_fingerprint);
+        CREATE INDEX IF NOT EXISTS activity_ocr_frames_embedded_time_idx ON activity_ocr_frames(created_at DESC) WHERE embedding IS NOT NULL;
 `;
 
 /** 在调用方的写事务里执行，调用方已关闭外键。 */
@@ -135,7 +136,7 @@ export function activityEventData(kind: string, input: Record<string, unknown>):
     case "click": return compact({ ...common, x: input.mouse_x ?? input.x, y: input.mouse_y ?? input.y, button: input.mouse_button ?? input.button });
     case "app_focus": return compact({ ...common, bundleId: input.bundleId });
     case "browser_visit": return compact({ ...common, url: input.url, title: input.window_title ?? input.title, bundleId: input.bundleId });
-    case "window_title": return compact({ ...common, title: input.window_title ?? input.title, bundleId: input.bundleId, source: "browser" });
+    case "window_title": return compact({ ...common, title: input.window_title ?? input.title, bundleId: input.bundleId, source: input.titleSource ?? input.source ?? "browser" });
     default: return compact({ ...common, reason: input.fallback_reason ?? input.reason, via: input.via });
   }
 }

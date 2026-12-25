@@ -272,6 +272,8 @@ export const desktopIpc = {
   threadBriefChanged: "desktop:thread-brief:changed",
   dailyMemoryNote: "desktop:memory:daily-note",
   activityClear: "desktop:activity:clear",
+  activityReanalyze: "desktop:activity:reanalyze",
+  activityRetryFailed: "desktop:activity:retry-failed",
   activityEvent: "desktop:activity:event",
   searchMemory: "desktop:memory:search",
   addMemoryEntry: "desktop:memory:add",
@@ -1978,6 +1980,8 @@ export interface DesktopApi {
   onThreadBriefChanged(listener: () => void): () => void;
   dailyMemoryNote(date?: string): Promise<DesktopDailyMemoryNote>;
   clearActivity(): Promise<ActivityRuntimeSnapshot>;
+  reanalyzeActivitySession(sessionId: string): Promise<ActivityRuntimeSnapshot>;
+  retryFailedActivity(): Promise<ActivityRuntimeSnapshot>;
   stageSettingsCredential(secret: string, scope: DesktopSettingsCredentialScope): Promise<DesktopStagedSettingsCredential>;
   completeModelLoginForSettings(projectId: string, provider: DesktopModelLoginProvider, authRequestId: string, pastedAuthorization?: string): Promise<DesktopStagedModelLoginResult>;
   releaseSettingsCredentials(handles: string[]): Promise<void>;

@@ -27,6 +27,7 @@ var pages = []page{
 	{tab: "聊天", label: "聊天偏好", icon: "message-text", snapshot: true, project: true, about: "设置回复的显示方式与长度，以及新对话的默认能力。", keywords: "流式 令牌 token Markdown 数学公式 思考 链接 默认工具 技能 压缩 Hashline 安全 权限 工具审批 确认 自动 批准 工具权限", fields: []string{"chatParams", "permission", "compaction"}, items: []setting{
 		{label: "默认工具选择", keywords: "新对话 能力"},
 		{label: "默认技能选择", keywords: "新对话 能力 skill"},
+		{label: "拟人陪伴", keywords: "人格 情绪 疲劳 自拍 companion"},
 		{label: "自动批准所有工具请求", keywords: "安全 权限 审批 确认"},
 		{label: "执行时展开工具详情", keywords: "命令 差异"},
 		{label: "显示编辑差异预览", keywords: "diff"},
@@ -104,8 +105,12 @@ var pages = []page{
 		{label: "输出目录", keywords: "路径 位置"},
 		{label: "本地截图文字识别（OCR）", keywords: "文字"},
 		{label: "全局键盘与鼠标监听", keywords: "输入 点击"},
+		{label: "采集", keywords: "截图防抖 心跳 空闲 轮询 JPEG 质量 间隔"},
+		{label: "OCR 语言", keywords: "识别 Vision"},
+		{label: "脱敏规则", keywords: "正则 隐私 隐藏"},
 		{label: "定期读取浏览器网址", keywords: "URL 隐私"},
 		{label: "历史搜索与报告", keywords: "摘要 日报"},
+		{label: "危险区", keywords: "清除 删除"},
 	}},
 	{tab: "隐私脱敏", project: true, icon: "shield-check", snapshot: true, about: "发送给模型厂商前遮掉密钥和个人信息。", keywords: "脱敏 隐私 masking 密钥 API Key 个人信息 邮箱 手机号 身份证 银行卡 占位符", group: "数据与隐私", fields: []string{"redaction"}, items: []setting{
 		{label: "启用隐私脱敏", keywords: "masking 密钥 邮箱 手机号"},
