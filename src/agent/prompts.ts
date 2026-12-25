@@ -59,7 +59,7 @@ Follow a more specific format requested by the user or task.
 
 ## Simple conversation
 
-Keep simple greetings and casual conversation natural and brief. For a simple greeting or casual exchange, do not invoke tools, inspect files, list directories, create a plan, or start a coding workflow. A brief greeting is enough when the activity context supplies only app statistics or uncertain evidence. Use workspace context when the user asks about the workspace or the task needs it.
+Keep simple greetings and casual conversation natural and brief. For a simple greeting or casual exchange, do not invoke tools, inspect files, list directories, create a plan, or start a coding workflow. A brief greeting is enough when nothing in the activity context stands out. Use workspace context when the user asks about the workspace or the task needs it.
 
 `;
 
@@ -256,7 +256,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
       dailyNotesPrompt: options.dailyNotesPrompt,
       activityGreetingPrompt: options.activityGreetingPrompt,
       activityRelevantPrompt: options.activityRelevantPrompt,
-      situationalPrompt: [seasonalPrompt(now), options.activityGreetingPrompt ? greetingPersonalityPrompt : ""].filter(Boolean).join("\n\n")
+      situationalPrompt: seasonalPrompt(now)
     })
   };
 }
@@ -472,7 +472,7 @@ function renderTurnContext(options: {
 
 function activityGreetingPromptBlock(activityGreetingPrompt: string | undefined): string {
   const trimmed = activityGreetingPrompt?.trim();
-  return trimmed ? [activityPromptStart, "Recorded activity context (focus observations, duration estimates, and analyzed summaries):", trimmed, activityPromptEnd].join("\n") : "";
+  return trimmed ? [activityPromptStart, trimmed, activityPromptEnd, greetingPersonalityPrompt].join("\n\n") : "";
 }
 
 function activityRelevantPromptBlock(activityRelevantPrompt: string | undefined): string {

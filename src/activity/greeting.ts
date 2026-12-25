@@ -11,56 +11,56 @@ const greetingPatterns = [
   /^(안녕|안녕하세요)[\s!?~]*$/iu
 ];
 const greetingLookbackMs = 48 * 60 * 60 * 1_000;
+const greetingMaxChars = 900;
 
 export function isBareGreeting(input: string): boolean {
   const text = input.trim();
   return text.length > 0 && text.length <= 30 && greetingPatterns.some((pattern) => pattern.test(text));
 }
 
+/** 给问候提供最近的活动摘要。原始事件、截图和 OCR 正文不随问候发送。 */
 export function recentActivityForGreeting(store: ActivityStore, input: string, now = new Date()): string | undefined {
   if (!isBareGreeting(input)) return undefined;
-  const since = new Date(now.getTime() - greetingLookbackMs).toISOString();
-  const sessions = store.listRecentSessionsWithAnalysis(since, 200)
-    .filter((session) => session.startedAt >= since && session.startedAt <= now.toISOString() &&
-      session.analysis?.summary &&
-      session.analysis.summary !== ACTIVITY_TRIVIAL_SUMMARY &&
-      session.analysis.summary !== ACTIVITY_ANALYSIS_FAILED_SUMMARY)
-    .slice(0, 5);
+  const at = now.getTime();
   const lines: string[] = [];
-  const active = store.listOpenHttpSessions(1)[0];
-  if (active && active.startedAt <= now.getTime()) {
-    const focus = store.getLatestApplicationFocus(active.id, now.toISOString());
-    if (focus && (focus.application || focus.bundleId)) {
-      const identity = [focus.application, focus.bundleId ? `[${focus.bundleId}]` : undefined].filter(Boolean).join(" ");
-      lines.push(`最近焦点记录：${identity}（${activityAge(focus.occurredAt, now)}，${focus.occurredAt}）`);
-    }
-    const apps = active.appNames.slice(0, 3).join(", ") || "未知应用";
-    const minutes = Math.max(0, Math.round((now.getTime() - active.startedAt) / 60_000));
-    lines.push(`本次会话涉及应用：${apps}（会话已开始 ${minutes} 分钟，${active.eventCount} 个事件，${active.snapshotCount} 张截图）`);
+  const active = store.listOpenHttpSessions(1).find(session => session.startedAt <= at);
+  if (active) {
+    const apps = store.listSessionApplications(active.id, at, 3).join(", ") || "(unknown)";
+    lines.push(`- Current session apps: ${apps} (${minutes(at - active.startedAt)} min, events: ${active.eventCount}, snapshots: ${active.snapshotCount})`);
   }
-  const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const today = buildActivitySummary(store, "daily", dateKey, now, 500).stats;
-  if (today.sessionCount) {
-    const topApps = today.apps
-      .slice(0, 3)
-      .map(({ app, durationMs }) => `${app}（${Math.round(durationMs / 60_000)} 分钟）`)
-      .join("、");
-    lines.push(`今天：${Math.round(today.totalActiveMs / 60_000)} 分钟，共 ${today.sessionCount} 个会话${topApps ? `；主要应用：${topApps}（按系统应用名汇总的前台时长估算）` : ""}`);
+
+  const today = buildActivitySummary(store, "daily", localDateKey(now), now, 500).stats;
+  // 日报总时长只计已结束的会话，分应用时长还包括进行中的会话。
+  const liveMs = active && localDateKey(new Date(active.startedAt)) === localDateKey(now) ? at - active.startedAt : 0;
+  const totalMs = today.totalActiveMs + liveMs;
+  if (totalMs > 0) {
+    const top = today.apps.filter(({ durationMs }) => durationMs > 0).slice(0, 3).map(({ app, durationMs }) => `${app} (${minutes(durationMs)}m)`).join(", ");
+    lines.push(`- Today so far: ${minutes(totalMs)} min across ${today.sessionCount} sessions${top ? ` — top: ${top}` : ""}`);
   }
-  if (sessions.length) lines.push("近期已分析活动：");
-  for (const session of sessions) {
-    const analysis = session.analysis!;
-    const durationMinutes = Math.max(0, Math.round(((session.endedAt ? Date.parse(session.endedAt) : now.getTime()) - Date.parse(session.startedAt)) / 60_000));
-    const description = (analysis.description ?? analysis.summary).replace(/\s+/gu, " ").slice(0, 140);
-    lines.push(`- ${activityAge(session.startedAt, now)}，约 ${durationMinutes} 分钟（${session.startedAt}）：` + [analysis.project, analysis.title, description]
-      .filter((value): value is string => Boolean(value?.trim()))
-      .join(" · "));
+
+  const recent = store.listHttpSessions({ since: at - greetingLookbackMs, until: at + 1, analysisStatus: "analyzed", limit: 200 })
+    .filter(session => session.analysisTitle?.trim()
+      && session.analysisTitle !== ACTIVITY_TRIVIAL_SUMMARY && session.analysisTitle !== ACTIVITY_ANALYSIS_FAILED_SUMMARY)
+    .slice(0, 5);
+  if (!lines.length && !recent.length) return undefined;
+  lines.push(recent.length ? "- Recent sessions (last 48 hours):" : "- No session summaries available. Only app names and statistics.");
+  for (const session of recent) {
+    const age = minutes(at - session.startedAt);
+    const when = age < 1 ? "just now" : age < 60 ? `${age}m ago` : `${Math.round(age / 60)}h ago`;
+    const duration = minutes(session.durationMs ?? 0);
+    const title = session.analysisTitle!.replace(/\s+/gu, " ").trim();
+    const description = redactSecrets(session.analysisDescription ?? "").replace(/\s+/gu, " ").trim().slice(0, 140);
+    lines.push(`  - ${when}, ~${duration}m: **${title}**${description ? ` — ${description}` : ""}`);
   }
-  if (!lines.length) return undefined;
-  return redactSecrets(lines.join("\n")).slice(0, 900);
+  const context = redactSecrets(["## Recent activity context", ...lines].join("\n"));
+  const suffix = "\n… [truncated]";
+  return context.length <= greetingMaxChars ? context : context.slice(0, greetingMaxChars - suffix.length) + suffix;
 }
 
-function activityAge(occurredAt: string, now: Date): string {
-  const minutes = Math.max(0, Math.round((now.getTime() - Date.parse(occurredAt)) / 60_000));
-  return minutes < 60 ? `${minutes} 分钟前` : `${Math.round(minutes / 60)} 小时前`;
+function minutes(ms: number): number {
+  return Math.round(ms / 60_000);
+}
+
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }

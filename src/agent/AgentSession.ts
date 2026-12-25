@@ -120,6 +120,7 @@ import {
 import { recentEmotionMessagesFromEvents } from "./context/emotionMessages.js";
 import { isActivityMemory } from "../activity/modelContext.js";
 import { activityContextForTurn, type ActivityChatContext } from "../activity/chatContext.js";
+import { isBareGreeting } from "../activity/greeting.js";
 import { ActivityStore } from "../activity/store.js";
 import { FatigueService } from "./context/fatigue.js";
 import { runMemoryCommand } from "./context/memoryCommands.js";
@@ -665,9 +666,10 @@ export class AgentSession {
     this.recorder.record({ type: "message_metadata", messageId, metadata: { loadedSkills: [...skills] } });
   }
 
-  private async dailyNotesPrompt(now = new Date()): Promise<string | undefined> {
+  private async dailyNotesPrompt(input: string, now: Date): Promise<string | undefined> {
     try {
-      return await readFileMemoryPrompt(now, { allowActivity: this.activeConfig.activity.enabled });
+      // 活动日记逐条记着分支、文件和命令；纯问候只用 recentActivityForGreeting 给的大致情况。
+      return await readFileMemoryPrompt(now, { allowActivity: this.activeConfig.activity.enabled && !isBareGreeting(input) });
     } catch {
       return undefined;
     }
@@ -801,7 +803,7 @@ export class AgentSession {
       this.parentThreadPrompt(),
       this.personalAssistantPrompt(),
       this.currentEmotionPrompt(promptNow),
-      this.dailyNotesPrompt(promptNow),
+      this.dailyNotesPrompt(input, promptNow),
       this.activityContextPrompt(input, promptNow, signal)
     ]);
     const [selectionResult, contextResult] = await Promise.allSettled([capabilitySelection, contextPromise]);
