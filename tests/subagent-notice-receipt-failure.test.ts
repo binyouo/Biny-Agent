@@ -74,7 +74,10 @@ for (const mode of ["warm", "cold", "batch-warm", "batch-cold", "compacted", "br
     if (mode === "branch" || mode === "compacted") {
       bodies.length = 0;
       await run();
-      assert.ok(!bodies.some(body => JSON.stringify(body.messages).includes(excluded)), "precondition: obsolete context is absent before persistence failure");
+      // 压缩前发起的后台辅助请求可能晚到，这里只看主对话的请求。
+      const requests = bodies.filter(body => body.operation === "agent");
+      assert.ok(requests.length > 0, "main loop requests are captured");
+      assert.ok(!requests.some(body => JSON.stringify(body.messages).includes(excluded)), "precondition: obsolete context is absent before persistence failure");
     }
     const channel = new TaskCommunication(runtime.taskRuns, sessionId);
     const task = runtime.taskRuns.create({ taskRunId: "synthetic-child", sessionId,

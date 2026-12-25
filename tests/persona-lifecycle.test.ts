@@ -26,6 +26,14 @@ try {
   assert.equal((await fatigue.currentStatus()).manualSleep, false);
   await Promise.all(Array.from({ length: 4 }, () => other.recordMessage()));
   assert.equal((await fatigue.currentStatus()).messageCount, 4, "concurrent increments must not be lost");
+  now = new Date(2026, 8, 11, 15);
+  await fatigue.change("sleep");
+  assert.equal((await fatigue.currentStatus()).level, "awake", "a daytime nap ends at once when the last rest was over two hours ago");
+  now = new Date(2026, 8, 11, 22, 30);
+  await fatigue.change("sleep");
+  assert.equal((await fatigue.currentStatus()).level, "sleeping", "sleep started at night lasts until morning");
+  now = new Date(2026, 8, 12, 8);
+  assert.equal((await fatigue.currentStatus()).manualSleep, false);
   now = new Date(2026, 8, 12, 2);
   assert.equal((await fatigue.change("wake")).level, "tired", "manual wake cannot override the 01-06 circadian tier");
   await fatigue.change("sleep");

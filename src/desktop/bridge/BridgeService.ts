@@ -428,6 +428,7 @@ export class BridgeService {
   private receive(projectId: string, update: AgentRuntimeUpdate, metaSessionId?: string): void {
     if (this.closed) return;
     const event = update.event;
+    this.desktop.presence.observe(projectId, event);
     const sessionId = event?.sessionId ?? metaSessionId ?? update.snapshot.info.sessionId;
     if (event?.type === "recipe.ready" && event.sessionId) {
       this.outbox.send({ type: "desktop", method: "recipeReady", payload: { projectId, sessionId: event.sessionId, ...event.recipe } });

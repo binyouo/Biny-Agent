@@ -9,6 +9,7 @@ import (
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/mascot"
 )
 
 const (
@@ -173,12 +174,14 @@ func countOr0(count int) string { return firstOf(countLabel(count, false), "0") 
 
 func (d *sidebar) sections() {
 	s := d.s
-	ui.ButtonBase().Label("Biny").Tooltip("Biny").AccessSelected(d.personalActive).FocusRing(false).OnClick(s.OpenPersonal).Style(
-		st.Size(56), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(2, 0, 0, 0), st.Padding(3), st.Radius(28),
+	biny := mascot.New(s.mascotState, s.pointer)
+	open := func() { biny.Tap(); s.OpenPersonal() }
+	ui.ButtonBase().Label("Biny").Tooltip(func() string { return s.mascotState().Text() }).AccessSelected(d.personalActive).FocusRing(false).OnClick(open).Style(
+		st.Size(80), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(4, 0, 0, 0), st.Padding(4), st.Radius(40),
 		st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.SidebarBorder}), st.Hover(st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Border})),
 		st.Pressed(st.Scale(0.96)),
 		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Accent}, st.BoxShadow{Y: 2, Blur: 14, Color: kit.Fade(kit.Accent, 0.30)})), kit.FocusRing, kit.Interactive(kit.Quick),
-	).Children(func() { kit.Mascot(s.pointer) })
+	).Children(func() { biny.View() })
 
 	ui.Show(func() bool { return len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0 }, func() {
 		d.sectionView("置顶", d.pinned, nil, func() {

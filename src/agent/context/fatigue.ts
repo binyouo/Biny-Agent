@@ -63,7 +63,8 @@ export class FatigueService {
   }
   async change(action: FatigueAction): Promise<FatigueStatus> {
     return await this.mutate(async (state, now) => {
-      state.lastRestTime = now.toISOString();
+      // 入睡不重新计时：自动醒来看的是距上次醒来或休息多久，白天不缺觉时躺下很快就醒，与 Alma 一致。
+      if (action !== "sleep") state.lastRestTime = now.toISOString();
       state.manualSleep = action === "sleep";
       state.manualWake = action === "wake";
       if (action === "wake") state.fatigue = Math.max(0, state.fatigue - 30);
