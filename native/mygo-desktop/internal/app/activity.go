@@ -127,9 +127,7 @@ func (v *timelineView) activity(row *Row) {
 		return d.Live || (!current.collapseThinking && d.Header.Thinking > 0)
 	}
 	toggle := func() {
-		if v.list != nil {
-			v.list.HoldPlace()
-		}
+		v.holdPlace(!open())
 		choice := state()
 		choice.open, choice.chosen = !open(), true
 		row.selection.Set(choice)
@@ -244,9 +242,7 @@ func (v *timelineView) activity(row *Row) {
 				ui.Show(func() bool { return hidden() > 0 }, func() {
 					label := func() string { return fmt.Sprintf("前面还有 %d 步", hidden()) }
 					ui.ButtonBase().Label(label).FocusRing(false).OnClick(func() {
-						if v.list != nil {
-							v.list.HoldPlace()
-						}
+						v.holdPlace(true)
 						v.s.expanded.Add(earlierKey)
 					}).Style(
 						st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(5), st.Width(st.Fill), st.MinHeight(stepSize), st.PaddingLeft(railInset),

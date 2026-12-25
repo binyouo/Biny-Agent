@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,4 +211,33 @@ func TestFastSwitchLivesInThinkingCard(t *testing.T) {
 	r.click("快速")
 	r.want("推理强度 高，快速")
 	r.shot("composer-fast")
+}
+
+// 列表停在末尾时展开内容，点击的那一行留在鼠标下面，不跟着末尾滚走。
+func TestExpandingKeepsClickedLineInPlace(t *testing.T) {
+	// 窄窗口里展开标题就会超出底部，高窗口里要到展开输出时才超出。
+	for _, height := range []float32{440, 560, 700} {
+		r := newRig(t, 1180, height)
+		r.ready(sessionOne)
+		r.open("s1", 1)
+		r.backend.set("item.detail", params{"id": "x", "blocks": []params{{"kind": "command", "command": "go test ./...", "output": strings.Repeat("ok  internal/kit\n", 12)}}})
+		var phases []params
+		for i := range 6 {
+			phases = append(phases, toolPhase(fmt.Sprint("s", i), "Bash", "运行", fmt.Sprintf("go test %d", i), "success", nil))
+		}
+		r.showActivity(2, activityRow(false, "用了 6 个工具", "", phases...))
+		for _, label := range []string{"用了 6 个工具", "go test 0"} {
+			before, ok := r.Find(label)
+			if !ok {
+				t.Fatalf("缺少「%s」", label)
+			}
+			r.ClickAt(before.Center())
+			r.settle()
+			r.Advance(time.Second)
+			if after, ok := r.Find(label); !ok || after.Y < before.Y-1 || after.Y > before.Y+1 {
+				t.Errorf("窗口高 %v：展开「%s」后从 %v 移到 %v", height, label, before.Y, after.Y)
+			}
+		}
+		r.want("ok  internal/kit")
+	}
 }

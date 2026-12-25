@@ -16,11 +16,14 @@ func Collapse(open func() bool, content func()) ui.Element {
 	).IgnoreInput(closed).AccessHidden(closed).Children(content)
 }
 
+// UnfoldTime 是撑开或收拢一段内容的时长。
+const UnfoldTime = 360 * time.Millisecond
+
 // Unfold 让出现的内容从零高度撑开、离开的内容收拢，下方的内容跟着平移而不是跳一下。
 // 高度用没有回弹的弹簧。随父级一起首次出现的内容不播放。
 var Unfold = st.Of(
 	st.NoShrink(true),
-	ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 360 * time.Millisecond}}, Opacity: true}),
+	ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: UnfoldTime}}, Opacity: true}),
 	st.Enter(st.Collapse(true), st.Opacity(0)),
 	st.Exit(st.Collapse(true), st.Opacity(0)),
 )

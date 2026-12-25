@@ -445,9 +445,7 @@ func (v *timelineView) bulkToggle(row *Row) {
 		}
 		ui.ButtonBase().Label(label).FocusRing(false).OnClick(func() {
 			next := !ui.Untrack(open)
-			if v.list != nil {
-				v.list.HoldPlace()
-			}
+			v.holdPlace(next)
 			row.bulkOpen.Set(&next)
 			for _, other := range members(s.rows.Peek(), row.data.Peek().Turn) {
 				other.bulkOpen.Set(&next)
@@ -600,11 +598,33 @@ func chevron(open func() bool) {
 	kit.Chevron90(open, 13).Style(st.TextColor(kit.Tertiary))
 }
 
+// holdPlace 让正在看的位置留在原处，不跟着列表末尾滚动。
+// HoldPlace 只管下一次排版，而内容是逐帧撑开的，刚开始还没超出底部时列表又会跟随末尾，所以展开期间每帧都要保持，直到末尾移出画面。
+func (v *timelineView) holdPlace(opening bool) {
+	list := v.list
+	if list == nil {
+		return
+	}
+	list.HoldPlace()
+	if !opening {
+		return
+	}
+	const frame = 8 * time.Millisecond
+	c, left := ui.Current(), kit.UnfoldTime
+	var hold func()
+	hold = func() {
+		if left -= frame; left <= 0 || !list.Valid() || !ui.Untrack(list.AtEnd) {
+			return
+		}
+		list.HoldPlace()
+		c.After(frame, hold)
+	}
+	c.After(frame, hold)
+}
+
 // toggle 展开或收起内容，并让点击的那一行留在原处。
 func (v *timelineView) toggle(key string) {
-	if v.list != nil {
-		v.list.HoldPlace()
-	}
+	v.holdPlace(!v.s.expanded.PeekHas(key))
 	if v.s.expanded.PeekHas(key) {
 		v.s.expanded.Delete(key)
 	} else {
@@ -640,9 +660,7 @@ func (v *timelineView) itemOpen(key string, byItself func() bool) (open func() b
 	}
 	return open, func() {
 		wasOpen := ui.Untrack(open)
-		if v.list != nil {
-			v.list.HoldPlace()
-		}
+		v.holdPlace(!wasOpen)
 		v.s.expanded.Delete(key)
 		v.s.expanded.Delete(key + "#closed")
 		if wasOpen {
@@ -817,8 +835,8 @@ func itemLabel(item ActivityItem) string {
 func (v *timelineView) loadedDetail(item *ui.Memo[ActivityItem]) *detail {
 	entry := v.s.itemDetail(v.scope, item.Peek())
 	ui.Watch(entry.state.Get, func(now, before string) {
-		if now != before && now != "loading" && v.list != nil {
-			v.list.HoldPlace()
+		if now != before && now != "loading" {
+			v.holdPlace(true)
 		}
 	})
 	return entry

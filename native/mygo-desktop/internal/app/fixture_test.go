@@ -338,6 +338,7 @@ func TestChatFixture(t *testing.T) {
 				for _, text := range []string{"demo.go", "package demo", "读取完成", "42", "ARGS", "RESULT"} {
 					r.want(text)
 				}
+				r.Advance(time.Second)
 				boxes["script"] = f.bounds(t, r, "脚本结果")
 				boxes["calls"] = f.bounds(t, r, "内部工具调用")
 			} else if f.Name == "thinking" {
