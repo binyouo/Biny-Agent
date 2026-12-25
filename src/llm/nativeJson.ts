@@ -2,7 +2,7 @@ import { toVercelReasoning } from "../agent/core/vercelModelAdapter.js";
 import { streamText } from "ai";
 import { randomUUID } from "node:crypto";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-sdk/provider";
-import type { AgentMessage, AgentModel, AgentStopReason, AgentUsage, ModelRequestContext, ModelRequestObserver } from "../agent/core/types.js";
+import type { AgentMessage, AgentModel, AgentStopReason, AgentUsage, ModelRequestContext, ModelRequestObserver, ToolModelThinking } from "../agent/core/types.js";
 import { fromVercelFinishReason, fromVercelUsage, toModelMessages } from "../agent/core/vercelModelAdapter.js";
 import { modelRequestHeaders } from "./providerRequest.js";
 import { providerOptionsForSdk } from "./sdkProviderOptions.js";
@@ -66,7 +66,7 @@ export async function generateNativeText(
       const prepared = await model.prepareTextRequest?.(signal) ?? model;
       signal?.throwIfAborted();
       if (!prepared.vercelModel) throw new Error("This backend does not provide an API language model.");
-      return await consumeVercelText(prepared, messages, { ...nativeTextRequestOptions(prepared, options), signal, onRequestMetrics }, onProgress);
+      return await consumeVercelText(prepared, messages, { ...nativeTextRequestOptions(prepared, options, model.auxiliaryThinking), signal, onRequestMetrics }, onProgress);
     })();
     if (aborted !== undefined) return await Promise.race([result, aborted]);
     try {
@@ -87,10 +87,16 @@ export async function generateNativeText(
   }
 }
 
-function nativeTextRequestOptions(model: AgentModel, options: NativeTextGenerationOptions): NativeTextGenerationOptions {
+/** 后台任务的输出上限按不思考估算，思考也占用这个额度，开启时要另外留出来。 */
+const auxiliaryThinkingHeadroom = 8_192;
+
+/** 续期凭据会换一个模型对象，强度取自续期前的模型。 */
+function nativeTextRequestOptions(model: AgentModel, options: NativeTextGenerationOptions, thinking?: ToolModelThinking): NativeTextGenerationOptions {
   const defaults = model.vercelOptions;
-  if (options.reasoning === undefined || !model.resolveTextReasoning) return { ...defaults, ...options };
-  const resolved = model.resolveTextReasoning(options.reasoning);
+  const requested = thinking === undefined ? options.reasoning
+    : thinking === "least" ? "off" : thinking === "model" ? "default" : thinking;
+  if (requested === undefined || !model.resolveTextReasoning) return { ...defaults, ...options };
+  const resolved = model.resolveTextReasoning(requested);
   let providerOptions = defaults?.providerOptions;
   if (resolved.providerOptions !== undefined) {
     providerOptions = { ...providerOptions };
@@ -101,7 +107,11 @@ function nativeTextRequestOptions(model: AgentModel, options: NativeTextGenerati
         ? { ...inherited, ...fields } : fields;
     }
   }
-  return { ...defaults, providerOptions, ...options, reasoning: resolved.reasoning };
+  const thinks = thinking !== undefined && thinking !== "least" && resolved.reasoning !== undefined && resolved.reasoning !== "off";
+  const maxOutputTokens = thinks && options.maxOutputTokens !== undefined
+    ? Math.max(options.maxOutputTokens, Math.min(options.maxOutputTokens + auxiliaryThinkingHeadroom, defaults?.maxOutputTokens ?? Infinity))
+    : options.maxOutputTokens ?? defaults?.maxOutputTokens;
+  return { ...defaults, providerOptions, ...options, maxOutputTokens, reasoning: resolved.reasoning };
 }
 
 async function consumeVercelText(

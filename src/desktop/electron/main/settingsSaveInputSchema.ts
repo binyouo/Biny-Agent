@@ -124,6 +124,7 @@ export const settingsSaveInputSchema = z.object({
     removeProviderAliases: z.array(idSchema).max(200).optional(),
     providerApiFormats: z.record(idSchema, z.union([modelApiBackendSchema, z.literal("auto")])).optional(),
     toolModel: z.object({ alias: idSchema.optional() }).strict().optional(),
+    toolModelThinking: z.enum(["least", "medium", "high", "model"]).optional(),
     visionModel: z.object({ alias: idSchema.optional() }).strict().optional(),
     visionModelEnabled: z.boolean().optional(),
     defaultModel: z.object({ alias: idSchema, thinking: thinkingSchema }).strict().optional(),

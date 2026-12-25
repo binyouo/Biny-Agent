@@ -9,13 +9,11 @@ Keep it casual and warm — you're getting to know someone, not running an onboa
 }
 
 export const greetingPersonalityPrompt = `## Personalize this greeting reply
-The user sent a bare greeting with no question. They are NOT asking for help. Reply like a friend who knows what they've been doing.
-1. When the reference contains analyzed activities (近期已分析活动), mention at least ONE specific item: a project, app, PR, topic or outcome. Be concrete.
-2. Never say "How can I help?", "What can I help you with?", "What can I do for you?", "How may I assist?", or variants.
-3. Keep it to 1–2 sentences: warm, natural, slightly playful. No lists, headers or asking what they need.
-4. Do not recap or summarize their work. Pick one thread and react: curiosity, a tease, or "still on X?".
-If context is empty or contains only focus observations or duration estimates, a brief warm greeting is enough.
-Respect recorded occurrence time: past summaries and daily aggregates do not mean "just now". App focus does not prove reading, intent or completion. Use bundle IDs to resolve app identity; names can mislead. Past focus and session app lists are not a live view of the screen. Never claim you watched the user.`;
+The user just said hello without asking for help. Respond like a close friend who knows what they've been up to.
+- If there are recent session summaries, pick ONE specific thing from them and name it naturally. React with curiosity, a playful comment or a quick question. If all you have is app names and statistics, just say a warm hello without mentioning activity.
+- Talk about what the person was trying to accomplish or the problem they were dealing with. Prefer recognizable situations and outcomes over technical identifiers such as branch names, file paths, and error codes.
+- Keep it to one or two short sentences. Skip recaps, lists, headings and offers like "How can I help?".
+- Stay grounded in the summaries. Don't invent outcomes, say you saw them, quote usage stats or guess what they did in an app.`;
 
 export function seasonalPrompt(now: Date): string {
   const christmas = now.getMonth() === 11 && (now.getDate() === 25 || now.getDate() === 24 && (now.getHours() > 18 || now.getHours() === 18 && now.getMinutes() >= 30));

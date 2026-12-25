@@ -91,6 +91,8 @@ export type ChatResponseSettings = z.infer<typeof chatResponseSettingsSchema>;
 export const chatParamsSchema = z.object({
   response: chatResponseSettingsSchema.optional(),
   hashlineEdit: z.boolean().optional(),
+  /** 关闭后只保留普通助手：不注入情绪、疲劳、自拍、旅行和人格成长。 */
+  companionEnabled: z.boolean().default(true),
   cacheMarkers: z.boolean().default(true),
   temperature: z.number().min(0).max(2).optional(),
   maxOutputTokens: z.number().int().min(256).max(131_072).optional(),
@@ -98,6 +100,7 @@ export const chatParamsSchema = z.object({
   defaultSkillSelection: capabilityDefaultSelectionSchema.default("auto"),
   skillExtraction: skillExtractionSchema
 }).prefault({
+  companionEnabled: true,
   cacheMarkers: true,
   temperature: undefined,
   maxOutputTokens: undefined,
@@ -580,6 +583,8 @@ const canonicalConfigSchema = z.object({
   needsEmbeddingRebuild: z.boolean().default(false),
   defaultModel: z.string().min(1),
   toolModel: z.string().trim().min(1).max(240).optional(),
+  /** 后台任务使用工具模型时的思考强度；未设置等同 least。 */
+  toolModelThinking: z.enum(["least", "medium", "high", "model"]).optional(),
   visionModel: z.string().trim().min(1).max(240).optional(),
   visionModelEnabled: z.boolean().optional(),
   providers: z.record(z.string(), providerConfigSchema),
@@ -810,7 +815,7 @@ export const defaultConfig: AgentConfig = {
     ignore: defaultWorkspaceIgnore
   },
   activity: defaultActivitySettings,
-  chat: { cacheMarkers: true, temperature: undefined, maxOutputTokens: undefined, defaultToolSelection: "auto", defaultSkillSelection: "auto", skillExtraction: { enabled: true, minToolCalls: 5 } },
+  chat: { companionEnabled: true, cacheMarkers: true, temperature: undefined, maxOutputTokens: undefined, defaultToolSelection: "auto", defaultSkillSelection: "auto", skillExtraction: { enabled: true, minToolCalls: 5 } },
   checkpoints: { enabled: true },
   sandbox: { mode: "off", allowNetwork: true },
   hooks: { beforeTool: [], afterTool: [] },

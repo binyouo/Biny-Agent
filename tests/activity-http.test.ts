@@ -118,10 +118,10 @@ async function testActivityStatusProjectsRunningHost(): Promise<void> {
     frontmost: {bundleId:"com.example.editor",appName:"Editor"},
     config: {
       enabled: true, outputDir: settings.outputDirectory,
-      snapshotDebounceMs: 4_000, heartbeatIntervalMs: 120_000, idleThresholdMs: 30_000,
+      snapshotDebounceMs: 8_000, heartbeatIntervalMs: 120_000, idleThresholdMs: 30_000,
       typingPauseMs: 1_200, visualCheckIntervalMs: 12_000,
       histogramChangeThreshold: 0.05, pixelDiffThreshold: 0.02, pixelTolerance: 30,
-      enableOcr: true, ocrLanguages: settings.ocrLanguages, ocrEveryN: 3,
+      enableOcr: true, ocrLanguages: settings.ocrLanguages, ocrEveryN: 3, ocrRedactRules: [],
       enableInputMonitor: true, sensitiveApps: settings.sensitiveApplications,
       maxStorageBytes: 10_240 * 1024 * 1024, captureFormat: "jpg", jpegQuality: 55,
       browserPollIntervalMs: 12_000

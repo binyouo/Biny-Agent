@@ -58,6 +58,11 @@ func TestNavRevealsSelection(t *testing.T) {
 	r.open("通用")
 	r.enter("搜索设置", "关于")
 	r.press(ui.KeyEnter)
+	// 结果列表还在，Esc 回到分类。
+	r.press(ui.KeyEscape)
+	if r.c.query.Peek() != "" || !r.c.IsOpen() {
+		t.Fatal("搜索结果里按 Esc 应回到分类而不关窗")
+	}
 	check := func() {
 		t.Helper()
 		item, ok := r.AccessByRole(ui.RoleButton, "关于")

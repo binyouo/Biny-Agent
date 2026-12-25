@@ -47,6 +47,7 @@ import { redactSecrets, type SensitiveValueRedactionOptions } from "../utils/sec
 import { redactBrowserToolArguments, redactBrowserToolResult } from "../session/toolArgumentRedaction.js";
 import { projectSingleToolResultForModel, readResultLineRange } from "./toolResultProjection.js";
 import { codeModeCatalog, codeModeDescription, codeModeInput, codeModeNestedToolNames, codeModePolicy, executeCodeModeCell, type CodeModeLimits } from "./codeMode.js";
+import { effectiveToolExecutionMode } from "./codeModeRuntime.js";
 import type {
   AgentPermissionRequest,
   AgentPermissionResult,
@@ -179,7 +180,7 @@ export class ToolExecutionCoordinator {
   allowTools(names: readonly string[]): string[] {
     if (!this.allowedToolNames) return [];
     const registered = new Set(this.context.toolRegistry.list()
-      .filter((tool) => isToolModelVisibleInMode(tool, this.context.config.agent.toolExecutionMode)).map((tool) => tool.name));
+      .filter((tool) => isToolModelVisibleInMode(tool, effectiveToolExecutionMode(this.context.config))).map((tool) => tool.name));
     const added: string[] = [];
     for (const name of this.executionToolNames ? names : completeToolSelection(names, registered)) {
       if (!registered.has(name) || this.allowedToolNames.has(name)) continue;
@@ -198,7 +199,7 @@ export class ToolExecutionCoordinator {
         ? (!this.executionToolNames || this.executionToolNames.has(entry.tool.name))
           && isCodeModeTool(entry)
           && isToolScriptCallable(entry.tool, !this.executionToolNames || !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name))
-        : isToolModelVisibleInMode(entry.tool, this.context.config.agent.toolExecutionMode) && (options?.discovery ? !this.executionToolNames || this.executionToolNames.has(entry.tool.name) : options?.searchCatalog || !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name)));
+        : isToolModelVisibleInMode(entry.tool, effectiveToolExecutionMode(this.context.config)) && (options?.discovery ? !this.executionToolNames || this.executionToolNames.has(entry.tool.name) : options?.searchCatalog || !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name)));
     const originalRegistrations = new Map(entries.map((entry) => [entry.tool.name, entry] as const));
     if (editing) {
       entries = routeEditingTools(entries, { workspaceRoot: this.context.workspaceRoot, ignore: this.context.config.workspace.ignore, attachmentRoot: editing.attachmentRoot }, editing.mode);
@@ -211,11 +212,11 @@ export class ToolExecutionCoordinator {
           ? [originalRegistrations.get("Write")!, originalRegistrations.get("Edit")!]
           : [originalRegistrations.get(registered.name)!];
         const isCurrent = () => origins.every((entry) => this.context.toolRegistry.hasRegistration(entry)
-          && (options?.discovery ? isToolModelVisibleInMode(entry.tool, this.context.config.agent.toolExecutionMode) : isCodeModeTool(entry))
+          && (options?.discovery ? isToolModelVisibleInMode(entry.tool, effectiveToolExecutionMode(this.context.config)) : isCodeModeTool(entry))
           && (!this.executionToolNames || this.executionToolNames.has(entry.tool.name))
           && (options?.discovery || isToolScriptCallable(entry.tool, !this.executionToolNames || !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name))));
         const isCurrentDirect = () => origins.every((entry) => this.context.toolRegistry.hasRegistration(entry)
-          && isToolModelVisibleInMode(entry.tool, this.context.config.agent.toolExecutionMode)
+          && isToolModelVisibleInMode(entry.tool, effectiveToolExecutionMode(this.context.config))
           && (options?.discovery ? !this.executionToolNames || this.executionToolNames.has(entry.tool.name)
             : !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name)));
         const tool: AgentTool = {
@@ -320,7 +321,7 @@ export class ToolExecutionCoordinator {
     return {
       name: "run_script",
       description: codeModeDescription,
-      promptSnippet: `Compose tool calls in isolated JavaScript/TypeScript. Discover tools with searchTools, describeTool and describeNamespace. Selected host tools:\n${codeModeCatalog(visible) || "(none selected)"}`,
+      promptSnippet: `Compose tool calls in JavaScript/TypeScript, run in an isolated Bun process. Discover tools with searchTools, describeTool and describeNamespace. Selected host tools:\n${codeModeCatalog(visible) || "(none selected)"}`,
       promptGuidelines: ["Return only the result needed by the user. Call a single tool directly; use scripts for loops, filtering, aggregation or chained calls. Never retry an entire cell after a partial failure; inspect child outcomes first."],
       parameters: codeModeInput.parameters,
       executionMode: "sequential",

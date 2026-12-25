@@ -33,6 +33,15 @@ test("virtual journey persists across instances, serializes concurrent events an
     try { assert.equal(await heartbeat.triggerNow(), true); }
     finally { heartbeat.stop(); }
     assert.match(prompts[0]!, /TRAVEL PROGRESSION.*京都/su);
+    let companion = false;
+    const plain = new HeartbeatScheduler({ configDir: root, now: () => new Date(now.getTime() + 4 * 60 * 60_000), companion: async () => companion, run: prompt => { prompts.push(prompt); } });
+    try {
+      assert.equal(await plain.triggerNow(), true);
+      assert.doesNotMatch(prompts[1]!, /BASE EMOTION REFRESH|TRAVEL/u, "关闭拟人陪伴后心跳不带情绪和旅行");
+      companion = true;
+      assert.equal(await plain.triggerNow(), true);
+      assert.match(prompts[2]!, /BASE EMOTION REFRESH[\s\S]*TRAVEL PROGRESSION/u, "关闭期间没有占用情绪复查的间隔");
+    } finally { plain.stop(); }
     await storage.journal("2026-10-18", "第一段经历");
     await storage.journal("2026-10-18", "第二段感受");
     assert.equal(await storage.journal("2026-10-18"), "第一段经历\n\n第二段感受\n\n");

@@ -73,7 +73,7 @@ func (s *Store) changedFilesView() {
 						if file.SourcePath != "" {
 							name = file.SourcePath + " → " + name
 						}
-						ui.Text(name).TruncateMiddle().Tooltip(name).Style(kit.Grow, st.SingleLine(true), st.Font(kit.MonoFont))
+						ui.Text(name).TruncateMiddle().Tooltip(name).Style(kit.Grow, st.SingleLine(true), kit.Mono)
 						if file.Status == "writing" {
 							kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
 							ui.Text("写入中").Role(ui.RoleStatus).Style(st.TextColor(kit.Accent), st.NoShrink(true))
@@ -81,10 +81,10 @@ func (s *Store) changedFilesView() {
 							ui.Text(map[string]string{"create": "写入", "update": "编辑", "move": "移动", "delete": "删除"}[file.Operation]).Style(st.TextColor(kit.Secondary), st.NoShrink(true))
 						}
 						if file.Add > 0 {
-							ui.Text(fmt.Sprintf("+%d", file.Add)).Style(st.Font(kit.MonoFont), kit.Tabular, st.Padding(1, 5), st.Radius(5), st.Background(kit.GreenBg), st.TextColor(kit.Green))
+							ui.Text(fmt.Sprintf("+%d", file.Add)).Style(kit.Mono, kit.Tabular, st.Padding(1, 5), st.Radius(5), st.Background(kit.GreenBg), st.TextColor(kit.Green))
 						}
 						if file.Del > 0 {
-							ui.Text(fmt.Sprintf("−%d", file.Del)).Style(st.Font(kit.MonoFont), kit.Tabular, st.Padding(1, 5), st.Radius(5), st.Background(kit.RedBg), st.TextColor(kit.Red))
+							ui.Text(fmt.Sprintf("−%d", file.Del)).Style(kit.Mono, kit.Tabular, st.Padding(1, 5), st.Radius(5), st.Background(kit.RedBg), st.TextColor(kit.Red))
 						}
 					})
 					kit.Reveal(expanded, func() { s.changeDetails(file) })

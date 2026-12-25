@@ -1,0 +1,30 @@
+/* The agents Live Activity (AgentsLiveActivity.swift). The widget extension
+   doesn't see the app's strings, so it carries its own. */
+"Agents" = "Agent";
+"Needs your input" = "需要你的输入";
+"Working" = "工作中";
+"All done" = "全部完成";
+"%lld waiting" = "%lld 个在等你";
+"%lld working" = "%lld 个工作中";
+
+/* Quick Chat Home Screen & Lock Screen widget (QuickChatWidget.swift). */
+"Quick Chat" = "快捷对话";
+"Jump straight into a new chat, Biny, voice input, or Agents." = "一键开启新对话、打开 Biny 主对话、语音输入或查看 Agent。";
+"Choose what tapping the small or lock screen widget opens." = "选择点击小号或锁屏小组件时打开的功能。";
+"Action" = "操作";
+"New Chat" = "新对话";
+"Voice Chat" = "语音对话";
+"Voice" = "语音";
+"Start a fresh conversation" = "快速开启一段新对话";
+"Open Biny's main chat" = "直达 Biny 主对话";
+"Open Biny ready to listen" = "打开 Biny 直接语音输入";
+"Tap and speak right away" = "点开即可直接说话";
+"Check running agents" = "查看正在运行的 Agent";
+"Ask Biny…" = "问点什么…";
+"Ask Biny anything…" = "随时向 Biny 提问…";
+"Message Biny…" = "给 Biny 发消息…";
+"Speak now…" = "点击直接说话…";
+"View agents" = "查看 Agent";
+"Biny · New Chat" = "Biny · 新对话";
+"Biny · Voice" = "Biny · 语音";
+"Biny · Agents" = "Biny · Agent";

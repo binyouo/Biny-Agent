@@ -125,11 +125,15 @@ process.stdin.on('end', () => {
   });
 }
 
-test("external worker admission rejects restrictions before launching a process", async () => {
+test("a worker that names its external runtime is rejected when restrictions apply, before launching a process", async () => {
   const { prepareSubagentTask } = await import("../src/extensions/subagent.js");
   const { ToolRegistry } = await import("../src/tools/registry.js");
   const base = configSchema.parse({ ...defaultConfig, permission: { ...defaultConfig.permission, mode: "full-access", denyPaths: [] },
-    extensions: { ...defaultConfig.extensions, subagent: { enabled: true, runtime: "codex", model: "test-model" } } });
+    extensions: { ...defaultConfig.extensions, subagent: { enabled: true } } });
+  const prepare = async (kind: "codex" | "claude-code" | "acp", config: typeof base, execution?: Parameters<typeof prepareSubagentTask>[4]) => await prepareSubagentTask({
+    workspaceRoot: os.tmpdir(), config, toolRegistry: new ToolRegistry(), getModelSettings: () => { throw new Error("native"); },
+    loadAgentDefinitions: async () => [{ name: "coder", description: "Coder", prompt: "Work.", runtime: kind, model: "test-model", scope: "global", path: "coder.md", filePath: "coder.md" }]
+  }, "task", "workspace", "coder", execution);
   for (const kind of ["codex", "claude-code", "acp"] as const) {
     for (const [change, expected] of [
       [(c: typeof base) => { c.permission.mode = "ask"; }, /full-access/],
@@ -137,16 +141,15 @@ test("external worker admission rejects restrictions before launching a process"
       [(c: typeof base) => { c.extensions.subagent.maxSteps = 2; }, /budgets/],
       [(c: typeof base) => { c.extensions.subagent.maxCostUsd = 1; }, /budgets/]
     ] as const) {
-      const config = structuredClone(base); config.extensions.subagent.runtime = kind; change(config);
-      await assert.rejects(prepareSubagentTask({ workspaceRoot: os.tmpdir(), config, toolRegistry: new ToolRegistry(), getModelSettings: () => { throw new Error("native"); } }, "task", "workspace"), expected);
+      const config = structuredClone(base); change(config);
+      await assert.rejects(prepare(kind, config), expected);
     }
     if (kind !== "claude-code") {
-      const config = structuredClone(base); config.extensions.subagent.runtime = kind; config.permission.denyPaths = ["secret"];
-      await assert.rejects(prepareSubagentTask({ workspaceRoot: os.tmpdir(), config, toolRegistry: new ToolRegistry(), getModelSettings: () => { throw new Error("native"); } }, "task", "workspace"), /denyPaths/);
+      const config = structuredClone(base); config.permission.denyPaths = ["secret"];
+      await assert.rejects(prepare(kind, config), /denyPaths/);
     }
   }
-  await assert.rejects(prepareSubagentTask({ workspaceRoot: os.tmpdir(), config: base, toolRegistry: new ToolRegistry(), getModelSettings: () => { throw new Error("native"); } }, "task", "workspace", undefined,
-    { taskId: "old", persistenceRoot: os.tmpdir(), resume: true }), /not replayed/);
+  await assert.rejects(prepare("codex", base, { taskId: "old", persistenceRoot: os.tmpdir(), resume: true }), /not replayed/);
 });
 
 test("closing a running external worker kills its process before releasing the worker", { timeout: 8000 }, async () => {

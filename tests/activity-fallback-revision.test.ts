@@ -151,6 +151,8 @@ try {
     };
     const pulse = (): void => {
       captureNow += settings.captureDebounceMs + 1;
+      // 同一画面只识别一次，每次心跳都换一张画面。
+      shade = 255 - shade;
       const heartbeat = [...intervals.values()].find(entry => entry.ms === settings.heartbeatMs);
       heartbeat?.callback();
     };

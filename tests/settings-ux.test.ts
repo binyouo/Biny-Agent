@@ -207,7 +207,7 @@ test("搜索按设置内容定位子页，空结果可清除，跨页草稿继�
     assert.equal(document.querySelector('.settings-titlebar h2')?.textContent, "聊天偏好");
     assert.ok(document.activeElement === document.querySelector('.settings-titlebar h2'), "搜索跳转后应聚焦页面标题");
     assert.deepEqual([...document.querySelectorAll('.settings-chat-page h3')].map(node => node.textContent),
-      ["新对话默认能力", "工具审批", "聊天参数", "回复显示", "自动压缩", "编辑工具"], "聊天首屏优先展示新对话配置，显示与维护设置随后");
+      ["新对话默认能力", "陪伴人格", "工具审批", "聊天参数", "回复显示", "自动压缩", "编辑工具"], "聊天首屏优先展示新对话配置，显示与维护设置随后");
     assert.ok(document.querySelector('[aria-label="启用流式响应"]'));
     for (const selector of ['[aria-label="温度"]', '#chat-max-output-tokens', '[aria-label="压缩阈值"]']) {
       const control = document.querySelector(selector);
@@ -1337,7 +1337,7 @@ test("Coding Agent 仅解释所选后端，并按连接保存选择", async () =
     assert.equal(select.value, "auto");
     assert.deepEqual([...select.options].map(option => option.textContent), ["自动", "Claude Code", "内置 Agent", "Claude ACP", "Codex CLI", "Gemini CLI", "Offline ACP"]);
     assert.equal(select.querySelector<HTMLOptionElement>('option[value="acp:offline"]')?.disabled, true, "已配置但停用的 Provider 不可选择");
-    assert.match(document.querySelector(".settings-subagent-help")?.textContent ?? "", /优先使用本机 Claude Code/u);
+    assert.match(document.querySelector(".settings-subagent-help")?.textContent ?? "", /使用内置 Agent/u);
     assert.equal(document.querySelectorAll(".settings-subagent-help p").length, 1, "只解释当前选择，其他后端的说明随选择切换");
     assert.match(document.querySelector("#subagent")?.textContent ?? "", /已配置 4 个 ACP 连接/u);
     const selectValue = Object.getOwnPropertyDescriptor(h.dom.window.HTMLSelectElement.prototype, "value")!.set!;

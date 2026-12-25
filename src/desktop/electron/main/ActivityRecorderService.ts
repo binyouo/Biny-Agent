@@ -1,5 +1,5 @@
 import { access, readFile } from "node:fs/promises";
-import { watch, type FSWatcher } from "node:fs";
+import { existsSync, watch, type FSWatcher } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -13,8 +13,10 @@ import { globalAgentDir } from "../../../config/paths.js";
 import { activitySettingsSchema, type ActivitySettings } from "../../../activity/settings.js";
 import { ConfigRevisionConflictError } from "../../../config/versioned.js";
 import { ActivityStore, type ActivitySearchResult } from "../../../activity/store.js";
+import { redactActivityText } from "../../../activity/redaction.js";
 import { createActivityOperation } from "../../../activity/operation.js";
 import {
+  analyzeActivitySession,
   analyzePendingActivitySessions,
   buildActivityReport,
   formatActivityDailyNote,
@@ -30,6 +32,12 @@ import { ActivityModelBackoff } from "../../../activity/modelBackoff.js";
 import { ActivityEmbeddingScheduler } from "../../../activity/embeddingScheduler.js";
 import { precomputeActivityEmbeddings } from "../../../activity/semanticSearch.js";
 import { writeDailyActivityNote } from "../../../activity/dailyNotes.js";
+import {
+  AppleScriptHelper, AppleScriptTimeoutError, BROWSER_POLL_TIMEOUT_MS, FRONT_WINDOW_TIMEOUT_MS, PRIVATE_WINDOW_MARK,
+  getBrowserAppleScript, helperEnv, reportsPrivateWindows, runAppleScript
+} from "../../../activity/alma/browserAppleScript.js";
+import { invalidCustomRules, redactPII } from "../../../activity/alma/piiRedactor.js";
+import { capturePace, DEEP_IDLE_MS, NO_POWER_LIMITS, parsePmset, type CapturePace, type PowerState } from "../../../activity/alma/recorderPolicy.js";
 import type { ActivityRuntimeSnapshot, ActivityServiceState } from "../../../activity/types.js";
 import type { EmbeddingModelRuntime } from "../../../llm/embedding/types.js";
 import type {
@@ -58,6 +66,7 @@ interface InputEventMessage {
   inputEventCount?: number;
   inputEventFirstAt?: string;
   fallbackReason?: string;
+  titleSource?: "browser" | "window";
 }
 
 interface CaptureMessage {
@@ -96,6 +105,10 @@ interface InputStatusMessage {
   accessibilityGranted: boolean;
   fallbackAvailable?: boolean;
   screenLocked?: boolean;
+  /** 距上次任意键鼠操作的毫秒数，不需要辅助功能权限。 */
+  systemIdleMs?: number;
+  /** 系统过热。Apple 芯片的 pmset 不报告降速，只能由原生进程读取。 */
+  thermalThrottled?: boolean;
   currentApplication?: string;
   error?: string;
 }
@@ -117,6 +130,8 @@ export interface ActivityRecorderServiceOptions {
   readFrontmostBundle?: () => Promise<string | undefined>;
   hasScreenRecordingPermission?: () => Promise<boolean>;
   readBrowser?: (script:string) => Promise<string>;
+  readFrontWindowTitle?: (bundleId: string) => Promise<string | undefined>;
+  readPower?: () => Promise<PowerState>;
   encodeFrame?: (bytes: Buffer, quality: number) => Promise<ActivityFrame>;
   recompressSnapshot?: import("../../../activity/store.js").ActivitySnapshotCompressor;
   configStore: AgentConfigStore;
@@ -148,6 +163,12 @@ export class ActivityRecorderService {
   private readonly hasScreenRecordingPermission: () => Promise<boolean>;
   private readonly independentCaptureAvailable: boolean;
   private readonly readBrowser: (script:string) => Promise<string>;
+  private readonly readFrontWindowTitle: ((bundleId: string) => Promise<string | undefined>) | undefined;
+  private readonly readPower: () => Promise<PowerState>;
+  private readonly browserHelper?: AppleScriptHelper;
+  private power: PowerState = NO_POWER_LIMITS;
+  private systemIdleMs = 0;
+  private thermalThrottled = false;
   private readonly store = new ActivityStore();
   private readonly configStore: AgentConfigStore;
   private readonly agentDir: string;
@@ -164,6 +185,8 @@ export class ActivityRecorderService {
   private pendingTrigger?: string;
   private captureOperation: ActivityCaptureOperation | undefined;
   private frameCount = 0;
+  /** 当前画面的文字已经写进这个活动会话。 */
+  private ocrReadSession: string | undefined;
   private captureEpoch = 0;
   private foregroundBundle?: string;
   private foregroundTitle?: string;
@@ -171,7 +194,6 @@ export class ActivityRecorderService {
   private sensitiveMarkerQueued = false;
   private browserLastVisit?: string;
   private browserPollRequest?: object;
-  private browserPollAbort = new AbortController();
   private browserPollFailures = new Map<string, number>();
   private browserPollDisabled = new Set<string>();
   private child?: ChildProcessWithoutNullStreams;
@@ -217,6 +239,8 @@ export class ActivityRecorderService {
   private inputMonitorStopping = false;
   private bufferedInputMessages: PersistableInputMessage[] = [];
   private pendingOcrCaptures = new Map<string, string>();
+  /** 写错或执行超时的脱敏规则。状态上报会清空 error，所以单独保存。 */
+  private redactRuleProblem?: string;
   private storeSnapshotCache?: {
     at: number;
     data: ReturnType<ActivityStore["snapshot"]>;
@@ -231,7 +255,15 @@ export class ActivityRecorderService {
     this.hasScreenRecordingPermission = options.hasScreenRecordingPermission ?? checkMacScreenRecordingPermission;
     this.independentCaptureAvailable = process.platform === "darwin"
       || (options.readFrontmostBundle !== undefined && options.hasScreenRecordingPermission !== undefined);
-    this.readBrowser = options.readBrowser ?? (async script => (await promisify(execFile)("/usr/bin/osascript",["-e",script],{timeout:60_000,killSignal:"SIGKILL",maxBuffer:64*1024,signal:this.browserPollAbort.signal})).stdout);
+    const browserHelperPath = options.inputMonitorPath && path.join(path.dirname(options.inputMonitorPath), "activity-browser-tab");
+    if (process.platform === "darwin" && browserHelperPath && existsSync(browserHelperPath)) this.browserHelper = new AppleScriptHelper(browserHelperPath);
+    const browserHelper = this.browserHelper;
+    this.readBrowser = options.readBrowser ?? (async script => browserHelper
+      ? await browserHelper.run(script, BROWSER_POLL_TIMEOUT_MS)
+      : await runAppleScript(script, BROWSER_POLL_TIMEOUT_MS));
+    this.readFrontWindowTitle = options.readFrontWindowTitle
+      ?? (browserHelper && (async bundleId => await browserHelper.frontWindowTitle(bundleId, FRONT_WINDOW_TIMEOUT_MS)));
+    this.readPower = options.readPower ?? readMacPower;
     this.configStore = options.configStore;
     this.agentDir = options.agentDir ?? globalAgentDir();
     this.inputMonitorPath = options.inputMonitorPath;
@@ -324,6 +356,29 @@ export class ActivityRecorderService {
       this.emit?.(snapshot);
       return { queued, snapshot };
     });
+  }
+
+  /** 用当前工具模型重新分析一个已结束的会话。失败时抛出原因，已有的成功结果保留。 */
+  async reanalyzeSession(sessionId: string): Promise<ActivityRuntimeSnapshot> {
+    const signal = this.analysisAbort.signal;
+    const model = await loadToolModel(this.configStore);
+    if (!model) throw new Error("暂无可用工具模型，请先在通用设置中选择工具模型。");
+    const settings = await this.runtimeSettingsSnapshot();
+    const store = new ActivityStore();
+    await store.open(settings.outputDirectory, this.agentDir);
+    try {
+      const operation = createActivityOperation(store, settings, () => this.runtimeSettingsSnapshot(), signal);
+      const outcome = await analyzeActivitySession({ store, model, ...operation, writeMemories: this.writeMemories, onAnalyzed: this.onAnalyzed }, sessionId, true);
+      if (outcome.status === "error") throw new Error(`重新分析失败：${redactActivityText(outcome.error) ?? "模型没有返回可用的结果"}`);
+      if (outcome.status === "skipped") {
+        throw new Error(outcome.reason === "session_not_ended" ? "会话还没有结束或已被清理。" : "会话内容刚刚有变化，请再试一次。");
+      }
+    } finally {
+      await store.close();
+      this.invalidateStoreSnapshot();
+      this.publish();
+    }
+    return this.snapshot();
   }
 
   httpCaptureStatus(): { running: boolean; frontmost: { bundleId: string | null; appName: string | null } } {
@@ -647,6 +702,8 @@ export class ActivityRecorderService {
     await this.stopInternal();
     this.resetAbortControllerIfNeeded();
     this.settings = nextSettings;
+    const invalidRules = invalidCustomRules(nextSettings.ocrRedactRules);
+    this.redactRuleProblem = invalidRules.length ? `脱敏规则第 ${invalidRules.join("、")} 条不是有效的正则表达式，已按原文匹配。` : undefined;
     this.invalidateStoreSnapshot();
     this.recordingRevision = undefined;
     try {
@@ -698,7 +755,7 @@ export class ActivityRecorderService {
 
   private async startInputMonitor(settings: ActivitySettings): Promise<void> {
     this.captureEngine?.restart();
-    const child = spawn(this.inputMonitorPath!, [], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(this.inputMonitorPath!, [], { stdio: ["pipe", "pipe", "pipe"], env: helperEnv() });
     this.child = child;
     this.output = createInterface({ input: child.stdout });
     this.output.on("line", (line) => this.handleInputLine(line));
@@ -741,7 +798,10 @@ export class ActivityRecorderService {
     rotation?.controller.abort();
     this.clearSnapshotRotationTimer();
     this.captureEpoch++;
-    this.browserPollAbort.abort();
+    this.browserHelper?.stop();
+    this.power = NO_POWER_LIMITS;
+    this.systemIdleMs = 0;
+    this.thermalThrottled = false;
     this.browserPollRequest = undefined;
     this.browserPollFailures.clear();
     this.browserPollDisabled.clear();
@@ -935,6 +995,8 @@ export class ActivityRecorderService {
       this.accessibilityGranted = message.accessibilityGranted;
       this.fallbackAvailable = message.fallbackAvailable ?? message.screenRecordingGranted;
       if (message.screenLocked === true) this.screenLocked = true;
+      this.systemIdleMs = message.systemIdleMs ?? 0;
+      this.thermalThrottled = message.thermalThrottled ?? false;
       if (this.inputMonitorStopping) return;
       if (!this.foregroundBundle) this.currentApplication = message.currentApplication ?? this.currentApplication;
       if (message.status === "paused") this.setState("paused", message.error);
@@ -949,15 +1011,21 @@ export class ActivityRecorderService {
   }
 
   private startCaptureTimers(settings: ActivitySettings): void {
-    if (this.browserPollAbort.signal.aborted) this.browserPollAbort = new AbortController();
     this.captureTimers.forEach(timer => this.captureTimerScheduler.clearInterval(timer));
     this.captureTimers = [];
-    this.captureTimers.push(this.captureTimerScheduler.setInterval(() => { void this.capture("heartbeat"); }, settings.heartbeatMs));
+    this.captureTimers.push(this.captureTimerScheduler.setInterval(() => {
+      if (this.pace().timed) void this.capture("heartbeat");
+    }, settings.heartbeatMs));
+    this.probePower();
+    this.captureTimers.push(this.captureTimerScheduler.setInterval(() => this.probePower(), 60_000));
     if (settings.visualPollMs > 0) {
       let ticks = 0;
+      let powerTicks = 0;
       this.captureTimers.push(this.captureTimerScheduler.setInterval(() => {
         const now = this.now();
         if (now - (this.captureEngine?.lastAttemptAt ?? -Infinity) < settings.visualPollMs) {ticks = 0;return;}
+        const pace = this.pace();
+        if (!pace.timed || (pace.visualStride > 1 && ++powerTicks % pace.visualStride !== 0)) return;
         const idle = now - (this.lastInputAt ?? 0);
         if (idle <= settings.idleTimeoutMs) ticks = 0;
         if (idle > settings.idleTimeoutMs && ++ticks % Math.min(5, 1 + Math.floor(idle / (4 * settings.visualPollMs))) !== 0) return;
@@ -968,12 +1036,23 @@ export class ActivityRecorderService {
     this.captureTimers.forEach(timer => timer.unref?.());
   }
 
+  /** 用电池、低电量、发热或没人使用时，定时截图和文字识别放慢或暂停；用户操作触发的截图不受影响。 */
+  private pace(): CapturePace {
+    const recentInput = this.lastInputAt !== undefined && this.now() - this.lastInputAt < DEEP_IDLE_MS;
+    return capturePace({ ...this.power, hot: this.power.hot || this.thermalThrottled }, this.systemIdleMs >= DEEP_IDLE_MS && !recentInput);
+  }
+
+  private probePower(): void {
+    const epoch = this.stopEpoch;
+    void this.readPower().then((power) => { if (epoch === this.stopEpoch) this.power = power; }, () => undefined);
+  }
+
   private scheduleCapture(trigger: string): void {
     if (!this.captureEngine) return;
     const priorities: Record<string, number> = { app_focus: 3, click: 2, typing_pause: 1 };
     if (!this.pendingTrigger || (priorities[trigger] ?? 0) > (priorities[this.pendingTrigger] ?? 0)) this.pendingTrigger = trigger;
     if (this.captureTimer) return;
-    const delay = Math.max(0, (this.settings?.captureDebounceMs ?? 4000) - (Date.now() - (this.captureEngine?.lastAttemptAt ?? -Infinity)));
+    const delay = Math.max(0, (this.settings?.captureDebounceMs ?? 8000) - (Date.now() - (this.captureEngine?.lastAttemptAt ?? -Infinity)));
     this.captureTimer = setTimeout(() => {
       this.captureTimer = undefined;
       const reason = this.pendingTrigger; this.pendingTrigger = undefined;
@@ -1031,7 +1110,11 @@ export class ActivityRecorderService {
       if (!persisted) { this.captureEngine.resetBaseline(); return; }
       if (independentBundle) this.setState("error", "Activity 输入监听不可用；仅屏幕截图继续。");
       this.frameCount++;
-      if (settings.ocrEnabled && this.frameCount >= settings.ocrEveryNFrames) {
+      // 画面没变的心跳截图会识别出同样的文字，不重复识别。按帧数跳过、还没识别过的画面仍会补上。
+      const unchanged = frame.pixelDiff !== undefined && frame.pixelDiff < settings.pixelDiffThreshold;
+      if (!unchanged) this.ocrReadSession = undefined;
+      const alreadyRead = this.sessionId !== undefined && this.ocrReadSession === this.sessionId;
+      if (settings.ocrEnabled && !alreadyRead && this.frameCount >= settings.ocrEveryNFrames * this.pace().ocrStride) {
         const snapshotId = this.pendingOcrCaptures.get(captureId);
         const file = snapshotId ? this.store.getSnapshotPath(snapshotId) : undefined;
         if (file && this.nativeClient) {
@@ -1039,10 +1122,14 @@ export class ActivityRecorderService {
           operation = recognition;
           this.captureOperation = recognition;
           try {
-            const ocrText = await this.nativeClient.recognize(file, settings.ocrLanguages, recognition.signal);
+            const recognized = await this.nativeClient.recognize(file, settings.ocrLanguages, recognition.signal);
+            const { redacted: ocrText, failed } = await redactPII(recognized, { customRules: settings.ocrRedactRules });
+            if (failed && !recognition.signal.aborted) this.redactRuleProblem = "脱敏规则执行超时或失败，截图文字已全部隐藏。请简化规则。";
             this.frameCount = 0;
             if (!recognition.signal.aborted) await this.enqueue(async () => {
-              if (!recognition.signal.aborted && recognition.clearRevision === this.store.clearRevision()) await this.persistOcr({type:"ocr",captureId:recognition.captureId,ocrText});
+              if (recognition.signal.aborted || recognition.clearRevision !== this.store.clearRevision()) return;
+              await this.persistOcr({type:"ocr",captureId:recognition.captureId,ocrText});
+              this.ocrReadSession = this.sessionId;
             });
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.frameCount = 0;
@@ -1093,21 +1180,22 @@ export class ActivityRecorderService {
     return bundleId;
   }
 
-  /** 无痕窗口和排除的应用一样不截图。没有授权或浏览器不提供窗口类型时无从判断，按普通窗口记录。 */
+  /** 无痕窗口和排除的应用一样不截图。浏览器能报告窗口类型却没有给出答案（未授权、超时、出错）时，按无痕窗口处理。 */
   private async showsPrivateWindow(bundleId: string | undefined, epoch: number): Promise<boolean> {
-    if (!bundleId || this.browserPollDisabled.has(bundleId) || !reportsPrivateWindows(bundleId)) return false;
+    if (!bundleId || !reportsPrivateWindows(bundleId)) return false;
+    if (this.browserPollDisabled.has(bundleId)) return true;
     try {
-      return (await this.readBrowser(activityBrowserScript(bundleId)!)).trim() === privateWindowMark;
+      return (await this.readBrowser(getBrowserAppleScript(bundleId)!)).trim() === PRIVATE_WINDOW_MARK;
     } catch (error) {
       if (epoch === this.captureEpoch) this.recordBrowserFailure(bundleId, error);
-      return false;
+      return true;
     }
   }
 
   private recordBrowserFailure(bundleId: string, error: unknown): void {
     const failures = (this.browserPollFailures.get(bundleId) ?? 0) + 1;
     this.browserPollFailures.set(bundleId, failures);
-    const timedOut = error instanceof Error && "killed" in error && error.killed === true;
+    const timedOut = error instanceof AppleScriptTimeoutError;
     if (timedOut || safeError(error).includes("-1743") || failures >= 3) this.browserPollDisabled.add(bundleId);
   }
 
@@ -1116,30 +1204,38 @@ export class ActivityRecorderService {
     const bundleId = this.foregroundBundle;
     if (this.settings?.sensitiveApplications.includes(bundleId)) return;
     if (this.browserPollRequest || this.browserPollDisabled.has(bundleId)) return;
-    const script = activityBrowserScript(bundleId);
-    if (!script) return;
+    const script = getBrowserAppleScript(bundleId);
+    if (!script && !this.readFrontWindowTitle) return;
     const epoch = this.captureEpoch;
     const sessionId = this.sessionId;
     const application = this.currentApplication ?? bundleId;
     const request = {};
     this.browserPollRequest = request;
     try {
-      const stdout = await this.readBrowser(script);
-      if (epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
-      this.browserPollFailures.delete(bundleId);
-      const visit = parseActivityBrowserOutput(stdout);
+      let visit: { url?: string; title: string } | undefined;
+      if (script) {
+        const stdout = await this.readBrowser(script);
+        if (epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
+        this.browserPollFailures.delete(bundleId);
+        visit = parseActivityBrowserOutput(stdout);
+      } else {
+        const title = await this.readFrontWindowTitle!(bundleId).catch(() => undefined);
+        if (epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
+        visit = title ? { title } : undefined;
+      }
       if (!visit) return;
-      const key = JSON.stringify([bundleId,visit.url,visit.title]);
+      const { url, title } = visit;
+      const key = JSON.stringify([bundleId,url,title]);
       if (this.browserLastVisit === key) return;
       await this.enqueue(async () => {
         if (epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
-        const event: InputEventMessage = {type:"event",eventType:"browser_visit",occurredAt:new Date().toISOString(),application,bundleId,windowTitle:visit.title,url:visit.url};
-        if (!await this.persistEvent(event)) return;
-        if (visit.title && !await this.persistEvent({...event,eventType:"window_title"})) return;
+        const event: InputEventMessage = {type:"event",eventType:"browser_visit",occurredAt:new Date().toISOString(),application,bundleId,windowTitle:title,url};
+        if (url && !await this.persistEvent(event)) return;
+        if (title && !await this.persistEvent({...event,eventType:"window_title",titleSource:url ? "browser" : "window"})) return;
         this.browserLastVisit = key;
       });
     } catch (error) {
-      if (this.browserPollRequest !== request || epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
+      if (!script || this.browserPollRequest !== request || epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
       this.recordBrowserFailure(bundleId, error);
     } finally {
       if (this.browserPollRequest === request) this.browserPollRequest = undefined;
@@ -1169,6 +1265,7 @@ export class ActivityRecorderService {
         mouseX: message.mouseX,
         mouseY: message.mouseY,
         inputEventFirstAt: message.inputEventFirstAt,
+        titleSource: message.titleSource,
         fallbackReason: message.fallbackReason,
         inputEventCount: message.inputEventCount
       });
@@ -1438,7 +1535,7 @@ export class ActivityRecorderService {
       analysis: storeSnapshot.analysis,
       currentSessionId: this.sessionId,
       currentApplication: this.currentApplication,
-      error: this.error,
+      error: this.error ?? this.redactRuleProblem,
     };
   }
 
@@ -1475,6 +1572,14 @@ function formatLocalDateKey(date: Date): string {
 
 function safeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function readMacPower(): Promise<PowerState> {
+  if (process.platform !== "darwin") return NO_POWER_LIMITS;
+  const read = async (args: string[]): Promise<string> =>
+    await promisify(execFile)("/usr/bin/pmset", args, { timeout: 5_000 }).then(({ stdout }) => stdout, () => "");
+  const [batt, settings, therm] = await Promise.all([read(["-g", "batt"]), read(["-g"]), read(["-g", "therm"])]);
+  return parsePmset(batt, settings, therm);
 }
 
 async function readMacFrontmostBundle(): Promise<string | undefined> {
@@ -1530,42 +1635,6 @@ async function requestStandalonePermission(inputMonitorPath: string, permission:
   });
 }
 
-const privateWindowMark = "private window";
-
-/** Safari 没有提供窗口是否为无痕浏览的接口。 */
-function reportsPrivateWindows(bundleId: string): boolean {
-  return !bundleId.startsWith("com.apple.") && activityBrowserScript(bundleId) !== undefined;
-}
-
-/** 读取前台浏览器的标签；最前面是无痕窗口时只返回标记，不读地址和标题。 */
-export function activityBrowserScript(bundleId: string): string | undefined {
-  const browsers: Record<string,string> = {
-    "com.apple.Safari":"Safari", "com.apple.SafariTechnologyPreview":"Safari Technology Preview",
-    "com.google.Chrome":"Google Chrome", "com.google.Chrome.canary":"Google Chrome Canary", "com.google.Chrome.beta":"Google Chrome Beta",
-    "com.microsoft.edgemac":"Microsoft Edge", "com.brave.Browser":"Brave Browser", "com.brave.Browser.beta":"Brave Browser Beta",
-    "company.thebrowser.Browser":"Arc", "com.thebrowser.dia":"Dia", "com.vivaldi.Vivaldi":"Vivaldi", "com.operasoftware.Opera":"Opera"
-  };
-  const app = browsers[bundleId]; if (!app) return undefined;
-  const safari = bundleId.startsWith("com.apple.Safari");
-  const tab = safari ? "current tab of front window" : "active tab of front window";
-  return `tell application id "${bundleId}"
-    if it is running then
-      ${safari ? "" : `try
-        if mode of front window is "incognito" then return "${privateWindowMark}"
-      on error
-        try
-          if incognito of front window then return "${privateWindowMark}"
-        end try
-      end try
-      `}try
-        return (URL of ${tab}) & tab & (${safari ? "name" : "title"} of ${tab})
-      on error
-        return ""
-      end try
-    end if
-  end tell
-  return ""`;
-}
 export function parseActivityBrowserOutput(output: string): {url:string;title:string} | undefined {
   const line = output.trim().split("\n")[0] ?? "";
   const tab = line.indexOf("\t");

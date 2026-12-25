@@ -1,6 +1,6 @@
-// 从 Icon.tsx 的名称表和已安装的 lucide-react 生成原生界面的图标表，并复制头像等图片，两种界面因此使用同一套素材。
+// 从 Icon.tsx 的名称表和已安装的 lucide-react 生成原生界面的图标表，并复制应用图标，两种界面因此使用同一套素材。
 // 用法：node scripts/generate-mygo-icons.mjs
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -22,7 +22,9 @@ const { version } = JSON.parse(readFileSync(path.join(library, "../package.json"
 names.push(
   { name: "add-bold", glyph: "Plus", strokeWidth: 2.25 }, { name: "tools", glyph: "Settings2", strokeWidth: 2.25 },
   { name: "pull-draft", glyph: "GitPullRequestDraft" }, { name: "pull-closed", glyph: "GitPullRequestClosed" }, { name: "merge", glyph: "GitMerge" },
-  { name: "rocket", glyph: "Rocket" }, { name: "circle-dot", glyph: "CircleDot" }, { name: "circle-slash", glyph: "CircleSlash" }
+  { name: "rocket", glyph: "Rocket" }, { name: "circle-dot", glyph: "CircleDot" }, { name: "circle-slash", glyph: "CircleSlash" },
+  { name: "keyboard", glyph: "Keyboard" }, { name: "palette", glyph: "Palette" }, { name: "rotate-ccw", glyph: "RotateCcw" },
+  { name: "chevrons-up-down", glyph: "ChevronsUpDown" }, { name: "chevrons-down-up", glyph: "ChevronsDownUp" }
 );
 
 const rows = names.map(({ name, glyph, strokeWidth = 1.75 }) => {
@@ -41,13 +43,4 @@ ${rows.join("\n")}
 `);
 console.log(`${names.length} 个图标`);
 
-// 原生界面只解码 PNG、JPEG 和 GIF，立绘由 webp 转成 PNG，其余图片原样复制。
-const assets = path.join(root, "src/desktop/renderer/src/assets");
-const output = path.join(root, "native/mygo-desktop/internal/kit/assets");
-const { default: sharp } = await import("sharp");
-mkdirSync(path.join(output, "mascot"), { recursive: true });
-await sharp(path.join(assets, "mascot/portrait.webp")).png({ compressionLevel: 9 }).toFile(path.join(output, "mascot/portrait.png"));
-for (const name of readdirSync(path.join(assets, "mascot")).filter((file) => file.endsWith(".png"))) {
-  copyFileSync(path.join(assets, "mascot", name), path.join(output, "mascot", name));
-}
-copyFileSync(path.join(assets, "app-icon.png"), path.join(output, "app-icon.png"));
+copyFileSync(path.join(root, "src/desktop/renderer/src/assets/app-icon.png"), path.join(root, "native/mygo-desktop/internal/kit/assets/app-icon.png"));

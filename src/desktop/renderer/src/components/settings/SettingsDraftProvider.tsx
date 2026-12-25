@@ -872,9 +872,9 @@ function sameJson(left: unknown, right: unknown): boolean {
 }
 
 function isModelSelectionUpdate(models: DesktopSettingsModelsInput): boolean {
-  return (models.toolModel !== undefined || models.visionModel !== undefined || models.visionModelEnabled !== undefined)
+  return (models.toolModel !== undefined || models.toolModelThinking !== undefined || models.visionModel !== undefined || models.visionModelEnabled !== undefined)
     && models.upserts.length === 0 && models.removeAliases.length === 0
-    && Object.keys(models).every((key) => key === "upserts" || key === "removeAliases" || key === "toolModel" || key === "visionModel" || key === "visionModelEnabled");
+    && Object.keys(models).every((key) => key === "upserts" || key === "removeAliases" || key === "toolModel" || key === "toolModelThinking" || key === "visionModel" || key === "visionModelEnabled");
 }
 
 function committedSettingsSnapshot(base: DesktopSettingsSnapshot, result: Extract<DesktopSettingsSaveResult, { status: "committed" }>): DesktopSettingsSnapshot {

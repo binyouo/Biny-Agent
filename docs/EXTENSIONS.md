@@ -23,16 +23,21 @@ Biny 提供三类扩展机制：
 
 Biny 默认启用 Code Mode（`agent.toolExecutionMode: "code_mode"`），允许大模型编写简短的 JavaScript 或 TypeScript 脚本对多个工具进行循环、条件分支与聚合调用：
 
-### 核心机制与沙箱限制
+### 核心机制与隔离
 
-- **`run_script` 运行环境**：基于 QuickJS 轻量沙箱执行，不提供 Node.js 宿主内置模块。支持 `language: "typescript"` 先编译后执行。
+- **`run_script` 运行环境**：每段脚本在单独的 Bun 进程中执行，随包附带 Bun 1.3.14，无需另行安装。JavaScript 原样运行，遇到 TypeScript 语法时自动编译。
+- **脚本能做什么**：脚本只能调用下面列出的函数，用不了 Bun 与 Node.js 的接口、文件、子进程、模块导入和直接联网。工具调用经标准输入输出交回 Biny，逐个走正常的权限检查与审计。
+- **系统级限制**：macOS 上 Bun 进程另由系统沙箱限制，不能联网、写文件、启动其他程序，也读不到用户文件。Windows 和 Linux 目前没有这一层，只依靠脚本上下文隔离与精简的环境变量。
+- **用量上限**：脚本自身执行 30 秒（不含等待工具的时间），整段默认 120 秒、最长 10 分钟，内存约 512 MiB。超限或取消时结束整个进程。
+- **无法运行时**：macOS 12 或没有装上 Bun 时，自动改为直接调用工具。
 - **内置辅助方法**：
   * `tools.<name>(args)`：直接调用当前已准入的底层工具。
   * `sh(command, {cwd, timeoutMs})`：在 Shell 权限链内执行命令并获取 stdout 文本。
   * `fetch(url)`：发起基础 GET 请求读取文本或 JSON。
-  * `console.log/info/warn/error`：输出由宿主独立通道收集（单段脚本上限 1 MiB / 4,096 个片段；超限标记截断）。
+  * `setTimeout` / `clearTimeout`：在两次检查之间短暂等待。
+  * `console.log/info/warn/error`：输出由宿主独立通道收集（单段脚本上限 1 MiB；超限标记截断）。
 - **输出裁剪与结果归档**：脚本 stdout 超过 16,000 代码单元时，经脱敏自动保存至本地结果归档，仅向模型返回前 16,000 字符预览及 `Read` 归档引用。
-- **并发与错误处理**：脚本内同时在途的工具子调用最多 8 个；支持使用 `try/catch` 捕获参数错误或可重试的只读异常，但权限拒绝或超时会强制阻断后续执行。
+- **并发与错误处理**：脚本内同时在途的工具子调用最多 8 个，更多的调用排队等待；每个调用都要 `await`，漏掉时脚本报错；支持使用 `try/catch` 捕获参数错误或可重试的只读异常，但权限拒绝或超时会强制阻断后续执行。
 
 ### 目录发现与协议适配
 
@@ -194,11 +199,12 @@ isolation: worktree
 
 - **`runtime` 执行后端**：
   * `builtin`：使用 Biny 内置 Agent 循环（默认）。
-  * `auto`：优先尝试本机已安装的 `claude-code` CLI，未安装时回退至 `builtin`。
+  * `auto`：与 `builtin` 相同，不跟随设置里选择的 Coding Agent。
   * `claude-code`：使用本地安装的 Claude Code CLI（`claude -p`）。
   * `codex`：使用本地安装的 Codex CLI（`codex exec`）。
-  * `acp`：通过 ACP 协议连接外部独立 Agent。
-  * 外部 runtime 不经过 Biny 的权限检查与 `denyPaths`。项目 `.biny/agents` 中的定义若自行声明 `codex`、`claude-code`、`acp`，或 `auto` 解析到 Claude Code CLI，要在项目目录运行 `biny config trust` 后才能启动，定义内容变化后需重新信任；全局目录中的定义和未声明 `runtime` 的项目定义不受此限制。
+  * `acp`：通过 ACP 协议连接外部独立 Agent。`model` 指向 ACP 连接里的模型时，不写 `runtime` 也由该 Agent 执行；项目目录里的定义必须写明 `runtime: acp`。
+  * 不写 `runtime` 和 `model` 时，会改动工作区的任务使用设置里选择的 Coding Agent。
+  * 外部 runtime 不经过 Biny 的权限检查与 `denyPaths`。项目 `.biny/agents` 中的定义若自行声明 `codex`、`claude-code` 或 `acp`，要在项目目录运行 `biny config trust` 后才能启动，定义内容变化后需重新信任；全局目录中的定义和未声明 `runtime` 的项目定义不受此限制。
 - **`isolation: worktree`（Git 工作树隔离）**：开启后自动从父工作区已提交的 HEAD 检出独立的 Git worktree 执行修改，不污染主工作区未提交的文件；任务成功且无实际改动时自动回收，发生修改或失败时完整保留目录供人工审查。
 
 ### 执行与交互管理

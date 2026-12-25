@@ -11,10 +11,9 @@ import (
 func TestStorageLimitAllowsOtherSettingsToSave(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	fields(r.snapshot, "activity")["maxStorageMb"] = 100.0
-	r.open("通用")
+	r.open("外观")
 	r.click("深色")
-	r.click("保存")
-	if str(r.last("saveSettings")[1], "themePreference") != "dark" {
+	if str(r.saved(), "themePreference") != "dark" {
 		t.Fatal("100 MB 存储上限阻止了主题保存")
 	}
 	for value, want := range map[float64]bool{99: false, 100: true, 100.5: false, 255: true, 256: true, 200000: true, 200001: false} {
@@ -65,7 +64,9 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.wantNo("采集组件未接入")
 	r.wantNo("仍需原版 Electron")
 	r.want("最近会话", "核对交付日期", "6 分钟 · 22 张快照 · 26 个事件", "对照日历和项目周报核对日期。")
-	for _, label := range []string{"采集参数", "截屏防抖", "心跳间隔", "空闲超时", "输入暂停", "画面轮询", "浏览器轮询", "JPEG 质量", "直方图变化阈值", "像素差异阈值", "像素容差", "OCR 语言", "每 N 张快照"} {
+	r.want("采集", "截图防抖（毫秒）", "JPEG 质量", "OCR 语言", "每 N 张截图识别一次", "脱敏规则", "危险区")
+	// 画面比较的内部阈值不放进设置页。
+	for _, label := range []string{"直方图变化阈值", "像素差异阈值", "像素容差"} {
 		r.wantNo(label)
 	}
 	if r.bounds("最近会话").Y >= r.bounds("macOS 权限").Y {
@@ -134,6 +135,109 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.wantNo("完成 Computer History 设置页")
 	r.wantNo("核对交付日期")
 	r.shot("computer-history")
+}
+
+// 采集和识别的设置在离开输入框时保存，留空的语言恢复原样，脱敏规则可以清空。
+func TestComputerHistoryCaptureSettings(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	activity := fields(r.snapshot, "activity")
+	activity["enabled"] = true
+	r.backend.set("activityUpdateSettings", func(args []any) any {
+		for key, value := range args[0].(map[string]any) {
+			activity[key] = value
+		}
+		return doc{"activity": activity, "configRevision": "next"}
+	})
+	r.open("Computer History")
+	commit := func(label, text, key string, want any) {
+		t.Helper()
+		r.enter(label, text)
+		r.click("搜索设置")
+		if patch := fields(r.last("activityUpdateSettings")[0]); !same(patch, doc{key: want}) {
+			t.Fatalf("%s 保存了 %v", label, patch)
+		}
+	}
+	commit("截图防抖（毫秒）", "100", "captureDebounceMs", 3000.0)
+	commit("每 N 张截图识别一次", "5", "ocrEveryNFrames", 5.0)
+	commit("OCR 语言", "en-US, , ja", "ocrLanguages", []any{"en-US", "ja"})
+	commit("脱敏规则", "EMP-\\d+", "ocrRedactRules", []any{"EMP-\\d+"})
+	r.shot("history-capture")
+	saved := len(r.backend.named("activityUpdateSettings"))
+	r.enter("OCR 语言", "")
+	r.click("搜索设置")
+	if len(r.backend.named("activityUpdateSettings")) != saved {
+		t.Fatal("留空的语言不应保存")
+	}
+	commit("脱敏规则", "", "ocrRedactRules", []any{})
+}
+
+func TestComputerHistoryReanalyze(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	fields(r.snapshot, "activity")["enabled"] = true
+	failed := activityRuntime{State: "running", CollectorAvailable: true, ScreenRecordingGranted: true, Sessions: 2}
+	failed.Analysis.Failed = 1
+	failed.RecentSessions = []activitySessionSummary{
+		{ID: "live", StartedAt: "2026-12-17T09:00:00Z", Applications: []string{"Xcode"}},
+		{ID: "s1", StartedAt: "2026-12-17T08:00:00Z", EndedAt: "2026-12-17T08:06:00Z", Applications: []string{"Safari"}, AnalysisStatus: "failed", AnalysisError: "余额不足"},
+	}
+	done := failed
+	done.Analysis.Failed = 0
+	done.RecentSessions = []activitySessionSummary{{ID: "s1", StartedAt: "2026-12-17T08:00:00Z", EndedAt: "2026-12-17T08:06:00Z", AnalysisTitle: "核对账单", AnalysisStatus: "analyzed"}}
+	r.backend.set("activitySnapshot", failed)
+	r.open("Computer History")
+	r.want("分析失败：余额不足", "重试失败的（1）")
+	r.shot("history-failed")
+	if _, ok := r.control("重新分析 Xcode", clickRoles...); ok {
+		t.Fatal("进行中的会话不能重新分析")
+	}
+	r.backend.set("activityReanalyze", errors.New("重新分析失败：余额不足"))
+	r.click("重新分析 Safari")
+	r.want("重新分析失败：余额不足")
+	r.backend.set("activitySnapshot", done)
+	r.backend.set("activityReanalyze", done)
+	r.click("重新分析 Safari")
+	if args := r.last("activityReanalyze"); len(args) != 1 || args[0] != "s1" {
+		t.Fatal(args)
+	}
+	r.want("核对账单")
+	r.wantNo("重试失败的（1）")
+	r.backend.set("activityRetryFailed", done)
+	r.c.Client.Emit("activityEvent", json.RawMessage(`{"state":"running","analysis":{"failed":3},"recentSessions":[{"id":"s1","startedAt":"2026-12-17T08:00:00Z"}]}`))
+	r.settle()
+	r.click("重试失败的（3）")
+	r.last("activityRetryFailed")
+	r.wantNo("重试失败的（3）")
+}
+
+// 从访达拖入的应用按路径找到标识；认不出的说明原因，不改动列表。
+func TestComputerHistoryDropApplication(t *testing.T) {
+	r := newRig(t, 1240, 1000)
+	fields(r.snapshot, "activity")["enabled"] = true
+	r.backend.set("activityApplications", []activityApplication{{BundleID: "com.example.secret", Name: "Secret App", Path: "/Applications/Secret.app"}})
+	r.backend.set("activityUpdateSettings", doc{"activity": fields(r.snapshot, "activity"), "configRevision": "v2"})
+	r.open("Computer History")
+	add, ok := r.control("添加应用", clickRoles...)
+	if !ok {
+		t.Fatal("没有添加应用按钮")
+	}
+	at := ui.Point{X: add.Bounds.X + 2, Y: add.Bounds.Y + 2}
+	if !r.DropFiles(at, "/tmp/notes.txt") {
+		t.Fatal("应用列表应接受拖放")
+	}
+	r.settle()
+	if len(r.backend.named("activityUpdateSettings")) != 0 {
+		t.Fatal("不是应用的文件不应加入列表")
+	}
+	r.want("没有识别出「notes.txt」，请点「添加应用」从列表里选择。")
+	add, _ = r.control("添加应用", clickRoles...)
+	if !r.DropFiles(ui.Point{X: add.Bounds.X + 2, Y: add.Bounds.Y + 2}, "/Applications/Secret.app/") {
+		t.Fatal("应用列表应接受拖放")
+	}
+	r.settle()
+	apps := activityStringList(fields(r.last("activityUpdateSettings")[0]), "sensitiveApplications")
+	if apps[len(apps)-1] != "com.example.secret" {
+		t.Fatal(apps)
+	}
 }
 
 func TestComputerHistoryNarrow(t *testing.T) {

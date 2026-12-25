@@ -75,15 +75,35 @@ func (c *Center) found() []hit {
 			related = append(related, hit{page: p})
 		}
 	}
+	// 名称以输入开头的排在前面，其次是名称里含有输入的，只靠关键词匹配的放最后；同一档保持导航顺序。
+	query := strings.Join(words, " ")
+	rank := func(h hit) int {
+		name := strings.ToLower(h.name())
+		switch {
+		case strings.HasPrefix(name, query):
+			return 0
+		case strings.Contains(name, query):
+			return 1
+		case touches(name):
+			return 2
+		}
+		return 3
+	}
+	byRank := func(a, b hit) int { return rank(a) - rank(b) }
+	slices.SortStableFunc(named, byRank)
+	slices.SortStableFunc(items, byRank)
 	return slices.Concat(named, items, related)
 }
 
 func (c *Center) searching() bool { return strings.TrimSpace(c.query.Get()) != "" }
 
 // pick 打开一个搜索结果。单项设置滚动到眼前并短暂标出，页面则把焦点移到标题。
+// 结果列表留着，可以接着看下一个；清空搜索框或按 Esc 回到分类。
 func (c *Center) pick(to hit) {
-	c.query.Set("")
-	c.chosen.Set(0)
+	if i := slices.IndexFunc(ui.Untrack(c.found), func(h hit) bool { return h.key() == to.key() }); i >= 0 {
+		c.chosen.Set(i)
+	}
+	c.picked.Set(to.key())
 	arrive := func() {
 		c.title.Focus()
 		if to.item.label != "" {
@@ -112,6 +132,8 @@ func (c *Center) nav(width func() float32) {
 }
 
 func (c *Center) searchField() {
+	// 改了搜索词，原来打开的结果就不再标出。
+	ui.Watch(c.query.Get, func(_, _ string) { c.picked.Set("") })
 	ui.Row().Style(
 		st.Height(kit.Scaled(28)), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Margin(0, 10, 10, 10), st.Padding(0, 10), st.Radius(999), st.TextColor(kit.Tertiary),
 		st.Background(kit.Fade(kit.Soft, 0.7)), st.Hover(st.Background(kit.Fade(kit.Soft, 0.85))), st.FocusWithin(st.Shadow(st.BoxShadow{Inset: true, Spread: 2, Color: kit.FieldFocusRing})), kit.Colors(fast),
@@ -159,11 +181,13 @@ func (c *Center) results() {
 		ui.For(c.found, hit.key, func(h hit) {
 			at := func() int { return slices.IndexFunc(c.found(), func(other hit) bool { return other.key() == h.key() }) }
 			active := func() bool { return at() == min(c.chosen.Get(), len(c.found())-1) }
-			row := ui.ButtonBase().Label(h.name()).FocusRing(false).OnClick(func() { c.pick(h) }).OnHover(func(in bool) {
+			opened := func() bool { return c.picked.Get() == h.key() }
+			row := ui.ButtonBase().Label(h.name()).AccessSelected(opened).FocusRing(false).OnClick(func() { c.pick(h) }).OnHover(func(in bool) {
 				if in {
 					c.chosen.Set(ui.Untrack(at))
 				}
-			}).Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(8, 12), st.Radius(8), st.Direction(st.Vertical), st.Gap(2), st.Align(st.Start), st.When(active, st.Background(kit.Hover)), st.Hover(st.Background(kit.Hover)), focusOutline).Children(func() {
+			}).Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(8, 12), st.Radius(8), st.Direction(st.Vertical), st.Gap(2), st.Align(st.Start), st.When(active, st.Background(kit.Hover)), st.Hover(st.Background(kit.Hover)),
+				st.When(opened, st.Background(kit.SelectedTint), st.Hover(st.Background(kit.SelectedTint))), focusOutline).Children(func() {
 				ui.Text(h.name()).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium))
 				ui.Text(h.where()).Style(kit.Font(kit.SizeLabel), st.LineHeight(1.4), st.TextColor(kit.Tertiary), st.MaxLines(2))
 			})
@@ -183,8 +207,9 @@ func (c *Center) tabs() {
 			if p.group != "" {
 				ui.Text(p.group).Role(ui.RoleHeading).Style(st.Padding(10, 10, 4, 10), st.When(i == 0, st.PaddingTop(0)), kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Tertiary))
 			}
+			// 随改随存，只有没能保存的更改才标出来，免得每次保存时闪一下。
 			edited := func() bool {
-				return slices.ContainsFunc(c.draft.changes(), func(field string) bool { return slices.Contains(p.fields, field) })
+				return c.draft.stuck() && slices.ContainsFunc(c.draft.changes(), func(field string) bool { return slices.Contains(p.fields, field) })
 			}
 			selected := func() bool { return c.tab.Get() == p.tab }
 			// 底色在行内过渡，跨行移动的背景会盖住途经的图标和文字。
@@ -201,7 +226,7 @@ func (c *Center) tabs() {
 				).Children(func() { kit.Icon(p.icon, 18) })
 				ui.Text(p.name()).Style(kit.Grow, st.SingleLine(true), kit.Font(kit.SizeSettings))
 				ui.Show(edited, func() {
-					ui.Box().Role(ui.RoleStatus).Label(p.name()+"有未保存更改").Style(st.Size(6), st.NoShrink(true), st.Radius(999), st.Background(kit.Accent))
+					ui.Box().Role(ui.RoleStatus).Label(p.name()+"有未保存的更改").Style(st.Size(6), st.NoShrink(true), st.Radius(999), st.Background(kit.Accent))
 				})
 			})
 			ui.Watch(selected, func(active, _ bool) {

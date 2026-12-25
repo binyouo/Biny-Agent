@@ -24,6 +24,11 @@ func (c *Center) chatPage() {
 			}
 		})
 	})
+	section("陪伴人格", func() {
+		rows(func() {
+			switchRow("拟人陪伴", "在对话中使用情绪、疲劳、自拍与人格成长；关闭后只作为普通助手回复。", func() bool { return d.get("chatParams", "companionEnabled") != false }, func(on bool) { d.set(on, "chatParams", "companionEnabled") }, d.locked)
+		})
+	})
 	section("工具审批", func() {
 		rows(func() {
 			switchRow("自动批准所有工具请求", "适用于所有项目。开启后自动批准工具请求，无需逐次确认；项目明确拒绝的路径仍会拦截。", func() bool { return str(d.get("permission", "mode")) == "full-access" }, func(on bool) {
@@ -221,7 +226,7 @@ func unitInput(label, placeholder, unit string, text *ui.Signal[string], disable
 		unitPad = 3
 	}
 	box := ui.Row().Group()
-	return box.Style(fieldBase, st.Padding(0), st.Width(st.Fill), st.MinHeight(px(34)), st.Align(st.Center), st.FocusWithin(fieldRing), st.When(disabled, st.Opacity(0.5))).Children(func() {
+	return box.Style(fieldBase, st.Padding(0), st.Width(st.Fill), st.MinHeight(atLeast(27)), st.Align(st.Center), st.FocusWithin(fieldRing), st.When(disabled, st.Opacity(0.5))).Children(func() {
 		field := ui.TextInputBase(text).Placeholder(placeholder).OnSubmit(commit)
 		if change != nil {
 			field.OnChange(change)
@@ -231,7 +236,7 @@ func unitInput(label, placeholder, unit string, text *ui.Signal[string], disable
 				commit()
 			}
 		})
-		field.Label(label).Disabled(disabled).FocusRing(false).Style(kit.Grow, st.MinWidth(0), st.Padding(0, 9), kit.Font(12), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary))
+		field.Label(label).Disabled(disabled).FocusRing(false).Style(kit.Grow, st.MinWidth(0), st.Padding(0, 10), kit.Font(12.5), st.TextColor(kit.Text), st.PlaceholderColor(hintColor))
 		if unit != "" {
 			ui.Text(unit).Style(st.NoShrink(true), st.PaddingRight(unitPad), kit.Font(10), st.TextColor(kit.Tertiary))
 		}

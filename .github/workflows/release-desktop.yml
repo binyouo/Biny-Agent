@@ -55,12 +55,11 @@ jobs:
         run: pnpm typecheck
       - name: Lint
         run: pnpm lint
-      - name: Test runner, model metadata, release policy and Code Mode runtime
+      - name: Test runner, model metadata and release policy
         run: |
           pnpm test:runner
           pnpm test:models
           node --test scripts/release-desktop.test.mjs
-          pnpm test:code-mode-runtime
 
   validate:
     name: Validate tagged source (${{ matrix.shard }}/12)

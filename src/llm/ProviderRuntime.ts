@@ -324,11 +324,12 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
         ? async (signal) => await this.prepareTextModel(agentConfig, model, executable, signal)
         : undefined,
       resolveTextReasoning(requested) {
-        if (compatibility?.supportsReasoning === false || !capabilities.reasoning || modelReasoningConfig(normalizedModel) === undefined) {
+        const reasoning = modelReasoningConfig(normalizedModel);
+        if (compatibility?.supportsReasoning === false || !capabilities.reasoning || reasoning === undefined) {
           return { reasoning: undefined, providerOptions: undefined };
         }
         const selected = effectiveThinkingSelection(normalizedModel, {
-          enabled: requested !== "off", effort: requested === "off" ? "high" : requested
+          enabled: requested !== "off", effort: requested === "off" ? "high" : requested === "default" ? reasoning.defaultEffort : requested
         });
         return {
           reasoning: selected,

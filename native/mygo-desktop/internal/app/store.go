@@ -27,8 +27,11 @@ type Platform struct {
 	RevealPath   func(string)
 	// Quit 走一遍正常的退出流程，有任务在运行时会先询问。
 	Quit func()
-	// Notify 在窗口不在前台时发一条系统通知，点按后执行 open。
-	Notify func(title, body string, open func())
+	// Notify 在窗口不在前台时发一条系统通知，sound 为真时带系统提示音，点按后执行 open。
+	Notify func(title, body string, sound bool, open func())
+	// OpenAtLogin 读取和设置登录时打开，没有这项能力时为空。
+	OpenAtLogin    func() bool
+	SetOpenAtLogin func(bool) error
 	// ActivityState 更新菜单栏里 Computer History 的状态，没有菜单栏图标时为空。
 	ActivityState func(state string)
 	// Speak 用系统语音朗读文本，并返回停止函数。
@@ -145,6 +148,7 @@ type Store struct {
 	personal     *ui.Signal[*personalUI]
 	personalPath string
 	personalMain *ui.Signal[desk.SessionRef]
+	presence     presence
 
 	// clock 每分钟递增一次，让相对时间保持准确。
 	clock *ui.Signal[int]
@@ -265,6 +269,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.client.On("appearanceChanged", s.useAppearance)
 	s.listenNativeServices()
 	s.listenChatNotices()
+	s.listenPresence()
 	s.handledRecipes, s.projects, s.runtime = map[string]bool{}, newProjectSuggestions(s), newRuntimeView(s)
 	s.delivery = newDeliveryView(s)
 	s.capture = newCaptureEditor(s)
@@ -581,6 +586,7 @@ func (s *Store) bootstrap() {
 		s.catalog.start(boot.Bootstrap)
 		s.projects.load()
 		s.loadActivityState()
+		s.loadPresence()
 		if !first {
 			// 适配器重启：保留当前选择和草稿，重新读取事实。
 			s.reconnect(boot.Bootstrap)

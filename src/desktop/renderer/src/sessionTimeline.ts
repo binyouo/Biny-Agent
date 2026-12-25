@@ -1048,9 +1048,9 @@ function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: Timel
       stepCounts.get(turn.id)!.reasoning++;
       turn.steps.push({
         kind: "reasoning",
-        id: `${event.runId}:context-retry:${String(event.attempt)}`,
+        id: `${event.runId}:${event.reason === "image_rejected" ? "image" : "context"}-retry:${String(event.attempt)}`,
         content: "",
-        status: `已压缩 ${String(event.compactedMessages)} 条消息，正在恢复请求`,
+        status: event.reason === "image_rejected" ? "当前模型不接受图片，正在去掉图片重试" : `已压缩 ${String(event.compactedMessages)} 条消息，正在恢复请求`,
         completed: true,
         notice: "compaction"
       });

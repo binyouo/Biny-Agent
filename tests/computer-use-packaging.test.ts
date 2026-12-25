@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { parse } from "yaml";
 
 test("native computer-use daemon ships as an unpacked resource", async () => {
   const config = await readFile(new URL("../config/electron-builder.yml", import.meta.url), "utf8");
@@ -10,6 +11,17 @@ test("native computer-use daemon ships as an unpacked resource", async () => {
   assert.doesNotMatch(config, /@trycua/);
   assert.doesNotMatch(config, /@ubjs/);
   assert.match(config, /from: THIRD_PARTY_NOTICES\.txt[\s\S]*to: THIRD_PARTY_NOTICES\.txt/);
+});
+
+test("signed builds may ask browsers for their window type", async () => {
+  const { mac } = parse(await readFile(new URL("../config/electron-builder.yml", import.meta.url), "utf8")) as { mac: { entitlements?: string; entitlementsInherit?: string; extendInfo: Record<string, unknown> } };
+  assert.ok(mac.extendInfo.NSAppleEventsUsageDescription);
+  for (const file of [mac.entitlements, mac.entitlementsInherit]) {
+    assert.ok(file, "应用和包内程序都要声明权限");
+    const entitlements = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
+    for (const key of ["automation.apple-events", "cs.allow-jit", "cs.allow-unsigned-executable-memory", "cs.disable-library-validation"])
+      assert.ok(entitlements.includes(`<key>com.apple.security.${key}</key><true/>`), key);
+  }
 });
 
 test("third-party cua SDK is fully removed from the dependency manifest", async () => {

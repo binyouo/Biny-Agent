@@ -27,10 +27,10 @@ export function SettingsSubagent({ onOpenProviders, busy = false }: { onOpenProv
   const selected = !settings ? "" : settings.runtime === "acp" && selectedProviderAlias && availableValues.has(`acp:${selectedProviderAlias}`)
     ? `acp:${selectedProviderAlias}`
     : settings.runtime === "auto" || settings.runtime === "claude-code" || settings.runtime === "builtin" ? settings.runtime : "auto";
-  const external = settings?.enabled && settings.runtime !== "builtin";
+  const external = settings?.enabled && settings.runtime !== "builtin" && settings.runtime !== "auto";
   const restrictions = external && draft && snapshot ? [
     ...(draft.permission.mode !== "full-access" ? ["外部子代理需要自动批准工具请求。"] : []),
-    ...(draft.permission.denyPaths.length ? [settings.runtime === "auto" || settings.runtime === "claude-code"
+    ...(draft.permission.denyPaths.length ? [settings.runtime === "claude-code"
       ? "使用 Claude Code 时不受拒绝路径限制。"
       : "外部子代理无法执行拒绝路径限制。"] : []),
     ...snapshot.externalSubagentBlockers
@@ -51,7 +51,7 @@ export function SettingsSubagent({ onOpenProviders, busy = false }: { onOpenProv
         </NativeSelect>
       </div>
       {settings ? <div className="settings-subagent-help" id="settings-subagent-help" aria-live="polite">
-        <p>{selected === "auto" ? "优先使用本机 Claude Code 及其 CLI 默认模型，不可用时使用内置 Agent。"
+        <p>{selected === "auto" ? "使用内置 Agent，跑在当前对话的模型上。要交给 Claude Code 或 ACP Agent，请直接选择它。"
           : selected === "claude-code" ? "使用本机 Claude Code 及其 CLI 默认模型。"
           : selected === "builtin" ? "使用 Biny 内置子代理，沿用当前聊天模型。"
           : "通过所选 ACP 连接执行代码任务，模型由该连接配置。"}</p>

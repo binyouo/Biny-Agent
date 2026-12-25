@@ -96,7 +96,7 @@ async function fixture(t: TestContext, toolSteps = 0) {
     permissionManager: new PermissionManager({ ...config.permission, source: "test" }) });
   await session.initialize();
   return {
-    session, recorder, requests, effects, summaries,
+    config, session, recorder, requests, effects, summaries,
     longPath: path.join(globalRoot, "MEMORY.md"),
     dayPath: (day: string) => path.join(globalRoot, "memory", `${day}.md`),
     text: () => JSON.stringify(requests.at(-1)?.messages),
@@ -442,3 +442,36 @@ for (const action of ["retry", "edit"] as const) {
     assert.doesNotMatch(JSON.stringify(persisted), /LONG_MEMORY_BOUNDARY_WITNESS|DAY_BOUNDARY_WITNESS|Authoritative local date/u);
   });
 }
+
+test("turning companion mode off removes emotion from later requests without rewriting history", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t);
+  const emotion = /biny_emotion_history|biny-emotion|kind=\\?"emotion|EMOTION SYSTEM|FATIGUE|emotional state|emotional shifts/u;
+  const input = "Keep <!-- biny-emotion:start -->\nmy text\n<!-- biny-emotion:end --> exactly.";
+  await drain(f.session.prompt(input));
+  await drain(f.session.prompt("second"));
+  assert.match(f.text(), emotion);
+  const recorded = await f.events();
+  assert.ok(recorded.some(event => event.type === "message_metadata" && event.metadata.emotionSnapshot));
+
+  f.config.chat.companionEnabled = false;
+  await drain(f.session.prompt("third"));
+  const third = f.requests.at(-1)!.messages;
+  const typed = third.filter(message => message.role === "user" && !isRuntimeMessage(message)).map(userText);
+  assert.ok(typed[0]!.endsWith(input), "the user's own text is kept even when it looks like a host marker");
+  assert.doesNotMatch(JSON.stringify(third).replaceAll(JSON.stringify(input).slice(1, -1), ""), emotion);
+  await drain(f.session.prompt("fourth"));
+  assert.deepEqual(f.requests.at(-1)!.messages.slice(0, third.length), third, "the filtered prefix stays stable between requests");
+
+  // 重新载入会话时情绪来自会话记录，同样只在发送时去掉。
+  await f.session.resume(f.recorder.sessionId);
+  await drain(f.session.prompt("after resume"));
+  assert.doesNotMatch(f.text().replaceAll(JSON.stringify(input).slice(1, -1), ""), emotion);
+  assert.deepEqual((await f.events()).slice(0, recorded.length), recorded, "stored events are not rewritten");
+  await f.session.compactConversation();
+  assert.equal(f.summaries.length, 1);
+  assert.doesNotMatch(JSON.stringify(f.summaries).replaceAll(/my text/gu, ""), /emotional state|FATIGUE|cheerful/u);
+
+  f.config.chat.companionEnabled = true;
+  await drain(f.session.prompt("on again"));
+  assert.match(f.text(), emotion);
+});

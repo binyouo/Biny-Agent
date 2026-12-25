@@ -76,7 +76,7 @@ try {
       tool: { provider: "test", model: "tool-model", capabilities: { tools: true, reasoning: false, streaming: true } }
     },
     thinking: { ...defaultConfig.thinking, enabled: false },
-    chat: { ...defaultConfig.chat, defaultToolSelection: "all" },
+    chat: { ...defaultConfig.chat, defaultToolSelection: "all", companionEnabled: false },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
     heartbeat: { ...defaultConfig.heartbeat, enabled: false }
   });
@@ -96,6 +96,7 @@ try {
   assert.equal(prompts.length, 0, "关闭心跳的 Runtime 启动不能自行生成日记");
   assert.equal(await runtime.heartbeat.triggerNow(), false);
   assert.match(runtime.heartbeat.status().lastError ?? "", /test provider failure/);
+  assert.ok(prompts.every(prompt => !/BASE EMOTION REFRESH|TRAVEL SUGGESTION/u.test(prompt)), "Runtime 按配置关闭心跳里的情绪和旅行");
   assert.ok(prompts.some(prompt => prompt.includes("ACTIVE TASK REVIEW")
     && prompt.includes("Review the blocked deployment decision")
     && prompt.includes("Check the deployment report")

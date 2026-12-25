@@ -9,6 +9,7 @@ import (
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/mascot"
 )
 
 const (
@@ -173,12 +174,14 @@ func countOr0(count int) string { return firstOf(countLabel(count, false), "0") 
 
 func (d *sidebar) sections() {
 	s := d.s
-	ui.ButtonBase().Label("Biny").Tooltip("Biny").AccessSelected(d.personalActive).FocusRing(false).OnClick(s.OpenPersonal).Style(
-		st.Size(56), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(2, 0, 0, 0), st.Padding(3), st.Radius(28),
+	biny := mascot.New(s.mascotState, s.pointer)
+	open := func() { biny.Tap(); s.OpenPersonal() }
+	ui.ButtonBase().Label("Biny").Tooltip(func() string { return s.mascotState().Text() }).AccessSelected(d.personalActive).FocusRing(false).OnClick(open).Style(
+		st.Size(80), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(4, 0, 0, 0), st.Padding(4), st.Radius(40),
 		st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.SidebarBorder}), st.Hover(st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Border})),
 		st.Pressed(st.Scale(0.96)),
 		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Accent}, st.BoxShadow{Y: 2, Blur: 14, Color: kit.Fade(kit.Accent, 0.30)})), kit.FocusRing, kit.Interactive(kit.Quick),
-	).Children(func() { kit.Mascot(s.pointer) })
+	).Children(func() { biny.View() })
 
 	ui.Show(func() bool { return len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0 }, func() {
 		d.sectionView("置顶", d.pinned, nil, func() {
@@ -313,7 +316,7 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, ope
 	}).Children(func() {
 		ui.ButtonBase().Label(func() string { return project.Get().Name }).Expanded(open).FocusRing(false).
 			OnClick(func() { d.openProjects.Toggle(id) }).Style(
-			kit.Grow, st.Height(32), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
+			kit.Grow, st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
 			st.GroupHover(st.PaddingRight(58)), st.GroupFocusWithin(st.PaddingRight(58)), st.When(menu, st.PaddingRight(58)), lit, kit.FocusRing,
 		).Children(func() {
 			ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
@@ -493,7 +496,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 				return
 			}
 			s.OpenSession(ref)
-		}).Style(kit.Grow, st.MinHeight(31), st.Padding(4, 8), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
+		}).Style(kit.Grow, st.MinHeight(func() float32 { return kit.Dense(31) }), st.Padding(func() st.Edges { return st.Pad(kit.Dense(4), 8) }), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
 			// 悬停不换底色，只让右侧操作出现并在标题上扫过亮带；选中行保留圆角底。
 			st.When(deletable, st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50))),
 			st.When(selected, st.Background(kit.SelectedTint)), hoverFade,

@@ -125,9 +125,6 @@ jobs:
       - name: Test CI selection, runner, model metadata and release policy
         run: node --test scripts/build-project.test.mjs scripts/ci-test-plan.test.mjs scripts/run-tests.test.mjs scripts/sync-model-metadata.test.mjs scripts/release-desktop.test.mjs
 
-      - name: Test Code Mode runtime
-        run: pnpm test:code-mode-runtime
-
   test:
     needs: [plan]
     if: needs.plan.outputs.standard == 'true'
@@ -253,7 +250,7 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p "$HOME/.local/share/fonts"
-          curl --fail --location --max-time 120 \
+          curl --fail --location --max-time 120 --retry 5 --retry-delay 3 --retry-all-errors \
             https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf \
             --output "$HOME/.local/share/fonts/NotoSansCJKsc-Regular.otf"
           fc-cache -f "$HOME/.local/share/fonts"
@@ -300,6 +297,10 @@ jobs:
           go vet ./...
       - name: Check tool results and execution order in saved conversations
         run: node --import tsx --test tests/message-timeline-tool-results.test.ts
+      - name: Test Code Mode isolation in the macOS sandbox
+        run: |
+          node scripts/run-tests.mjs code-mode-runtime
+          node scripts/run-tests.mjs code-mode-timing
       - name: Build and verify MyGo Beta
         id: mygo_build
         run: pnpm mygo:build

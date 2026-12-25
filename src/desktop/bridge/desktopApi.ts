@@ -25,6 +25,7 @@ import { DesktopPersonalService, personalAssistantTitle } from "../electron/main
 import { DesktopPreviewService } from "../electron/main/DesktopPreviewService.js";
 import { DesktopRemoteClientService } from "../electron/main/DesktopRemoteClientService.js";
 import { pairingCode } from "./pairingCode.js";
+import { PersonalPresenceService } from "./personalPresence.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
 import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
@@ -84,6 +85,7 @@ export class BridgeDesktopApi {
   private constructor(
     private readonly handlers: ReadonlyMap<string, DesktopHandler>,
     readonly personal: DesktopPersonalService,
+    readonly presence: PersonalPresenceService,
     readonly imports: DesktopApplicationImports,
     private readonly importProjects: BridgeDesktopOptions["importProjects"],
     private readonly activityReady: Promise<void>
@@ -114,6 +116,12 @@ export class BridgeDesktopApi {
       stopRun: async (projectId, runId) => await agents.personalRunStop(projectId, runId),
       resolvePermission: async (projectId, requestId, result) => { await agents.resolvePermission(projectId, requestId, result); },
       setCheckIn: async (enabled, remove) => await personal.setCheckIn(enabled, remove)
+    });
+    const presence = new PersonalPresenceService({
+      main: async () => await personal.current(),
+      overview: async () => await personalOverview.overview(),
+      running: (projectId, sessionId) => agents.isSessionRunning(projectId, sessionId),
+      companion: async () => (await configStore.load()).chat.companionEnabled
     });
     const appearance = new AppearancePreviewCoordinator({
       read: () => ({ themePreference: state.themePreference(), fontPreference: state.fontPreference() }),
@@ -171,12 +179,17 @@ export class BridgeDesktopApi {
     await remoteStore.load();
     if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
     const remoteProvider: RemoteHostProvider = {
+      appVersion: options.version,
       list: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path !== personal.workspacePath),
       personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
+      newPersonal: async () => await personal.newMain(),
+      pastPersonal: async () => await personal.pastMains(),
       listHidden: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path === personal.workspacePath),
       attach: (projectId) => agents.attachRemoteClient(projectId),
       resident: () => agents.residentProjectIds(),
       pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
+      renameSession: async (projectId, sessionId, title) => { await agents.renameSession(projectId, sessionId, title); },
+      archiveSession: async (projectId, sessionId, archived) => { await agents.archiveSession(projectId, sessionId, archived); },
       deleteSession: async (projectId, sessionId) => {
         const result = await agents.deleteSessions([{ projectId, sessionId }]);
         if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
@@ -189,6 +202,10 @@ export class BridgeDesktopApi {
         act: async (action) => await personalOverview.act(action),
         preferences: async ({ add, remove }) => add !== undefined ? await personalOverview.addPreference(add)
           : remove !== undefined ? await personalOverview.removePreference(remove) : await personalOverview.preferences(),
+        rules: async () => {
+          const { reportResults, checkIn, permissions } = await personal.settings();
+          return { reportResults, proactive: checkIn, permissions };
+        },
         settings: async (patch) => {
           const next = patch.quietHours === undefined && patch.receiptEmoji === undefined ? await personal.settings() : await personal.updateSettings(patch);
           return { quietHours: next.quietHours, receiptEmoji: next.receiptEmoji };
@@ -222,6 +239,16 @@ export class BridgeDesktopApi {
     const handlers = new Map<string, DesktopHandler>();
     const host = createBridgeShell(options.port, handlers, options.systemDark);
     handlers.set(desktopIpc.remotePairingQRCode, async (_event, expected: unknown) => await pairingCode(() => remoteAccess.status(), expected));
+    // 界面第一次读取后才开始监听和推送。
+    let watchingPresence = false;
+    handlers.set(desktopIpc.personalPresence, async () => {
+      if (!watchingPresence) {
+        watchingPresence = true;
+        presence.subscribe((next) => emit("personalPresenceChanged", next));
+      }
+      return await presence.current();
+    });
+    handlers.set(desktopIpc.personalPresenceSeen, async () => { presence.acknowledge(); });
     registerDesktopIpc({
       host,
       remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, configStore, state, projects, agents, settings, activity, terminals, staticPreview,
@@ -254,7 +281,7 @@ export class BridgeDesktopApi {
         mcpChanged: effects.mcpImported
       });
     });
-    const api = new BridgeDesktopApi(handlers, personal, imports, options.importProjects, activityReady);
+    const api = new BridgeDesktopApi(handlers, personal, presence, imports, options.importProjects, activityReady);
     api.remoteDevice = () => {
       if (!remoteClient) throw new Error("远程连接窗口需要共享模式。");
       return remoteClient.device();
@@ -305,7 +332,7 @@ export class BridgeDesktopApi {
       api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => { live.dispose(); await options.browser?.dispose(); });
     }
     api.disposers.push(
-      async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
+      () => { presence.close(); }, async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
       async () => { await threadBriefs.close(); }, async () => { await terminals.disposeAll(); }, async () => { await staticPreview.disposeAll(); },
       async () => { await activity.stop(); }, async () => { await embeddings.close(); }, async () => { await mcp.dispose(); }
     );

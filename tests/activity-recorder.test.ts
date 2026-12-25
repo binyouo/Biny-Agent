@@ -415,7 +415,9 @@ async function testEventAndFallbackStorage(): Promise<void> {
         eventCount: 1,
         applications: ["Test App"],
         analysisTitle: undefined,
-        analysisDescription: undefined
+        analysisDescription: undefined,
+        analysisStatus: "pending",
+        analysisError: undefined
       }]
     });
     await store.clear();
@@ -617,7 +619,9 @@ async function testStorageLimitKeepsEventSemantics(): Promise<void> {
         eventCount: 0,
         applications: ["Canvas App"],
         analysisTitle: undefined,
-        analysisDescription: undefined
+        analysisDescription: undefined,
+        analysisStatus: "pending",
+        analysisError: undefined
       }]
     });
     await store.rotateSnapshots(1);
@@ -635,7 +639,9 @@ async function testStorageLimitKeepsEventSemantics(): Promise<void> {
         eventCount: 0,
         applications: ["Canvas App"],
         analysisTitle: undefined,
-        analysisDescription: undefined
+        analysisDescription: undefined,
+        analysisStatus: "pending",
+        analysisError: undefined
       }]
     });
     const result = store.search("Canvas App");

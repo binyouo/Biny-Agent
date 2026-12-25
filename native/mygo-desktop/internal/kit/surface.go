@@ -31,26 +31,14 @@ var (
 	Modal = st.Shadow(rim, layer(2, 4, 0, 0.04, 0.16), layer(10, 20, 0, 0.06, 0.20), layer(20, 40, 0, 0.08, 0.24), layer(40, 80, 0, 0.10, 0.28))
 )
 
-// 品牌渐变取自头像的蓝紫色。两端与白字的对比度都不低于 4.5:1。
+// 头像的蓝紫两色，只用在运行中的流光边框和首页光斑这类装饰上，按钮不用。
 var (
 	brandFrom = pair("#2a6be8", "#2f5fc8")
 	brandTo   = pair("#6a55e8", "#5a49c4")
-	brandLit  = pair("#2360d8", "#3a6bd6")
-	brandEnd  = pair("#5d47dc", "#6654d2")
-
-	Brand      = ui.LinearGradient{From: brandFrom, To: brandTo, Angle: 135, Oklab: true}
-	BrandHover = ui.LinearGradient{From: brandLit, To: brandEnd, Angle: 135, Oklab: true}
-	// OnBrand 是渐变上的文字和图标。
-	OnBrand = st.RGB(255, 255, 255)
-	// BrandGlow 是主要动作下方的同色光晕，顶部一道内高光。
-	BrandGlow = st.Shadow(
-		st.BoxShadow{Y: 1, Inset: true, Color: st.RGBA(255, 255, 255, 0.22)},
-		st.BoxShadow{Y: 3, Blur: 10, Spread: -2, Color: Fade(brandTo, 0.42)},
-	)
 )
 
-// PrimaryFill 是界面里每组动作中最主要那一个的底色。
-var PrimaryFill = st.Of(ui.GradientFill(Brand), st.TextColor(OnBrand), BrandGlow, st.Hover(ui.GradientFill(BrandHover)))
+// PrimaryFill 是界面里每组动作中最主要那一个的底色：平涂石墨色，不加描边和阴影，悬停提亮 8%。
+var PrimaryFill = st.Of(st.Background(Primary), st.TextColor(OnPrimary), st.Hover(st.Background(PrimaryHover)))
 
 var (
 	glassShader = shader.MustCompile(`package main

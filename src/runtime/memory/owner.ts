@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { MemoryMaintenance, PersistedSleepRunError } from "../../agent/context/MemoryMaintenance.js";
+import { shouldBackOffSleep } from "../../agent/context/memorySleepHelpers.js";
 import { MemoryStorage } from "../../agent/context/memoryStorage.js";
 import { MemoryEmbeddingService } from "../../agent/context/MemoryEmbeddingService.js";
 import { MemoryVectorIndex } from "../../agent/context/MemoryVectorIndex.js";
@@ -13,7 +14,7 @@ import { selectMemoryEmbeddingModel } from "../../llm/embedding/selectMemoryMode
 import type { EmbeddingModelRuntime, EmbeddingModelRef, LocalEmbeddingModelId } from "../../llm/embedding/types.js";
 import { ProviderRegistry } from "../../llm/ProviderRuntime.js";
 import { FileModelsStore, restoreProviderCatalogs, type ModelsStore } from "../../llm/ModelsStore.js";
-import { resolveMemoryModelAlias, resolveToolModelReference } from "../../llm/toolModel.js";
+import { memoryUsesToolModel, resolveMemoryModelAlias, resolveToolModelReference, withToolModelThinking } from "../../llm/toolModel.js";
 import { createProviderCredentialPersistence } from "../../llm/modelFactory.js";
 
 export class AgentMemoryOwner {
@@ -44,7 +45,8 @@ export class AgentMemoryOwner {
       if (!alias) throw new Error("没有可用的记忆工具模型，请在设置中配置工具模型。");
       const resolved = resolveToolModelReference(this.providers(), config, alias);
       if (!resolved) throw new Error(`Unknown model alias: ${alias}`);
-      return resolved.provider.createModelSettings(config, resolved.model).model;
+      const selected = resolved.provider.createModelSettings(config, resolved.model).model;
+      return memoryUsesToolModel(config) ? withToolModelThinking(selected, config.toolModelThinking) : selected;
     };
     this.memory = new MemoryStorage(root, { agentDir: root });
     this.maintenance = new MemoryMaintenance(this.memory, model);
@@ -285,7 +287,7 @@ export class AgentMemoryOwner {
     const today = now.toDateString();
     const runs = sleep.sleepRuns ?? [];
     if (runs.some(run => run.status === "completed" && new Date(run.startedAt).toDateString() === today)) return;
-    if (runs.filter(run => run.status === "failed" && new Date(run.startedAt).toDateString() === today).length >= 3) return;
+    if (shouldBackOffSleep(runs, now)) return;
     await this.sleep({ trigger: "scheduled", signal });
   }
 }

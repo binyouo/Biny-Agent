@@ -59,7 +59,7 @@ Follow a more specific format requested by the user or task.
 
 ## Simple conversation
 
-Keep simple greetings and casual conversation natural and brief. For a simple greeting or casual exchange, do not invoke tools, inspect files, list directories, create a plan, or start a coding workflow. A brief greeting is enough when the activity context supplies only app statistics or uncertain evidence. Use workspace context when the user asks about the workspace or the task needs it.
+Keep simple greetings and casual conversation natural and brief. For a simple greeting or casual exchange, do not invoke tools, inspect files, list directories, create a plan, or start a coding workflow. A brief greeting is enough when nothing in the activity context stands out. Use workspace context when the user asks about the workspace or the task needs it.
 
 `;
 
@@ -150,6 +150,8 @@ export interface BuildSystemPromptOptions {
   extensionPrompt?: string;
   soulPrompt?: string;
   soulSource?: SoulPromptSource;
+  /** 为 false 时不使用内置人格，只保留基础助手指令。 */
+  companionEnabled?: boolean;
   personalization?: ResolvedChatPersonalization;
   securityPrompt?: string;
   identityPrompt?: string;
@@ -222,7 +224,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
   const now = options.now ?? new Date();
   const soulSource = options.soulSource ?? (options.soulPrompt === undefined ? "builtin" : "user");
   const systemPrompt = [
-    (soulSource === "user" ? ACTIVE_SOUL_BASE_PROMPT : GLOBAL_SYSTEM_PROMPT).trim(),
+    (soulSource === "user" || options.companionEnabled === false ? ACTIVE_SOUL_BASE_PROMPT : GLOBAL_SYSTEM_PROMPT).trim(),
     securityPromptBlock(options.securityPrompt),
     soulPromptBlock(options.soulPrompt),
     options.identityPrompt?.trim()
@@ -254,7 +256,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
       dailyNotesPrompt: options.dailyNotesPrompt,
       activityGreetingPrompt: options.activityGreetingPrompt,
       activityRelevantPrompt: options.activityRelevantPrompt,
-      situationalPrompt: [seasonalPrompt(now), options.activityGreetingPrompt ? greetingPersonalityPrompt : ""].filter(Boolean).join("\n\n")
+      situationalPrompt: seasonalPrompt(now)
     })
   };
 }
@@ -470,7 +472,7 @@ function renderTurnContext(options: {
 
 function activityGreetingPromptBlock(activityGreetingPrompt: string | undefined): string {
   const trimmed = activityGreetingPrompt?.trim();
-  return trimmed ? [activityPromptStart, "Recorded activity context (focus observations, duration estimates, and analyzed summaries):", trimmed, activityPromptEnd].join("\n") : "";
+  return trimmed ? [activityPromptStart, trimmed, activityPromptEnd, greetingPersonalityPrompt].join("\n\n") : "";
 }
 
 function activityRelevantPromptBlock(activityRelevantPrompt: string | undefined): string {

@@ -110,6 +110,7 @@ const api: DesktopApi = {
   setPermissionMode: async (projectId, mode) => await ipcRenderer.invoke(desktopIpc.setPermissionMode, projectId, mode),
   switchModel: async (projectId, alias, thinking) => await ipcRenderer.invoke(desktopIpc.switchModel, projectId, alias, thinking),
   testModelConfiguration: async (projectId, configuration) => await ipcRenderer.invoke(desktopIpc.testModelConfiguration, projectId, configuration),
+  testToolModel: async (projectId) => await ipcRenderer.invoke(desktopIpc.testToolModel, projectId),
   readModelApiKey: async (projectId, providerAlias) => await ipcRenderer.invoke(desktopIpc.readModelApiKey, projectId, providerAlias),
   fetchModelCatalog: async (projectId, providerAlias, force) => await ipcRenderer.invoke(desktopIpc.fetchModelCatalog, projectId, providerAlias, force),
   startModelLogin: async (projectId, provider) => await ipcRenderer.invoke(desktopIpc.startModelLogin, projectId, provider),
@@ -247,6 +248,8 @@ const api: DesktopApi = {
   },
   dailyMemoryNote: async (date) => await ipcRenderer.invoke(desktopIpc.dailyMemoryNote, date),
   clearActivity: async () => await ipcRenderer.invoke(desktopIpc.activityClear),
+  reanalyzeActivitySession: async (sessionId) => await ipcRenderer.invoke(desktopIpc.activityReanalyze, sessionId),
+  retryFailedActivity: async () => await ipcRenderer.invoke(desktopIpc.activityRetryFailed),
   stageSettingsCredential: async (secret, scope) => await ipcRenderer.invoke(desktopIpc.stageSettingsCredential, secret, scope),
   completeModelLoginForSettings: async (projectId, provider, authRequestId, pastedAuthorization) => await ipcRenderer.invoke(
     desktopIpc.completeModelLoginForSettings,

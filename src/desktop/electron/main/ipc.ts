@@ -716,6 +716,10 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.agents.testModelConfiguration(idSchema.parse(projectId), modelConfigurationSchema.parse(configuration));
   });
 
+  handleRecoveryGated(desktopIpc.testToolModel, async (_event, projectId: unknown) => {
+    return await context.agents.testToolModel(idSchema.parse(projectId));
+  });
+
   handleRecoveryGated(desktopIpc.readModelApiKey, async (_event, projectId: unknown, providerAlias: unknown) => {
     return await context.agents.readModelApiKey(idSchema.parse(projectId), idSchema.parse(providerAlias));
   });
@@ -1303,6 +1307,12 @@ export function registerDesktopIpc(context: IpcContext): void {
     context.agents.assertNoRunningTasks("任务运行期间不能清除 Activity 数据。");
     return await context.activity.clear();
   });
+
+  handle(desktopIpc.activityReanalyze, async (_event, sessionId: unknown) => (
+    await context.activity.reanalyzeSession(activitySessionIdSchema.parse(sessionId))
+  ));
+
+  handle(desktopIpc.activityRetryFailed, async () => (await context.activity.retryFailedAnalysis()).snapshot);
 
   handle(desktopIpc.saveSettings, async (_event, projectId: unknown, input: unknown) => context.applicationImports.withRuntimeAdmission(async () => {
     const parsedInput = settingsSaveInputSchema.parse(input);

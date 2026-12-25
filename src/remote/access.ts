@@ -314,7 +314,7 @@ export class RemoteAccess {
       }),
       lan
     });
-    return { handle: request => api.handle(request), close: async () => { this.released(key); await api.close(); } };
+    return { handle: request => api.handle(request), mobile: api.mobile, close: async () => { this.released(key); await api.close(); } };
   }
 
   /**

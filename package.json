@@ -51,19 +51,17 @@
     "test:models": "node --test scripts/sync-model-metadata.test.mjs",
     "test:runtime-host": "node scripts/run-tests.mjs runtime-host",
     "test:runner": "node --test scripts/run-tests.test.mjs scripts/ci-test-plan.test.mjs scripts/build-project.test.mjs",
-    "test:standard": "pnpm test:runner && pnpm test:models && pnpm test:code-mode-runtime && node scripts/run-tests.mjs --standard",
+    "test:standard": "pnpm test:runner && pnpm test:models && node scripts/run-tests.mjs --standard",
     "test:e2e": "pnpm build:cli && node scripts/run-tests.mjs --e2e",
     "test": "pnpm test:standard && pnpm test:e2e",
     "typecheck": "tsc --noEmit && tsc -p config/tsconfig.desktop.json",
     "start": "node dist/cli/index.js",
     "prepack": "pnpm build:cli",
-    "test:code-mode-runtime": "node scripts/dependency-patches/runtime-timing-fixtures.mjs",
-    "test:code-mode-package": "node scripts/code-mode-packaged-runtime.test.mjs"
+    "test:code-mode-package": "node scripts/code-mode-runtime-artifact-fixture.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.8.0",
     "@ai-sdk/anthropic": "4.0.49",
-    "@ai-sdk/code-mode": "1.0.50",
     "@ai-sdk/google": "4.0.17",
     "@ai-sdk/openai": "4.0.60",
     "@ai-sdk/openai-compatible": "3.0.11",
@@ -119,8 +117,7 @@
     "unified": "11.0.5",
     "ws": "8.23.0",
     "yaml": "^2.8.1",
-    "zod": "4.6.7",
-    "typescript": "^5.9.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.0",
@@ -142,12 +139,19 @@
     "eslint-plugin-react-refresh": "^0.5.3",
     "globals": "^17.7.0",
     "tsx": "^4.23.1",
+    "typescript": "^5.9.3",
     "typescript-eslint": "^8.65.0",
     "vite": "^7.3.6"
   },
   "packageManager": "pnpm@10.6.5",
   "optionalDependencies": {
     "@mariozechner/clipboard": "0.3.9",
+    "@oven/bun-darwin-aarch64": "1.3.14",
+    "@oven/bun-darwin-x64-baseline": "1.3.14",
+    "@oven/bun-linux-aarch64": "1.3.14",
+    "@oven/bun-linux-x64-baseline": "1.3.14",
+    "@oven/bun-windows-aarch64": "1.3.14",
+    "@oven/bun-windows-x64-baseline": "1.3.14",
     "sqlite-vec-darwin-arm64": "0.1.9",
     "sqlite-vec-darwin-x64": "0.1.9",
     "sqlite-vec-linux-arm64": "0.1.9",

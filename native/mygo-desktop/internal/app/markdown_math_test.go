@@ -20,12 +20,8 @@ import (
 // formulas 是第 index 次渲染请求里的公式源码。
 func (r *rig) formulas(index int) []string {
 	r.t.Helper()
-	calls := r.backend.named("render.diagram")
-	if index >= len(calls) {
-		r.t.Fatalf("没有第 %d 次公式请求：%q", index+1, r.Texts())
-	}
 	var sources []string
-	for _, item := range calls[index].Params["formulas"].([]any) {
+	for _, item := range r.request("render.diagram", index).Params["formulas"].([]any) {
 		sources = append(sources, item.(map[string]any)["tex"].(string))
 	}
 	return sources
@@ -240,6 +236,7 @@ func TestManyFormulas(t *testing.T) {
 		}
 		r.answerFormulas(i)
 	}
+	r.until("最后一批公式", func() bool { return !r.store.math.busy })
 	r.wait()
 	missing := 0
 	for _, item := range r.store.math.items {

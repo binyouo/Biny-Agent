@@ -22,6 +22,9 @@ try {
   await seed(5, "第四相关活动", 0.77);
   await seed(6, "低分活动", 0.74);
 
+  // 旧画面再多、再相似，也不能占掉 24 小时内的名额。
+  for (let index = 0; index < 25; index += 1) await seed(30, `更早的相似活动 ${index}`, 0.99);
+
   const runtime = fakeRuntime();
   const relevant = await activityContextForTurn({
     store, input: "上次登录问题查到了什么", now, enabled: true,
