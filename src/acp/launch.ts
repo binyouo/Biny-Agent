@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { AcpConfig } from "../config/schema.js";
 import { globalAgentDir } from "../config/paths.js";
 import { programPath } from "../utils/programs.js";
 
@@ -27,10 +28,25 @@ export interface AcpLaunchPlan {
   command: string;
   args: string[];
   env: NodeJS.ProcessEnv;
-  /** 经 npx 启动，第一次要下载，启动时限要放宽。 */
-  viaNpx: boolean;
+  /** 本机没有安装，要先用 npx 准备好，再从它输出的 PATH 里找到 command。 */
+  npx?: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
   /** 配置没有指定、但这个 Agent 必须先完成的登录方式。 */
   authMethodId?: string;
+}
+
+export function acpEnvironment(launch: Pick<AcpConfig, "env">): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "TERM",
+    "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"]) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  }
+  for (const [name, source] of Object.entries(launch.env)) {
+    if (process.env[source] === undefined) throw new Error(`ACP 环境变量 ${source} 未设置。`);
+    env[name] = process.env[source];
+  }
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.NODE_OPTIONS;
+  return env;
 }
 
 /**
@@ -42,20 +58,31 @@ export function resolveAcpLaunch(launch: { command: string; args: string[] }, en
   const known = Object.hasOwn(knownAgents, command) ? knownAgents[command] : undefined;
   const args = launch.args.length ? launch.args : known?.args ?? nativeAgentArgs[command] ?? [];
   const authMethodId = /^cursor-agent(?:\.\w+)?$/u.test(path.basename(command)) ? "cursor_login" : undefined;
-  if (/[\\/]/u.test(command)) return { command, args, env, viaNpx: false, authMethodId };
+  if (/[\\/]/u.test(command)) return { command, args, env, authMethodId };
   const searchEnv = withInstallDirectories(env);
-  if (command === "agy") return { command: findAntigravityCli(searchEnv), args, env: searchEnv, viaNpx: false };
+  if (command === "agy") return { command: findAntigravityCli(searchEnv), args, env: searchEnv };
   const installed = findProgram(command, searchEnv);
-  if (installed || !known) return { command: installed ?? command, args, env: searchEnv, viaNpx: false, authMethodId };
+  if (installed || !known) return { command: installed ?? command, args, env: searchEnv, authMethodId };
   const npx = findProgram("npx", searchEnv);
-  if (!npx) return { command, args, env: searchEnv, viaNpx: false, authMethodId };
+  if (!npx) return { command, args, env: searchEnv, authMethodId };
+  const directory = path.join(globalAgentDir(), "npx");
   return {
-    command: npx,
-    args: ["-y", `${known.packageName}@latest`, ...args],
-    // 单独的缓存目录不受用户全局 npm 缓存损坏或权限问题影响。
-    env: { ...searchEnv, npm_config_cache: path.join(globalAgentDir(), "npm-cache") },
-    viaNpx: true, authMethodId
+    command, args, env: searchEnv, authMethodId,
+    npx: {
+      command: npx,
+      // npx 会读取工作目录的 .npmrc，还会把各级 node_modules/.bin 排在系统 PATH 前面，连 sh 和 node 都可能被项目替换，只指定 --prefix 挡不住。
+      // 所以它只在 Biny 的目录里安装并输出 PATH，Agent 由 Biny 直接在项目目录启动。
+      args: ["--prefix", directory, "-y", `--package=${known.packageName}@latest`, "--", "node", "-p", "process.env.PATH"],
+      cwd: directory,
+      // 单独的缓存目录不受用户全局 npm 缓存损坏或权限问题影响。
+      env: { ...searchEnv, npm_config_cache: path.join(globalAgentDir(), "npm-cache") }
+    }
   };
+}
+
+/** npx 把刚装好的包放在 PATH 第一项。 */
+export function findNpxProgram(plan: AcpLaunchPlan, output: string): string | undefined {
+  return findProgram(plan.command, { ...plan.env, PATH: output.trim().split(path.delimiter)[0] });
 }
 
 function withInstallDirectories(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

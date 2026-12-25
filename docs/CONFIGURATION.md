@@ -257,7 +257,7 @@ Desktop「设置 → 模型服务商」支持通过 Agent Client Protocol（ACP�
 
 2. **连接与测试**：点击「连接并保存」。Biny 会启动临时探测会话验证连通性。
 
-只写命令名时，Biny 先在 PATH 里找，再找 `~/.local/bin`、`/opt/homebrew/bin` 等常见安装目录。都没有时，上表能用 npx 的命令会执行 `npx -y <包名>@latest`，缓存放在 Biny 数据目录的 `npm-cache`，首次启动时限放宽到 3 分钟。其他命令不会自动下载。Antigravity 编辑器自带的同名 `agy` 脚本会被跳过。
+只写命令名时，Biny 先在 PATH 里找，再找 `~/.local/bin`、`/opt/homebrew/bin` 等常见安装目录。都没有时，上表能用 npx 的命令会用 npx 准备 `<包名>@latest`，再由 Biny 在项目目录启动。npx 在 Biny 数据目录的 `npx` 里运行，不读取项目的 `.npmrc` 和 `node_modules`，缓存放在 `npm-cache`，首次启动时限放宽到 3 分钟。其他命令不会自动下载。Antigravity 编辑器自带的同名 `agy` 脚本会被跳过。
 
 ### 配置范例与参数
 

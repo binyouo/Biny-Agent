@@ -14,7 +14,7 @@ function loadAcpSdk(): Promise<AcpSdk> {
 }
 import { killWindowsProgram, spawnProgram } from "../utils/programs.js";
 import { redactSecrets } from "../utils/secrets.js";
-import { resolveAcpLaunch } from "./launch.js";
+import { acpEnvironment, findNpxProgram, resolveAcpLaunch, type AcpLaunchPlan } from "./launch.js";
 import type { AcpConfig, AgentConfig } from "../config/schema.js";
 import { moveIntoPlace } from "../utils/fs.js";
 
@@ -83,17 +83,7 @@ export class AcpClient {
   async connect(signal?: AbortSignal): Promise<AcpSessionInfo> {
     const { launch, cwd } = this.options;
     signal?.throwIfAborted();
-    const env: NodeJS.ProcessEnv = {};
-    for (const name of ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "TERM",
-      "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"]) {
-      if (process.env[name] !== undefined) env[name] = process.env[name];
-    }
-    for (const [name, source] of Object.entries(launch.env)) {
-      if (process.env[source] === undefined) throw new Error(`ACP 环境变量 ${source} 未设置。`);
-      env[name] = process.env[source];
-    }
-    delete env.ELECTRON_RUN_AS_NODE;
-    delete env.NODE_OPTIONS;
+    const env = acpEnvironment(launch);
     const mcpServers = this.options.mcpServers ?? [];
     const identityEnvironment = Object.fromEntries([...new Set(["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PATH", ...Object.keys(launch.env)])]
       .sort().map((name) => [name, env[name]]));
@@ -109,25 +99,19 @@ export class AcpClient {
     // 会话关联按配置里的命令和原始环境计算，换了安装位置也能继续旧会话。
     const plan = resolveAcpLaunch(launch, env);
     const { client, ndJsonStream, PROTOCOL_VERSION, RequestError } = await loadAcpSdk();
+    this.redactions = [...Object.values(launch.env).map((source) => process.env[source]),
+      ...mcpServers.flatMap((server) => "env" in server ? server.env.map((entry) => entry.value) : "headers" in server ? server.headers.map((entry) => entry.value) : [])]
+      .filter((value): value is string => Boolean(value)).sort((a, b) => b.length - a.length);
+    const startupSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(plan.npx ? Math.max(this.options.timeoutMs ?? 0, npxStartupTimeoutMs) : this.options.timeoutMs ?? 30_000)]);
+    const command = plan.npx ? await this.prepareWithNpx(plan, plan.npx, startupSignal) : plan.command;
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawnProgram(plan.command, plan.args, { cwd, env: plan.env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
+      child = spawnProgram(command, plan.args, { cwd, env: plan.env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
     } catch (error) {
       throw launchFailure(error);
     }
     this.child = child;
-    this.stderr = "";
-    this.stderrOverflow = false;
-    this.redactions = [...Object.values(launch.env).map((source) => process.env[source]),
-      ...mcpServers.flatMap((server) => "env" in server ? server.env.map((entry) => entry.value) : "headers" in server ? server.headers.map((entry) => entry.value) : [])]
-      .filter((value): value is string => Boolean(value)).sort((a, b) => b.length - a.length);
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      if (this.stderrOverflow) return;
-      const text = this.stderr + chunk;
-      this.stderrOverflow = Buffer.byteLength(text, "utf8") > 8192;
-      this.stderr = this.stderrOverflow ? "ACP 错误输出超过上限，已省略。" : text;
-    });
+    this.captureStderr(child);
     const stdout = (Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform: (chunk, controller) => {
         this.outputBytes += chunk.byteLength;
@@ -172,7 +156,6 @@ export class AcpClient {
       }
       connection.close(failure);
     });
-    const startupSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(plan.viaNpx ? Math.max(this.options.timeoutMs ?? 0, npxStartupTimeoutMs) : this.options.timeoutMs ?? 30_000)]);
     const stop = (): void => connection.close(startupSignal.reason);
     startupSignal.addEventListener("abort", stop, { once: true });
     try {
@@ -217,6 +200,50 @@ export class AcpClient {
       throw detail;
     }
     finally { startupSignal.removeEventListener("abort", stop); }
+  }
+
+  private captureStderr(child: ChildProcessWithoutNullStreams): void {
+    this.stderr = "";
+    this.stderrOverflow = false;
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      if (this.stderrOverflow) return;
+      const text = this.stderr + chunk;
+      this.stderrOverflow = Buffer.byteLength(text, "utf8") > 8192;
+      this.stderr = this.stderrOverflow ? "ACP 错误输出超过上限，已省略。" : text;
+    });
+  }
+
+  /** 登记为当前子进程，下载期间 close() 也能结束它。 */
+  private async prepareWithNpx(plan: AcpLaunchPlan, npx: NonNullable<AcpLaunchPlan["npx"]>, signal: AbortSignal): Promise<string> {
+    await fs.mkdir(npx.cwd, { recursive: true });
+    signal.throwIfAborted();
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawnProgram(npx.command, npx.args, { cwd: npx.cwd, env: npx.env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
+    } catch (error) {
+      throw launchFailure(error);
+    }
+    this.child = child;
+    this.captureStderr(child);
+    let output = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { output += chunk; });
+    child.stdin.end();
+    const stop = (): void => { void this.close(); };
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      const code = await new Promise<number | null>((resolve, reject) => {
+        child.once("error", (error) => { reject(launchFailure(error)); });
+        child.once("close", resolve);
+      });
+      signal.throwIfAborted();
+      if (this.child !== child) throw new Error("ACP 连接已关闭。");
+      this.child = undefined;
+      const program = code === 0 ? findNpxProgram(plan, output) : undefined;
+      if (!program) throw this.safeError(new Error("npx 未能准备好 ACP 程序，请检查网络和 npm 配置，或先安装适配器。"));
+      return program;
+    } finally { signal.removeEventListener("abort", stop); }
   }
 
   async prompt(input: { content: ContentBlock[]; model: string; signal?: AbortSignal;

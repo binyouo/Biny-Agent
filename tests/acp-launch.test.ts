@@ -23,24 +23,24 @@ const resolve = (command: string, args: string[] = []) => resolveAcpLaunch({ com
 test("填写了路径的命令原样启动", () => {
   const command = path.join(root, "custom-agent");
   const plan = resolve(command, ["serve"]);
-  assert.deepEqual([plan.command, plan.args, plan.viaNpx], [command, ["serve"], false]);
+  assert.deepEqual([plan.command, plan.args, plan.npx], [command, ["serve"], undefined]);
 });
 
 test("没有安装的预设改用 npx，不认识的命令不会联网下载", { skip: windows }, async () => {
   const npx = await program(bin, "npx");
   const plan = resolve("pi-acp");
-  assert.equal(plan.command, npx);
-  assert.deepEqual(plan.args, ["-y", "pi-acp@latest"]);
-  assert.equal(plan.viaNpx, true);
-  assert.match(plan.env.npm_config_cache ?? "", /npm-cache$/u);
+  assert.deepEqual([plan.command, plan.args], ["pi-acp", []]);
+  assert.equal(plan.npx?.command, npx);
+  assert.ok(plan.npx.args.includes("--package=pi-acp@latest"));
+  assert.match(plan.npx.env.npm_config_cache ?? "", /npm-cache$/u);
   const unknown = resolve("some-private-agent", ["--acp"]);
-  assert.deepEqual([unknown.command, unknown.args, unknown.viaNpx], ["some-private-agent", ["--acp"], false]);
+  assert.deepEqual([unknown.command, unknown.args, unknown.npx], ["some-private-agent", ["--acp"], undefined]);
 });
 
 test("已安装的程序优先，包括 PATH 之外的常见目录，并补上 ACP 参数", { skip: windows }, async () => {
   const installed = await program(path.join(root, "home", ".local", "bin"), "dsh");
   const plan = resolve("dsh");
-  assert.deepEqual([plan.command, plan.args, plan.viaNpx], [installed, ["--profile", "acp"], false]);
+  assert.deepEqual([plan.command, plan.args, plan.npx], [installed, ["--profile", "acp"], undefined]);
   assert.deepEqual(resolve("dsh", ["--profile", "custom"]).args, ["--profile", "custom"], "用户填写的参数不改写");
   assert.equal(resolve("cursor-agent").authMethodId, "cursor_login");
 });
