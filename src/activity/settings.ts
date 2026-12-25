@@ -26,7 +26,7 @@ function correctedSensitiveApplications(applications: string[]): string[] {
 
 export const defaultActivitySettings = {
   enabled: false,
-  captureDebounceMs: 4_000,
+  captureDebounceMs: 8_000,
   heartbeatMs: 120_000,
   idleTimeoutMs: 30_000,
   inputPauseMs: 1_200,
@@ -40,6 +40,7 @@ export const defaultActivitySettings = {
   inputMonitoringEnabled: true,
   ocrLanguages: ["en-US", "zh-Hans", "zh-Hant", "ja"],
   ocrEveryNFrames: 3,
+  ocrRedactRules: [] as string[],
   sensitiveApplications: defaultSensitiveApplications,
   maxStorageMb: 10_240,
   outputDirectory: defaultActivityDirectory,
@@ -64,7 +65,7 @@ function normalizeActivitySettingsValue<T extends ActivitySettingsNormalizationF
     current > 0 ? Math.max(minimum, Math.round(current)) : 0;
   return {
     ...value,
-    captureDebounceMs: requiredInterval(value.captureDebounceMs, 4_000, 3_000),
+    captureDebounceMs: requiredInterval(value.captureDebounceMs, 8_000, 3_000),
     heartbeatMs: requiredInterval(value.heartbeatMs, 120_000, 60_000),
     idleTimeoutMs: requiredInterval(value.idleTimeoutMs, 30_000, 10_000),
     inputPauseMs: requiredInterval(value.inputPauseMs, 1_200, 800),
@@ -87,7 +88,7 @@ function stripDeprecatedActivitySettings(value: unknown): unknown {
 
 const activitySettingsObjectSchema = z.object({
   enabled: z.boolean().default(defaultActivitySettings.enabled),
-  captureDebounceMs: z.number().int().min(0).max(30_000).default(4_000),
+  captureDebounceMs: z.number().int().min(0).max(30_000).default(8_000),
   heartbeatMs: z.number().int().min(0).max(300_000).default(120_000),
   idleTimeoutMs: z.number().int().min(0).max(600_000).default(30_000),
   inputPauseMs: z.number().int().min(0).max(5_000).default(1_200),
@@ -101,6 +102,7 @@ const activitySettingsObjectSchema = z.object({
   inputMonitoringEnabled: z.boolean().default(true),
   ocrLanguages: z.array(z.string().trim().min(2).max(32)).min(1).max(16).default(["en-US", "zh-Hans", "zh-Hant", "ja"]),
   ocrEveryNFrames: z.number().int().min(0).max(20).default(3),
+  ocrRedactRules: z.array(z.string().trim().min(1).max(500)).max(100).default([]),
   sensitiveApplications: z.array(z.string().trim().min(1).max(256)).max(256).default(defaultSensitiveApplications),
   maxStorageMb: z.number().int().min(100).max(200_000).default(10_240),
   outputDirectory: z.string().trim().min(1).max(2_048).default(defaultActivityDirectory),

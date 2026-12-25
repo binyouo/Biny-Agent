@@ -5,6 +5,7 @@ import type { AgentModel } from "../agent/core/types.js";
 import { generateNativeText, nativeJsonMessages } from "../llm/nativeJson.js";
 import { isModelServiceUnavailable } from "../llm/toolModelRequest.js";
 import { buildActivitySummary } from "./summary.js";
+import { ANALYSIS_MAX_RETRIES, ANALYSIS_RETRIES_PER_PASS, retryDelayMs } from "./alma/analysisRetry.js";
 import type {
   ActivityAnalysisCommit,
   ActivityAnalysisReference,
@@ -333,9 +334,12 @@ export async function analyzeActivitySession(
   if (serviceUnavailable) return { status: "error", error: failure ?? "Model service unavailable", serviceUnavailable };
   if (!parsed) {
     const error = failure ?? "LLM did not return parseable JSON";
+    // 手动重新分析失败时，保留原来已经成功的结果。
+    if (force && (existing?.analysisStatus === "analyzed" || existing?.analysisStatus === "not_worth")) return { status: "error", error };
     if (!store.commitAnalysisIfCurrent(snapshot, { status: "failed", details: { model: model.modelId, error, analyzedAt } })) {
       return { status: "skipped", reason: "session_changed" };
     }
+    store.recordAnalysisFailure(session.id, retryDelayMs, now.getTime());
     return { status: "error", error };
   }
 
@@ -387,6 +391,7 @@ export async function analyzeActivitySession(
   if (!store.commitAnalysisIfCurrent(snapshot, { analysis })) {
     return { status: "skipped", reason: "session_changed" };
   }
+  store.clearAnalysisRetry(session.id);
   if (parsed.worth) {
     const projection = projectActivityAnalysis(deps, analysis, session, memoryCandidates);
     if (deps.deferProjection) deps.deferProjection(projection);
@@ -429,7 +434,12 @@ export async function analyzePendingActivitySessions(
   deps.signal?.throwIfAborted();
   deps.store.mergePendingAdjacent();
   const pending = deps.store.listSessionsPendingAnalysis(limit);
-  const result: ActivitySweepResult = { evaluated: pending.length, analyzed: 0, trivial: 0, blocked: 0, errors: 0, serviceUnavailable: false };
+  // 失败的会话等够时间后再试，每轮只补几条；没有工具模型时不动它们。
+  const retries = deps.model
+    ? deps.store.listRetryableFailedSessions((deps.now?.() ?? new Date()).getTime(), ANALYSIS_MAX_RETRIES, ANALYSIS_RETRIES_PER_PASS)
+    : [];
+  const queue = [...pending.map(({ id }) => id), ...retries];
+  const result: ActivitySweepResult = { evaluated: queue.length, analyzed: 0, trivial: 0, blocked: 0, errors: 0, serviceUnavailable: false };
   const projections: Promise<void>[] = [];
   const scopedDeps: ActivityAnalyzerDeps = {
     ...deps,
@@ -440,10 +450,10 @@ export async function analyzePendingActivitySessions(
     }
   };
   try {
-    for (const session of pending) {
+    for (const [index, sessionId] of queue.entries()) {
       deps.signal?.throwIfAborted();
       try {
-        const outcome = await analyzeActivitySession(scopedDeps, session.id);
+        const outcome = await analyzeActivitySession(scopedDeps, sessionId);
         if (outcome.status === "analyzed") result.analyzed += 1;
         else if (outcome.status === "trivial") result.trivial += 1;
         else if (outcome.status === "skipped") result.blocked += 1;
@@ -456,7 +466,7 @@ export async function analyzePendingActivitySessions(
         deps.signal?.throwIfAborted();
         result.errors += 1;
       }
-      if (session !== pending.at(-1)) await delay(3_000, undefined, { signal: deps.signal });
+      if (index < queue.length - 1) await delay(3_000, undefined, { signal: deps.signal });
     }
   } finally {
     await Promise.all(projections);
@@ -881,8 +891,11 @@ function buildAnalysisPrompt(
   const semanticEvents = events.filter((event) => event.eventType !== "screenshot_ocr");
   const promptEvents = semanticEvents.slice(0, ACTIVITY_ANALYSIS_MAX_EVENTS_IN_PROMPT);
   const eventSample = formatEventSample(promptEvents);
-  const windowTitleSample = formatWindowTitleSample(promptEvents);
-  const browserVisitSample = formatBrowserVisitSample(promptEvents);
+  // 按类型另取，不从前 80 条里挑：繁忙会话开头全是切换和点击，网址和标题会被挤掉。
+  const windowTitles = semanticEvents.filter((event) => event.eventType === "window_title").slice(0, 400);
+  const browserVisits = semanticEvents.filter((event) => event.eventType === "browser_visit").slice(0, 400);
+  const windowTitleSample = formatWindowTitleSample(windowTitles);
+  const browserVisitSample = formatBrowserVisitSample(browserVisits, windowTitles);
   const ocrPrompt = truncateOcrText(dedupeOcrTexts(ocrTexts).join("\n---\n"), ACTIVITY_ANALYSIS_MAX_OCR_CHARS);
   return [
     `Session ${session.id}`,
@@ -920,13 +933,13 @@ function formatEventSample(events: readonly ActivityEventSummary[]): string {
   return lines.slice(0, 40).join("\n");
 }
 
-function formatBrowserVisitSample(events: readonly ActivityEventSummary[]): string {
+function formatBrowserVisitSample(events: readonly ActivityEventSummary[], titles: readonly ActivityEventSummary[]): string {
   const lines: string[] = [];
   let previousUrl: string | undefined;
   for (const event of events) {
     if (event.eventType !== "browser_visit" || !event.url || event.url === previousUrl) continue;
     previousUrl = event.url;
-    const title = browserVisitTitle(event, events);
+    const title = browserVisitTitle(event, titles);
     const titleSuffix = title ? `  —  ${title.slice(0, 140)}` : "";
     lines.push(`${formatEventTime(event.occurredAt, 16)} ${event.url}${titleSuffix}`);
     if (lines.length >= 30) break;

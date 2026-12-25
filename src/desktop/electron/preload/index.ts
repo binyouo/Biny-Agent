@@ -247,6 +247,8 @@ const api: DesktopApi = {
   },
   dailyMemoryNote: async (date) => await ipcRenderer.invoke(desktopIpc.dailyMemoryNote, date),
   clearActivity: async () => await ipcRenderer.invoke(desktopIpc.activityClear),
+  reanalyzeActivitySession: async (sessionId) => await ipcRenderer.invoke(desktopIpc.activityReanalyze, sessionId),
+  retryFailedActivity: async () => await ipcRenderer.invoke(desktopIpc.activityRetryFailed),
   stageSettingsCredential: async (secret, scope) => await ipcRenderer.invoke(desktopIpc.stageSettingsCredential, secret, scope),
   completeModelLoginForSettings: async (projectId, provider, authRequestId, pastedAuthorization) => await ipcRenderer.invoke(
     desktopIpc.completeModelLoginForSettings,

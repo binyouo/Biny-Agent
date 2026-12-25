@@ -61,6 +61,8 @@ export interface ActivityEventInput {
   inputEventFirstAt?: string;
   fallbackReason?: string;
   via?: string;
+  /** 窗口标题来自浏览器标签，还是用辅助功能读取的窗口。 */
+  titleSource?: "browser" | "window";
   inputEventCount?: number;
 }
 
@@ -84,6 +86,8 @@ export interface ActivitySessionRecord {
   applications: string[];
   analysisTitle?: string;
   analysisDescription?: string;
+  analysisStatus?: string;
+  analysisError?: string;
 }
 
 export interface ActivityStoreSnapshot {
@@ -558,11 +562,11 @@ export class ActivityStore {
     `).get() as { sessions: number; events: number; fallback_captures: number; storage_bytes: number };
     const rows = database.prepare(`
       SELECT s.id, s.started_at, s.ended_at, s.event_count,
-        s.analysis_title, s.analysis_description,
+        s.analysis_title, s.analysis_description, s.analysis_status, s.analysis_error,
         COUNT(DISTINCT snap.id) AS snapshot_count,
         s.app_names AS applications
       FROM (
-        SELECT id, started_at, ended_at, event_count, analysis_title, analysis_description, app_names
+        SELECT id, started_at, ended_at, event_count, analysis_title, analysis_description, analysis_status, analysis_error, app_names
         FROM activity_sessions
         ORDER BY started_at DESC
         LIMIT ?
@@ -601,7 +605,9 @@ export class ActivityStore {
         eventCount: Number(row.event_count),
         applications: parseJsonArray<string>(row.applications),
         analysisTitle: row.analysis_title === null ? undefined : String(row.analysis_title),
-        analysisDescription: row.analysis_description === null ? undefined : String(row.analysis_description)
+        analysisDescription: row.analysis_description === null ? undefined : String(row.analysis_description),
+        analysisStatus: nullableString(row.analysis_status),
+        analysisError: redactActivityText(nullableString(row.analysis_error))?.slice(0, 500)
       }))
     };
   }
@@ -1322,6 +1328,19 @@ export class ActivityStore {
     });
   }
 
+  /** 只读排序需要的列。先按时间截断再排序，旧画面不会占掉名额。 */
+  listOcrEmbeddingsForRanking(fingerprint: string, since: number, limit: number): Array<{ sessionId: string; embedding: Float32Array }> {
+    const rows = this.requireDatabase().prepare(`
+      SELECT session_id, embedding FROM activity_ocr_frames
+      WHERE model_fingerprint = ? AND embedding IS NOT NULL AND created_at >= ?
+      ORDER BY created_at DESC, rowid DESC LIMIT ?
+    `).all(fingerprint, since, limit) as Array<{ session_id: string; embedding: Uint8Array }>;
+    return rows.map(({ session_id: sessionId, embedding }) => ({
+      sessionId,
+      embedding: new Float32Array(embedding.buffer, embedding.byteOffset, Math.floor(embedding.byteLength / 4))
+    }));
+  }
+
   getAnalysis(sessionId: string): ActivitySessionAnalysis | undefined {
     const row = this.requireDatabase().prepare(
       "SELECT * FROM activity_sessions WHERE id = ? AND input_hash IS NOT NULL"
@@ -1406,13 +1425,39 @@ export class ActivityStore {
       const rows = database.prepare(`
         SELECT id FROM activity_sessions WHERE ended_at IS NOT NULL AND analysis_status = 'failed'
       `).all() as Array<{ id: string }>;
-      for (const { id } of rows) this.recordAnalysisStatus(id, "pending");
+      for (const { id } of rows) {
+        this.recordAnalysisStatus(id, "pending");
+        this.clearAnalysisRetry(id);
+      }
       database.exec("COMMIT");
       return rows.length;
     } catch (error) {
       database.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  /** 到了重试时间的失败会话，失败次数用完的不再自动重试。 */
+  listRetryableFailedSessions(at: number, maxAttempts: number, limit: number): string[] {
+    const rows = this.requireDatabase().prepare(`
+      SELECT id FROM activity_sessions
+      WHERE ended_at IS NOT NULL AND analysis_status = 'failed' AND analysis_attempts < ?
+        AND (analysis_retry_at IS NULL OR analysis_retry_at <= ?)
+      ORDER BY COALESCE(analysis_retry_at, 0) ASC, started_at DESC LIMIT ?
+    `).all(maxAttempts, at, limit) as Array<{ id: string }>;
+    return rows.map(({ id }) => id);
+  }
+
+  recordAnalysisFailure(sessionId: string, backoff: (attempts: number) => number, at: number): void {
+    const database = this.requireDatabase();
+    const row = database.prepare("SELECT analysis_attempts FROM activity_sessions WHERE id = ?").get(sessionId) as { analysis_attempts: number } | undefined;
+    if (!row) return;
+    const attempts = row.analysis_attempts + 1;
+    database.prepare("UPDATE activity_sessions SET analysis_attempts = ?, analysis_retry_at = ? WHERE id = ?").run(attempts, at + backoff(attempts), sessionId);
+  }
+
+  clearAnalysisRetry(sessionId: string): void {
+    this.requireDatabase().prepare("UPDATE activity_sessions SET analysis_attempts = 0, analysis_retry_at = NULL WHERE id = ?").run(sessionId);
   }
 
   recordAnalysisStatus(
@@ -1885,7 +1930,7 @@ export class ActivityStore {
         JSON.stringify(activityEventData(eventType, {timestamp, bundleId:input.bundleId,window_title:windowTitle,url,
           redacted_text:redactedText, mouse_button:mouseButton,key_code:keyCode,key_modifiers:keyModifiers,
           mouse_x:mouseX,mouse_y:mouseY,input_event_count:inputEventCount,input_event_first_at:inputEventFirstAt,
-          fallback_reason:fallbackReason,via:normalizeShortText(input.via)})), timestamp
+          fallback_reason:fallbackReason,titleSource:input.titleSource,via:normalizeShortText(input.via)})), timestamp
       );
       if (snapshot) {
         const nextSnapshotId = randomUUID();
@@ -2242,6 +2287,8 @@ export class ActivityStore {
       ["confidence", "REAL NOT NULL DEFAULT 0"],
       ["source_event_count", "INTEGER NOT NULL DEFAULT 0"],
       ["input_hash", "TEXT"],
+      ["analysis_attempts", "INTEGER NOT NULL DEFAULT 0"],
+      ["analysis_retry_at", "INTEGER"],
     ];
     for (const [column, definition] of additions) {
       if (!columns.has(column)) database.exec(`ALTER TABLE activity_sessions ADD COLUMN ${column} ${definition};`);

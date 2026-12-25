@@ -57,4 +57,6 @@ export interface ActivitySessionSummary {
   applications: string[];
   analysisTitle?: string;
   analysisDescription?: string;
+  analysisStatus?: string;
+  analysisError?: string;
 }

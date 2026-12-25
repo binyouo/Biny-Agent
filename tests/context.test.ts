@@ -120,7 +120,8 @@ function createContextTestModel(provider: ContextTestModel): AgentModel {
       if (provider.evidenceClaimId) {
         const claimId = provider.evidenceClaimId;
         const toolEnabled = context.tools.some((tool) => tool.name === "read_checkpoint_evidence");
-        const result = context.messages.at(-1);
+        // 跨过 23 点等时刻时，工具结果后面会追加情绪更新，不能只看最后一条。
+        const result = context.messages.findLast((message) => message.role === "toolResult" && message.toolCallId === `lookup-${claimId}`);
         return (async function* (): AsyncGenerator<ModelStreamEvent> {
           if (!toolEnabled) {
             yield { type: "text-delta", text: "Evidence tool disabled" };
