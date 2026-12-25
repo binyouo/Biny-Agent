@@ -1,0 +1,54 @@
+name: Set up MyGo
+description: 准备 MyGo 任务的 Go、Node 依赖和编译缓存。各任务编译的内容不同，按 lane 分开缓存。
+inputs:
+  lane:
+    description: 缓存所属的任务
+    required: true
+  node:
+    description: 是否安装 Node 依赖和 Electron
+    default: "true"
+  native:
+    description: 是否复用 macOS 原生辅助程序
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: native/mygo-desktop/go.mod
+        cache: false
+    - id: go
+      shell: bash
+      run: |
+        echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+        echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      with:
+        path: |
+          ${{ steps.go.outputs.modules }}
+          ${{ steps.go.outputs.build }}
+        key: mygo-go-v1-${{ inputs.lane }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/mygo-desktop/go.mod', 'native/mygo-desktop/go.sum') }}
+    - uses: pnpm/action-setup@v6
+      if: inputs.node == 'true'
+      with:
+        version: 10.6.5
+    - uses: actions/setup-node@v7
+      if: inputs.node == 'true'
+      with:
+        node-version: 22
+        cache: pnpm
+    - name: Install dependencies and Electron
+      if: inputs.node == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+    # 编译结果只取决于原生源码、构建脚本和系统镜像里的工具链。命中时 build-mygo-beta.mjs 直接复用。
+    - uses: actions/cache@v5
+      if: inputs.native == 'true'
+      id: native
+      with:
+        path: out/native
+        key: mygo-native-v1-${{ runner.arch }}-${{ steps.go.outputs.image }}-${{ hashFiles('native/**', '!native/mygo-desktop/**', 'build/icon.icns', 'scripts/build-activity-sidecar.mjs', 'scripts/build-calendar-sidecar.mjs') }}
+    - if: inputs.native == 'true'
+      shell: bash
+      run: echo "BINY_MYGO_NATIVE_READY=${{ steps.native.outputs.cache-hit }}" >> "$GITHUB_ENV"
