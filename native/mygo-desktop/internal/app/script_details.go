@@ -25,7 +25,7 @@ func executionStatus(status string) {
 	ui.Row().Role(ui.RoleStatus).Label(label).Tooltip(label).Style(st.Align(st.Center), st.Gap(4), st.TextColor(tone), st.NoShrink(true),
 		st.Padding(2, 8), st.Background(bg), st.Radius(12)).Children(func() {
 		if status == "running" {
-			kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
+			kit.Ring(12, 1.5, kit.Tertiary, kit.Border, 750*time.Millisecond)
 		} else {
 			kit.Icon(icon, 12)
 		}

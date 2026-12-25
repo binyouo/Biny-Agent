@@ -240,7 +240,13 @@ func (r *rig) state(session string, change func(*SessionState)) {
 
 func (r *rig) click(label string) {
 	r.t.Helper()
-	if err := r.Click(label); err != nil {
+	err := r.Click(label)
+	if err != nil {
+		// 展开的内容要撑开之后才能点到，等过渡走完再点一次。
+		r.Advance(500 * time.Millisecond)
+		err = r.Click(label)
+	}
+	if err != nil {
 		r.t.Fatalf("点击「%s」：%v\n画面文字：%q", label, err, r.Texts())
 	}
 	r.settle()

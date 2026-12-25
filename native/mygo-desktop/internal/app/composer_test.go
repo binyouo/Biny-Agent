@@ -137,7 +137,7 @@ func TestCapabilityMenuWritesSelection(t *testing.T) {
 
 func TestHoverMenusOpenAndCloseWithDelay(t *testing.T) {
 	r := chatting(t, func(*SessionState) {})
-	button, ok := r.AccessNamed("推理强度 High")
+	button, ok := r.AccessNamed("推理强度 高")
 	if !ok {
 		t.Fatal("缺少推理强度按钮")
 	}
@@ -186,7 +186,7 @@ func TestComposerMenusClickPinsAndToggles(t *testing.T) {
 	r.wantNo("搜索工具与技能")
 
 	// 推理强度：直接点击打开后移开鼠标不收起，再次点击关闭。
-	thinkBtn, ok := r.AccessNamed("推理强度 High")
+	thinkBtn, ok := r.AccessNamed("推理强度 高")
 	if !ok {
 		t.Fatal("缺少推理强度按钮")
 	}

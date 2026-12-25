@@ -83,11 +83,11 @@ func (q *queueView) view() {
 	line := func(alpha float32) st.Color { return kit.Fade(kit.Border, alpha) }
 	ui.Show(func() bool { return len(q.messages()) > 0 || q.editing.Get() != "" }, func() {
 		title := func() string { return fmt.Sprintf("%d 条待发送消息", len(q.messages())) }
-		ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.MarginBottom(8), st.Overflow(st.Clip), st.BorderWidth(1), st.BorderColor(line(0.5)), st.Radius(8), st.Background(kit.Fade(kit.Soft, 0.3))).Children(func() {
+		ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.MarginBottom(8), st.Overflow(st.Clip), st.BorderWidth(1), st.BorderColor(line(0.5)), st.Radius(8), st.Background(kit.Fade(kit.Soft, 0.3)), kit.Unfold).Children(func() {
 			ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.MinHeight(40), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Padding(8, 12), st.BorderWidth(0, 0, 1, 0), st.BorderColor(line(0.3)), st.TextColor(kit.Secondary), kit.Font(14)).Children(func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 					kit.Icon("timer", 16)
-					ui.Text(title)
+					kit.Roll(title)
 					ui.Show(func() bool { return !q.running() }, func() {
 						ui.Text("任务已暂停").Tooltip("发送新消息时会先发出这些消息").Style(st.TextColor(kit.Tertiary), kit.Font(12))
 					})
@@ -141,8 +141,8 @@ func (q *queueView) row(message QueuedMessage) {
 	dragging := func() bool { return q.drag.Get() == id }
 	row := ui.Row().Group()
 	row.Style(
-		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(8), st.Padding(8, 12), st.When(ui.Untrack(func() bool { return q.index(id) > 0 }), st.BorderWidth(1, 0, 0, 0)), st.BorderColor(kit.Fade(kit.Border, 0.2)), kit.Colors(120*time.Millisecond),
-		st.When(dragging, st.Radius(8), st.Background(kit.Fade(kit.Accent, 0.05)), st.Opacity(0.5)),
+		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(8), st.Padding(8, 12), st.When(ui.Untrack(func() bool { return q.index(id) > 0 }), st.BorderWidth(1, 0, 0, 0)), st.BorderColor(kit.Fade(kit.Border, 0.2)), kit.Unfold,
+		st.When(dragging, st.Radius(8), st.Background(kit.Soft), st.Opacity(0.5)),
 	)
 	row.Drag(queuedRef{id}).OnDragging(func(on bool) {
 		q.moved = ""
@@ -168,7 +168,7 @@ func (q *queueView) row(message QueuedMessage) {
 	})
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if q.drag.Peek() == id {
-			p.StrokeDashed(r, kit.Fade(kit.Accent, 0.4), 8, 1)
+			p.StrokeDashed(r, kit.BorderStrong, 8, 1)
 		}
 	}).Children(func() {
 		ui.Box().Tooltip("拖动或按 Alt+↑/↓ 重新排序").Style(st.NoShrink(true), st.MarginTop(2), st.Padding(2), st.Radius(4), st.TextColor(kit.Secondary), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), kit.Colors(120*time.Millisecond)).Children(func() { kit.Icon("grip-vertical", 14) })

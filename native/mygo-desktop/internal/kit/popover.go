@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -34,6 +35,8 @@ func (l *PickList) Add(item ui.Element) { l.items = append(l.items, item) }
 
 func (l *PickList) key(e ui.KeyEvent) bool {
 	items := slices.DeleteFunc(slices.Clone(l.items), func(item ui.Element) bool { return !item.Valid() })
+	// 重新展开的分组会晚登记，按画面上的先后移动。
+	slices.SortStableFunc(items, func(a, b ui.Element) int { return cmp.Compare(a.Bounds().Y, b.Bounds().Y) })
 	at := slices.IndexFunc(items, ui.Element.Focused)
 	jump := at >= 0 && (e.Key == ui.KeyHome || e.Key == ui.KeyEnd)
 	if len(items) == 0 || e.Key != ui.KeyDown && e.Key != ui.KeyUp && !jump {

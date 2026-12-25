@@ -604,7 +604,7 @@ func TestMenusStayAnchoredWhenFontIsEnlarged(t *testing.T) {
 			r.SetZoom(c.zoom)
 			r.settle()
 			r.Advance(time.Second)
-			for _, menu := range []struct{ button, item string }{{"演示模型 A", "演示模型 B"}, {"推理强度 High", "Off"}} {
+			for _, menu := range []struct{ button, item string }{{"演示模型 A", "演示模型 B"}, {"推理强度 高", "关闭"}} {
 				anchor, ok := r.AccessNamed(menu.button)
 				if !ok {
 					t.Fatalf("缺少按钮「%s」", menu.button)

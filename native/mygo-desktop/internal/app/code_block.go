@@ -293,7 +293,7 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 		ui.ButtonBase().Label(label).Expanded(expanded).FocusRing(false).OnClick(toggleExpanded).Style(
 			st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(6, 14),
 			st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Fade(kit.Border, 0.6)),
-			st.TextColor(kit.Accent), st.Hover(st.TextColor(kit.AccentHover), st.Background(kit.Fade(kit.Hover, 0.5))),
+			st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Fade(kit.Hover, 0.5))),
 			kit.FocusRing, kit.Colors(kit.Quick),
 		).Children(func() {
 			ui.Text(label).Style(kit.Font(11.5), kit.Tabular, st.NoWrap(true))
