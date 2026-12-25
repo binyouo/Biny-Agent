@@ -35,7 +35,7 @@ import { deleteSessionArtifacts } from "../../../session/cleanup.js";
 import { rebaseForkedSessionEvents } from "../../../session/fork.js";
 import { createSessionId, type SessionTurnStatus } from "../../../session/recorder.js";
 import { RuntimeEventAuthority, type RuntimeRunRecord } from "../../../runtime/RuntimeAuthority.js";
-import { createSessionFile, ensureAgentDirs, isHeartbeatSessionId, sessionFilePath } from "../../../session/store.js";
+import { createSessionFile, ensureAgentDirs, isHeartbeatSessionId, SessionNotFoundError, sessionFilePath } from "../../../session/store.js";
 import { TurnStore } from "../../../session/turnStore.js";
 import { replaySessionEvents } from "../../../session/replay.js";
 import { pausedTurnAvailable, resolveContinuationPlan } from "../../../session/recoveryPlan.js";
@@ -646,16 +646,20 @@ export class DesktopProjectService {
     // 恢复判断和执行轨迹必须基于完整历史。分页仅服务于主对话的浏览。
     const checkpoint = await new TurnStore(dataRoot, sessionId).load().then(turn => ({ turn }), (error: unknown) => ({ error }));
     const paged = browse && "turn" in checkpoint && !checkpoint.turn && await readPersonalMainPointer(dataRoot) === sessionId;
+    // 新会话的第一条消息被接受后才落盘。这时打开先给出空的历史，内容由运行事件补上。
+    const starting = runtimeSnapshotList(runtime).map(activeRun).find((run) => run?.sessionId === sessionId);
     const stored = await (paged ? readSessionHistoryPage(dataRoot, sessionId) : readStoredSessionEvents(dataRoot, sessionId)).catch((error: unknown) => {
+      if (starting && (isNotFound(error) || error instanceof SessionNotFoundError)) return { events: [], sizeBytes: 0, summary: undefined };
       if (isNotFound(error)) return undefined;
       throw error;
     });
     if (!stored) throw new Error(`Session not found: ${sessionId}`);
     const catalogRecord = await readSessionCatalogRecord(dataRoot, sessionId);
     // 主对话和刚设好目标的会话先有目录记录，第一条用户消息写入前还没有事件摘要。
-    const summary = stored.summary ?? (catalogRecord ? {
+    const created = catalogRecord ?? (starting && { createdAt: starting.startedAt, updatedAt: starting.startedAt });
+    const summary = stored.summary ?? (created ? {
       fileName: `${sessionId}.jsonl`, firstUserMessage: "", lastAssistantMessage: "", eventCount: stored.events.length,
-      createdAt: catalogRecord.createdAt, updatedAt: catalogRecord.updatedAt
+      createdAt: created.createdAt, updatedAt: created.updatedAt
     } : undefined);
     if (!summary) throw new Error(`Session not found: ${sessionId}`);
     const item: SessionCatalogItem = {
