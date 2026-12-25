@@ -157,6 +157,13 @@ Parts of Biny are copied, ported or adapted from this project, including:
 - prompts in src/agent/prompts.ts and src/agent/builtinSoul.ts
 - skills in src/bundled-skills
 - the iOS app in mobile/ios
+- the Computer Use engine in native/computer-use/alma
+- the vision, tool model, coding agent and ACP code in
+  src/agent/context/visionProjection.ts, src/llm/toolModel.ts,
+  src/llm/toolModelTest.ts, src/llm/nativeJson.ts,
+  src/extensions/coderRuntime.ts and src/acp/launch.ts
+- the model settings in native/mygo-desktop/internal/settings/page_general.go and
+  the ACP presets in src/desktop/renderer/src/providerCatalog.ts
 Other files that name Alma as their source are covered as well.
 
 MIT License
