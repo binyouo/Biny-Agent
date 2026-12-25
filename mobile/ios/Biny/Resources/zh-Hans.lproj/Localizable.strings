@@ -923,7 +923,7 @@
 "Couldn't create the chat" = "无法创建对话";
 "Couldn't reach the relay: %@" = "无法连接中继：%@";
 "Couldn't read the video." = "无法读取视频。";
-"Couldn't send the photo to your computer: %@" = "无法将照片发送到电脑：%@";
+"Couldn't send the attachment to your computer: %@" = "无法将附件发送到电脑：%@";
 "Couldn't send the voice message to your computer: %@" = "无法将语音消息发送到电脑：%@";
 "Daily %@" = "每天 %@";
 "Delegated" = "委派";
@@ -1013,6 +1013,7 @@
 "The recording is gone" = "录音已丢失";
 "The relay refused the connection (HTTP %lld)." = "中继拒绝了连接（HTTP %lld）。";
 "this chat" = "此对话";
+"This message is too large to send to your computer. Shorten it or remove attachments, then try again." = "这条消息太大，无法发送到电脑。请缩短内容或去掉附件后再试。";
 "This computer's pairing code was changed. Pair again." = "这台电脑的配对码已更改，请重新配对。";
 "This image couldn't be encoded." = "无法编码此图片。";
 "This model can't read images." = "此模型无法读取图片。";

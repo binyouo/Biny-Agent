@@ -36,4 +36,12 @@ final class FeaturesTests: XCTestCase {
         let s = settings([.string("git"), .string("simulator")])
         XCTAssertEqual(AgentApp.allCases.filter { $0.feature.map(s.shows) ?? true }, [.files, .terminal, .desktop, .outputs])
     }
+
+    func testActionsTheComputerCannotDoAreHidden() {
+        XCTAssertTrue(AppSettings(nil).offers(.providers))
+        let s = settings([.string("providers"), .string("projectEditing"), .string("dedupeReplies")])
+        XCTAssertFalse(s.offers(.providers))
+        XCTAssertFalse(s.offers(.projectEditing))
+        XCTAssertFalse(s.offers(.dedupeReplies))
+    }
 }

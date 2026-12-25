@@ -174,18 +174,23 @@ struct ChatView: View {
 
     /// The chat's own actions: held on the title, and in the composer's More.
     @ViewBuilder private func chatMenu(model showsModel: Bool) -> some View {
-        Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
-            .disabled(!app.status.isOnline || model.thread == nil)
+        // 个人助手的对话只能在电脑上改名。
+        if !personalChat {
+            Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
+                .disabled(!app.status.isOnline || model.thread == nil)
+        }
         if showsModel {
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
         }
-        Button {
-            Haptics.impact(.light)
-            Task { await model.dedupeReplies() }
-        } label: {
-            Label("Remove Duplicate Replies", systemImage: "sparkles.rectangle.stack")
+        if app.settings.offers(.dedupeReplies) {
+            Button {
+                Haptics.impact(.light)
+                Task { await model.dedupeReplies() }
+            } label: {
+                Label("Remove Duplicate Replies", systemImage: "sparkles.rectangle.stack")
+            }
+            .disabled(!app.status.isOnline || model.thread == nil || model.isGenerating || model.dedupeNotice == .running)
         }
-        .disabled(!app.status.isOnline || model.thread == nil || model.isGenerating || model.dedupeNotice == .running)
         if !personalChat {
             // Before the first message, as the Mac composer's project chip.
             if model.tail.count == 0 {
@@ -219,16 +224,19 @@ struct ChatView: View {
     /// in step.
     private func composerMoreItems() -> [AttachMenuItem] {
         let online = app.status.isOnline
-        var items = [
-            AttachMenuItem(title: String(localized: "Rename"), image: "pencil", disabled: !online || model.thread == nil) {
+        var items: [AttachMenuItem] = []
+        if !personalChat {
+            items.append(AttachMenuItem(title: String(localized: "Rename"), image: "pencil", disabled: !online || model.thread == nil) {
                 rename.begin(model.threadId, title: model.title)
-            },
-            AttachMenuItem(title: String(localized: "Remove Duplicate Replies"), image: "sparkles.rectangle.stack",
-                           disabled: !online || model.thread == nil || model.isGenerating || model.dedupeNotice == .running) {
+            })
+        }
+        if app.settings.offers(.dedupeReplies) {
+            items.append(AttachMenuItem(title: String(localized: "Remove Duplicate Replies"), image: "sparkles.rectangle.stack",
+                                        disabled: !online || model.thread == nil || model.isGenerating || model.dedupeNotice == .running) {
                 Haptics.impact(.light)
                 Task { await model.dedupeReplies() }
-            },
-        ]
+            })
+        }
         if model.tail.count == 0 {
             let current = projectChoice.wrappedValue
             let choices = projectChoices.map { ws in

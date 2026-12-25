@@ -3,7 +3,7 @@ import os
 import SwiftUI
 import UIKit
 
-/// Web links in chat, the way the desktop shows them: the site's favicon in
+/// Web links in chat, the way the desktop shows them: a small icon in
 /// front of the link, sitting in the line like a glyph. Typed text gets its
 /// links found and made tappable; markdown gets a favicon before each link.
 enum WebLinks {
@@ -203,16 +203,15 @@ private extension NSRegularExpression {
     }
 }
 
-/// Favicons, fetched once per host and drawn bare at cap height, corners
-/// softened. A dark mark on a clear ground (GitHub's) would vanish on a dark
-/// bubble, so that kind alone is drawn in a mid grey that reads on both.
+/// The icon before a link, drawn at cap height. Always the same local globe:
+/// asking a favicon service, or the site itself, would tell them which links
+/// are in the reader's chats.
 final class Favicons: Sendable {
     static let shared = Favicons()
 
     private let state = OSAllocatedUnfairLock<[String: UIImage]>(initialState: [:])
-    private let inflight = OSAllocatedUnfairLock<[String: Task<UIImage, Never>]>(initialState: [:])
 
-    /// The glyph, if it has been fetched already.
+    /// The glyph, if it has been drawn already.
     func cached(_ host: String) -> UIImage? { state.withLock { $0[host] } }
 
     func glyph(for host: String) async -> UIImage {
@@ -221,28 +220,9 @@ final class Favicons: Sendable {
         // Tests' own: no such name can exist, and theirs come by `put`.
         if host.hasSuffix(".invalid") { return Self.blank }
         #endif
-        let task = inflight.withLock { tasks in
-            if let task = tasks[host] { return task }
-            let task = Task { await Self.fetch(host) }
-            tasks[host] = task
-            return task
-        }
-        let image = await task.value
+        let image = Self.draw(nil)
         state.withLock { $0[host] = image }
-        inflight.withLock { $0[host] = nil }
         return image
-    }
-
-    private static func fetch(_ host: String) async -> UIImage {
-        let domain = host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? host
-        for source in ["https://www.google.com/s2/favicons?domain=\(domain)&sz=64", "https://\(domain)/favicon.ico"] {
-            guard let url = URL(string: source),
-                  let (data, response) = try? await URLSession.shared.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let icon = UIImage(data: data) else { continue }
-            return draw(icon)
-        }
-        return draw(nil)
     }
 
     /// A body line's cap height. Text stands an inline image on the baseline
@@ -257,46 +237,22 @@ final class Favicons: Sendable {
     static let blank = UIGraphicsImageRenderer(size: size).image { _ in }
 
     #if DEBUG
-    /// For tests: an icon without the network, or none again.
+    /// For tests: an icon of their own, or none again.
     func put(_ icon: UIImage?, for host: String) { state.withLock { $0[host] = icon.map(Self.draw) } }
     #endif
 
     private static func draw(_ icon: UIImage?) -> UIImage {
         let plate = CGRect(x: 0, y: 0, width: side, height: side)
-        let mark = icon.map { isDarkGlyph($0) ? $0.withTintColor(.systemGray, renderingMode: .alwaysOriginal) : $0 }
         return UIGraphicsImageRenderer(size: size).image { _ in
-            if let mark {
+            if let icon {
                 UIBezierPath(roundedRect: plate, cornerRadius: 3).addClip()
-                mark.draw(in: plate)
+                icon.draw(in: plate)
             } else if let globe = UIImage(systemName: "globe")?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) {
                 let scale = side / max(globe.size.width, globe.size.height)
                 let size = globe.size.applying(.init(scaleX: scale, y: scale))
                 globe.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
             }
         }
-    }
-
-    /// A colourless, dark mark with see-through ground: the kind that needs
-    /// recolouring to show on a dark bubble.
-    private static func isDarkGlyph(_ icon: UIImage) -> Bool {
-        let n = 16
-        var px = [UInt8](repeating: 0, count: n * n * 4)
-        guard let cg = icon.cgImage,
-              let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
-        var clear = 0, inked = 0, light = 0.0, tint = 0.0
-        for i in stride(from: 0, to: px.count, by: 4) {
-            let a = Double(px[i + 3]) / 255
-            if a < 0.1 { clear += 1; continue }
-            let r = Double(px[i]) / 255 / a, g = Double(px[i + 1]) / 255 / a, b = Double(px[i + 2]) / 255 / a
-            inked += 1
-            light += 0.299 * r + 0.587 * g + 0.114 * b
-            tint += max(r, g, b) - min(r, g, b)
-        }
-        guard inked > 0, clear > n * n / 5 else { return false }
-        return light / Double(inked) < 0.3 && tint / Double(inked) < 0.15
     }
 }
 

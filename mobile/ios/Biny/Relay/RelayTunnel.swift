@@ -104,6 +104,8 @@ actor RelayTunnel {
     /// the grace runs from the send; past it, a silent path is dead after all.
     static let sendGrace: Duration = .seconds(120)
     static let bulkFrameBytes = 64 * 1024
+    /// 与主机的单条消息上限（src/remote/crypto.ts 的 remoteMaxMessageBytes）一致，超出的包会让主机关闭通道。
+    static let maxFrameBytes = 1024 * 1024
     /// How long a request may wait for the Mac's response head, or a
     /// socket for its open acknowledgement, over a live tunnel. Past this
     /// the caller gets an error it can retry instead of a spinner forever.
@@ -2213,6 +2215,7 @@ actor RelayTunnel {
     }
 
     func sendEncoded(_ plaintext: Data) async throws {
+        guard plaintext.count <= Self.maxFrameBytes else { throw RelayError.tooLarge }
         guard case .ready = state, var stream = sendStream, let socket else { throw RelayError.notConnected }
         let sealed = try stream.seal(plaintext)
         sendStream = stream

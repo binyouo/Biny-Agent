@@ -458,7 +458,7 @@ struct FlowingMarkdown: View {
     var body: some View {
         // A translation is written into the block's own view, and a find
         // mark drawn on it.
-        let native = find == nil && !(translatable && LiveTranslator.shared.active)
+        let native = find == nil && !(translatable && LiveTranslator.shared.available && LiveTranslator.shared.active)
         let given = Given(text: text, streaming: streaming, native: native, typeSize: typeSize)
         let _ = flow.start(text, streaming: streaming, whole: !fromStart, native: native, typeSize: typeSize)
         let flows = flow.started && !flow.settled

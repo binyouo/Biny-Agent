@@ -38,10 +38,10 @@ enum PersonalMain {
             return
         }
         do {
-            let t = try await app.createThread(title: ChatThread.untitled)
-            try await api.setPersonalMain(t.id)
+            // 由电脑在个人助手的工作区里新建；手机自己建的会话会落到普通项目里。
+            let id = try await api.newPersonalMain()
             Haptics.selection()
-            adopt(t.id, app)
+            adopt(id, app)
         } catch {
             Haptics.notify(.error)
         }
@@ -116,7 +116,7 @@ struct PersonalChatMenu: View {
                     Label(app.isFavorited(thread) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(thread) ? "star.slash" : "star")
                 }
             }
-            if let model = app.openThreadModel(id) {
+            if app.settings.offers(.dedupeReplies), let model = app.openThreadModel(id) {
                 Button {
                     Haptics.impact(.light)
                     Task { await model.dedupeReplies() }

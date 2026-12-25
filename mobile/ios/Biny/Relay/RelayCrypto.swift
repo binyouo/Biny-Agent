@@ -215,6 +215,8 @@ enum RelayError: Error, LocalizedError, Sendable {
     /// of it reached the Mac, so it is safe to send again.
     case unsent(String)
     case upstream(String)
+    /// 超过单条加密消息的上限；没有发出，通道不受影响。
+    case tooLarge
     /// The Mac replaced this pairing code; only pairing again helps.
     case pairingReplaced
 
@@ -223,6 +225,7 @@ enum RelayError: Error, LocalizedError, Sendable {
         case .invalidPairing: return String(localized: "The pairing link is invalid.")
         case .notConnected: return String(localized: "Not connected to your computer.")
         case .timeout: return String(localized: "Encrypted relay connection timed out.")
+        case .tooLarge: return String(localized: "This message is too large to send to your computer. Shorten it or remove attachments, then try again.")
         case .pairingReplaced: return String(localized: "This computer's pairing code was changed. Pair again.")
         case .handshake(let m), .crypto(let m), .peer(let m), .closed(let m), .unsent(let m), .upstream(let m): return m
         }

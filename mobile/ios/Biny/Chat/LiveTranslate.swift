@@ -239,6 +239,8 @@ final class LiveTranslator {
     /// The model the Mac translates with; nil until it says.
     private(set) var model: LiveModelInfo?
 
+    /// The Mac translates at all: it has said with which model.
+    var available: Bool { model != nil }
     var same: Bool { LiveLang.same(source, target) }
     /// "source>target", for views to notice a change of languages.
     var languages: String { source + ">" + target }
@@ -523,6 +525,7 @@ struct LiveProse<Original: View>: View {
     @Environment(\.liveTranslatable) private var translatable
 
     var body: some View {
+        let translatable = translatable && LiveTranslator.shared.available
         if translatable, LiveTranslator.shared.active {
             LiveProseTranslated(text: text, live: live, mode: LiveTranslator.shared.mode, original: original)
         } else if translatable, !LiveTranslator.shared.same {

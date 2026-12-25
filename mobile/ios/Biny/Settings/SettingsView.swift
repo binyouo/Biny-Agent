@@ -263,13 +263,15 @@ struct SettingsView: View {
                 if app.pairing != nil {
                     // The computer's providers and models, as its Settings →
                     // Providers; it used to be a count under About (X: @iamforu_).
-                    Section {
-                        NavigationLink {
-                            ProvidersSettings()
-                        } label: {
-                            LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
+                    if app.settings.offers(.providers) {
+                        Section {
+                            NavigationLink {
+                                ProvidersSettings()
+                            } label: {
+                                LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
+                            }
+                            .accessibilityIdentifier("settings.providers")
                         }
-                        .accessibilityIdentifier("settings.providers")
                     }
                     Section {
                         ChatSortPicker(layout: .projects, title: String(localized: "Projects"))
@@ -316,19 +318,21 @@ struct SettingsView: View {
                         .disabled(!effects.visualEffects)
                         .accessibilityIdentifier("settings.chatWaterOnly")
                 }
-                Section {
-                    // Chat/LiveTranslate.swift: agents' English replies, in
-                    // Chinese as they stream.
-                    Picker("Agent replies", selection: Bindable(LiveTranslator.shared).mode) {
-                        ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                if LiveTranslator.shared.available {
+                    Section {
+                        // Chat/LiveTranslate.swift: agents' English replies, in
+                        // Chinese as they stream.
+                        Picker("Agent replies", selection: Bindable(LiveTranslator.shared).mode) {
+                            ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("settings.liveTranslate")
+                        LiveLanguageRows()
+                    } header: {
+                        Text("Live translation")
+                    } footer: {
+                        LiveTranslateFooter()
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("settings.liveTranslate")
-                    LiveLanguageRows()
-                } header: {
-                    Text("Live translation")
-                } footer: {
-                    LiveTranslateFooter()
                 }
                 Section {
                     NavigationLink {

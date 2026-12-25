@@ -959,13 +959,13 @@ final class ThreadModel {
             return
         }
         Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0).secs)")
-        // Photos go up over HTTP first; the message then only names them.
+        // Attachments go up over HTTP first; the message then only names them.
         let sent: [(mediaType: String, dataURL: String, filename: String)]
         do {
-            sent = try await uploadInlineImages(files)
+            sent = try await uploadInlineFiles(files)
         } catch {
-            Log.chat.error("send: image upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
-            fail(String(localized: "Couldn't send the photo to your computer: \(error.localizedDescription)"))
+            Log.chat.error("send: attachment upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
+            fail(String(localized: "Couldn't send the attachment to your computer: \(error.localizedDescription)"))
             return
         }
         // The recording goes up the same way; the message then names the clip.
@@ -1064,25 +1064,26 @@ final class ThreadModel {
     /// report: every photo failed, text fine). Uploading first gives a real
     /// receipt (the Mac's reply) and leaves a frame that is a few hundred
     /// bytes; a resend reuses the uploaded URL. A Mac too old for the
-    /// endpoint (404) still gets the inline photo.
-    private func uploadInlineImages(_ files: [(mediaType: String, dataURL: String, filename: String)]) async throws -> [(mediaType: String, dataURL: String, filename: String)] {
-        guard files.contains(where: { $0.dataURL.hasPrefix("data:image/") }) else { return files }
+    /// endpoint (404) still gets it inline when it fits in one frame.
+    private func uploadInlineFiles(_ files: [(mediaType: String, dataURL: String, filename: String)]) async throws -> [(mediaType: String, dataURL: String, filename: String)] {
+        guard files.contains(where: { $0.dataURL.hasPrefix("data:") }) else { return files }
         guard let api = self.api else { throw RelayError.notConnected }
         var out = files
-        for (i, f) in files.enumerated() where f.dataURL.hasPrefix("data:image/") {
+        for (i, f) in files.enumerated() where f.dataURL.hasPrefix("data:") {
             let data = try await api.imageData(url: f.dataURL)
             let t0 = Date()
             var attempt = 0
             while true {
                 do {
-                    let uploaded = try await api.uploadImage(data, mediaType: f.mediaType)
-                    out[i].dataURL = uploaded.url
+                    out[i].dataURL = f.dataURL.hasPrefix("data:image/")
+                        ? try await api.uploadImage(data, mediaType: f.mediaType).url
+                        : try await api.uploadFile(data, mediaType: f.mediaType, filename: f.filename, threadId: threadId)
                     Log.chat.info("send: uploaded \(f.filename) \(data.count)B in \(Date().timeIntervalSince(t0).secs)")
                 } catch let e as APIError where e.status == 404 {
                     Log.chat.error("send: Mac has no upload endpoint; sending \(f.filename) inline")
                 } catch where attempt < Self.uploadRetryDelays.count && Self.isTunnelDrop(error) {
                     // The tunnel often dies while the camera is up (the app
-                    // is backgrounded); the upload is idempotent by hash, so
+                    // is backgrounded); a second copy does no harm, so
                     // ride a fresh tunnel instead of failing the send.
                     Log.chat.error("send: upload of \(f.filename) hit a dropped tunnel (\(error.localizedDescription)); retrying")
                     try await Task.sleep(for: Self.uploadRetryDelays[attempt])

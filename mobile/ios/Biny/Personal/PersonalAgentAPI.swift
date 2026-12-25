@@ -242,6 +242,13 @@ extension BinyAPI {
         PersonalOverview(try check(await backend.put("/api/personal/main", json: ["threadId": .string(threadId)])).json)
     }
 
+    /// A new, empty conversation, made hers by the Mac; its id.
+    func newPersonalMain() async throws -> String {
+        let r = try check(await backend.post("/api/personal/main", json: .object([:])))
+        guard let id = r.json?["threadId"]?.string, !id.isEmpty else { throw APIError(status: r.status, message: "Bad thread payload") }
+        return id
+    }
+
     @discardableResult
     func updatePersonalRules(_ patch: JSONValue) async throws -> PersonalOverview {
         PersonalOverview(try check(await backend.put("/api/personal/settings", json: patch)).json)

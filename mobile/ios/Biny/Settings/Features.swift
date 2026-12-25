@@ -50,8 +50,14 @@ enum Feature: String, CaseIterable, Identifiable {
     }
 }
 
+/// 电脑没有对应接口时要隐藏的操作。同样由 hiddenFeatures 给出，但不是用户能选的功能，不列在这一页。
+enum HostAction: String {
+    case providers, projectEditing, dedupeReplies
+}
+
 extension AppSettings {
     func shows(_ f: Feature) -> Bool { !hiddenFeatures.contains(f.rawValue) }
+    func offers(_ a: HostAction) -> Bool { !hiddenFeatures.contains(a.rawValue) }
 }
 
 extension BinyAPI {

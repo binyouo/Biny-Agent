@@ -28,10 +28,11 @@ final class AppModel {
     }
     private(set) var api: BinyAPI?
 
-    /// Tests: answer requests from `backend` without pairing or a socket.
-    func useBackendForTesting(_ backend: any Backend) {
+    /// Tests: answer requests from `backend` without pairing; with no `socket`, sends fail.
+    func useBackendForTesting(_ backend: any Backend, socket: ThreadSocket? = nil) {
         self.backend = backend
         api = BinyAPI(backend: backend)
+        if let socket { self.socket = socket }
     }
     private(set) var socket: ThreadSocket?
     private var questionSocket: HandoffSocket?

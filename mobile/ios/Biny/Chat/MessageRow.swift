@@ -1160,7 +1160,7 @@ private struct AssistantRow: View {
             MessageMenu(text: text ?? message.plainText) { selectText = text; selecting = true }
         }
         if quotable, !liveGenerating {
-            if let thread {
+            if let thread, app?.settings.offers(.dedupeReplies) == true {
                 Button {
                     Haptics.impact(.light)
                     Task { await thread.dedupeReplies(messageId: message.id) }
@@ -1715,12 +1715,14 @@ struct MessageMenu: View {
         }
         ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
         // Chat/LiveTranslate.swift: every agent reply, not just this one.
-        Picker(selection: Bindable(LiveTranslator.shared).mode) {
-            ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
-        } label: {
-            Label("Live translation", systemImage: "character.bubble")
+        if LiveTranslator.shared.available {
+            Picker(selection: Bindable(LiveTranslator.shared).mode) {
+                ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            } label: {
+                Label("Live translation", systemImage: "character.bubble")
+            }
+            .pickerStyle(.menu)
         }
-        .pickerStyle(.menu)
     }
 }
 

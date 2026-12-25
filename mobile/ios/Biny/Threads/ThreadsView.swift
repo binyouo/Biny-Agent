@@ -390,7 +390,9 @@ struct ThreadsView: View {
                 Label(String(localized: "lead.new", defaultValue: "New Lead"), systemImage: "point.3.connected.trianglepath.dotted")
             }
             .accessibilityIdentifier("threadsNewLead")
-            Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
+            if app.settings.offers(.projectEditing) {
+                Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
+            }
         } label: {
             Image(systemName: "square.and.pencil")
         } primaryAction: {
@@ -2126,13 +2128,13 @@ struct ThreadsView: View {
                             projectFilterMenu(g.id, filter)
                         }
                         ChatSortPicker(layout: .projects)
-                        if g.isProject && app.status.isOnline, let ws = app.workspaces.first(where: { $0.id == g.id }) {
+                        if g.isProject && app.status.isOnline && app.settings.offers(.projectEditing), let ws = app.workspaces.first(where: { $0.id == g.id }) {
                             Button { foldersOf = ws } label: { Label("More Folders…", systemImage: "folder.badge.gearshape") }
                         }
                         if g.isProject && projects.count > 1 {
                             Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
                         }
-                        if g.isProject && app.status.isOnline {
+                        if g.isProject && app.status.isOnline && app.settings.offers(.projectEditing) {
                             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                         }
                     }
@@ -2158,7 +2160,7 @@ struct ThreadsView: View {
                 }
             }
             // The last card: a folder on the computer as a new project.
-            if !searching && app.status.isOnline {
+            if !searching && app.status.isOnline && app.settings.offers(.projectEditing) {
                 Section {
                     Button { creatingProject = true } label: {
                         GroupHeader(title: String(localized: "New Project…"), symbol: "folder.badge.plus",
@@ -2966,26 +2968,7 @@ extension ThreadsView {
                 Button { withAnimation(Motion.snappy) { app.markReplySeen(t.id) } } label: { Label("Mark as Read", systemImage: "checkmark.message") }
             }
             Button { copyReference(t) } label: { Label("Copy Reference", systemImage: "at") }
-            if layout == .gtd {
-                Menu {
-                    ForEach(ThreadGrouping.gtdStatuses, id: \.id) { st in
-                        Button {
-                            Haptics.selection()
-                            Task { await app.setThreadStatus(t.id, to: st.id) }
-                        } label: {
-                            if t.gtdStatus == st.id {
-                                Label(st.title, systemImage: "checkmark")
-                            } else {
-                                Label(st.title, systemImage: st.symbol)
-                            }
-                        }
-                        .disabled(st.id == "archived" && (t.isGenerating || app.hasActiveSubagent(t.id)))
-                    }
-                } label: {
-                    Label("Set Status", systemImage: "checklist")
-                }
-                .disabled(!app.status.isOnline)
-            } else if t.isArchived {
+            if t.isArchived {
                 Button { Task { await app.unarchiveThread(t.id) } } label: { Label("Unarchive", systemImage: "tray") }
                     .disabled(!app.status.isOnline)
             } else if !t.isGenerating && !app.hasActiveSubagent(t.id) {

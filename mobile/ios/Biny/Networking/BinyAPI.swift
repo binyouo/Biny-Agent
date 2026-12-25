@@ -694,6 +694,16 @@ final class BinyAPI: Sendable {
         return UploadedImage(url: url, filePath: j["filePath"]?.string)
     }
 
+    /// Store a file with the chat's project on the Mac; the URL a message
+    /// names it by.
+    func uploadFile(_ data: Data, mediaType: String, filename: String, threadId: String) async throws -> String {
+        let name = filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "attachment.bin"
+        let r = try check(await backend.request("POST", "/api/threads/\(threadId)/attachments",
+                                                headers: ["content-type": mediaType, "x-biny-filename": name], body: data))
+        guard let url = r.json?["url"]?.string else { throw APIError(status: r.status, message: "Bad upload reply") }
+        return url
+    }
+
     /// Upload a recorded voice message (AAC in .m4a). A 404 (`APIError`
     /// with status 404) means the Mac predates voice messages.
     func uploadVoiceNote(_ data: Data, mediaType: String = "audio/mp4") async throws -> (url: String, mediaType: String) {
