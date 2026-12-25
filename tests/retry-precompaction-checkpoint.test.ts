@@ -20,7 +20,7 @@ import { ensureAgentDirs } from "../src/session/store.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
 const roomy = 32_768;
-const small = 8_192;
+const small = 7_000;
 const reserve = 4_096;
 const earlyRaw = "EARLY_RAW_CONSTRAINT_KEEP_COLOR_BLUE";
 const summaryFact = "SUMMARY_EARLY_CONSTRAINT_COLOR_BLUE";

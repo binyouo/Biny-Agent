@@ -55,7 +55,7 @@ async function fixture(t: TestContext, options: { lastMessageMinutesAgo?: number
 }> {
   const agentDir = await mkdtemp(path.join(os.tmpdir(), "biny-presence-"));
   const emotionDir = path.join(agentDir, "emotions");
-  await mkdir(path.join(emotionDir, "context"), { recursive: true });
+  await mkdir(emotionDir, { recursive: true });
   const last = new Date(now().getTime() - (options.lastMessageMinutesAgo ?? 1) * 60_000).toISOString();
   const fatigueFile = path.join(agentDir, "fatigue.json");
   const fatigue = new FatigueService({ agentDir, now });
@@ -132,7 +132,7 @@ test("后台任务：在跑、等确认、做完亮一下、失败留到看过",
 
 test("情绪和疲劳反映到头像；关掉拟人陪伴后只剩活动", async (t) => {
   const { service, agentDir, companion, until } = await fixture(t);
-  await new EmotionStorage({ configDir: agentDir, now }).writeContext("main", { mood: "害羞", valence: 7, energy: 6, updatedAt: now().toISOString() });
+  await new EmotionStorage({ configDir: agentDir, now }).writeBase({ mood: "害羞", valence: 7, energy: 6, updatedAt: now().toISOString() });
   await new FatigueService({ agentDir, now }).change("wake");
   await writeFile(path.join(agentDir, "fatigue.json"), JSON.stringify({ ...await new FatigueService({ agentDir, now }).read(), manualWake: false, fatigue: 60, lastMessageTime: now().toISOString() }));
   await until({ mood: "shy", vital: "sleepy" });

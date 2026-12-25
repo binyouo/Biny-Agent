@@ -320,7 +320,7 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
     }
   };
   const queueRows = (threadId: string, snapshot: InteractiveRuntimeSnapshot | undefined): MobileRowSource[] =>
-    (snapshot?.queuedMessages ?? []).map(message => userRow(threadId, message.messageId, redactSecrets(message.content), queuedAt(message.messageId), { queued: true }));
+    (snapshot?.queuedMessages ?? []).filter(message => !message.answered).map(message => userRow(threadId, message.messageId, redactSecrets(message.content), queuedAt(message.messageId), { queued: true }));
   const queuedTimes = new Map<string, string>();
   const queuedAt = (id: string): string => {
     let at = queuedTimes.get(id);

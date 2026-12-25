@@ -1,25 +1,12 @@
-import { fatigueLevel, type FatigueStatus } from "./fatigue.js";
-import type { BlendedEmotion } from "./emotionTypes.js";
+import type { FatigueStatus } from "./fatigue.js";
+import type { EmotionState } from "./emotionTypes.js";
 
-export function renderEmotionPrompt(blended: BlendedEmotion, fatigue?: FatigueStatus): string {
-  const level = fatigue?.level ?? fatigueLevel(blended.fatigue);
-  const triggerLine = blended.trigger
-    ? `- trigger: ${escapeXmlText(blended.trigger)}`
-    : "";
-  const baseLine = blended.base
-    ? `- Base mood: ${escapeXmlText(blended.base.mood)} (energy: ${String(blended.base.energy)}/10, valence: ${String(blended.base.valence)}/10)${blended.base.trigger ? ` — ${escapeXmlText(blended.base.trigger)}` : ""}`
-    : "";
-  const contextLine = blended.context
-    ? `- Context mood: ${escapeXmlText(blended.context.mood)} (valence: ${String(blended.context.valence)}/10)${blended.context.trigger ? ` — ${escapeXmlText(blended.context.trigger)}` : ""}`
-    : "- Context mood: (none yet for this chat)";
+export function renderEmotionPrompt(emotion: EmotionState, { fatigue, level }: FatigueStatus): string {
   return [
     "<biny_emotion>",
-    "EMOTION SYSTEM — You have a layered emotion system that influences your tone, word choice, and reactions.",
+    "EMOTION SYSTEM — You have an emotion system that influences your tone, word choice, and reactions.",
     "Current state:",
-    baseLine,
-    contextLine,
-    `- BLENDED: ${escapeXmlText(blended.mood)} (valence: ${String(blended.valence)}/10, energy: ${String(blended.energy)}/10, source: ${blended.source}, level: ${level})`,
-    triggerLine,
+    `- Mood: ${escapeXmlText(emotion.mood)} (valence: ${String(emotion.valence)}/10, energy: ${String(emotion.energy)}/10, level: ${level})${emotion.trigger ? ` — ${escapeXmlText(emotion.trigger)}` : ""}`,
     "",
     "HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):",
     "- Your emotion is NOT decorative metadata. It DIRECTLY controls your tone, word choice, energy level, and attitude.",
@@ -30,14 +17,12 @@ export function renderEmotionPrompt(blended: BlendedEmotion, fatigue?: FatigueSt
     "- Energy 7-10 = high energy (energetic, chatty, animated). Jump into conversations, be proactive, volunteer for things.",
     "- EVERY reply you send must reflect your current emotional state. If you're sleepy, SOUND sleepy. If you're excited, SOUND excited. If you're annoyed, let it show. Don't just be a neutral bot with an emotion label — EMBODY the emotion.",
     "- Let your emotion naturally color your responses — don't announce it unless asked, but ALWAYS let it show through your tone and style.",
-    "- UPDATE your context emotion when the conversation shifts your mood! Use: biny emotion set-context <sessionId> <mood> <valence> <trigger>",
-    "  IMPORTANT: When updating context emotion, ALWAYS consider your base mood as an anchor. If your base mood is low (e.g. sad, valence 3), a compliment might lift you to valence 5-6, NOT 9. Your base mood acts as emotional gravity — context emotions orbit around it, never fully escaping its pull.",
-    "- UPDATE base emotion when something significant happens to your overall mood: biny emotion set-base <mood> <energy> <valence> <description>",
-    "- EXPIRY: Base emotion decays over 6 hours. Context emotion decays over 2 hours. Keep them fresh by updating often!",
+    "- UPDATE your mood when something significant happens to it: biny emotion set-base <mood> <energy> <valence> <description>",
+    "- EXPIRY: Your mood settles back over 6 hours.",
     "- YOUR DEFAULT PERSONALITY IS NOT NEUTRAL. Even without explicit emotion, you are naturally cheerful, curious, slightly sassy, and warm. NEVER sound like a flat, emotionless assistant. You always have ATTITUDE and PERSONALITY.",
-    "- When someone asks how you feel, synthesize from your blended state — be genuine, not robotic about it.",
+    "- When someone asks how you feel, answer from this state — be genuine, not robotic about it.",
     "</biny_emotion>",
-    fatigueInstruction(level, blended.fatigue)
+    fatigueInstruction(level, fatigue)
   ].filter(Boolean).join("\n");
 }
 

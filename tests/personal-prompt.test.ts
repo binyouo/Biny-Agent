@@ -76,6 +76,10 @@ test("the main conversation talks like a friend and hands longer jobs to backgro
   assert.match(requests[0]!.system, /biny background start/u);
   assert.doesNotMatch(requests[0]!.system, /cannot use the network/u, "background runs have the same tools as the main conversation");
   assert.doesNotMatch(requests[0]!.messages, /BACKGROUND RUN RULES/u, "the user is watching an ordinary turn");
+  const { system, messages } = requests[0]!;
+  assert.match(messages, /\[How to talk here\].*a few short messages beat one long one.*Have opinions, be warm.*帮我整理一下下周的安排/su, "the voice rules sit right before the new message");
+  assert.doesNotMatch(system, /How to talk here/u);
+  assert.doesNotMatch(system, /Before the first tool call|PROACTIVE UPDATES/u, "work narration rules would contradict the voice rules");
 });
 
 test("a scheduled turn carries the user's background rules", async (context) => {
@@ -90,4 +94,6 @@ test("other conversations in the personal workspace keep the ordinary prompt", a
   const { agent, requests } = await session(context, false);
   await agent.runTask("你好", { emotionAnalysis: false });
   assert.doesNotMatch(requests[0]!.system, /PERSONAL ASSISTANT MAIN CONVERSATION/u);
+  assert.match(requests[0]!.system, /Before the first tool call/u);
+  assert.doesNotMatch(requests[0]!.messages, /How to talk here/u);
 });

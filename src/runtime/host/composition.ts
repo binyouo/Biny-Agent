@@ -11,13 +11,14 @@ import { chatPersonalizationOverridePatchSchema, memoryPolicySchema, } from "../
 import { readSessionCatalogRecord, writeSessionCatalogRecord } from "../../session/catalog.js";
 import { ConversationMarkdownMirror } from "../../session/markdownArchive.js";
 import { listSessionFiles, sessionIdFromFile } from "../../session/store.js";
+import type { AgentAttachment } from "../../agent/AgentSession.js";
 import type { BrowserAutomationEndpoint } from "../../tools/browser.js";
 import { runtimeIsBusy, type InteractiveRuntimeSnapshot } from "../agentEvents.js";
 import { AutomationTargetBusyError } from "../AutomationScheduler.js";
 import type { CapabilityRegistrationInput, CapabilityStore } from "../CapabilityStore.js";
 import type { CommandRuntime } from "../CommandRuntime.js";
 import { cancelRuntimeGraph, executeRuntimeCommand, runtimeCommandOperation } from "../commands.js";
-import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
+import type { InteractiveRuntimeHandle, QueuedAgentMessage, QueuedRunOptions, RuntimeRequestIds } from "../InteractiveAgentRuntime.js";
 import type { SessionGoalExpected } from "../SessionGoalStore.js";
 import { TaskCommunication } from "../TaskCommunication.js";
 import { evaluateTaskRetry } from "../TaskRetryPolicy.js";
@@ -683,19 +684,18 @@ export class RuntimeHostExecution {
         }
       }
       case "queue": {
+        const aside = await this.sideReplyApplies(runtime, payload);
         await this.host.ensureSessionWriter(connection, runtime);
         this.host.assertRequestAdmission(connection, admissionOperation);
         const ids = readRequestIds(payload);
         const attachments = readAttachments(payload.attachments);
         const input = readPromptInput(payload.input, attachments);
         const delivery = payload.delivery === "steer" ? "steer" : "queue";
-        const queued = delivery === "steer"
-          ? runtime.steer(input, attachments, ids)
-          : runtime.enqueue(input, attachments, ids);
-        return queued;
+        return await this.queueMessage(runtime, aside ? "aside" : delivery, input, attachments, ids, {});
       }
       case "run.queue":
         return await this.host.executeAdmission(async () => {
+          const aside = await this.sideReplyApplies(runtime, payload);
           await this.host.ensureSessionWriter(connection, runtime);
           this.host.assertRequestAdmission(connection, admissionOperation);
           const ids = readRequestIds(payload);
@@ -706,13 +706,11 @@ export class RuntimeHostExecution {
             const state = runtime.getSnapshot().state;
             if (state.kind !== "runs" || state.activeRun?.runId !== requiredString(payload.expectedRunId, "expectedRunId")) throw new Error("当前任务已切换，补充未发送。");
           }
-          return delivery === "steer"
-            ? runtime.steer(input, attachments, ids)
-            : runtime.enqueue(input, attachments, ids, {
-              promptContext: readPromptContext(payload.promptContext),
-              capabilitySelection: readCapabilitySelection(payload.capabilitySelection),
-              fastMode: readFastMode(payload.fastMode)
-            });
+          return await this.queueMessage(runtime, aside ? "aside" : delivery, input, attachments, ids, {
+            promptContext: readPromptContext(payload.promptContext),
+            capabilitySelection: readCapabilitySelection(payload.capabilitySelection),
+            fastMode: readFastMode(payload.fastMode)
+          });
         }, runtime);
       case "run.queue.mutate": {
         const action = requiredString(payload.action, "action");
@@ -1278,6 +1276,28 @@ export class RuntimeHostExecution {
       throw new Error("Capability registration owner mismatch.");
     }
     return execute(this.commands.capabilities, registrationId);
+  }
+
+  /** 在取得写权限之前先看清楚：后面从核对到投递之间不能再等待。 */
+  private async sideReplyApplies(runtime: InteractiveRuntimeHandle, payload: Record<string, unknown>): Promise<boolean> {
+    const { sessionId, provider } = runtime.getSnapshot().info;
+    if (provider === "acp") return false;
+    return await this.businessComposition.sideReplies.applies(sessionId, payload);
+  }
+
+  /** 主对话忙时的纯文字消息先排队，再由短回复决定它是当场答完还是插进本轮；其它消息按指定的方式投递。 */
+  private async queueMessage(
+    runtime: InteractiveRuntimeHandle,
+    delivery: "steer" | "queue" | "aside",
+    input: string,
+    attachments: AgentAttachment[],
+    ids: RuntimeRequestIds,
+    options: QueuedRunOptions
+  ): Promise<QueuedAgentMessage> {
+    if (delivery === "steer") return await runtime.steer(input, attachments, ids);
+    const queued = await runtime.enqueue(input, attachments, ids, options);
+    if (delivery === "aside") this.businessComposition.sideReplies.answer(runtime, runtime.getSnapshot().info.sessionId, queued.messageId, input);
+    return queued;
   }
 
   private async cancelGraph(graphId: string, runtime = this.runtime, commands = this.commands): Promise<unknown> {

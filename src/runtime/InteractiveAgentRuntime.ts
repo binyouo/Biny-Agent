@@ -127,6 +127,8 @@ export interface InteractiveRuntimeHandle {
   takeHeldQueue?(): HeldQueue | undefined;
   restoreHeldQueue?(held: HeldQueue): void;
   steerQueuedRunMessage?(messageId: string): Promise<void>;
+  /** 对排队中的一条消息先回一句。answered 表示这句就是答案，一问一答在本轮结束后写进会话。 */
+  sayAside?(messageId: string, reply: string, answered: boolean): void;
   sendQueuedRunMessagesNow?(): Promise<void>;
   continueInterruptedTurn(): Promise<AgentRunOutcome | undefined>;
   startInterruptedTurn(requestIds?: RuntimeRequestIds, mode?: "exact" | "newTurn"): Promise<SubmittedAgentRun | undefined>;
@@ -195,6 +197,8 @@ interface RuntimeQueuedMessage {
   input: string;
   attachments: AgentAttachment[];
   options: QueuedRunOptions;
+  /** 忙时先回的那句。 */
+  aside?: { reply: string; answered: boolean };
 }
 
 /** 暂停后留着的队列，以及它接着的那一轮。 */
@@ -312,9 +316,9 @@ export class InteractiveAgentRuntime {
     fastMode?: boolean
   ): SubmittedAgentRun {
     // 重试按原消息重放、编辑替换原消息正文，二者都不是新输入；队列留到它们结束后作为独立一轮投递。
-    const held = this.activeExecution || requestIds?.retryOfMessageId !== undefined ? [] : this.queuedMessages;
+    const held = this.activeExecution || requestIds?.retryOfMessageId !== undefined ? [] : this.queuedMessages.filter((item) => !item.aside?.answered);
     if (!held.length) return this.submitPrompt(input, attachments, requestIds, promptContext, capabilitySelection, modelRoute, fastMode);
-    this.queuedMessages = [];
+    this.queuedMessages = this.queuedMessages.filter((item) => item.aside?.answered);
     const merged = [...held.map((item) => item.input), input].filter((content) => content.trim()).join("\n\n");
     const queuedMessageIds = held.map((item) => item.messageId);
     try {
@@ -442,7 +446,7 @@ export class InteractiveAgentRuntime {
     if (!item || index < 0) throw new Error("Queued message is no longer pending.");
     this.queuedMessages.splice(index, 1);
     try {
-      await this.commandRuntime.agent.queueSteering(item.messageId, item.input, item.attachments, true);
+      await this.commandRuntime.agent.queueSteering(item.messageId, item.input, item.attachments, true, item.aside?.reply);
       if (run && this.activeExecution?.run === run) this.emit({ ...this.eventBase(run), type: "steering.accepted", messageId, content: redactSecrets(item.input) });
     } catch (error) {
       this.queuedMessages.splice(Math.min(index, this.queuedMessages.length), 0, item);
@@ -450,6 +454,14 @@ export class InteractiveAgentRuntime {
     } finally {
       this.publishSnapshot();
     }
+  }
+
+  sayAside(messageId: string, reply: string, answered: boolean): void {
+    const run = this.activeExecution?.run;
+    if (!run) throw new Error("There is no active run to answer beside.");
+    const item = this.requireQueuedMessage(messageId);
+    item.aside = { reply, answered };
+    this.emit({ ...this.eventBase(run), type: "message.aside", messageId, content: redactSecrets(item.input), reply: redactSecrets(reply) });
   }
 
   async sendQueuedRunMessagesNow(): Promise<void> {
@@ -480,7 +492,8 @@ export class InteractiveAgentRuntime {
     return this.queuedMessages.map((item) => ({
       messageId: item.messageId,
       content: item.input,
-      attachmentCount: item.attachments.length
+      attachmentCount: item.attachments.length,
+      ...(item.aside?.answered ? { answered: true as const } : {})
     }));
   }
 
@@ -532,8 +545,10 @@ export class InteractiveAgentRuntime {
   }
 
   private startQueuedMessageRun(previousRun: AgentRun, throwOnFailure = false): void {
+    if (this.closed) return;
+    if (this.queuedMessages.some((item) => item.aside?.answered)) { this.recordAnsweredMessage(previousRun); return; }
     const options = this.queuedMessages[0]?.options;
-    if (this.closed || !options) return;
+    if (!options) return;
     // 选项不同的消息不能合成一轮，留到这一轮之后。
     const other = this.queuedMessages.findIndex((item) => !isDeepStrictEqual(item.options, options));
     const queued = this.queuedMessages.splice(0, other < 0 ? this.queuedMessages.length : other);
@@ -562,6 +577,24 @@ export class InteractiveAgentRuntime {
     } catch (error) {
       this.queuedMessages = [...queued, ...this.queuedMessages];
       if (throwOnFailure) throw error;
+      this.commandRuntime.agent.recordError(error);
+    } finally {
+      this.publishSnapshot();
+    }
+  }
+
+  /** 把忙时已经回过的一问一答写成普通的一轮，不调用模型。 */
+  private recordAnsweredMessage(previousRun: AgentRun): void {
+    const index = this.queuedMessages.findIndex((item) => item.aside?.answered);
+    const [item] = this.queuedMessages.splice(index, 1);
+    if (!item?.aside) return;
+    try {
+      this.startRun(item.input, item.attachments, false, {
+        messageId: item.messageId, queuedMessageIds: [item.messageId], parentRunId: previousRun.runId,
+        continuationSource: previousRun.source === "auto" ? "auto:message_queue" : "message_queue"
+      }, undefined, undefined, undefined, false, false, false, undefined, undefined, { content: item.aside.reply, metadata: {} });
+    } catch (error) {
+      this.queuedMessages.splice(index, 0, item);
       this.commandRuntime.agent.recordError(error);
     } finally {
       this.publishSnapshot();
@@ -708,8 +741,10 @@ export class InteractiveAgentRuntime {
       .finally(() => {
         this.commandRuntime.releaseRunResourceSnapshot?.(runId);
         if (this.activeExecution === active) this.activeExecution = undefined;
-        if (cancellationReason(controller.signal) !== "paused") this.scheduleQueuedMessageRun(run);
-        else if (this.queuedMessages.length) this.heldQueueRun = run;
+        // 暂停后其余排队消息留着，已经回过的那几句仍要写进会话。
+        const held = cancellationReason(controller.signal) === "paused" ? run : run.notice ? this.heldQueueRun : undefined;
+        this.heldQueueRun = held && this.queuedMessages.length ? held : undefined;
+        if (!held || this.queuedMessages.some((item) => item.aside?.answered)) this.scheduleQueuedMessageRun(run);
         this.releaseSessionLeaseIfIdle();
       }).then(resolveCompletion, rejectCompletion);
     return { runId, messageId, completion };

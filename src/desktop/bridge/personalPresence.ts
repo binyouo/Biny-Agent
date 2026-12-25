@@ -7,7 +7,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import { EmotionStorage } from "../../agent/context/emotionStorage.js";
-import { BASE_DECAY_MS, CONTEXT_DECAY_MS } from "../../agent/context/emotionTypes.js";
+import { BASE_DECAY_MS } from "../../agent/context/emotionTypes.js";
 import { FatigueService } from "../../agent/context/fatigue.js";
 import { globalAgentDir } from "../../config/paths.js";
 import { isTerminalRunEvent, type AgentHostEvent } from "../../runtime/agentEvents.js";
@@ -141,13 +141,13 @@ export class PersonalPresenceService {
     if (readOverview && this.main) this.applyOverview(await this.sources.overview().catch(() => undefined));
     const { lastMessageTime } = await this.fatigue.read();
     const companion = await this.sources.companion();
-    const { fatigue, level: tiredness } = this.fatigue.status();
+    const { level: tiredness } = this.fatigue.status();
     const level = companion ? tiredness : restingPresence.vital;
     const now = this.now();
     const time = now.getTime();
-    const emotion = await this.emotions.readBlended(this.main?.sessionId, fatigue, now);
+    const emotion = await this.emotions.readCurrent(now);
     const age = time - Date.parse(emotion.updatedAt);
-    const settled = !(age <= (emotion.source === "base" ? BASE_DECAY_MS : CONTEXT_DECAY_MS));
+    const settled = !(age <= BASE_DECAY_MS);
     const mood = companion ? personalMood(emotion, settled ? undefined : age) : restingPresence.mood;
     if (this.conversation && this.main && !this.sources.running(this.main.projectId, this.main.sessionId)) this.conversation = undefined;
     if (this.finished && this.finished.until <= time) this.finished = undefined;
