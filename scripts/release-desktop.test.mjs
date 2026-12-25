@@ -182,6 +182,7 @@ test("MyGo signs nested code once, from the inside out", () => {
     ]);
     assert.equal(entitlementsFor(""), "app");
     assert.equal(entitlementsFor(`${resources}/runtime/bin/node`), "node");
+    assert.equal(entitlementsFor(`${resources}/runtime/node_modules/@oven/bun-darwin-aarch64/bin/bun`), "node");
     assert.equal(entitlementsFor(`${resources}/electron/Electron.app`), "node");
     assert.equal(entitlementsFor(framework), undefined);
     for (const name of ["app", "node", "calendar", "automation"]) {

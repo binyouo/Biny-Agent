@@ -218,7 +218,10 @@ async function buildRuntime() {
     "theme.css": "src/desktop/renderer/src/styles/theme.css",
     "pattern.css": "src/desktop/renderer/src/styles/markdown-pattern.css"
   })) cpSync(path.join(root, source), path.join(runtime, "embeds", file));
-  const packages = importedPackages(path.join(runtime, "dist"));
+  // Code Mode 按平台名查找 Bun，扫描不到；安装依赖时只会装上本机对应的那个包。
+  const bun = Object.keys(manifest(root).optionalDependencies).filter((name) => name.startsWith("@oven/bun-") && existsSync(path.join(root, "node_modules", name)));
+  if (bun.length !== 1) throw new Error("没有安装本机对应的 Bun，请先运行 pnpm install。");
+  const packages = [...importedPackages(path.join(runtime, "dist")), ...bun];
   const count = installClosure(packages);
   bundleNode();
   bundleHelper();
