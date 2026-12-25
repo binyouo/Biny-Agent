@@ -79,14 +79,17 @@ for (const mode of ["unknown", "supported", "disabled"] as const) test(`旧目�
     for (let turn = 0; turn < 2; turn++) {
       const outcome = await runtime.agent.runTask("Reply briefly", { abortSignal: AbortSignal.timeout(15_000),
         attachments: [attachment], capabilitySelection: { tools: [], skills: "none" }, emotionAnalysis: false });
-      assert.equal(outcome.status, mode === "disabled" ? "failed" : "completed", JSON.stringify(outcome));
-      if (mode === "disabled") assert.match(outcome.error ?? "", /图片输入/u);
+      assert.equal(outcome.status, "completed", JSON.stringify(outcome));
     }
     await runtime.close(); runtime = undefined;
     const events = await readSessionEvents(sessionFile);
     if (mode === "disabled") {
-      assert.equal(requestBodies.length, 0, "用户禁用后不得发送模型请求");
-      assert.equal(events.filter(e => e.type === "error").length, 2);
+      assert.equal(requestBodies.length, 2);
+      for (const body of requestBodies) {
+        assert.ok(!body.includes(png) && !body.includes("image_url"), "用户禁用后不得把图片发给模型");
+        assert.ok(body.includes(reference.path), "要告诉模型看不到的图片保存在哪里");
+      }
+      assert.equal(events.filter(e => e.type === "error").length, 0);
       const inputs = events.filter(e => e.type === "user_message");
       assert.equal(inputs.length, 2);
       for (const input of inputs) assert.deepEqual(input.attachments, [reference]);
