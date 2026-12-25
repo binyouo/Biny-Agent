@@ -2,3 +2,9 @@
 * text=auto eol=lf
 /patches/** text eol=lf
 /THIRD_PARTY_NOTICES.txt text eol=lf
+
+# Terminal screens copied verbatim into the phone app's fixtures, and a minified library.
+/mobile/ios/Mermaid/mermaid.min.js whitespace=-blank-at-eol
+/mobile/ios/Biny/App/DevHerdrSurface.swift whitespace=-blank-at-eol
+/mobile/ios/BinyTests/AgentScreenTests.swift whitespace=-blank-at-eol
+/mobile/ios/BinyTests/HcNoteScreenTests.swift whitespace=-blank-at-eol

@@ -1,0 +1,8 @@
+/* Shortcuts, Siri and the Action Button (BinyIntents.swift). */
+"Talk to ${applicationName}" = "Talk to ${applicationName}";
+"Start a voice chat with ${applicationName}" = "Start a voice chat with ${applicationName}";
+"Start ${applicationName} voice chat" = "Start ${applicationName} voice chat";
+"New ${applicationName} chat" = "New ${applicationName} chat";
+"Start a new chat in ${applicationName}" = "Start a new chat in ${applicationName}";
+"Send a message to ${applicationName}" = "Send a message to ${applicationName}";
+"Message ${applicationName}" = "Message ${applicationName}";

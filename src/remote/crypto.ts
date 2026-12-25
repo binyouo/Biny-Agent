@@ -182,9 +182,12 @@ function decodeFrame(bytes: Uint8Array): RemoteFrame {
     const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1);
     if (5 + length > bytes.length) throw new Error("E2E frame header truncated");
     const header = JSON.parse(decoder.decode(bytes.subarray(5, 5 + length))) as RemoteFrame;
-    if (header.$ !== "b") throw new Error("Invalid remote message.");
+    const kind = header.$;
     delete header.$;
-    return { ...header, b: bytes.slice(5 + length) };
+    if (kind === "b") return { ...header, b: bytes.slice(5 + length) };
+    // 手机把 WebSocket 文本也按原始字节发送，省去 JSON 转义。
+    if (kind === "s") return { ...header, s: decoder.decode(bytes.subarray(5 + length)) };
+    throw new Error("Invalid remote message.");
   }
   const value = JSON.parse(decoder.decode(bytes)) as unknown;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid remote message.");
@@ -224,10 +227,12 @@ export async function respondRemoteHandshake(code: string, hi: string): Promise<
   const peer = peerKey(frame.epk);
   const peerNonce = field(frame.n, 16);
   const binary = frame.bin === 1;
+  // 手机应用按这些能力决定怎样收发：分块上传（sb）和响应正文的接收确认（rw）。
+  const streaming = { sb: frame.sb === 1 ? 1 : undefined, rw: frame.rw === 1 ? 1 : undefined };
   const local = await ephemeral();
   const nonce = crypto.getRandomValues(new Uint8Array(16));
   const session = await deriveSession(code, local.privateKey, peer, peer, local.publicKey, peerNonce, nonce);
-  const reply = JSON.stringify({ t: "hi", epk: encodeBase64(local.publicKey), n: encodeBase64(nonce), cr: encodeBase64(session.confirmResponder), bin: binary ? 1 : undefined });
+  const reply = JSON.stringify({ t: "hi", epk: encodeBase64(local.publicKey), n: encodeBase64(nonce), cr: encodeBase64(session.confirmResponder), bin: binary ? 1 : undefined, ...streaming });
   return { reply, async finish(ok) {
     const answer = message(ok);
     if (answer.t !== "ok" || !equal(field(answer.ci, 32), session.confirmInitiator)) throw new RemoteHandshakeError(authFailed);

@@ -1,0 +1,8 @@
+/* 快捷指令、Siri 与操作按钮（BinyIntents.swift）。 */
+"Talk to ${applicationName}" = "用 ${applicationName} 说话";
+"Start a voice chat with ${applicationName}" = "和 ${applicationName} 语音对话";
+"Start ${applicationName} voice chat" = "开始 ${applicationName} 语音对话";
+"New ${applicationName} chat" = "新建 ${applicationName} 对话";
+"Start a new chat in ${applicationName}" = "在 ${applicationName} 里开个新对话";
+"Send a message to ${applicationName}" = "给 ${applicationName} 发消息";
+"Message ${applicationName}" = "发消息给 ${applicationName}";
