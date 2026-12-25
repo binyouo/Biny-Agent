@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	st "github.com/egoist/mygo/style"
@@ -22,6 +23,62 @@ var reactionLibrary = []reactionChoice{
 	{"😢", "难过、同情"}, {"😮", "意外"}, {"🥺", "可爱、感动"}, {"💪", "鼓励"}, {"🎉", "庆祝"},
 	{"👀", "好奇"}, {"😏", "调侃"}, {"🤔", "值得想想"}, {"😆", ""}, {"🥰", ""},
 	{"💕", ""}, {"💯", ""}, {"😔", ""}, {"🥳", ""}, {"👏", ""},
+}
+
+// msgTool 是消息操作栏的图标按钮：26 见方、圆角 12，平时是浅色图标；悬停铺一层随底色变化的淡灰、图标转深，按下缩到 0.92。
+var msgTool = st.Of(
+	st.Size(msgToolSize), st.NoShrink(true), st.Radius(12), st.Align(st.Center), st.Justify(st.Center),
+	st.TextColor(kit.Tertiary), st.Hover(st.Background(kit.HoverTint), st.TextColor(kit.Text)), st.Pressed(st.Scale(0.92)),
+	kit.FocusRing, kit.Colors(hoverTime),
+)
+
+const (
+	msgToolSize = 26
+	msgToolIcon = 13
+)
+
+// msgToolOpen 是操作栏按钮打开了菜单或弹层时的样子，与悬停一致。
+func msgToolOpen(open func() bool) st.Attr {
+	return st.When(open, st.Background(kit.HoverTint), st.TextColor(kit.Text))
+}
+
+// msgIconButton 是操作栏里只有图标的动作，名称同时是提示和无障碍名称。
+func msgIconButton(icon, label string, run func()) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(msgTool, st.Disabled(st.Opacity(0.4))).Children(func() { kit.Icon(icon, msgToolIcon) })
+}
+
+// copiedGreen 是复制成功后对勾的颜色，比状态绿柔和，不像一条成功通知。
+var copiedGreen = st.LightDark(st.Hex("#709476"), st.Hex("#9ac3a4"))
+
+// copyButton 复制 text 的内容，之后 1.5 秒换成对勾、转绿并略微放大。
+func copyButton(label string, text func() string) ui.Element {
+	copied := ui.NewSignal(false)
+	return ui.ButtonBase().Label(label).Tooltip(func() string {
+		if copied.Get() {
+			return "已复制"
+		}
+		return label
+	}).FocusRing(false).OnClick(func() {
+		c := ui.Current()
+		c.WriteClipboard(text())
+		copied.Set(true)
+		c.After(1500*time.Millisecond, func() { copied.Set(false) })
+	}).Style(msgTool, st.When(copied, st.TextColor(copiedGreen), st.Scale(1.1))).Children(func() {
+		kit.IconOf(func() string {
+			if copied.Get() {
+				return "check"
+			}
+			return "copy"
+		}, msgToolIcon)
+	})
+}
+
+// msgTime 是操作栏里的发送时间，悬停显示 tip。
+func msgTime(row *Row, tip func() string) {
+	ui.Show(func() bool { return clockTime(row.data.Get().Time) != "" }, func() {
+		ui.Text(func() string { return clockTime(row.data.Get().Time) }).Tooltip(tip).
+			Style(kit.Font(11), kit.Tabular, st.LineHeight(1.4), st.TextColor(kit.Tertiary), st.NoWrap(true), st.Padding(0, 3))
+	})
 }
 
 func (v *timelineView) react(id, emoji string, remove bool) {
@@ -104,14 +161,11 @@ func (v *timelineView) reactionMenu(row *Row, open *ui.Signal[bool]) {
 	if v.s.remote {
 		return
 	}
-	size, icon := float32(28), float32(15)
 	align := st.Start
 	if row.Kind == "user" {
-		size, icon = 26, 14
 		align = st.End
 	}
-	anchor := kit.FilledIconButton("smile", size, icon, "添加回应", func() { open.Set(!open.Peek()) }).
-		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
+	anchor := msgIconButton("smile", "添加回应", func() { open.Set(!open.Peek()) }).Style(msgToolOpen(open.Get))
 	place := ui.Placement{Side: ui.SideBottom, Align: align, Offset: 6, EdgeMargin: 8}
 	kit.Popover(anchor, open, "表情回应", 268, place, func(panel ui.Element) {
 		panel.Style(st.Padding(6), st.Radius(14))
@@ -183,8 +237,7 @@ func (v *timelineView) copyTurnText(turn, side, format string) {
 
 func (v *timelineView) userMenu(row *Row, open *ui.Signal[bool]) {
 	s := v.s
-	anchor := kit.FilledIconButton("more", 26, 14, "更多消息操作", nil).
-		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
+	anchor := msgIconButton("more", "更多消息操作", nil).Style(msgToolOpen(open.Get))
 	kit.DropMenu(anchor, open, kit.MenuOption{Label: "消息操作", Width: 204, Place: ui.Placement{Side: ui.SideBottom, Align: st.End, Offset: 6, EdgeMargin: 8}}, func(m *kit.Menu) {
 		data := row.data.Peek()
 		text := row.text.Peek()
@@ -245,8 +298,7 @@ func contextSection(first bool, title string, lines []string) {
 
 func (v *timelineView) replyMenu(row *Row, open *ui.Signal[bool]) {
 	s := v.s
-	anchor := kit.FilledIconButton("more", 28, 15, "回复操作", nil).
-		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
+	anchor := msgIconButton("more", "回复操作", nil).Style(msgToolOpen(open.Get))
 	kit.DropMenu(anchor, open, kit.MenuOption{Label: "回复菜单", Width: 248}, func(m *kit.Menu) {
 		data := row.data.Peek()
 		count := turnContextCount(data)

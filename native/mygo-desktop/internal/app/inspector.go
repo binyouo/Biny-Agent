@@ -150,7 +150,7 @@ func (s *Store) toolsView() {
 						started = at.Local().Format("15:04:05") + " 开始"
 					}
 					return strings.Join(slices.DeleteFunc([]string{started, item.Type, item.ID}, func(part string) bool { return part == "" }), " · ")
-				}).Selectable().Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), st.Width(st.Fill), st.BreakAll(true))
+				}).Selectable().Style(kit.Font(11), kit.Mono, st.TextColor(kit.Tertiary), st.Width(st.Fill), st.BreakAll(true))
 			})
 		})
 	})

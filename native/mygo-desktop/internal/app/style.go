@@ -9,8 +9,6 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const contentWidth = 760
-
 func clamp(v, lo, hi float32) float32 { return min(max(v, lo), hi) }
 
 var listRow = st.Of(
@@ -42,7 +40,7 @@ func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 		Theme: &markdown.Theme{
 			FontSize:            fontSize,
 			Font:                kit.UIStack(kit.FontFamily.Peek()),
-			CodeFont:            kit.MonoFont,
+			CodeFont:            ui.Untrack(kit.MonoStack),
 			LineHeight:          1.62,
 			CodeLineHeight:      1.5,
 			Text:                kit.Text,
