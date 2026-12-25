@@ -66,11 +66,18 @@ test("element limits report what was left out, and an image-only read returns no
   assert.deepEqual(image.elements, []); assert.equal(image.warning, undefined); assert.equal(image.screenshot, "/tmp/a.jpg");
 });
 
+test("a minimized window is reported as such instead of as a missing window", () => {
+  const data = decodeReply("get_app_state", {}, { ...observation, window: { ...observation.window, minimized: true }, screenshot: undefined, screenshot_error: "window_minimized: left as it is" });
+  assert.equal(data.minimized, true); assert.equal(data.screenshot_error, "window_minimized: left as it is");
+  assert.equal(decodeReply("get_app_state", {}, observation).minimized, undefined);
+});
+
 test("only errors raised before delivery count as not dispatched", () => {
   assert.deepEqual(nativeFailure({ code: "ref_stale", message: "gone" }), { message: "ref_stale: gone", inputNotDispatched: true });
   assert.equal(nativeFailure({ code: "ax_failure", message: "timeout" }).inputNotDispatched, undefined);
   assert.equal(nativeFailure({ code: "input_cancelled", message: "partial" }).inputNotDispatched, undefined);
   assert.equal(nativeFailure({ code: "internal", message: "type_text delivered no text: no key window" }).inputNotDispatched, true);
+  for (const code of ["window_unavailable", "ref_target_mismatch"]) assert.equal(nativeFailure({ code, message: "refused" }).inputNotDispatched, true, code);
   assert.equal(nativeFailure({ code: "internal", message: "unexpected" }).inputNotDispatched, undefined);
 });
 
