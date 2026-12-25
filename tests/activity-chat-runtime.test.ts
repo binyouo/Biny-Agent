@@ -11,7 +11,7 @@ import path from "node:path";
 import { AgentSession } from "../src/agent/AgentSession.js";
 import type { AgentMessage, AgentModel, ModelStreamContext, ModelStreamEvent } from "../src/agent/core/types.js";
 import { ActivityStore, type ActivitySessionAnalysis } from "../src/activity/store.js";
-import { writeDailyActivityNote } from "../src/activity/dailyNotes.js";
+import { upsertDailyMemorySection, writeDailyActivityNote } from "../src/activity/dailyNotes.js";
 import { defaultConfig, type AgentConfig } from "../src/config/schema.js";
 import { BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
 import type { EmbeddingModelRuntime } from "../src/llm/embedding/types.js";
@@ -44,6 +44,11 @@ try {
   store.recordEvent({ sessionId: activeId, occurredAt: new Date(Date.now() - 60_000).toISOString(),
     eventType: "app_focus", application: "Chat Client", bundleId: "org.example.editor" });
 
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  await upsertDailyMemorySection(todayKey, "聊天摘要", "昨晚聊过旅行计划。");
+  await writeDailyActivityNote(todayKey, "- 在 feat/login-fix 分支修改 src/login.ts");
+
   const config = testConfig(activityDirectory);
   const requests: ModelStreamContext[] = [];
   const recorder = new SessionRecorder(workspace);
@@ -58,17 +63,18 @@ try {
     await agent.initialize();
     assert.equal((await agent.runTask("hi")).status, "completed");
     const greeting = requestText(requests.at(-1)?.messages ?? []);
-    assert.match(greeting, /最近焦点记录：Chat Client \[org\.example\.editor\]/u);
-    assert.match(greeting, /约 20 分钟/u);
-    assert.ok(greeting.includes(started), "真实模型请求包含活动发生时间");
-    assert.match(greeting, /近期已分析活动：.*登录排查完成/su,
-      "问候须区分已分析的具体活动与焦点、统计；原有注入测试只检查材料存在");
-    assert.match(JSON.stringify(requests.at(-1)?.messages), /When the reference contains analyzed activities.*mention at least ONE specific item/iu,
-      "真实模型请求必须要求主动引用已分析活动，不能仅允许普通问候");
-    assert.doesNotMatch(greeting, /当前活动：|OCR_SECRET_831/u);
+    assert.match(greeting, /Current session apps: Chat Client \(\d+ min, events: 1, snapshots: 0\)/u, "只统计正在进行的会话");
+    assert.match(greeting, /登录排查完成.*定位到配置差异.*Personalize this greeting reply/su);
+    assert.match(greeting, /Prefer recognizable situations and outcomes over technical identifiers/u);
+    assert.doesNotMatch(greeting, /org\.example\.editor|feat\/login-fix|OCR_SECRET_831/u,
+      "不附 Bundle ID、日记里的分支或原始 OCR");
+    assert.ok(!greeting.includes(started), "问候不带精确时间戳");
+    assert.match(greeting, /昨晚聊过旅行计划/u, "问候仍保留聊天摘要这类非活动记忆");
     assert.equal((await agent.runTask("上次登录排查结论是什么")).status, "completed");
-    const first = requestText(requests.at(-1)?.messages ?? []);
+    const first = requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user").slice(-1));
     assert.match(first, /登录排查完成/u);
+    assert.match(first, /feat\/login-fix/u, "主动询问时活动日记的细节完整可用");
+    assert.doesNotMatch(first, /Current session apps/u);
     assert.doesNotMatch(first, /OCR_SECRET_831/u);
     assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user" && !/<biny_(?:runtime|date)_context/u.test(JSON.stringify(message.content))).slice(-1)), /org\.example\.editor/u, "问候焦点引用不会重复注入新的用户消息");
     const events = await readSessionEvents(recorder.filePath);
@@ -78,6 +84,14 @@ try {
     assert.equal((await agent.runTask("问")).status, "completed");
     assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user" && !/<biny_(?:runtime|date)_context/u.test(JSON.stringify(message.content))).slice(-1)), /登录排查完成/u,
       "当前回合不复用旧 Activity 查询结果，已发送历史保持原样");
+
+    assert.equal((await agent.runTask("早安")).status, "completed");
+    const afterWork = requests.at(-1)!.messages.filter(message => message.role === "user");
+    assert.match(requestText(afterWork.slice(0, -1)), /feat\/login-fix/u, "保留之前查询的历史上下文");
+    const latestGreeting = requestText(afterWork.slice(-1));
+    assert.match(latestGreeting, /Personalize this greeting reply/u);
+    assert.match(latestGreeting, /登录排查完成.*定位到配置差异/su);
+    assert.doesNotMatch(latestGreeting, /feat\/login-fix|OCR_SECRET_831/u, "再问候时不重新注入活动日记或 OCR");
   } finally {
     await agent.close();
   }
