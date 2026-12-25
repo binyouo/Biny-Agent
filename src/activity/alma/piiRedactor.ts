@@ -1,5 +1,7 @@
 // 来自 Alma（https://github.com/yetone/alma，MIT）的 electron/services/piiRedactor.ts，提交 bc925c3。
-// 去掉了文件末尾的手动自检。
+// 去掉了文件末尾的手动自检。改动：自定义规则在工作线程里限时执行，重叠的命中合并后再替换，写错的规则会报告。
+
+import { Worker } from 'node:worker_threads';
 
 /**
  * PII Redaction Engine
@@ -13,7 +15,7 @@
  */
 
 // Bump this when patterns are added / changed so we can re-redact on upgrade.
-export const PII_PATTERN_VERSION = 1;
+export const PII_PATTERN_VERSION = 2;
 
 export type PiiKind = 'API_KEY' | 'JWT' | 'BEARER_TOKEN' | 'CREDIT_CARD' | 'SSN' | 'PRIVATE_KEY' | 'PASSWORD' | 'CUSTOM';
 
@@ -52,7 +54,8 @@ const PATTERNS: PiiPattern[] = [
         regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
     },
     // Generic API keys
-    { kind: 'API_KEY', regex: /sk-[A-Za-z0-9]{20,}/g },
+    // sk-ant-api03-、sk-proj- 等前缀和密钥正文都可能含连字符。
+    { kind: 'API_KEY', regex: /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{20,}/g },
     { kind: 'API_KEY', regex: /ghp_[A-Za-z0-9]{20,}/g },
     { kind: 'API_KEY', regex: /xoxb-[A-Za-z0-9-]+/g },
     { kind: 'API_KEY', regex: /AIza[0-9A-Za-z_-]{35}/g },
@@ -85,105 +88,114 @@ const PATTERNS: PiiPattern[] = [
 export interface RedactResult {
     redacted: string;
     hits: Record<string, number>;
+    /** 自定义规则超时或执行失败，整段文字已隐藏。 */
+    failed?: boolean;
 }
 
-const CUSTOM_RULE_CACHE_MAX = 256;
-const customRuleCache = new Map<string, RegExp>();
-
-function compileSingleCustomRule(rule: string): RegExp {
-    const hit = customRuleCache.get(rule);
-    if (hit) {
-        // LRU touch
-        customRuleCache.delete(rule);
-        customRuleCache.set(rule, hit);
-        return hit;
-    }
-    let compiled: RegExp;
-    try {
-        compiled = new RegExp(rule, 'gu');
-    } catch {
-        compiled = new RegExp(rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gu');
-    }
-    if (customRuleCache.size >= CUSTOM_RULE_CACHE_MAX) {
-        const oldest = customRuleCache.keys().next().value;
-        if (oldest !== undefined) customRuleCache.delete(oldest);
-    }
-    customRuleCache.set(rule, compiled);
-    return compiled;
+interface Span {
+    start: number;
+    end: number;
+    kind: PiiKind;
 }
 
-/**
- * compileCustomRules turns the user's own rules (Settings → Activity
- * Recorder → OCR redaction, one per line) into global regexes. A line that
- * is not a valid regex is matched as literal text, so a typo never turns a
- * rule off. Blank lines are skipped.
- */
-export function compileCustomRules(rules: readonly string[] | undefined): RegExp[] {
-    const out: RegExp[] = [];
-    for (const raw of rules ?? []) {
-        if (typeof raw !== 'string') continue;
-        const rule = raw.trim();
-        if (!rule) continue;
-        const re = compileSingleCustomRule(rule);
-        re.lastIndex = 0;
-        out.push(re);
-    }
-    return out;
+const RULE_TIMEOUT_MS = 1_000;
+const WORKER_STARTUP_TIMEOUT_MS = 10_000;
+
+const customRuleWorker = `
+void (async () => {
+const { parentPort, workerData } = await import("node:worker_threads");
+parentPort.postMessage("ready");
+const spans = [];
+for (const { source, flags } of workerData.rules) {
+  for (const match of workerData.text.matchAll(new RegExp(source, flags))) {
+    if (match[0]) spans.push([match.index, match.index + match[0].length]);
+  }
 }
+parentPort.postMessage(spans);
+})();
+`;
 
-export function redactPII(text: string, opts?: { aggressive?: boolean; customRules?: readonly string[] }): RedactResult {
-    const aggressive = opts?.aggressive ?? false;
-    const hits: Record<string, number> = {};
-    let result = text;
-
-    // The user's own rules first, all matched against the original text: a
-    // phone-number rule must not eat the middle of an ID number another rule
-    // covers. Where matches overlap the one starting first wins, and of
-    // those the longest.
-    if (opts?.customRules && opts.customRules.length > 0) {
-        const spans: Array<[number, number]> = [];
-        for (const re of compileCustomRules(opts.customRules)) {
-            re.lastIndex = 0;
-            for (const m of result.matchAll(re)) {
-                // A rule that matches nothing (e.g. `x*`) must not splice markers between every char.
-                if (m[0] && m.index !== undefined) spans.push([m.index, m.index + m[0].length]);
-            }
-            re.lastIndex = 0;
-        }
-        if (spans.length) {
-            spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
-            let out = '';
-            let at = 0;
-            for (const [start, end] of spans) {
-                if (start < at) continue;
-                out += result.slice(at, start) + '[REDACTED:CUSTOM]';
-                at = end;
-                hits.CUSTOM = (hits.CUSTOM ?? 0) + 1;
-            }
-            result = out + result.slice(at);
-        }
-    }
-
-    for (const pattern of PATTERNS) {
-        if (pattern.aggressive && !aggressive) continue;
-
-        // Reuse the precompiled RegExp instead of calling `new RegExp(...)` on
-        // every invocation (which discards V8 Irregexp compiled code); JS is
-        // single-threaded and resetting lastIndex guarantees clean state.
-        const re = pattern.regex;
-        re.lastIndex = 0;
+function compileCustomRule(rule: string): { source: string; flags: string; valid: boolean } {
+    // u 模式不接受 \- 这类多余的转义，换成等价的码位写法，规则含义不变。
+    const escaped = rule.replace(/\\([^])/gu, (pair, char: string) =>
+        /[A-Za-z0-9^$\\.*+?()[\]{}|/]/u.test(char) ? pair : `\\u{${char.codePointAt(0)!.toString(16)}}`);
+    const candidates = [{ source: escaped, flags: 'gu' }];
+    // 去掉 u 后 \p{…}、\u{…} 会变成普通字母，规则看似有效却不起作用。
+    if (!/\\[pPu]\{/u.test(rule)) candidates.push({ source: rule, flags: 'g' });
+    for (const candidate of candidates) {
         try {
-            result = result.replace(re, match => {
-                if (pattern.validate && !pattern.validate(match)) {
-                    return match; // false positive — leave it alone
-                }
-                hits[pattern.kind] = (hits[pattern.kind] ?? 0) + 1;
-                return `[REDACTED:${pattern.kind}]`;
+            new RegExp(candidate.source, candidate.flags);
+            return { ...candidate, valid: true };
+        } catch {
+            /* 试下一种写法 */
+        }
+    }
+    return { source: rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags: 'gu', valid: false };
+}
+
+/** 不是有效正则、只能按原文匹配的规则，返回从 1 开始的序号。 */
+export function invalidCustomRules(rules: readonly string[]): number[] {
+    return rules.flatMap((rule, index) => (compileCustomRule(rule).valid ? [] : [index + 1]));
+}
+
+/** 正则回溯无法在本线程中断，慢规则会卡住整个宿主，所以放到可终止的线程里。失败时返回 undefined。 */
+async function matchCustomRules(text: string, rules: readonly string[]): Promise<Span[] | undefined> {
+    let worker: Worker | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+        const started = (worker = new Worker(customRuleWorker, {
+            eval: true,
+            execArgv: [],
+            env: {},
+            workerData: { text, rules: rules.map(compileCustomRule) },
+            resourceLimits: { maxOldGenerationSizeMb: 64, stackSizeMb: 4 },
+        }));
+        const spans = await new Promise<Array<[number, number]>>((resolve, reject) => {
+            const limit = (ms: number): void => {
+                clearTimeout(timer);
+                timer = setTimeout(() => reject(new Error('Redaction rules timed out')), ms);
+            };
+            limit(WORKER_STARTUP_TIMEOUT_MS);
+            started.on('message', (message: 'ready' | Array<[number, number]>) => {
+                if (message === 'ready') limit(RULE_TIMEOUT_MS);
+                else resolve(message);
             });
-        } finally {
-            re.lastIndex = 0;
+            started.once('error', reject);
+            started.once('exit', () => reject(new Error('Redaction worker exited')));
+        });
+        return spans.map(([start, end]) => ({ start, end, kind: 'CUSTOM' }));
+    } catch {
+        return undefined;
+    } finally {
+        clearTimeout(timer);
+        await worker?.terminate();
+    }
+}
+
+export async function redactPII(text: string, opts?: { aggressive?: boolean; customRules?: readonly string[] }): Promise<RedactResult> {
+    const spans = opts?.customRules?.length ? await matchCustomRules(text, opts.customRules) : [];
+    // 不知道哪些内容该隐藏时，整段都不保存。
+    if (!spans) return { redacted: '[REDACTED:CUSTOM]', hits: { CUSTOM: 1 }, failed: true };
+
+    for (const { kind, regex, aggressive, validate } of PATTERNS) {
+        if (aggressive && !opts?.aggressive) continue;
+        for (const match of text.matchAll(regex)) {
+            if (validate && !validate(match[0])) continue; // false positive — leave it alone
+            spans.push({ start: match.index, end: match.index + match[0].length, kind });
         }
     }
 
-    return { redacted: result, hits };
+    // 全部规则都对原文匹配，重叠的命中合并成一段，否则后一段的尾部会漏出来。
+    spans.sort((x, y) => x.start - y.start || y.end - x.end);
+    const hits: Record<string, number> = {};
+    let redacted = '';
+    let at = 0;
+    for (const { start, end, kind } of spans) {
+        if (start >= at) {
+            redacted += `${text.slice(at, start)}[REDACTED:${kind}]`;
+            hits[kind] = (hits[kind] ?? 0) + 1;
+        }
+        at = Math.max(at, end);
+    }
+    return { redacted: redacted + text.slice(at), hits };
 }

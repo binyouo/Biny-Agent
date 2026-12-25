@@ -125,7 +125,7 @@ biny activity search "项目名称" --json
 biny activity report today --skeleton --json
 ```
 
-`ocrRedactRules` 对应设置页的「脱敏规则」，每项是一条正则表达式，写错时按原文匹配；命中的文字在保存前替换为 `[REDACTED:CUSTOM]`。
+`ocrRedactRules` 对应设置页的「脱敏规则」，每项是一条正则表达式；命中的文字在保存前替换为 `[REDACTED:CUSTOM]`，重叠的命中合并为一段。写错的规则按原文匹配，并在设置页提示是第几条。规则在单独的线程里执行，单次超过 1 秒时停止执行，隐藏这张截图的全部文字并提示。
 
 `src/activity/alma/` 与 `native/activity-browser-tab/` 中的代码来自 [Alma](https://github.com/yetone/alma)，来源文件与改动写在各文件开头。
 

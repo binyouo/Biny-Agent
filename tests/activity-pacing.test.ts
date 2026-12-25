@@ -5,7 +5,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { AppleScriptHelper, AppleScriptTimeoutError, parseFrontWindow, type FrontWindow } from "../src/activity/alma/browserAppleScript.js";
-import { redactPII } from "../src/activity/alma/piiRedactor.js";
 import { capturePace, DEEP_IDLE_MS, NO_POWER_LIMITS, parsePmset, type PowerState } from "../src/activity/alma/recorderPolicy.js";
 import { defaultActivitySettings } from "../src/activity/settings.js";
 import { defaultConfig } from "../src/config/schema.js";
@@ -23,7 +22,7 @@ const wait = async (): Promise<void> => await new Promise<void>((resolve) => set
 
 interface Recorder {
   timer(ms: number): void; advance(ms: number): void; show(picture: number): void; front(next: FrontWindow | null): void;
-  captures(): number; rows(sql: string): Array<Record<string, unknown>>;
+  captures(): number; error(): string | undefined; rows(sql: string): Array<Record<string, unknown>>;
 }
 
 async function recorder(options: { power?: PowerState; idleMs?: number; bundleId?: string; settings?: object; ocrText?: string }, run: (context: Recorder) => Promise<void>): Promise<void> {
@@ -61,7 +60,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const rows = (sql: string): Array<Record<string, unknown>> => db.prepare(sql).all();
     await until(() => captures >= 1 && rows("SELECT id FROM activity_events WHERE kind = 'app_focus'").length === 1, "切换应用后应当截图");
     await wait();
-    await run({ timer: (ms) => intervals.get(ms)!(), advance: (ms) => { clock += ms; }, show: (next) => { picture = next; }, front: (next) => { front = next; }, captures: () => captures, rows });
+    await run({ timer: (ms) => intervals.get(ms)!(), advance: (ms) => { clock += ms; }, show: (next) => { picture = next; }, front: (next) => { front = next; }, captures: () => captures, error: () => service.snapshot().error, rows });
   } finally {
     await service.stop();
     database?.close();
@@ -157,7 +156,12 @@ test("custom and built-in redaction run before text is stored", async () => {
     assert.match(text, /员工 \[REDACTED:CUSTOM\]/u);
     assert.doesNotMatch(text, /20391|4111/u);
   });
-  assert.equal(redactPII("a(b", { customRules: ["a(b"] }).redacted, "[REDACTED:CUSTOM]", "写错的正则按原文匹配");
+  await recorder({ ocrText: "abcdefghijklmnopqrstuvwxyzabcdefghij", settings: { ocrRedactRules: ["a(b", "(\\w+\\s?)+:"] } }, async ({ rows, error }) => {
+    assert.match(error() ?? "", /第 1 条不是有效的正则/u, "写错的规则应当报告");
+    await until(() => rows("SELECT id FROM activity_ocr_frames").length === 1, "应当写入占位文字");
+    assert.equal(rows("SELECT text FROM activity_ocr_frames")[0]!.text, "[REDACTED:CUSTOM]", "规则超时时不保存原文");
+    assert.match(error() ?? "", /执行超时/u);
+  });
 });
 
 test("helper requests queue, time out and stop together", async () => {

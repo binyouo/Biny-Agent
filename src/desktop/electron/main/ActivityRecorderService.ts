@@ -36,7 +36,7 @@ import {
   AppleScriptHelper, AppleScriptTimeoutError, BROWSER_POLL_TIMEOUT_MS, FRONT_WINDOW_TIMEOUT_MS, PRIVATE_WINDOW_MARK,
   getBrowserAppleScript, helperEnv, reportsPrivateWindows, runAppleScript, type FrontWindow
 } from "../../../activity/alma/browserAppleScript.js";
-import { redactPII } from "../../../activity/alma/piiRedactor.js";
+import { invalidCustomRules, redactPII } from "../../../activity/alma/piiRedactor.js";
 import { capturePace, DEEP_IDLE_MS, NO_POWER_LIMITS, parsePmset, type CapturePace, type PowerState } from "../../../activity/alma/recorderPolicy.js";
 import type { ActivityRuntimeSnapshot, ActivityServiceState } from "../../../activity/types.js";
 import type { EmbeddingModelRuntime } from "../../../llm/embedding/types.js";
@@ -236,6 +236,8 @@ export class ActivityRecorderService {
   private inputMonitorStopping = false;
   private bufferedInputMessages: PersistableInputMessage[] = [];
   private pendingOcrCaptures = new Map<string, string>();
+  /** 写错或执行超时的脱敏规则。状态上报会清空 error，所以单独保存。 */
+  private redactRuleProblem?: string;
   private storeSnapshotCache?: {
     at: number;
     data: ReturnType<ActivityStore["snapshot"]>;
@@ -697,6 +699,8 @@ export class ActivityRecorderService {
     await this.stopInternal();
     this.resetAbortControllerIfNeeded();
     this.settings = nextSettings;
+    const invalidRules = invalidCustomRules(nextSettings.ocrRedactRules);
+    this.redactRuleProblem = invalidRules.length ? `脱敏规则第 ${invalidRules.join("、")} 条不是有效的正则表达式，已按原文匹配。` : undefined;
     this.invalidateStoreSnapshot();
     this.recordingRevision = undefined;
     try {
@@ -1113,7 +1117,9 @@ export class ActivityRecorderService {
           operation = recognition;
           this.captureOperation = recognition;
           try {
-            const ocrText = await this.nativeClient.recognize(file, settings.ocrLanguages, recognition.signal);
+            const recognized = await this.nativeClient.recognize(file, settings.ocrLanguages, recognition.signal);
+            const { redacted: ocrText, failed } = await redactPII(recognized, { customRules: settings.ocrRedactRules });
+            if (failed && !recognition.signal.aborted) this.redactRuleProblem = "脱敏规则执行超时或失败，截图文字已全部隐藏。请简化规则。";
             this.frameCount = 0;
             if (!recognition.signal.aborted) await this.enqueue(async () => {
               if (recognition.signal.aborted || recognition.clearRevision !== this.store.clearRevision()) return;
@@ -1320,13 +1326,12 @@ export class ActivityRecorderService {
 
   private async persistOcr(message: OcrMessage): Promise<void> {
     if (!this.settings?.enabled || this.state === "stopped" || this.state === "paused") return;
-    const ocrText = message.ocrText && redactPII(message.ocrText, { customRules: this.settings.ocrRedactRules }).redacted;
     try {
-      const persisted = this.store.updateSnapshotOcrByCaptureId(message.captureId, ocrText);
+      const persisted = this.store.updateSnapshotOcrByCaptureId(message.captureId, message.ocrText);
       if (!persisted) {
         const snapshotId = this.pendingOcrCaptures.get(message.captureId);
         if (snapshotId === undefined) return;
-        this.store.updateSnapshotOcr(snapshotId, ocrText);
+        this.store.updateSnapshotOcr(snapshotId, message.ocrText);
       }
       this.publish();
     } catch (error) {
@@ -1525,7 +1530,7 @@ export class ActivityRecorderService {
       analysis: storeSnapshot.analysis,
       currentSessionId: this.sessionId,
       currentApplication: this.currentApplication,
-      error: this.error,
+      error: this.error ?? this.redactRuleProblem,
     };
   }
 
