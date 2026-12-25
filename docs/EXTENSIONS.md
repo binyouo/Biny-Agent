@@ -199,11 +199,12 @@ isolation: worktree
 
 - **`runtime` 执行后端**：
   * `builtin`：使用 Biny 内置 Agent 循环（默认）。
-  * `auto`：优先尝试本机已安装的 `claude-code` CLI，未安装时回退至 `builtin`。
+  * `auto`：与 `builtin` 相同，不跟随设置里选择的 Coding Agent。
   * `claude-code`：使用本地安装的 Claude Code CLI（`claude -p`）。
   * `codex`：使用本地安装的 Codex CLI（`codex exec`）。
-  * `acp`：通过 ACP 协议连接外部独立 Agent。
-  * 外部 runtime 不经过 Biny 的权限检查与 `denyPaths`。项目 `.biny/agents` 中的定义若自行声明 `codex`、`claude-code`、`acp`，或 `auto` 解析到 Claude Code CLI，要在项目目录运行 `biny config trust` 后才能启动，定义内容变化后需重新信任；全局目录中的定义和未声明 `runtime` 的项目定义不受此限制。
+  * `acp`：通过 ACP 协议连接外部独立 Agent。`model` 指向 ACP 连接里的模型时，不写 `runtime` 也由该 Agent 执行；项目目录里的定义必须写明 `runtime: acp`。
+  * 不写 `runtime` 和 `model` 时，会改动工作区的任务使用设置里选择的 Coding Agent。
+  * 外部 runtime 不经过 Biny 的权限检查与 `denyPaths`。项目 `.biny/agents` 中的定义若自行声明 `codex`、`claude-code` 或 `acp`，要在项目目录运行 `biny config trust` 后才能启动，定义内容变化后需重新信任；全局目录中的定义和未声明 `runtime` 的项目定义不受此限制。
 - **`isolation: worktree`（Git 工作树隔离）**：开启后自动从父工作区已提交的 HEAD 检出独立的 Git worktree 执行修改，不污染主工作区未提交的文件；任务成功且无实际改动时自动回收，发生修改或失败时完整保留目录供人工审查。
 
 ### 执行与交互管理

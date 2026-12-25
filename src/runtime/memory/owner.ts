@@ -14,7 +14,7 @@ import { selectMemoryEmbeddingModel } from "../../llm/embedding/selectMemoryMode
 import type { EmbeddingModelRuntime, EmbeddingModelRef, LocalEmbeddingModelId } from "../../llm/embedding/types.js";
 import { ProviderRegistry } from "../../llm/ProviderRuntime.js";
 import { FileModelsStore, restoreProviderCatalogs, type ModelsStore } from "../../llm/ModelsStore.js";
-import { resolveMemoryModelAlias, resolveToolModelReference } from "../../llm/toolModel.js";
+import { memoryUsesToolModel, resolveMemoryModelAlias, resolveToolModelReference, withToolModelThinking } from "../../llm/toolModel.js";
 import { createProviderCredentialPersistence } from "../../llm/modelFactory.js";
 
 export class AgentMemoryOwner {
@@ -45,7 +45,8 @@ export class AgentMemoryOwner {
       if (!alias) throw new Error("没有可用的记忆工具模型，请在设置中配置工具模型。");
       const resolved = resolveToolModelReference(this.providers(), config, alias);
       if (!resolved) throw new Error(`Unknown model alias: ${alias}`);
-      return resolved.provider.createModelSettings(config, resolved.model).model;
+      const selected = resolved.provider.createModelSettings(config, resolved.model).model;
+      return memoryUsesToolModel(config) ? withToolModelThinking(selected, config.toolModelThinking) : selected;
     };
     this.memory = new MemoryStorage(root, { agentDir: root });
     this.maintenance = new MemoryMaintenance(this.memory, model);

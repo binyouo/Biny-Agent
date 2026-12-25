@@ -21,11 +21,7 @@ import (
 // answer 答复第 index 次被测试扣住的请求。
 func (r *rig) answer(op string, index int, value any, err error) {
 	r.t.Helper()
-	calls := r.backend.named(op)
-	if index >= len(calls) {
-		r.t.Fatalf("没有第 %d 次 %s 请求", index+1, op)
-	}
-	calls[index].reply <- response{value: value, err: err}
+	r.request(op, index).reply <- response{value: value, err: err}
 	r.settle()
 }
 

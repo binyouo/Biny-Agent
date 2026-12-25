@@ -16,9 +16,13 @@ import (
 func (c *Center) general() {
 	c.loadNotice()
 	c.system()
-	c.toolModel()
-	c.visionModel()
-	c.codingAgent()
+	section("模型", func() {
+		rows(func() {
+			c.toolModel()
+			c.visionModel()
+			c.codingAgent()
+		})
+	})
 	c.systemPermissions()
 	c.quickChat()
 }
@@ -43,6 +47,8 @@ type selecting struct {
 	err    *ui.Signal[string]
 	gone   bool
 	what   string
+	// after 在保存成功后运行，页面已关闭时不再运行。
+	after func()
 }
 
 func (c *Center) selecting(what string) *selecting {
@@ -65,6 +71,9 @@ func (s *selecting) save(models doc) {
 		}
 		switch {
 		case err == nil:
+			if s.after != nil && result != nil && !s.gone {
+				s.after()
+			}
 		case s.gone:
 			s.c.Fail(err)
 		default:
@@ -85,52 +94,81 @@ func chosenModel(alias string) doc {
 	return doc{"alias": alias}
 }
 
+// modelBlock 是模型卡片里带下拉框的一项：第一行是名称和右侧控件，下面是占满整行的内容。
+func modelBlock(label string, heading, content func()) {
+	spot(label, ui.Column()).Role(ui.RoleGroup).Label(label+"设置").Style(st.Width(st.Fill), pad(12, 20), st.Gap(px(10))).Children(func() {
+		rule()
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20))).Children(heading)
+		content()
+	})
+}
+
 func (c *Center) toolModel() {
 	d := c.draft
 	choice, test := c.selecting("工具模型"), c.modelTest()
-	active := func() *desk.Model {
-		for _, model := range as[[]desk.Model](d.saved("models", "configured")) {
-			if alias := str(d.saved("models"), "resolvedToolModel"); alias != "" && model.Alias == alias {
-				return &model
-			}
+	saved := func(key string) string { return str(d.saved("models"), key) }
+	retest := func() {
+		if saved := ui.Untrack(func() any { return d.saved("models") }); str(saved, "resolvedToolModel") != "" {
+			test.start("testToolModel", d.project)
 		}
-		return nil
 	}
-	section("工具模型", func() {
-		form(func() {
-			ui.Text("在保证生成质量的前提下尽可能快的模型，用于对话标题生成、记忆相关操作等自动化任务。").Style(caption)
-			ui.Show(d.busy, func() { ui.Text("下回合生效。").Style(caption) })
-			ui.Row().Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Center)).Children(func() {
-				modelPicker{
-					label: "工具模型", placeholder: "自动选择", inherit: "自动选择",
-					groups: func() []modelGroup { return modelGroups(c.configured(), c.connections()) },
-					value:  func() string { return str(d.saved("models"), "toolModel") }, resolved: func() string { return str(d.saved("models"), "resolvedToolModel") },
-					detail: func() string {
-						if model := active(); model != nil {
-							return model.Model
-						}
-						return ""
-					},
-					hint: func() string {
-						if str(d.saved("models"), "toolModel") == "" && active() != nil {
-							return "自动"
-						}
-						return ""
-					},
-					set:      func(alias string) { test.clear(); choice.save(doc{"toolModel": chosenModel(alias)}) },
-					disabled: func() bool { return choice.disabled() || test.running.Get() },
-				}.view().Style(kit.Grow)
-				test.button("测试模型", func() bool { return active() == nil || choice.saving.Get() }, func() {
-					if model := ui.Untrack(active); model != nil {
-						test.run(testInput(*model))
+	choice.after = retest
+	missing := func() bool { return d.snapshot.Get() != nil && saved("resolvedToolModel") == "" }
+	modelBlock("工具模型", func() {
+		ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
+			ui.Text("工具模型").Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+			ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
+				ui.Text("用于标题、记忆、活动总结等后台任务").Style(caption)
+				c.link("了解更多", "https://github.com/binyouo/Biny-Agent/blob/main/docs/CONFIGURATION.md").Style(st.TextColor(kit.Text))
+			})
+		})
+	}, func() {
+		ui.Show(d.busy, func() { ui.Text("下回合生效。").Style(caption) })
+		ui.Row().Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Center)).Children(func() {
+			modelPicker{
+				label: "工具模型", placeholder: "自动选择", inherit: "自动选择",
+				groups: func() []modelGroup { return modelGroups(c.configured(), c.connections()) },
+				value:  func() string { return saved("toolModel") }, resolved: func() string { return saved("resolvedToolModel") },
+				// 自动选出的型号可能不在已添加的模型里，标识去掉连接名就是型号。
+				detail: func() string {
+					_, model, found := strings.Cut(saved("resolvedToolModel"), "/")
+					if !found {
+						return saved("resolvedToolModel")
 					}
-				})
-			})
-			ui.Show(func() bool { return d.snapshot.Get() != nil && active() == nil }, func() {
-				ui.Text("暂无可用工具模型，请先在「模型供应商」中配置。").Style(caption)
-			})
-			test.result()
-			alert(choice.err.Get)
+					return model
+				},
+				hint: func() string {
+					if saved("toolModel") == "" && saved("resolvedToolModel") != "" {
+						return "自动"
+					}
+					return ""
+				},
+				set:      func(alias string) { test.clear(); choice.save(doc{"toolModel": chosenModel(alias)}) },
+				disabled: choice.disabled,
+			}.view().Style(kit.Grow)
+			test.button("测试模型", func() bool { return missing() || choice.disabled() }, retest)
+		})
+		ui.Show(missing, func() {
+			ui.Text(func() string {
+				if saved("toolModel") != "" {
+					return "所选工具模型不可用，请检查它的连接，或改选其他模型。"
+				}
+				if len(c.configured()) == 0 && len(c.agents()) > 0 {
+					return "ACP Agent 不能执行后台任务，请添加一个 API 供应商来选择工具模型。"
+				}
+				return "暂无可用工具模型，请先在「模型供应商」中配置。"
+			}).Style(caption)
+		})
+		test.result()
+		alert(choice.err.Get)
+		spot("工具模型思考强度", ui.Row()).Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20))).Children(func() {
+			ui.Text("工具模型思考强度").Style(kit.Grow, kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+			segmented("工具模型思考强度", []option{{"least", "最低"}, {"medium", "中"}, {"high", "高"}, {"model", "模型默认"}}, func() string {
+				if thinking := saved("toolModelThinking"); thinking != "" {
+					return thinking
+				}
+				return "least"
+			}, func(thinking string) { test.clear(); choice.save(doc{"toolModelThinking": thinking}) }, choice.disabled)
 		})
 	})
 }
@@ -164,6 +202,10 @@ func (t *modelTest) clear() {
 }
 
 func (t *modelTest) run(configuration doc) {
+	t.start("testModelConfiguration", t.c.draft.project, configuration)
+}
+
+func (t *modelTest) start(op string, args ...any) {
 	if t.running.Peek() {
 		return
 	}
@@ -179,7 +221,7 @@ func (t *modelTest) run(configuration doc) {
 			result = doc{"ok": false, "message": err.Error()}
 		}
 		t.last.Set(result)
-	}, "testModelConfiguration", t.c.draft.project, configuration)
+	}, op, args...)
 }
 
 func (t *modelTest) button(label string, disabled func() bool, run func()) ui.Element {
@@ -189,24 +231,43 @@ func (t *modelTest) button(label string, disabled func() bool, run func()) ui.El
 	})
 }
 
-// result 显示测试结果，失败时附上接口给出的原因。
+// result 显示测试结果。能用但不合适的模型给出换模型的建议，失败时附上原因。
 func (t *modelTest) result() {
+	verdict := func() (string, st.Color) {
+		result := t.last.Get()
+		if !yes(result, "ok") {
+			return "测试失败", kit.Red
+		}
+		switch str(result, "concern") {
+		case "slow":
+			return "模型偏慢，会拖慢每次回复，建议选择更快的模型", kit.Amber
+		case "unusable":
+			return "模型太慢，不适合后台任务，请选择其他模型", kit.Red
+		case "expensive":
+			return "模型偏贵，后台任务会快速累积费用，建议选择更便宜的模型", kit.Amber
+		}
+		return "测试通过", kit.Green
+	}
+	detail := func() string {
+		result := t.last.Get()
+		var parts []string
+		if latency, ok := at(result, "latencyMs").(float64); ok {
+			parts = append(parts, fmt.Sprintf("耗时 %.1f 秒", latency/1000))
+		}
+		if tools := texts(result, "tools"); len(tools) > 0 {
+			parts = append(parts, "选择的工具 "+strings.Join(tools, "、"))
+		}
+		in, known := at(result, "inputPerMillionTokens").(float64)
+		if out, ok := at(result, "outputPerMillionTokens").(float64); ok && known {
+			parts = append(parts, fmt.Sprintf("每百万 token 输入 $%s、输出 $%s", formatNumber(in), formatNumber(out)))
+		}
+		return strings.Join(parts, " · ")
+	}
 	ui.Show(func() bool { return t.last.Get() != nil }, func() {
-		text := st.Of(kit.Font(10.5), st.LineHeight(1.6))
-		ui.Column().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
-			ui.Text(func() string {
-				if result := t.last.Get(); !yes(result, "ok") {
-					return "测试失败"
-				} else if latency, ok := result["latencyMs"].(float64); ok {
-					return fmt.Sprintf("测试通过 · %.1f 秒", latency/1000)
-				}
-				return "测试通过"
-			}).Style(text, st.TextColor(func() st.Color {
-				if yes(t.last.Get(), "ok") {
-					return kit.Green
-				}
-				return kit.Red
-			}))
+		text := st.Of(kit.Font(11.5), st.LineHeight(1.6))
+		ui.Column().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
+			ui.Text(func() string { label, _ := verdict(); return label }).Style(text, st.TextColor(func() st.Color { _, tone := verdict(); return tone }))
+			ui.Show(func() bool { return detail() != "" }, func() { ui.Text(detail).Style(text, st.TextColor(kit.Tertiary)) })
 			ui.Show(func() bool { return !yes(t.last.Get(), "ok") && str(t.last.Get(), "message") != "" }, func() {
 				ui.Text(func() string { return str(t.last.Get(), "message") }).Selectable().Style(text, kit.Mono, st.TextColor(kit.Red))
 			})
@@ -242,22 +303,43 @@ func (c *Center) visionModel() {
 		}
 		return models
 	}
-	sectionWith("视觉模型", func() {
+	modelBlock("视觉模型", func() {
+		labels("视觉模型", "为看不到图片的模型描述图片")
 		toggle("启用视觉模型", on, func(next bool) { choice.save(doc{"visionModelEnabled": next}) }, choice.disabled)
 	}, func() {
-		form(func() {
-			ui.Text("开启后，主模型不支持图片输入时，由视觉模型识别图片并转成文字。主模型支持图片时直接处理。").Style(caption)
-			ui.Show(func() bool { return on() && d.snapshot.Get() != nil }, func() {
-				placeholder := "选择模型…"
-				if str(ui.Untrack(func() any { return d.saved("models") }), "visionModel") != "" {
-					placeholder = "所选模型不可用"
-				}
-				modelPicker{label: "视觉模型", placeholder: placeholder, groups: func() []modelGroup { return modelGroups(usable(), c.connections()) },
-					value: func() string { return str(d.saved("models"), "visionModel") }, set: func(alias string) { choice.save(doc{"visionModel": chosenModel(alias)}) }, disabled: choice.disabled}.view()
+		ui.Show(func() bool { return on() && d.snapshot.Get() != nil }, func() {
+			placeholder := "选择模型…"
+			if str(ui.Untrack(func() any { return d.saved("models") }), "visionModel") != "" {
+				placeholder = "所选模型不可用"
+			}
+			modelPicker{label: "视觉模型", placeholder: placeholder, groups: func() []modelGroup { return modelGroups(usable(), c.connections()) },
+				value: func() string { return str(d.saved("models"), "visionModel") }, set: func(alias string) { choice.save(doc{"visionModel": chosenModel(alias)}) }, disabled: choice.disabled}.view()
+			ui.Show(func() bool { return len(usable()) == 0 }, func() {
+				ui.Text("还没有支持图片输入的模型，请先在「模型供应商」中添加。").Style(caption)
 			})
-			alert(choice.err.Get)
 		})
+		alert(choice.err.Get)
 	})
+}
+
+// agents 是设置里的 ACP 连接。
+func (c *Center) agents() []any {
+	var found []any
+	for _, connection := range c.connections() {
+		if str(connection, "providerType") == "acp" {
+			found = append(found, connection)
+		}
+	}
+	return found
+}
+
+func agentName(connection any) string {
+	if label := str(connection, "displayName"); label != "" {
+		return label
+	}
+	alias := str(connection, "providerAlias")
+	label := desk.ProviderOf(alias, "acp", "").Label
+	return label
 }
 
 // agentChoices 是内置的 Coding Agent，ACP 连接排在后面。
@@ -265,21 +347,15 @@ var agentChoices = []option{{"auto", "自动"}, {"claude-code", "Claude Code"}, 
 
 func (c *Center) codingAgent() {
 	d := c.draft
-	external := func() []any {
-		var found []any
-		for _, connection := range c.connections() {
-			if str(connection, "providerType") == "acp" {
-				found = append(found, connection)
-			}
-		}
-		return found
-	}
 	settings := func() doc { return fields(d.get("subagent")) }
 	selected := func() string {
 		current := settings()
 		runtime := str(current, "runtime")
 		if current == nil {
 			return ""
+		}
+		if !yes(current, "enabled") {
+			return "off"
 		}
 		if runtime == "acp" {
 			alias := str(current, "providerAlias")
@@ -290,12 +366,10 @@ func (c *Center) codingAgent() {
 					}
 				}
 			}
-			for _, connection := range external() {
-				if str(connection, "providerAlias") == alias {
-					return "acp:" + alias
-				}
-			}
-			return "auto"
+			return "acp:" + alias
+		}
+		if runtime == "codex" {
+			return runtime
 		}
 		for _, item := range agentChoices {
 			if item.value == runtime {
@@ -304,83 +378,94 @@ func (c *Center) codingAgent() {
 		}
 		return "auto"
 	}
-	section("Coding Agent", func() {
-		form(func() {
-			ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
-				ui.Text("默认 Coding Agent").Style(kit.Font(13), st.FontWeight(st.Medium))
-				choose("默认 Coding Agent", func() []option {
-					options := append([]option{}, agentChoices...)
-					currentChoice := selected()
-					for _, connection := range external() {
-						alias, label := str(connection, "providerAlias"), str(connection, "displayName")
-						if label == "" {
-							label = desk.ProviderOf(alias, "acp", "").Label
-						}
-						value := "acp:" + alias
-						if at(connection, "enabled") != false {
-							options = append(options, option{value, label})
-						} else if currentChoice == value {
-							options = append(options, option{value, label + "（已停用）"})
-						}
-					}
-					return options
-				}, selected, func(value string) {
-					next := doc{"enabled": true, "runtime": value}
-					if alias, ok := strings.CutPrefix(value, "acp:"); ok {
-						next = doc{"enabled": true, "runtime": "acp", "providerAlias": alias}
-					}
-					d.set(next, "subagent")
-				}, func() bool { return d.edits.Get() == nil || d.busy() || d.locked() }).Style(st.Width(st.Fill))
-			})
-			ui.Show(func() bool { return settings() != nil }, func() {
-				ui.Text(func() string {
-					switch selected() {
-					case "auto":
-						return "优先使用本机 Claude Code 及其 CLI 默认模型，不可用时使用内置 Agent。"
-					case "claude-code":
-						return "使用本机 Claude Code 及其 CLI 默认模型。"
-					case "builtin":
-						return "使用 Biny 内置子代理，沿用当前聊天模型。"
-					}
-					return "通过所选 ACP 连接执行代码任务，模型由该连接配置。"
-				}).Style(caption, st.MarginTop(-4))
-			})
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(12), st.MarginTop(4), st.PaddingTop(12), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
-				ui.Text(func() string {
-					switch count := len(external()); {
-					case d.snapshot.Get() == nil:
-						return ""
-					case count > 0:
-						return fmt.Sprintf("已配置 %d 个 ACP 连接", count)
-					}
-					return "尚未配置 ACP 连接"
-				}).Style(caption)
-				button("管理连接", secondary, func() { c.choose("模型") })
-			})
-			ui.Show(func() bool { return d.restrictions() != "" }, func() { ui.Text(d.restrictions).Role(ui.RoleStatus).Style(caption) })
-		})
+	options := func() []option {
+		options, current, found := append([]option{}, agentChoices...), selected(), false
+		switch current {
+		case "off":
+			options = append([]option{{"off", "未开启"}}, options...)
+		case "codex":
+			options = append(options, option{"codex", "Codex CLI"})
+		}
+		for _, connection := range c.agents() {
+			value, label := "acp:"+str(connection, "providerAlias"), agentName(connection)
+			found = found || value == current
+			if at(connection, "enabled") != false {
+				options = append(options, option{value, label})
+			} else if value == current {
+				options = append(options, option{value, label + "（已停用）"})
+			}
+		}
+		if alias, external := strings.CutPrefix(current, "acp:"); external && !found {
+			options = append(options, option{current, alias + "（已删除）"})
+		}
+		return options
+	}
+	row("Coding Agent", func() string {
+		switch current := selected(); current {
+		case "":
+			return ""
+		case "off":
+			return "代码任务由当前对话直接完成。选择一项后，可以交给子代理执行。"
+		case "auto":
+			return "使用内置 Agent，跑在当前对话的模型上。要交给 Claude Code 或 ACP Agent，请直接选择它。"
+		case "claude-code":
+			return d.agentNote("使用本机安装的 Claude Code 和它的默认模型。")
+		case "builtin":
+			return "使用 Biny 内置 Agent，沿用当前对话的模型。"
+		case "codex":
+			return d.agentNote("使用本机安装的 Codex CLI，模型来自配置文件。")
+		}
+		return d.agentNote("交给所选的 ACP Agent，模型由它自己的连接决定。")
+	}, func() {
+		choose("默认 Coding Agent", options, selected, func(value string) {
+			next := doc{"enabled": true, "runtime": value}
+			if value == "off" || value == "codex" {
+				// 这两项只在已经是当前值时出现，重新选中时恢复保存过的设置。
+				next = merge(doc{}, d.saved("subagent"))
+			} else if alias, ok := strings.CutPrefix(value, "acp:"); ok {
+				next = doc{"enabled": true, "runtime": "acp", "providerAlias": alias}
+			}
+			d.set(next, "subagent")
+		}, func() bool { return d.edits.Get() == nil || d.busy() || d.locked() }).Style(st.Width(px(190)))
 	})
+	row("ACP Providers", func() string {
+		if d.snapshot.Get() == nil {
+			return ""
+		}
+		var names []string
+		for _, connection := range c.agents() {
+			name := agentName(connection)
+			if at(connection, "enabled") == false {
+				name += "（已停用）"
+			}
+			names = append(names, name)
+		}
+		if len(names) == 0 {
+			return "还没有配置 ACP Provider。"
+		}
+		return strings.Join(names, "、")
+	}, func() { button("管理 Providers", secondary, func() { c.choose("模型") }) })
 }
 
-// restrictions 说明当前权限设置下外部子代理的限制。
-func (d *draft) restrictions() string {
-	agent := d.get("subagent")
-	runtime := str(agent, "runtime")
-	if !yes(agent, "enabled") || runtime == "builtin" {
-		return ""
-	}
-	var found []string
+// agentNote 在外部 Agent 的说明后补上当前设置下的限制。不满足条件时，任务会改由内置 Agent 执行。
+func (d *draft) agentNote(about string) string {
+	var blocked []string
 	if str(d.get("permission"), "mode") != "full-access" {
-		found = append(found, "外部子代理需要自动批准工具请求。")
+		blocked = append(blocked, "需要自动批准所有工具请求。")
 	}
-	if len(list(d.get("permission"), "denyPaths")) > 0 {
-		if runtime == "auto" || runtime == "claude-code" {
-			found = append(found, "使用 Claude Code 时不受拒绝路径限制。")
-		} else {
-			found = append(found, "外部子代理无法执行拒绝路径限制。")
-		}
+	denied := len(list(d.get("permission"), "denyPaths")) > 0
+	claude := str(d.get("subagent"), "runtime") == "claude-code"
+	if denied && !claude {
+		blocked = append(blocked, "外部 Agent 无法遵守拒绝路径。")
 	}
-	return strings.Join(append(found, texts(d.saved("externalSubagentBlockers"))...), " ")
+	blocked = append(blocked, texts(d.saved("externalSubagentBlockers"))...)
+	if len(blocked) > 0 {
+		return about + strings.Join(blocked, "") + "在此之前改用内置 Agent。"
+	}
+	if denied {
+		return about + "它不受拒绝路径限制。"
+	}
+	return about
 }
 
 func (c *Center) systemPermissions() {

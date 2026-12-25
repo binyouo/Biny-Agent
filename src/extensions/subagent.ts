@@ -1,4 +1,4 @@
-import { findClaudeSubagentCli } from "./subagentCli.js";
+import { builtinSubagentModel, resolveCoderRuntime } from "./coderRuntime.js";
 import { prepareExternalSubagent } from "./externalSubagent.js";
 import { PermissionManager } from "../permission/PermissionManager.js";
 import { analyzePermissionRequest, permissionApprovalFingerprint } from "../permission/policy.js";
@@ -276,13 +276,15 @@ export async function prepareSubagentTask(
     permissionManager: input.permissionManager ?? new PermissionManager(input.config.permission) };
   const settings = options.config.extensions.subagent;
   const definition = await resolveSubagentDefinition(options, agentName);
-  let runtime = definition?.runtime ?? settings.runtime ?? "builtin";
-  let command: string | undefined;
-  if (runtime === "auto") {
-    command = definition?.model || settings.model ? undefined : await findClaudeSubagentCli();
-    runtime = command ? "claude-code" : "builtin";
-  }
+  const { runtime, explicit, command, fallback } = await resolveCoderRuntime({
+    config: options.config, workspaceRoot: options.workspaceRoot, definition, accessMode, permissionMode: options.permissionManager.getStatus().mode,
+    sessionGoal: execution?.sessionGoalId !== undefined, resume: execution?.resume === true
+  });
   if (runtime !== "builtin") {
+    // 信任记录只覆盖声明了 runtime 的项目 Agent，靠模型指向 ACP 的定义不能绕过它。
+    if (explicit && definition?.scope === "project" && definition.runtime === undefined) {
+      throw new Error(`Project agent "${definition.name}" (${definition.path}) uses a model from an ACP provider. Add \`runtime: acp\` to it, review it, then run \`biny config trust\` in this workspace.`);
+    }
     if (definition && projectAgentNeedsTrust(definition) && !await isProjectAgentTrusted(options.workspaceRoot, definition)) {
       throw new Error(`Project agent "${definition.name}" (${definition.path}) selects the external ${runtime} runtime, which runs outside Biny permission checks and denyPaths. `
         + "Review it, then run `biny config trust` in this workspace to allow it.");
@@ -290,7 +292,7 @@ export async function prepareSubagentTask(
     return await prepareExternalSubagent(options, task, accessMode, runtime, definition, execution, command);
   }
   const modelSettings = options.getModelSettings(definition?.model);
-  const modelAlias = definition?.model ?? settings.model ?? options.config.defaultModel;
+  const modelAlias = definition?.model ?? subagentModelAlias(options.config);
   const allowedTools = definition?.tools
     ? settings.allowedTools.filter((toolName) => definition.tools?.includes(toolName))
     : settings.allowedTools;
@@ -338,7 +340,7 @@ export async function prepareSubagentTask(
         }
         if (session && subagentCostBudgetReached(options.config, session.usages, modelAlias)) throw new SubagentTaskIncompleteError("cost_budget", "");
         return await runNativeSubagentTask(options, task, modelSettings, modelAlias, definition, signal, accessMode, allowedTools, session, execution?.communication);
-      })();
+      })().then((output) => fallback === undefined ? output : `${output}\n\n[Coding Agent] ${fallback}`);
       return await running;
     },
     async close() {
@@ -815,7 +817,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function subagentModelAlias(config: AgentConfig): string {
-  return config.extensions.subagent.model ?? config.defaultModel;
+  return builtinSubagentModel(config) ?? config.defaultModel;
 }
 
 function abortReason(signal: AbortSignal): Error {

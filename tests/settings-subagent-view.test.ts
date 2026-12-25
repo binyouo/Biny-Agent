@@ -31,7 +31,7 @@ test("Coding Agent settings show configured ACP providers and keep disabled or b
     assert.match(native.body.textContent!, /已配置 3 个 ACP 连接/u);
     assert.match(native.body.textContent!, /沿用当前聊天模型/);
     assert.doesNotMatch(native.body.textContent!, /沙箱测试限制/);
-    assert.match(render("auto").body.textContent!, /优先.*Claude Code/);
+    assert.match(render("auto").body.textContent!, /使用内置 Agent/);
     const acp = render("acp", true, false, undefined, "worker");
     assert.equal(acp.querySelector<HTMLSelectElement>('[aria-label="默认 Coding Agent"]')?.value, "acp:worker");
     assert.match(acp.body.textContent!, /沙箱测试限制/);
@@ -40,13 +40,13 @@ test("Coding Agent settings show configured ACP providers and keep disabled or b
     assert.doesNotMatch(acp.querySelector(".settings-subagent-help")!.textContent!, /内置 Agent/u);
     assert.match(render("claude-code").querySelector(".settings-subagent-help")!.textContent!, /CLI 默认模型/u);
     assert.match(render("claude-code").body.textContent!, /Claude Code.*不受拒绝路径限制/u);
-    assert.match(render("auto").body.textContent!, /Claude Code.*不受拒绝路径限制/u);
+    assert.doesNotMatch(render("auto").body.textContent!, /拒绝路径限制/u);
     assert.equal(render("acp", true, false, undefined, "other-worker").querySelector<HTMLSelectElement>('[aria-label="默认 Coding Agent"]')?.value, "acp:other-worker");
     assert.doesNotMatch(render("builtin", true, false, undefined, undefined, false).body.textContent!, /已配置 [1-9] 个 ACP 连接/u);
     const cli = render("codex", true, false, "custom-id");
     assert.equal(cli.querySelector<HTMLSelectElement>('[aria-label="默认 Coding Agent"]')?.value, "auto");
     assert.equal(cli.querySelector('input'), null);
-    assert.match(cli.body.textContent!, /优先使用本机 Claude Code/u);
+    assert.match(cli.body.textContent!, /使用内置 Agent/u);
     assert.ok(render("codex", true, true).querySelector<HTMLSelectElement>('[aria-label="默认 Coding Agent"]:disabled'));
     assert.equal(render("acp", true, false, "missing").querySelector<HTMLSelectElement>('[aria-label="默认 Coding Agent"]')?.value, "auto");
   } finally { await vite.close(); }

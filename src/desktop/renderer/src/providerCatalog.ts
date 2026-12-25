@@ -29,6 +29,14 @@ export interface CatalogModel {
   isManual?: boolean;
 }
 
+export interface AcpSetup {
+  installCommand?: string;
+  loginCommand: string;
+  docsUrl: string;
+  /** 没有安装时，Biny 会用 npx 启动，不必先安装。 */
+  npx?: boolean;
+}
+
 export interface ProviderCatalogItem {
   id: string;
   value: DesktopModelConfigurationInput["providerType"];
@@ -37,7 +45,8 @@ export interface ProviderCatalogItem {
   badge?: string;
   connectionMode: "api" | "login" | "acp";
   acpCommand?: string;
-  acpSetup?: { installCommand: string; loginCommand: string; docsUrl: string };
+  acpArgs?: string[];
+  acpSetup?: AcpSetup;
   loginProvider?: DesktopModelLoginProvider;
   baseUrl: string;
   requiresApiKey: boolean;
@@ -104,17 +113,36 @@ function accessFacts(id: string): { value: string; label: string; baseUrl: strin
 
 export const providerCatalog: ProviderCatalogItem[] = [
   ...[
-    { id: "claude-code-acp", label: "Claude Code（ACP）", acpCommand: "claude-agent-acp", acpSetup: {
-      installCommand: "npm install -g @agentclientprotocol/claude-agent-acp",
+    { id: "claude-code-acp", label: "Claude Code（ACP）", acpCommand: "claude-agent-acp", iconTone: "anthropic", acpSetup: {
+      installCommand: "npm install -g @agentclientprotocol/claude-agent-acp", npx: true,
       loginCommand: "claude-agent-acp --cli auth login", docsUrl: "https://github.com/agentclientprotocol/claude-agent-acp"
     } },
-    { id: "codex-acp", label: "Codex（ACP）", acpCommand: "codex-acp", acpSetup: {
-      installCommand: "npm install -g @agentclientprotocol/codex-acp",
+    { id: "codex-acp", label: "Codex（ACP）", acpCommand: "codex-acp", iconTone: "openai", acpSetup: {
+      installCommand: "npm install -g @agentclientprotocol/codex-acp", npx: true,
       loginCommand: "codex-acp cli login", docsUrl: "https://github.com/agentclientprotocol/codex-acp"
     } },
+    { id: "gemini-acp", label: "Gemini CLI（ACP）", acpCommand: "gemini", acpArgs: ["--acp"], iconTone: "gemini", acpSetup: {
+      installCommand: "npm install -g @google/gemini-cli", npx: true,
+      loginCommand: "gemini", docsUrl: "https://geminicli.com/docs/cli/acp-mode/"
+    } },
+    { id: "antigravity-acp", label: "Antigravity CLI（ACP）", acpCommand: "agy", acpArgs: ["acp"], iconTone: "gemini", acpSetup: {
+      loginCommand: "agy acp --login", docsUrl: "https://antigravity.google/docs/cli/acp/"
+    } },
+    { id: "cursor-acp", label: "Cursor（ACP）", acpCommand: "cursor-agent", acpArgs: ["acp"], acpSetup: {
+      loginCommand: "cursor-agent login", docsUrl: "https://zed.dev/acp/agent/cursor"
+    } },
+    { id: "pi-acp", label: "Pi（ACP）", acpCommand: "pi-acp", acpSetup: {
+      installCommand: "npm install -g pi-acp", npx: true, loginCommand: "pi", docsUrl: "https://github.com/svkozak/pi-acp"
+    } },
+    { id: "command-code-acp", label: "Command Code（ACP）", acpCommand: "commandcode", acpArgs: ["acp"], acpSetup: {
+      installCommand: "npm install -g command-code", npx: true, loginCommand: "commandcode login", docsUrl: "https://commandcode.ai/docs/acp"
+    } },
+    { id: "deepseek-harness-acp", label: "DeepSeek Harness（ACP）", acpCommand: "dsh", acpArgs: ["--profile", "acp"], iconTone: "deepseek", acpSetup: {
+      installCommand: "npm install -g @deepseek-ai/dsh", npx: true, loginCommand: "dsh web", docsUrl: "https://github.com/deepseek-ai/deepseek-harness"
+    } },
     { id: "custom-acp", label: "自定义 ACP", acpCommand: "" }
-  ].map((entry): ProviderCatalogItem => ({ ...entry, value: "acp", description: "本地外部 Agent", badge: "ACP",
-    connectionMode: "acp", baseUrl: "", requiresApiKey: false, iconTone: "compatible", models: [] })),
+  ].map((entry): ProviderCatalogItem => ({ iconTone: "compatible", ...entry, value: "acp", description: "本地外部 Agent", badge: "ACP",
+    connectionMode: "acp", baseUrl: "", requiresApiKey: false, models: [] })),
   {
     id: "claude-code",
     ...accessFacts("claude-code"),

@@ -30,6 +30,7 @@ import { loadPlugins, loadPluginsFromRoot } from "../extensions/plugins.js";
 import { PluginLifecycleRegistry } from "../extensions/pluginLifecycle.js";
 import { redactSecrets } from "../utils/redaction.js";
 import type { McpToolHost } from "../extensions/mcp.js";
+import { builtinSubagentModel } from "../extensions/coderRuntime.js";
 import { createSubagentTool, createTaskStatusTool, createTaskCancelTool, prepareSubagentTask, runSubagentTask as executeSubagentTask, type PreparedSubagentTask, type SubagentOptions } from "../extensions/subagent.js";
 import { TaskCommunication } from "./TaskCommunication.js";
 import { createPlanTools } from "../extensions/plan.js";
@@ -316,7 +317,7 @@ async function initializeCommandRuntime(
   let toolModelConfigHash: string | undefined;
   let toolModelConfig = config;
   const selectionStateForConfig = (current: AgentConfig): ToolModelSelectionState => {
-    const hash = createHash("sha256").update(JSON.stringify({ toolModel: current.toolModel, providers: current.providers, models: current.models })).digest("hex");
+    const hash = createHash("sha256").update(JSON.stringify({ toolModel: current.toolModel, toolModelThinking: current.toolModelThinking, providers: current.providers, models: current.models })).digest("hex");
     if (hash !== toolModelConfigHash) toolModelSelectionState = { unavailableConnections: new Map() };
     toolModelConfigHash = hash;
     toolModelConfig = current;
@@ -1918,7 +1919,7 @@ async function buildHeartbeatTaskReview(
 }
 
 function subagentModelSettings(config: AgentConfig, modelManager: ModelManager, credentials: ProviderCredentialPersistence, modelAlias?: string): ModelSettings {
-  const alias = modelAlias ?? config.extensions.subagent.model;
+  const alias = modelAlias ?? builtinSubagentModel(config);
   if (!alias) return modelManager.getModelSettings();
   const model = config.models[alias];
   if (!model) throw new Error(`Unknown subagent model alias: ${alias}`);

@@ -250,7 +250,7 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p "$HOME/.local/share/fonts"
-          curl --fail --location --max-time 120 \
+          curl --fail --location --max-time 120 --retry 5 --retry-delay 3 --retry-all-errors \
             https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf \
             --output "$HOME/.local/share/fonts/NotoSansCJKsc-Regular.otf"
           fc-cache -f "$HOME/.local/share/fonts"
