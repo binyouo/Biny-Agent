@@ -342,7 +342,7 @@ export class DesktopAgentManager {
   async retryRuntime(projectId: string, sessionId?: string): Promise<DesktopRuntimeRetryResult> {
     const lifetime = this.runtimeLifetime(projectId);
     const project = this.projects.requireProject(projectId);
-    if (sessionId !== undefined) await this.projects.openSession(project, sessionId, [], new Map());
+    if (sessionId !== undefined) await this.projects.openSession(project, sessionId, this.runtimeSnapshots(projectId), new Map());
     const persistenceRoot = await this.projects.dataRoot(project);
     await this.runtimeInitializations.get(projectId)?.catch(() => undefined);
     if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) throw new Error("Project runtime was disposed.");
