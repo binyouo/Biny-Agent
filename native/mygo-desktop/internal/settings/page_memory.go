@@ -385,7 +385,7 @@ func pager(what string, position func() (page, pages int), disabled func() bool,
 		}).Disabled(func() bool {
 			page, pages := position()
 			return disabled() || page+step < 0 || page+step >= pages
-		}).Style(buttonStyle(secondary)).Children(func() { kit.Icon(icon, 14) })
+		}).Style(buttonStyle(secondary)).Children(func() { kit.Icon(icon, buttonIcon) })
 	}
 	ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
 		arrow("arrow-left", "上一页"+what, -1)

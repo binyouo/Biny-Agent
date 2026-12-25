@@ -107,18 +107,18 @@ func (s *Store) slashDialog() {
 					r.body()
 					return
 				}
-				ui.Text(r.Content).Selectable().Style(st.Width(st.Fill), st.Font(kit.MonoFont), kit.Font(13), st.LineHeight(1.5))
+				ui.Text(r.Content).Selectable().Style(st.Width(st.Fill), kit.Mono, kit.Font(13), st.LineHeight(1.5))
 			})
 		})
 	})
 }
 
-// notify 转交后台给出的通知。点按后打开对应会话。
+// notify 转交后台给出的通知，按设置里的开关决定发不发、带不带提示音。点按后打开对应会话。
 func (s *Store) notify(note struct{ Title, Body, ProjectID, SessionID string }) {
-	if s.platform.Notify == nil {
+	if s.platform.Notify == nil || s.shell.Prefs.Bool(desk.PrefNotificationsOff) {
 		return
 	}
-	s.platform.Notify(note.Title, note.Body, func() {
+	s.platform.Notify(note.Title, note.Body, s.shell.Prefs.Bool(desk.PrefNotificationSound), func() {
 		if note.SessionID != "" && !s.isCurrent(note.ProjectID, note.SessionID) {
 			s.OpenSession(desk.SessionRef{ProjectID: note.ProjectID, SessionID: note.SessionID})
 		}

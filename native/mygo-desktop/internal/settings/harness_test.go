@@ -139,6 +139,9 @@ type rig struct {
 	files     []string
 	workspace *ui.Signal[desk.Workspace]
 	edited    []bool
+	// login 是假的系统登录项，loginErr 不为空时写入失败。
+	login    bool
+	loginErr error
 }
 
 // newRig 准备一个打开了示例项目的窗口。save 默认像适配器一样合并改动并返回新快照。
@@ -173,6 +176,14 @@ func newRig(t *testing.T, width, height float32) *rig {
 		Edited:      func(edited bool) { r.edited = append(r.edited, edited) },
 		OpenProject: func() { r.opened = append(r.opened, "project") },
 		OpenSession: func(ref desk.SessionRef) { r.opened = append(r.opened, ref.ProjectID+"/"+ref.SessionID) },
+		OpenAtLogin: func() bool { return r.login },
+		SetOpenAtLogin: func(on bool) error {
+			if r.loginErr != nil {
+				return r.loginErr
+			}
+			r.login = on
+			return nil
+		},
 	})
 	r.Tester = ui.NewTester(func() {
 		ui.Box().Style(st.Size(st.Fill), st.Background(kit.Surface)).Children(func() { ui.Show(r.c.IsOpen, r.c.View) })
@@ -236,6 +247,30 @@ func received(value any) any {
 func (r *rig) open(tab string) {
 	r.c.Open(tab)
 	r.settle()
+}
+
+// autosave 让自动保存的计时走完，再执行返回的回调。
+func (r *rig) autosave() {
+	r.Advance(autosaveDelay)
+	r.settle()
+}
+
+// saved 让自动保存立即执行，返回各次提交合在一起的内容：每个字段取最近一次提交的值。
+// 改动可能在操作途中就分几次保存，草稿字段每次都整段提交，所以按字段合并即是最终写入的内容。
+func (r *rig) saved() doc {
+	r.t.Helper()
+	r.autosave()
+	calls := r.backend.named("saveSettings")
+	if len(calls) == 0 {
+		r.t.Fatal("没有自动保存")
+	}
+	merged := doc{}
+	for _, c := range calls {
+		for key, value := range fields(c.args[1]) {
+			merged[key] = value
+		}
+	}
+	return merged
 }
 
 // settle 执行已返回的回调，直到一小段时间内没有新的回调。
