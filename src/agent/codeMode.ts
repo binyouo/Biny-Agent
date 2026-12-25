@@ -1,7 +1,6 @@
-import { CodeModeToolError, experimental_runCodeMode } from "@ai-sdk/code-mode";
-import { jsonSchema, tool } from "ai";
 import { z } from "zod";
 import { zodToolInput } from "../tools/zodToolInput.js";
+import { runCodeModeScript, type CodeModeBridgeMethod } from "./codeModeRuntime.js";
 import type { AgentTool, AgentToolResult } from "./core/types.js";
 
 export const codeModeNestedToolNames = new Set(["Read", "Glob", "Grep",
@@ -13,26 +12,24 @@ export const codeModePolicy = Object.freeze({
   timeoutMs: 30_000,
   hostCallTimeoutMs: 300_000,
   maxCellDurationMs: 600_000,
-  memoryLimitBytes: 64 * 1024 * 1024,
-  maxStackSizeBytes: 2 * 1024 * 1024,
+  memoryLimitBytes: 512 * 1024 * 1024,
   maxResultBytes: 1024 * 1024,
   maxConsoleOutputBytes: 1024 * 1024,
   maxSourceBytes: 64 * 1024,
   maxToolInputBytes: 1024 * 1024,
   maxToolOutputBytes: 1024 * 1024,
-  maxBridgeRequests: 0,
   maxInFlightBridgeRequests: 8
 });
 export type CodeModeLimits = Readonly<{ [Limit in keyof typeof codeModePolicy]: number }>;
 export const codeModeInput = zodToolInput(z.object({
   description: z.string().min(1).max(120).regex(/\S/u).describe("Required short task title in the user's language, at most 8 words. Shown in the tool-call header; do not put code here."),
   code: z.string().min(1).max(codeModePolicy.maxSourceBytes).describe("Self-contained JS/TS program, at most 64 KiB UTF-8. Call admitted tools with await tools.ToolName({...}); return a JSON-serializable value or console.log only selected final data. Discover unfamiliar tool schemas before writing execution code. Use scripts for multiple calls, loops, filtering, or aggregation."),
-  language: z.enum(["javascript", "typescript"]).optional().describe("Defaults to javascript. Set typescript to compile TypeScript syntax before execution."),
+  language: z.enum(["javascript", "typescript"]).optional().describe("Usually omit: JavaScript runs as written and TypeScript syntax is detected and compiled. Set typescript when explicit type arguments such as f<T>(x) are the only TypeScript syntax."),
   timeout_ms: z.number().int().min(1).max(600_000).optional().describe("Whole-script deadline in milliseconds including tool waits. Defaults to 120000; maximum 600000.")
 }).strict());
 
 export const codeModeDescription = [
-  "Run isolated JavaScript or TypeScript to loop, filter, aggregate, or chain tool calls. Call a single ordinary tool directly instead.",
+  "Run JavaScript or TypeScript in an isolated Bun process to loop, filter, aggregate, or chain tool calls. Call a single ordinary tool directly instead.",
   "Discovery API (use a discovery step before composing execution code):\n"
     + "- await searchTools(query, {limit: 8}) -> ToolDefinition[]. The options object is optional; namespace restricts matches to one namespace. limit defaults to 8, maximum 20. The result is an array.\n"
     + "- await describeTool(name) -> ToolDefinition | null.\n"
@@ -42,16 +39,17 @@ export const codeModeDescription = [
   "Execution API:\n"
     + "- await tools.ToolName({...}) -> the tool's data result, as described by outputSchema; do not use tools.invoke. Read returns an object with content.\n"
     + "- await sh(command) -> stdout string, through Bash. An optional second object accepts cwd and timeoutMs.\n"
-    + "- await fetch(url) -> bounded GET response with async text()/json(), through WebFetch. Non-GET requests use sh with curl under Shell permissions.",
+    + "- await fetch(url) -> bounded GET response with async text()/json(), through WebFetch. Non-GET requests use sh with curl under Shell permissions.\n"
+    + "- setTimeout and clearTimeout are available for short waits between checks.",
   "Discovery example (return the complete schemas, inspect them, then compose a separate execution call):\n```javascript\nreturn await searchTools(\"Read\", {limit: 1});\n```",
   "Execution example after inspecting Read:\n```javascript\nconst results = [];\nfor (const path of [\"README.md\", \"package.json\"]) {\n  const page = await tools.Read({path, startLine: 1, lineCount: 8});\n  results.push({path, content: page.content, hasMore: page.hasMore});\n}\nreturn results;\n```",
-  "Output: return a JSON-serializable value or console.log selected final data. The result has ok, value when returned, stdout when printed, and childCalls; failures include error. Intermediate tool results stay in the script. Stdout beyond 16000 characters is archived for Read; console capture is capped at 1 MiB / 4096 chunks and omitted output is marked.",
+  "Output: return a JSON-serializable value or console.log selected final data. The result has ok, value when returned, stdout when printed, and childCalls; failures include error. Intermediate tool results stay in the script. Stdout beyond 16000 characters is archived for Read; console capture is capped at 1 MiB and omitted output is marked.",
   "Errors: catch parameter-validation errors and safe built-in read failures for local recovery. Uncaught errors fail the script. Permission, cancellation, deadline, uncertain-outcome, and other tool failures stop subsequent calls even when caught. Never retry an entire script after partial failure; inspect child outcomes first.",
-  `All nested calls use normal permissions. Up to ${String(codeModePolicy.maxInFlightBridgeRequests)} bridge requests can be in flight. No direct filesystem, process, module imports, or unrestricted network access. Supply a short description in the user's language. timeout_ms defaults to 120000, maximum 600000.`
+  `All nested calls use normal permissions. Up to ${String(codeModePolicy.maxInFlightBridgeRequests)} bridge requests can be in flight. Await every tool call before returning. Bun and Node APIs, the filesystem, processes, module imports and direct network access are not available; use the tools instead. Supply a short description in the user's language. timeout_ms defaults to 120000, maximum 600000.`
 ].join("\n\n");
 const hostDrainTimeoutMs = 500;
 
-class RecoverableCodeModeToolError extends CodeModeToolError {}
+class RecoverableCodeModeToolError extends Error {}
 
 export interface CodeModeResult {
   ok: boolean;
@@ -71,33 +69,6 @@ export interface CodeModeSearchOptions {
 }
 
 export type CodeModeSearch = (query: string, options: CodeModeSearchOptions) => Promise<readonly { name: string }[]>;
-
-const discoveryBridgeNames = {
-  invoke: "__biny_code_mode_invoke",
-  search: "__biny_code_mode_search",
-  tool: "__biny_code_mode_describe_tool",
-  namespace: "__biny_code_mode_describe_namespace"
-} as const;
-const sourcePrefix = `return await (async (__binyHostTools)=>{
-const tools=new Proxy(Object.create(null),{get(_target,name){return args=>__binyHostTools.${discoveryBridgeNames.invoke}({name:String(name),args});}});
-const searchTools=(query,options={})=>__binyHostTools.${discoveryBridgeNames.search}({query,...options});
-const describeTool=(name)=>__binyHostTools.${discoveryBridgeNames.tool}({name});
-const describeNamespace=(name)=>__binyHostTools.${discoveryBridgeNames.namespace}({name});
-const sh=async(command,options={})=>{
-  if(typeof command!=="string"||!command)throw new Error("sh requires a command string");
-  if(Object.keys(options).some(key=>!["cwd","timeoutMs"].includes(key)))throw new Error("sh supports cwd and timeoutMs only");
-  const result=await tools.Bash({command,...options});
-  if(result.exitCode!==0)throw new Error("Shell exited with "+result.exitCode+": "+String(result.stderr||result.stdout||"").slice(0,2000));
-  return result.stdout;
-};
-const fetch=async(url,options={})=>{
-  if(options.method&&options.method!=="GET"||Object.keys(options).some(key=>key!=="method"))throw new Error("fetch supports GET only; use sh with curl for other HTTP requests under Shell permissions");
-  const result=await tools.WebFetch({url:String(url),raw:true,length:200000});
-  if(result.hasMore||result.truncatedAtByteLimit)throw new Error("Response exceeds fetch limit; use tools.WebFetch with offset/length to page the response");
-  return {ok:result.status>=200&&result.status<300,status:result.status,url:result.finalUrl,text:async()=>result.content,json:async()=>JSON.parse(result.content)};
-};
-const __binyValue=await(async()=>{\n`;
-const sourceSuffix = "\n})();return {value:__binyValue??null};})(tools);";
 
 export async function executeCodeModeCell(input: {
   code: string;
@@ -119,19 +90,11 @@ export async function executeCodeModeCell(input: {
   const policy = { ...(input.executionPolicy ?? codeModePolicy) };
   if (input.timeoutMs !== undefined && (!Number.isSafeInteger(input.timeoutMs) || input.timeoutMs < 1 || input.timeoutMs > codeModePolicy.maxCellDurationMs)) throw new Error("Invalid script timeout_ms.");
   for (const key of Object.keys(codeModePolicy) as Array<keyof typeof codeModePolicy>) {
-    if (key === "maxBridgeRequests") {
-      if (!Number.isSafeInteger(policy[key]) || policy[key] < 0) throw new Error(`Invalid Code Mode limit: ${key}`);
-      continue;
-    }
     if (!Number.isSafeInteger(policy[key]) || policy[key] < 1 || policy[key] > codeModePolicy[key]) {
       throw new Error(`Invalid Code Mode limit: ${key}`);
     }
   }
   policy.maxCellDurationMs = Math.min(policy.maxCellDurationMs, input.timeoutMs ?? 120_000);
-  const runner = experimental_runCodeMode as typeof experimental_runCodeMode & { executionTimeoutBudgetVersion?: number; consoleOutputVersion?: number };
-  if (runner.executionTimeoutBudgetVersion !== 1 || runner.consoleOutputVersion !== 1) {
-    return { ok: false, error: "Code Mode execution-time protection or streaming console support is unavailable. Install the pinned runtime patches before using Code Mode.", childCalls: [] };
-  }
   const active = new Map([...input.tools.filter((entry) => codeModeNestedToolNames.has(entry.name)), ...(input.admittedTools ?? [])]
     .map((entry) => [entry.name, entry] as const));
   const childCalls: CodeModeResult["childCalls"] = [];
@@ -148,94 +111,45 @@ export async function executeCodeModeCell(input: {
     fatalError ??= message;
     bridgeAbort.abort(new Error(message));
   };
-  const toolSet: Parameters<typeof experimental_runCodeMode>[0]["tools"] = Object.create(null);
-  const cellSignal = (signal?: AbortSignal): AbortSignal => signal ? AbortSignal.any([cellAbortSignal, signal]) : cellAbortSignal;
   const availableTools = () => [...active.values()].filter((entry) => input.isCurrent(entry.name, entry));
   const discoveryTools = () => [...new Map([...(input.getModelTools?.() ?? []), ...availableTools()].map((entry) => [entry.name, entry])).values()]
     .filter((entry) => input.isCurrent(entry.name, entry));
   const describeDiscovered = (entry: AgentTool) => active.has(entry.name)
     ? toolDescription(entry) : { ...toolDescription(entry), invocation: "direct" };
-  const assertOpen = (name: string, signal: AbortSignal): void => {
-    signal.throwIfAborted();
-    if (closed) throw new CodeModeToolError("Code Mode cell has already ended.", { toolName: name });
-    if (fatalError !== undefined) throw new CodeModeToolError(fatalError, { toolName: name });
+  const assertOpen = (): void => {
+    cellAbortSignal.throwIfAborted();
+    if (closed) throw new Error("Code Mode cell has already ended.");
+    if (fatalError !== undefined) throw new Error(fatalError);
   };
-  const refreshTools = async (query: string, signal: AbortSignal): Promise<void> => {
+  const refreshTools = async (query: string): Promise<void> => {
     if (!input.prepareTools) return;
-    const prepared = await input.prepareTools(query, signal);
-    assertOpen(query, signal);
-    for (const entry of prepared) {
-      if ((Object.values(discoveryBridgeNames) as string[]).includes(entry.name)) throw new Error(`Reserved Code Mode tool name: ${entry.name}`);
-    }
+    const prepared = await input.prepareTools(query, cellAbortSignal);
+    assertOpen();
     active.clear();
     for (const entry of [...input.tools.filter((entry) => codeModeNestedToolNames.has(entry.name)), ...prepared]) active.set(entry.name, entry);
   };
-  const addBridge = (
-    name: string,
-    execute: (args: Record<string, unknown>, signal: AbortSignal, id: string, setOperationId: (id: string) => void) => unknown | Promise<unknown>
-  ): void => {
-    if (active.has(name)) throw new Error(`Reserved Code Mode tool name: ${name}`);
-    toolSet[name] = tool({
-      inputSchema: jsonSchema({ type: "object" }),
-      async execute(args, options) {
-        const signal = cellSignal(options.abortSignal);
-        assertOpen(name, signal);
-        const id = name === discoveryBridgeNames.invoke
-          ? `${input.parentToolCallId}:preparing:${String(++invokeSequence)}`
-          : `${input.parentToolCallId}:discovery:${String(++discoverySequence)}`;
-        let operationId = id;
-        const operationName = name === discoveryBridgeNames.invoke ? String(args.name) : name;
-        const hostTimer = setTimeout(() => {
-          failDeadline(`Nested ${operationName} (${operationId}) exceeded its ${String(policy.hostCallTimeoutMs)}ms host/approval deadline. Do not replay this cell.`);
-        }, policy.hostCallTimeoutMs);
-        hostTimers.add(hostTimer);
-        const operation = Promise.resolve().then(() => execute(args as Record<string, unknown>, signal, id, (nextId) => {
-          operationId = nextId;
-          pending.set(operation, nextId);
-        }));
-        pending.set(operation, id);
-        try {
-          const value = await operation;
-          if (closed) return { status: "unknown", late: true };
-          return value;
-        } catch (error) {
-          if (closed) return { status: "unknown", late: true };
-          const message = error instanceof Error ? error.message : String(error);
-          if (!(error instanceof RecoverableCodeModeToolError) || signal.aborted) fatalError ??= message;
-          throw new CodeModeToolError(fatalError ?? message, { toolName: name });
-        } finally {
-          clearTimeout(hostTimer);
-          hostTimers.delete(hostTimer);
-          pending.delete(operation);
-        }
-      }
-    });
-  };
-  let stdout = "";
-  let stdoutTruncated = false;
-  addBridge(discoveryBridgeNames.invoke, async (args, signal, _id, setOperationId) => {
+  const invokeTool = async (args: Record<string, unknown>, setOperationId: (id: string) => void): Promise<unknown> => {
     const name = discoveryString(args.name, "tool name", 500);
-    if ((Object.values(discoveryBridgeNames) as string[]).includes(name)) throw new Error(`Reserved Code Mode tool name: ${name}`);
     if (!args.args || typeof args.args !== "object" || Array.isArray(args.args)) throw new Error(`Invalid Code Mode arguments for ${name}.`);
     let entry = active.get(name);
     if (!entry) {
-      await refreshTools(name, signal);
+      await refreshTools(name);
       entry = active.get(name);
     }
-    assertOpen(name, signal);
-    if (!entry || !input.isCurrent(name, entry)) throw new CodeModeToolError(`Tool ${name} is not available in this cell.`, { toolName: name });
+    assertOpen();
+    if (!entry || !input.isCurrent(name, entry)) throw new Error(`Tool ${name} is not available in this cell.`);
     const toolCallId = `${input.parentToolCallId}:nested:${String(childCalls.length + 1)}`;
     childCalls.push({ tool: name, toolCallId });
     setOperationId(toolCallId);
-    const result: AgentToolResult = await entry.execute(toolCallId, args.args as Record<string, unknown>, signal);
+    const result: AgentToolResult = await entry.execute(toolCallId, args.args as Record<string, unknown>, cellAbortSignal);
     input.onToolResult?.(result);
     if (result.isError) {
-      const ErrorType = result.recoverableError === true ? RecoverableCodeModeToolError : CodeModeToolError;
-      throw new ErrorType(`Nested ${name} failed: ${nestedToolFailurePreview(result.details)}`, { toolName: name });
+      const ErrorType = result.recoverableError === true ? RecoverableCodeModeToolError : Error;
+      throw new ErrorType(`Nested ${name} failed: ${nestedToolFailurePreview(result.details)}`);
     }
     return result.details ?? result.content;
-  });
-  addBridge(discoveryBridgeNames.search, async (args, signal, id) => {
+  };
+  const search = async (args: Record<string, unknown>, toolCallId: string): Promise<unknown> => {
     const query = discoveryString(args.query, "query", 500);
     const namespace = args.namespace === undefined ? undefined : discoveryString(args.namespace, "namespace", 500);
     const limit = args.limit ?? 8;
@@ -243,10 +157,10 @@ export async function executeCodeModeCell(input: {
       throw new Error("searchTools limit must be an integer between 1 and 20.");
     }
     if (!input.searchTools) throw new Error("Code Mode tool discovery is not configured.");
-    await refreshTools(namespace ?? query, signal);
+    await refreshTools(namespace ?? query);
     const candidates = discoveryTools().filter((entry) => namespace === undefined || entry.namespace?.name === namespace);
-    const matches = await input.searchTools(query, { limit, namespace, signal, toolCallId: id, tools: candidates });
-    signal.throwIfAborted();
+    const matches = await input.searchTools(query, { limit, namespace, signal: cellAbortSignal, toolCallId, tools: candidates });
+    cellAbortSignal.throwIfAborted();
     const unique = new Set<string>();
     const byName = new Map(candidates.map((entry) => [entry.name, entry]));
     return matches.flatMap(({ name }) => {
@@ -255,57 +169,74 @@ export async function executeCodeModeCell(input: {
       unique.add(name);
       return [describeDiscovered(entry)];
     });
-  });
-  addBridge(discoveryBridgeNames.tool, async (args, signal) => {
-    const name = discoveryString(args.name, "tool name", 500);
-    await refreshTools(name, signal);
-    const entry = discoveryTools().find((tool) => tool.name === name);
-    return entry ? describeDiscovered(entry) : null;
-  });
-  addBridge(discoveryBridgeNames.namespace, async (args, signal) => {
-    const name = discoveryString(args.name, "namespace", 500);
-    await refreshTools(name, signal);
+  };
+  const dispatch = async (method: CodeModeBridgeMethod, args: Record<string, unknown>, id: string, setOperationId: (id: string) => void): Promise<unknown> => {
+    if (method === "invoke") return await invokeTool(args, setOperationId);
+    if (method === "search") return await search(args, id);
+    const name = discoveryString(args.name, method === "describeTool" ? "tool name" : "namespace", 500);
+    await refreshTools(name);
+    if (method === "describeTool") {
+      const entry = discoveryTools().find((tool) => tool.name === name);
+      return entry ? describeDiscovered(entry) : null;
+    }
     const entries = discoveryTools().filter((entry) => entry.namespace?.name === name);
     const namespace = entries[0]?.namespace;
     return namespace ? { ...namespace, tools: entries.map(describeDiscovered) } : null;
-  });
+  };
+  const bridge = async (method: CodeModeBridgeMethod, args: Record<string, unknown>): Promise<unknown> => {
+    assertOpen();
+    const id = method === "invoke"
+      ? `${input.parentToolCallId}:preparing:${String(++invokeSequence)}`
+      : `${input.parentToolCallId}:discovery:${String(++discoverySequence)}`;
+    let operationId = id;
+    const hostTimer = setTimeout(() => {
+      failDeadline(`Nested ${method === "invoke" ? String(args.name) : method} (${operationId}) exceeded its ${String(policy.hostCallTimeoutMs)}ms host/approval deadline. Do not replay this cell.`);
+    }, policy.hostCallTimeoutMs);
+    hostTimers.add(hostTimer);
+    const operation = Promise.resolve().then(() => dispatch(method, args, id, (nextId) => {
+      operationId = nextId;
+      pending.set(operation, nextId);
+    }));
+    pending.set(operation, id);
+    try {
+      return await operation;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!closed && (!(error instanceof RecoverableCodeModeToolError) || cellAbortSignal.aborted)) fatalError ??= message;
+      throw new Error(fatalError ?? message, { cause: error });
+    } finally {
+      clearTimeout(hostTimer);
+      hostTimers.delete(hostTimer);
+      pending.delete(operation);
+    }
+  };
+  let stdout = "";
+  let stdoutTruncated = false;
   const cellTimer = setTimeout(() => {
     failDeadline(`Code Mode exceeded its ${String(policy.maxCellDurationMs)}ms whole-cell deadline.`);
   }, policy.maxCellDurationMs);
-  const { timeoutMs: vmTimeoutMs, hostCallTimeoutMs: _hostCallTimeoutMs, maxCellDurationMs: wallTimeoutMs, ...sandboxLimits } = policy;
   let result: CodeModeResult;
   try {
     if (Buffer.byteLength(input.code) > policy.maxSourceBytes) throw new Error("Code Mode source exceeds its byte limit.");
-    let code = input.code;
-    if (input.language === "typescript") {
-      const { default: ts } = await import("typescript");
-      const compiled = ts.transpileModule(`async function __binyTS(){\n${input.code}\n}`, {
-        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }, reportDiagnostics: true
-      });
-      const error = compiled.diagnostics?.find(item => item.category === ts.DiagnosticCategory.Error);
-      if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
-      code = compiled.outputText + "\nreturn await __binyTS();";
-    }
-    if (Buffer.byteLength(code) > policy.maxSourceBytes * 4) throw new Error("Compiled TypeScript exceeds its byte limit.");
-    const value = await experimental_runCodeMode({
-      js: sourcePrefix + code + sourceSuffix,
+    const value = await runCodeModeScript({
+      code: input.code,
+      language: input.language ?? "auto",
+      limits: {
+        executionTimeoutMs: policy.timeoutMs, wallTimeoutMs: policy.maxCellDurationMs, memoryLimitBytes: policy.memoryLimitBytes,
+        maxResultBytes: policy.maxResultBytes, maxConsoleOutputBytes: policy.maxConsoleOutputBytes,
+        maxToolInputBytes: policy.maxToolInputBytes, maxToolOutputBytes: policy.maxToolOutputBytes, maxInFlightCalls: policy.maxInFlightBridgeRequests
+      },
+      signal: cellAbortSignal,
+      bridge,
       onConsole: (event) => {
         stdout += event.text;
         stdoutTruncated ||= event.truncated;
-      },
-      tools: toolSet,
-      toolExecutionOptions: { toolCallId: input.parentToolCallId, abortSignal: cellAbortSignal },
-      options: { executionPolicy: {
-        ...sandboxLimits,
-        maxSourceBytes: Math.max(policy.maxSourceBytes, Buffer.byteLength(code)) + Buffer.byteLength(sourcePrefix + sourceSuffix),
-        timeoutMs: wallTimeoutMs,
-        executionTimeoutMs: vmTimeoutMs
-      } }
+      }
     });
     cellAbortSignal.throwIfAborted();
     result = fatalError !== undefined
       ? { ok: false, error: fatalError, childCalls }
-      : { ok: true, value: (value as { value?: unknown } | undefined)?.value ?? null, childCalls };
+      : { ok: true, value: value ?? null, childCalls };
   } catch (error) {
     result = { ok: false, error: fatalError ?? (error instanceof Error ? error.message : String(error)), childCalls };
   } finally {

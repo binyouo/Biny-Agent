@@ -430,6 +430,7 @@
     "ja"
    ],
    "ocrEveryNFrames": 3,
+   "ocrRedactRules": [],
    "sensitiveApplications": [
     "com.apple.keychainaccess",
     "com.1password.1password",

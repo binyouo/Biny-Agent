@@ -96,7 +96,6 @@ async function main() {
     } else {
       script("clean-dist.mjs");
       run(pnpm, ["exec", "tsc", "-p", "tsconfig.json"]);
-      script("build-code-mode-runtime.mjs");
       script("build-calendar-sidecar.mjs");
       script("copy-bundled-skills.mjs", "dist/bundled-skills");
       script("copy-browser-extension.mjs", "dist/browser-extension");

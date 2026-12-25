@@ -60,6 +60,7 @@ const bindings = {
   createToolOperationId:(session: string,id: string)=>`${session}/${id}`, serializeToolResult:JSON.stringify,
   toolResultPreview:(x: unknown)=>x, redactSecrets:(x: unknown)=>x, validateJsonSchema:()=>({ok:true}),
   isFullYesConfirmation:(x: string)=>x==='yes', isCodeModeReadTool:()=>false,
+  effectiveToolExecutionMode:(config: any)=>config.agent.toolExecutionMode,
   isCodeModeTool:(entry: any)=>['Read','Write','Edit','apply_patch'].includes(entry.tool.name),
   createReadFileTool:()=>tool('Read','routed-read',routingDispatch),
   createEditFileTool:()=>tool('Edit','routed-edit',routingDispatch),

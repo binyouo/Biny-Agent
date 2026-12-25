@@ -5,6 +5,8 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { AgentTool, AgentToolResult } from "../src/agent/core/types.js";
+import type { CodeModeScriptOptions } from "../src/agent/codeModeRuntime.js";
+import type { AgentConfig } from "../src/config/schema.js";
 import type { VercelLoopState } from "../src/agent/core/vercelAgentLoop.js";
 import type { AgentPermissionRequest, AgentPermissionResult, AgentRuntimeContext } from "../src/agent/types.js";
 import type { PermissionRequestContext } from "../src/permission/PermissionManager.js";
@@ -58,17 +60,9 @@ class SinglePermissionSlot {
   }
 }
 
-interface RunnerInput {
-  js: string;
-  tools: Record<string, {
-    execute?: (args: Record<string, unknown>, options: { toolCallId: string; abortSignal?: AbortSignal }) => unknown;
-  }>;
-  toolExecutionOptions: { toolCallId: string; abortSignal?: AbortSignal };
-}
 
 async function integration(): Promise<void> {
   const runAbort = new AbortController();
-  const bBridgeAbort = new AbortController();
   const approvals = new SinglePermissionSlot();
   const bEvaluated = deferred<void>();
   const cEvaluated = deferred<void>();
@@ -82,41 +76,27 @@ async function integration(): Promise<void> {
   const calls: Array<Promise<AgentToolResult>> = [];
   let sequence = 0;
 
-  class FakeCodeModeToolError extends Error {
-    readonly toolName: string;
-    constructor(message: string, options: { toolName: string }) {
-      super(message);
-      this.name = "CodeModeToolError";
-      this.toolName = options.toolName;
-    }
-  }
-
-  const runner = Object.assign(async (input: RunnerInput) => {
-    const id = input.toolExecutionOptions.toolCallId;
-    assert.ok(id === ids.b || id === ids.c, `unexpected cell ${id}`);
+  const runner = async (input: CodeModeScriptOptions) => {
+    const id = runnerStarts.length === 0 ? ids.b : ids.c;
     runnerStarts.push(id);
     if (id === ids.c) {
       assert.equal(runnerFinishes.has(ids.b), true, "exec C must wait for exec B's runner");
       assert.equal(adapterResults.has(ids.b), true, "the real adapter must finish B before starting C");
     }
     const command = id === ids.b ? commands.b : commands.c;
-    assert.ok(input.js.includes(JSON.stringify(command)), "the adapter must preserve the selected cell source");
-    const parentSignal = input.toolExecutionOptions.abortSignal;
-    assert.ok(parentSignal, "the real Code Mode bridge must supply a cell signal");
-    const signal = id === ids.b ? AbortSignal.any([parentSignal, bBridgeAbort.signal]) : parentSignal;
-    runnerSignals.set(id, signal);
-    const bridge = input.tools.__biny_code_mode_invoke;
-    assert.ok(bridge?.execute, "the real Code Mode invoke bridge must be installed");
+    assert.ok(input.code.includes(JSON.stringify(command)), "the adapter must preserve the selected cell source");
+    runnerSignals.set(id, input.signal);
     try {
-      return { value: await bridge.execute({ name: "Bash", args: { command } }, { toolCallId: `${id}:bridge`, abortSignal: signal }) };
+      return await input.bridge("invoke", { name: "Bash", args: { command } });
     } finally {
       runnerFinishes.add(id);
     }
-  }, { executionTimeoutBudgetVersion: 1, consoleOutputVersion: 1 });
+  };
 
-  mock.module("@ai-sdk/code-mode", { namedExports: {
-    CodeModeToolError: FakeCodeModeToolError,
-    experimental_runCodeMode: runner
+  mock.module(new URL("../src/agent/codeModeRuntime.ts", import.meta.url).href, { namedExports: {
+    runCodeModeScript: runner,
+    codeModeUnavailableReason: () => undefined,
+    effectiveToolExecutionMode: (config: AgentConfig) => config.agent.toolExecutionMode
   } });
 
   try {
@@ -224,6 +204,7 @@ async function integration(): Promise<void> {
       const a = invoke("Bash", ids.a, { command: commands.a });
       await approvals.first.promise;
       assert.equal(approvals.pendingId, ids.a);
+      mock.timers.enable({ apis: ["setTimeout"] });
       const b = invoke("run_script", ids.b, { description: "Run fixture workflow", code: `return await tools.Bash({command:${JSON.stringify(commands.b)}});` });
       const c = invoke("run_script", ids.c, { description: "Run fixture workflow", code: `return await tools.Bash({command:${JSON.stringify(commands.c)}});` });
       await bEvaluated.promise;
@@ -232,7 +213,7 @@ async function integration(): Promise<void> {
       assert.deepEqual(approvals.requested, [ids.a]);
       assert.deepEqual(executions, []);
 
-      bBridgeAbort.abort(new Error("Controlled nested B host/approval deadline"));
+      mock.timers.tick(120_000); // B 的整段脚本期限；C 尚未开始，不受影响
       const bResult = await b;
       assert.equal(bResult.isError, true);
       assert.equal(readField(bResult.details, "executionStatus"), "failed",
@@ -287,7 +268,6 @@ async function integration(): Promise<void> {
       }
     } finally {
       runAbort.abort(new Error("Permission queue fixture cleanup"));
-      bBridgeAbort.abort();
       approvals.dispose();
       await Promise.allSettled(calls);
       await coordinator.waitForIdle();

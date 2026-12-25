@@ -78,14 +78,6 @@ const failedSearch = await executeCodeModeCell({
 assert.equal(failedSearch.ok, false);
 assert.equal(calls, 1, "a caught host discovery failure cannot resume tool dispatch");
 
-const capped = await executeCodeModeCell({
-  code: "await describeTool('mcp__reports__list'); return await describeTool('mcp__reports__list');",
-  parentToolCallId: "bounded-discovery", tools: [], admittedTools: [reports], isCurrent: () => true,
-  executionPolicy: { ...codeModePolicy, maxBridgeRequests: 1 }
-});
-assert.equal(capped.ok, false);
-assert.match(capped.error ?? "", /bridge|request|limit/iu);
-
 let bridgeCalls = 0;
 const bridgeTool: AgentTool = {
   name: "mcp__bridge__read", description: "Read bridge fixture", parameters: { type: "object", properties: {} },
