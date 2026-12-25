@@ -15,7 +15,7 @@ test("real native-driver socket preserves large fragmented Unicode frames and co
   await writeFile(binaryPath, binary);
   const socketPath = path.join(root, `biny-computer-use-${createHash("sha1").update(binary).digest("hex").slice(0, 8)}.sock`);
   const sockets = new Set<net.Socket>();
-  const data = { apps: [{ title: "中文🙂".repeat(80000) }] };
+  const data = { apps: [{ bundle: "test.fixture", name: "中文🙂".repeat(80000) }] };
   const server = net.createServer(socket => {
     sockets.add(socket);
     let pending = "";
@@ -43,7 +43,7 @@ test("real native-driver socket preserves large fragmented Unicode frames and co
     const events: unknown[] = [];
     driver.onNativeEvent((name, value) => events.push([name, value]));
     const reply = await driver.list("fixture", undefined);
-    assert.deepEqual(reply.data, data);
+    assert.deepEqual(reply.data, { apps: [{ bundleId: "test.fixture", name: data.apps[0]!.name, running: false }] });
     assert.deepEqual(reply.images, []);
     assert.deepEqual(events, [["fixture", 1]]);
   } finally {
