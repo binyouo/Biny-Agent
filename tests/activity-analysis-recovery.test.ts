@@ -62,10 +62,17 @@ test("切换到可用工具模型后仅将已结束的失败记录入队，重�
     const active = store.startSession("2026-10-10T08:00:00.000Z");
     store.recordAnalysisStatus(active, "failed");
     await assert.rejects(service.retryFailedAnalysis(), /工具模型/u);
+    await assert.rejects(service.reanalyzeSession(failed), /工具模型/u);
     assert.equal(store.getHttpSessionDetail(failed)?.session.analysisStatus, "failed");
     await configStore.save({ ...config, toolModel: "restored", providers: {
       local: { type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", requiresApiKey: false }
     }, models: { restored: { provider: "local", model: "restored-model", contextWindow: 128_000 } } });
+    const row = service.snapshot().recentSessions.find((session) => session.id === failed);
+    assert.equal(row?.analysisStatus, "failed");
+    assert.equal(row?.analysisError, "Insufficient Balance");
+    await assert.rejects(service.reanalyzeSession(active), /还没有结束/u);
+    await assert.rejects(service.reanalyzeSession(failed), /重新分析失败/u, "模型连不上时说明原因");
+    assert.equal(store.getHttpSessionDetail(failed)?.session.analysisStatus, "failed");
     const result = await service.retryFailedAnalysis();
     assert.equal(result.queued, 1);
     assert.equal(result.snapshot.analysis?.failed, 0);

@@ -1,3 +1,4 @@
+import { retryDelayMs } from "../src/activity/alma/analysisRetry.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -174,7 +175,7 @@ function fixture(response: Response = "success") {
     }
   };
   const api = runInNewContext(javascript, {
-    createHash, z, Error, isModelServiceUnavailable,
+    createHash, z, Error, isModelServiceUnavailable, retryDelayMs,
     console: { error() {} },
     nativeJsonMessages: (system: string, prompt: string) => ({ system, prompt }),
     generateNativeText: async (_model: unknown, messages: { prompt: string }) => {
@@ -211,7 +212,9 @@ function fixture(response: Response = "success") {
       const row = currentRows().get(id);
       if (row) saveStatus(row, status, details);
       if (failWrite) { failWrite = false; throw writeError; }
-    }
+    },
+    recordAnalysisFailure: () => undefined,
+    clearAnalysisRetry: () => undefined
   });
   const deps: Deps = {
     store, model: { modelId: "inert-model" },

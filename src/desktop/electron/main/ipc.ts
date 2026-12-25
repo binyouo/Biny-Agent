@@ -1308,6 +1308,12 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.activity.clear();
   });
 
+  handle(desktopIpc.activityReanalyze, async (_event, sessionId: unknown) => (
+    await context.activity.reanalyzeSession(activitySessionIdSchema.parse(sessionId))
+  ));
+
+  handle(desktopIpc.activityRetryFailed, async () => (await context.activity.retryFailedAnalysis()).snapshot);
+
   handle(desktopIpc.saveSettings, async (_event, projectId: unknown, input: unknown) => context.applicationImports.withRuntimeAdmission(async () => {
     const parsedInput = settingsSaveInputSchema.parse(input);
     if (settingsSaveRequiresIdleRuntime(parsedInput)) {

@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 278 项，同名引用 220，未检出 16，专用协议 19，原生路径 23。
+共 280 项，同名引用 222，未检出 16，专用协议 19，原生路径 23。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -200,6 +200,8 @@
 | `threadBriefChanged` | `desktop:thread-brief:changed` | 同名引用 | app/project_suggestions.go |
 | `dailyMemoryNote` | `desktop:memory:daily-note` | 同名引用 | settings/activity_detail.go |
 | `activityClear` | `desktop:activity:clear` | 同名引用 | settings/page_activity.go |
+| `activityReanalyze` | `desktop:activity:reanalyze` | 同名引用 | settings/page_activity.go |
+| `activityRetryFailed` | `desktop:activity:retry-failed` | 同名引用 | settings/page_activity.go |
 | `activityEvent` | `desktop:activity:event` | 同名引用 | app/tray.go |
 | `searchMemory` | `desktop:memory:search` | 同名引用 | settings/page_memory.go |
 | `addMemoryEntry` | `desktop:memory:add` | 同名引用 | settings/page_memory.go |

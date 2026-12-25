@@ -8,7 +8,8 @@ import { defaultActivitySettings, activitySettingsSchema } from "../src/activity
 import { ActivityStore } from "../src/activity/store.js";
 import { defaultConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
-import { activityBrowserScript, ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
+import { getBrowserAppleScript } from "../src/activity/alma/browserAppleScript.js";
+import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
 
 const chrome = "com.google.Chrome";
 
@@ -109,21 +110,19 @@ test("a private browser window is treated like an excluded app", async () => {
     await heartbeat();
     assert.deepEqual([scripts.length, snapshots()], [1, 0]);
 
-    // 回到普通窗口后恢复；读不到窗口类型时无从判断，按普通窗口记录。
+    // 回到普通窗口后恢复；读不到窗口类型时不能排除无痕窗口，不截图。
     browser(async () => "https://example.test/\tTitle");
     await heartbeat();
     await until(() => snapshots() === 1, "普通窗口应当记录");
     browser(async () => { throw new Error("Not authorized to send Apple events (-1743)"); });
     show(200);
     await heartbeat();
-    await until(() => snapshots() === 2, "没有授权时仍然记录截图");
     const asked = scripts.length;
     await heartbeat();
-    await until(() => snapshots() === 3, "后续截图");
-    assert.equal(scripts.length, asked, "被拒绝后不再反复询问");
+    assert.deepEqual([scripts.length, snapshots()], [asked, 1], "没有授权时不截图，也不再反复询问");
   });
-  assert.match(activityBrowserScript(chrome)!, /mode of front window is "incognito"/u);
-  assert.doesNotMatch(activityBrowserScript("com.apple.Safari")!, /incognito/u);
+  assert.match(getBrowserAppleScript(chrome)!, /set maybePrivate to true[\s\S]+mode of front window is not "normal"/u, "浏览器没有说明窗口类型时按无痕处理");
+  assert.doesNotMatch(getBrowserAppleScript("com.apple.Safari")!, /incognito/u);
 });
 
 test("a session left open by a crash ends at its last record", async () => {
