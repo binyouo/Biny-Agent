@@ -116,7 +116,7 @@ const allowedCalls = new Set([
   'createHash("sha256").update(`${options.model.provider}\\0${options.model.modelId}`).digest',
   "summaryModels.get", "summaryModels.clear", "summaryModels.set", "summaryBudgets.set", "modelContextBudget", "currentSummaryModel", "console.warn", "errorMessage",
   "recorder.flush", "recorder.runtimeContextSnapshot", "this.toolModel",
-  "refreshChatDailyDiary", "this.readPersonalizationState", "personalStateDir", "options.getModel", "options.getUsageModelInfo", "options.getUsageModelInfo?.", 
+  "refreshChatDailyDiary", "this.readPersonalizationState", "personalStateDir", "options.getModel", "options.getUsageModelInfo", "options.getUsageModelInfo?.",
   "options.onUsage", "options.onUsage?.", "now",
   "result.text.trim().replace", "unfenced.replace", "cleaned.indexOf", "cleaned.lastIndexOf", "Math.round", "Number",
   "Math.min", "Array.from", "backfillDailyChatDiaryEntries", "readDailyMemoryNote", "readDailyMemorySection", "nativeJsonMessages", "truncateForPrompt",
