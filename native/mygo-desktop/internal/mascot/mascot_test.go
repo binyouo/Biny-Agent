@@ -87,3 +87,33 @@ func TestFollowsPointer(t *testing.T) {
 		t.Error("指针在两边时视线没有区别")
 	}
 }
+
+// 窗口不在前台时停在静止画面：不再要下一帧，状态变化仍画出来，回到前台接着动。
+func TestRestsWhileWindowInactive(t *testing.T) {
+	state := ui.NewSignal(State{})
+	tester, _ := newTester(t, state, ui.NewSignal(kit.PointerAt{}), 80)
+	painted := func(act func()) int {
+		before := tester.Stats().Painted
+		act()
+		return tester.Stats().Painted - before
+	}
+	second := func() { tester.Advance(time.Second) }
+	if painted(second) < 10 {
+		t.Fatal("窗口在前台时应持续动")
+	}
+	tester.SetWindowActive(false)
+	second()
+	rest := bytes.Clone(tester.Image().Pix)
+	if n := painted(second); n != 0 {
+		t.Fatalf("窗口不在前台时一秒仍画了 %d 次", n)
+	}
+	state.Set(State{Vital: "sleeping"})
+	second()
+	if bytes.Equal(rest, tester.Image().Pix) {
+		t.Fatal("窗口不在前台时状态变化没有画出来")
+	}
+	tester.SetWindowActive(true)
+	if painted(second) < 5 {
+		t.Fatal("回到前台后没有接着动")
+	}
+}

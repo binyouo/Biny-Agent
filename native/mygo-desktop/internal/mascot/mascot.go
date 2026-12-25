@@ -32,6 +32,7 @@ const (
 type Mascot struct {
 	state   func() State
 	pointer ui.Reader[kit.PointerAt]
+	active  ui.Reader[bool]
 	actor   actor
 	face    *ui.Canvas
 	start   time.Time
@@ -56,9 +57,11 @@ func (m *Mascot) Tap() {
 // View 画出圆底和人物，占满父元素；符号会略微超出圆底。
 func (m *Mascot) View() ui.Element {
 	m.root = ui.Box().Style(st.Width(st.Fill), st.Height(st.Fill)).AccessHidden(true)
-	// 绘制函数不跟踪读取，减弱动态效果时没有下一帧，状态变化要主动重画。
+	m.active = ui.Current().WindowActive()
+	// 绘制函数不跟踪读取，画面静止时没有下一帧，状态和窗口的变化要主动重画。
 	ui.Effect(func() {
 		m.state()
+		m.active.Get()
 		m.root.Repaint()
 	})
 	return m.root.Draw(m.draw)
@@ -69,7 +72,8 @@ func (m *Mascot) draw(p *ui.Painter, r ui.Rect) {
 		m.start = p.Now()
 	}
 	state := ui.Untrack(m.state)
-	now, still := p.Now().Sub(m.start).Seconds(), p.ReduceMotion()
+	// 窗口不在前台时停在静止画面，不持续耗电。
+	now, still := p.Now().Sub(m.start).Seconds(), p.ReduceMotion() || !m.active.Peek()
 	if at := m.pointer.Peek(); at != m.seen {
 		m.seen = at
 		m.actor.look = nil
