@@ -1,6 +1,7 @@
 import { build } from "vite";
 import react from "@vitejs/plugin-react";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { cpSync, mkdtempSync, statSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -29,6 +30,11 @@ const cases = pageMode
   : scenarios(chat);
 const tmp = mkdtempSync(path.join(os.tmpdir(), "mygo-compare-"));
 const output = path.join(tmp, "shots");
+const appTests = path.join(tmp, "app.test");
+// 每个场景都要运行一次原生测试，先编译成一个程序，避免反复链接。
+const runAppTests = (pattern, env) => execFileSync(appTests, ["-test.count=1", "-test.run", pattern], {
+  cwd: path.join(root, "native/mygo-desktop/internal/app"), stdio: "inherit", timeout: 120000, env: { ...process.env, ...env }
+});
 
 async function comparePixels(dir, suffix, area) {
   const pixels = async (name) => {
@@ -75,10 +81,7 @@ async function captureWidget(turns, dir) {
   if (!widget.executable) throw Error("交互卡片未完成");
   const web = mkdtempSync(path.join(tmp, "webkit-"));
   writeFileSync(path.join(web, "card.html"), widget.document);
-  execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^TestNativeEmbeddedFrames$/^card$", "./internal/app"], {
-    cwd: path.join(root, "native/mygo-desktop"), stdio: "inherit", timeout: 120000,
-    env: { ...process.env, BINY_MYGO_EMBED_ROOT: web }
-  });
+  runAppTests("^TestNativeEmbeddedFrames$/^card$", { BINY_MYGO_EMBED_ROOT: web });
   const image = sharp(path.join(web, "mygo.png"));
   const { width, height } = await image.metadata();
   const scale = height / 128;
@@ -282,7 +285,10 @@ try {
   const input = path.join(tmp, "input.json");
   writeFileSync(input, JSON.stringify(Object.fromEntries(cases.map((f) => [f.name, f]))));
   for (const f of cases) mkdirSync(path.join(output, f.name), { recursive: true });
-  await build({
+  const compiled = pageMode ? undefined : promisify(execFile)("go", ["test", "-mod=readonly", "-c", "-o", appTests, "./internal/app"], {
+    cwd: path.join(root, "native/mygo-desktop"), maxBuffer: 16_000_000
+  });
+  await Promise.all([compiled, build({
     configFile: false,
     root: renderer,
     base: "./",
@@ -304,7 +310,7 @@ try {
     ],
     resolve: { alias: { "/fixture.js": path.join(fixtures, "setup.js"), "fixture-input": input } },
     build: { outDir: path.join(tmp, "renderer"), minify: false, reportCompressedSize: false }
-  });
+  })]);
   execFileSync(
     createRequire(import.meta.url)("electron"),
     [path.join(fixtures, "electron.cjs"), path.join(tmp, "renderer/index.html"), input, output],
@@ -335,11 +341,7 @@ try {
       f.name === "chat"
         ? "^Test(ChatFixture|MessageSelectionQuote|MessageReferenceAndCopyMenus)$"
         : "^TestChatFixture$";
-    execFileSync("go", ["test", "./internal/app", "-run", pattern, "-count=1"], {
-      cwd: path.join(root, "native/mygo-desktop"),
-      stdio: "inherit",
-      env: { ...process.env, BINY_MYGO_TEST_RUNTIME: path.join(root, "out/mygo/runtime"), BINY_MYGO_FIXTURE: data, BINY_MYGO_SHOTS: dir }
-    });
+    runAppTests(pattern, { BINY_MYGO_TEST_RUNTIME: path.join(root, "out/mygo/runtime"), BINY_MYGO_FIXTURE: data, BINY_MYGO_SHOTS: dir });
     sections.push(...(await compare(f, dir)));
   }
   writeFileSync(
