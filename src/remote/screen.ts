@@ -128,6 +128,8 @@ export interface RemoteScreenDevice {
 export interface RemoteScreenOptions {
   setTimer?: (callback: () => void, ms: number) => () => void;
   now?: () => number;
+  /** 实时画面数据通道上的操作不是 RemoteScreenInput 时，先换成它；返回 undefined 表示忽略。 */
+  translateInput?: (message: unknown) => unknown;
 }
 
 // 逐帧画面约每秒 8 帧；在途字节窗口满时跳过，网络慢时自然降帧。
@@ -198,12 +200,13 @@ export function createRtcInputReader(deliver: (event: unknown) => void): (channe
     let message: unknown;
     try { message = JSON.parse(text); } catch { return; }
     if (!message || typeof message !== "object") return;
-    const { seq, event } = message as { seq?: unknown; event?: unknown };
+    const { seq, event, type } = message as { seq?: unknown; event?: unknown; type?: unknown };
     if (channel === "motion") {
       if (typeof seq !== "number" || !Number.isFinite(seq) || seq <= lastMotion) return;
       lastMotion = seq;
     } else if (channel !== "input") return;
-    deliver(event);
+    // 手机应用发的是平铺的 { type, …, seq }，由会话的 translateInput 换成操作。
+    deliver(event === undefined && typeof type === "string" ? message : event);
   };
 }
 
@@ -304,7 +307,7 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
       emit({ t: "rtc", ...signal });
     }, message => {
       if (active !== current || current.rtc !== state) return;
-      const parsed = remoteScreenInputSchema.safeParse(message);
+      const parsed = remoteScreenInputSchema.safeParse(options.translateInput ? options.translateInput(message) : message);
       if (!parsed.success) return;
       // 数据通道没有回复，失败原因以提示推给手机。
       enqueue(current, parsed.data).catch((error: unknown) => notice(current, error instanceof Error ? error.message : String(error)));
@@ -446,6 +449,29 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
       if (!change.quality && !change.view) return;
       const stream = await current.rtc?.opening.catch(() => undefined);
       if (stream && active === current) await stream.update({ quality: current.quality, view: current.view });
+    },
+
+    /** 已经在看截图帧时再打开实时画面；重复调用会换掉前一路。没有实时画面能力时返回 false。 */
+    async startRtc(audio: boolean): Promise<boolean> {
+      const current = active;
+      if (!current || !host.rtc) return false;
+      const previous = current.rtc;
+      current.live = { audio };
+      current.rtc = undefined;
+      await previous?.opening.then(stream => stream.close()).catch(() => undefined);
+      return active === current && openRtc(current.id);
+    },
+
+    /** 只关掉实时画面，截图帧接着发。 */
+    async stopRtc(): Promise<void> {
+      const current = active;
+      const previous = current?.rtc;
+      if (!current) return;
+      current.live = undefined;
+      current.rtc = undefined;
+      current.lastHash = undefined;
+      current.lastAck = now();
+      await previous?.opening.then(stream => stream.close()).catch(() => undefined);
     },
 
     ack(seq: number): void {

@@ -282,7 +282,7 @@ export class ModelManager {
     }
     const nextRuntime = new ModelRuntime(nextConfig, catalogs, this.ai, this.modelsStore, undefined, this.providerCredentials);
     const nextSettings = nextRuntime.createModelSettings();
-    Object.assign(this.config, nextConfig, { toolModel: nextConfig.toolModel,
+    Object.assign(this.config, nextConfig, { toolModel: nextConfig.toolModel, toolModelThinking: nextConfig.toolModelThinking,
       visionModel: nextConfig.visionModel, visionModelEnabled: nextConfig.visionModelEnabled });
     this.runtime = nextRuntime;
     this.activeSettings = nextSettings;

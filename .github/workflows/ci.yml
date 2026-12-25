@@ -133,7 +133,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
-      max-parallel: 12
+      max-parallel: 8
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
@@ -156,7 +156,7 @@ jobs:
           name: ci-plan
           path: .ci
       - name: Test
-        run: node scripts/run-tests.mjs --standard --plan=.ci/plan.json --shard=${{ matrix.shard }}/${{ strategy.job-total }} --report=test-timings.json
+        run: node scripts/run-tests.mjs --standard --plan=.ci/plan.json --shard=${{ matrix.shard }}/${{ strategy.job-total }} --concurrency=4 --report=test-timings.json
 
       - uses: actions/upload-artifact@v7
         if: ${{ always() }}
@@ -250,7 +250,7 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p "$HOME/.local/share/fonts"
-          curl --fail --location --max-time 120 \
+          curl --fail --location --max-time 120 --retry 5 --retry-delay 3 --retry-all-errors \
             https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf \
             --output "$HOME/.local/share/fonts/NotoSansCJKsc-Regular.otf"
           fc-cache -f "$HOME/.local/share/fonts"
@@ -279,24 +279,15 @@ jobs:
     if: needs.plan.outputs.mygo == 'true'
     name: MyGo desktop parity
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 20
     env:
       CC: /usr/bin/clang
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-mygo
         with:
-          go-version-file: native/mygo-desktop/go.mod
-          cache-dependency-path: native/mygo-desktop/go.sum
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.6.5
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - name: Install dependencies and Electron
-        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+          lane: package
+          native: "true"
       - name: Check desktop protocol coverage
         run: node scripts/audit-mygo-parity.mjs --check
       - name: Run MyGo static analysis
@@ -313,31 +304,38 @@ jobs:
       - name: Build and verify MyGo Beta
         id: mygo_build
         run: pnpm mygo:build
+      - name: Compare personal routines and desktop settings
+        env:
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
+        run: node scripts/compare-mygo-ui.mjs --pages
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mygo-parity-pages
+          path: ${{ runner.temp }}/mygo-parity
+          if-no-files-found: warn
+          retention-days: 7
+
+  mygo_compare:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo rendering comparison
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CC: /usr/bin/clang
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-mygo
+        with:
+          lane: compare
+          native: "true"
+      - name: Build MyGo runtime
+        run: node scripts/build-mygo-beta.mjs --runtime-only
       - name: Compare Electron and MyGo chat rendering
         env:
           BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
         run: node scripts/compare-mygo-ui.mjs
-      - name: Compare personal routines and desktop settings
-        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
-        env:
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity/pages
-        run: node scripts/compare-mygo-ui.mjs --pages
-      - name: Replay packaged bridge sessions in MyGo
-        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
-        env:
-          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-          BINY_MYGO_TEST_UI: "1"
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity/tour
-        run: |
-          node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
-          node scripts/check-mygo-tour.mjs
-      - name: Run native UI and bridge tests with race detection
-        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
-        working-directory: native/mygo-desktop
-        env:
-          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-          BINY_MYGO_TEST_PTY: "1"
-        run: go test -mod=readonly -race -p 1 -count=1 ./...
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -345,6 +343,90 @@ jobs:
           path: ${{ runner.temp }}/mygo-parity
           if-no-files-found: warn
           retention-days: 7
+
+  mygo_replay:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo packaged replay
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CC: /usr/bin/clang
+      BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-mygo
+        with:
+          lane: replay
+          native: "true"
+      - name: Build MyGo runtime
+        id: mygo_build
+        run: node scripts/build-mygo-beta.mjs --runtime-only
+      - name: Replay packaged bridge sessions in MyGo
+        env:
+          BINY_MYGO_TEST_UI: "1"
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity/tour
+        run: |
+          node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
+          node scripts/check-mygo-tour.mjs
+      - name: Test panels and the real terminal with race detection
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
+        working-directory: native/mygo-desktop
+        env:
+          BINY_MYGO_TEST_PTY: "1"
+        run: go test -mod=readonly -race -count=1 ./internal/panels
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mygo-tour
+          path: ${{ runner.temp }}/mygo-parity
+          if-no-files-found: warn
+          retention-days: 7
+
+  mygo_native:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo native UI
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CC: /usr/bin/clang
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-mygo
+        with:
+          lane: native
+          node: "false"
+      # 设置页和主窗口有只在 macOS 出现的内容，在这里做竞态检测；其余包的竞态检测在 Linux 上运行。
+      - name: Test settings and windows with race detection
+        working-directory: native/mygo-desktop
+        run: go test -mod=readonly -race -p 1 -count=1 . ./internal/settings
+      - name: Test the remaining packages on macOS
+        if: ${{ !cancelled() }}
+        working-directory: native/mygo-desktop
+        run: go test -mod=readonly -p 1 -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+
+  mygo_race:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo race detection
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-mygo
+        with:
+          lane: race
+          node: "false"
+      # runner 没有自带这两种字体，缺字体时文字画不出来，涉及画面的断言会失真。
+      - name: Install CJK font
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fontconfig fonts-dejavu-core fonts-wqy-zenhei
+      - name: Test shared packages with race detection
+        working-directory: native/mygo-desktop
+        run: go test -mod=readonly -race -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
 
   windows:
     needs: [plan]
@@ -385,6 +467,24 @@ jobs:
             database-first-open-race session-lease.test session-search-cjk runtime-host-attachment-context tui-submission; do
             node scripts/run-tests.mjs "$suite" || exit 1
           done
+
+  windows_desktop:
+    needs: [plan]
+    if: needs.plan.outputs.windows == 'true'
+    name: Windows desktop build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       - uses: actions/cache@v5
         with:
           path: |
@@ -397,12 +497,18 @@ jobs:
         run: pnpm build:desktop
       - name: Validate built Electron Host
         run: node scripts/run-tests.mjs desktop-host-startup-e2e
+      - uses: actions/cache@v5
+        if: needs.plan.outputs.windows_package == 'true'
+        with:
+          path: ~/AppData/Local/electron-builder/Cache
+          key: windows-electron-builder-v1-${{ hashFiles('pnpm-lock.yaml') }}
+      # PR 只核对安装程序，不压缩；ZIP 和压缩后的安装包由 main、定时和手动运行生成。
       - name: Package Windows application
         if: needs.plan.outputs.windows_package == 'true'
-        run: pnpm exec electron-builder --config config/electron-builder.yml --win nsis zip --x64 --publish never
+        run: pnpm exec electron-builder --config config/electron-builder.yml --win nsis ${{ github.event_name != 'pull_request' && 'zip' || '' }} --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          ELECTRON_BUILDER_COMPRESSION_LEVEL: "1"
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: actions/upload-artifact@v7
         if: needs.plan.outputs.windows_package == 'true'
         with:
@@ -423,37 +529,23 @@ jobs:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-mygo
         with:
-          go-version-file: native/mygo-desktop/go.mod
-          cache-dependency-path: native/mygo-desktop/go.sum
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.6.5
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - name: Install dependencies and Electron
-        shell: bash
-        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
-      - name: Test the bridge pipe and Windows layout
+          lane: windows-package
+      # PR 的安装包不压缩，安装、启动和卸载照常核对；main、定时和手动运行仍用发布时的 LZMA。
+      - name: Skip installer compression
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          (cd native/mygo-desktop && go vet ./... && go test -mod=readonly -count=1 ./internal/bridge ./internal/host)
-          node scripts/run-tests.mjs mygo-bridge-channel
+          mkdir -p "$RUNNER_TEMP/nsis"
+          # 只写 SetCompress off 时，脚本里的固实 LZMA 仍会处理全部文件，要先锁定为非固实格式。
+          printf 'SetCompressor /FINAL zlib\nSetCompress off\n' > "$RUNNER_TEMP/nsis/nsisconf.nsh"
+          echo "NSISCONFDIR=$RUNNER_TEMP\\nsis" >> "$GITHUB_ENV"
       - name: Build MyGo installer
-        id: mygo_build
         run: node scripts/build-mygo-beta.mjs --installer
       - name: Verify install, startup and uninstall
         shell: bash
         run: node scripts/verify-mygo-setup.mjs out/mygo/release/*.exe
-      - name: Use the packaged runtime for everyday work
-        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
-        shell: bash
-        env:
-          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts
       - uses: actions/upload-artifact@v7
         if: needs.plan.outputs.windows_package == 'true'
         with:
@@ -462,10 +554,38 @@ jobs:
           path: out/mygo/release/*.exe
           if-no-files-found: error
 
+  mygo_windows_runtime:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo Windows runtime
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-mygo
+        with:
+          lane: windows-runtime
+      - name: Test the bridge pipe and Windows layout
+        shell: bash
+        run: |
+          (cd native/mygo-desktop && go vet ./... && go test -mod=readonly -count=1 ./internal/bridge ./internal/host)
+          node scripts/run-tests.mjs mygo-bridge-channel
+      - name: Build MyGo runtime
+        id: mygo_build
+        run: node scripts/build-mygo-beta.mjs --runtime-only
+      - name: Use the packaged runtime for everyday work
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
+        shell: bash
+        env:
+          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
+        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts
+
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_windows, windows]
+    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_compare, mygo_replay, mygo_native, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

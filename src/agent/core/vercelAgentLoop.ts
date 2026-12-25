@@ -41,7 +41,7 @@ import {
   type DirectCallDiagnostics
 } from "./vercelModelAdapter.js";
 import { createVercelTools } from "./vercelAgentTools.js";
-import { errorMessage, isRecord, providerMetadata, stringify } from "./vercelAgentUtils.js";
+import { errorMessage, isRecord, providerErrorStatus, providerMetadata, stringify } from "./vercelAgentUtils.js";
 import { toolCallRepair } from "./toolCallRepair.js";
 import { applyCacheMarkers, markInstructions } from "./cacheMarkers.js";
 import { EventQueue } from "./EventQueue.js";
@@ -180,6 +180,7 @@ export async function* vercelAgentLoopContinue(
       if (!stepResult) throw new Error("Provider stream ended without a completed step.");
     } catch (error) {
       const providerError = state.directModelError ?? error;
+      state.directModelError ??= error;
       await recordDirectModelFailure(state, providerError);
       if (signal?.aborted) throw error;
       state.streamFailure = errorMessage(providerError);
@@ -189,7 +190,7 @@ export async function* vercelAgentLoopContinue(
     if (state.streamFailure && !state.outputProducedSinceStep) {
       const failure = state.streamFailure;
       state.streamFailure = undefined;
-      const recovery = await recoverDirectModelError(state, failure, signal);
+      const recovery = await recoverDirectModelError(state, failure, signal, providerErrorStatus(state.directModelError));
       if (!recovery) {
         state.streamFailure = failure;
         yield { type: "error", error: failure, fatal: true };
@@ -271,10 +272,11 @@ export async function* vercelAgentLoopContinue(
 async function recoverDirectModelError(
   state: VercelLoopState,
   error: string,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  status: number | undefined
 ): Promise<{ reason: string; attempt: number; compactedMessages: number } | undefined> {
   if (state.outputProducedSinceStep) return undefined;
-  const recovery = await state.config.recoverFromModelError?.(error, state.context, signal);
+  const recovery = await state.config.recoverFromModelError?.(error, state.context, signal, status);
   if (!recovery) return undefined;
   state.hasPendingMessages = true;
   return recovery;

@@ -49,7 +49,7 @@ assert.equal(resolveMemoryModelAlias({ ...config, toolModel: "unavailable" }), u
 const probed = configSchema.parse({
   ...config,
   providers: {
-    live: { type: "openai", apiKey: "test-key", baseUrl: "https://api.example.test/v1" },
+    live: { type: "openai", apiKey: "test-key", baseUrl: "https://api.openai.com/v1" },
     dead: { type: "openai", requiresApiKey: true, apiKeyEnv: "BINY_TOOL_MODEL_TEST_MISSING_KEY", baseUrl: "https://api.example.test/v1" }
   },
   models: {
@@ -62,6 +62,11 @@ assert.deepEqual(resolveToolModelCandidates(probed).map((candidate) => candidate
   ["gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4o", "gpt-4o-2024-11-20", "chat-test"],
   "探测候选按型号偏好排列，已配置别名追加在后");
 assert.equal(resolveToolModel(probed, credentials)?.modelId, "gpt-4o-mini", "动态引用可直接构建可执行模型");
+const relay = { ...probed, providers: { live: { ...probed.providers.live!, baseUrl: "https://relay.example.test/v1" } }, models: { chat: probed.models.chat! } };
+assert.equal(resolveToolModelAlias(relay), "chat", "第三方地址不猜测官方小模型是否存在");
+assert.equal(resolveToolModelAlias({ ...relay, models: { ...relay.models, mini: { provider: "live", model: "gpt-4o-mini" } } }), "mini", "在第三方连接里添加过的小模型照常优先");
+assert.equal(resolveToolModel(probed, credentials)?.auxiliaryThinking, "least", "思考强度默认最低");
+assert.equal(resolveToolModel({ ...probed, toolModelThinking: "high" }, credentials)?.auxiliaryThinking, "high");
 const deduped = configSchema.parse({ ...probed, models: { mini: { provider: "live", model: "gpt-4o-mini" }, chat: probed.models.chat! } });
 assert.deepEqual(resolveToolModelCandidates(deduped).map((candidate) => candidate.model.modelId),
   ["gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4o", "gpt-4o-2024-11-20", "chat-test"],
@@ -196,7 +201,6 @@ for (const provider of [
   { type: "anthropic" },
   { type: "gemini", apiBackend: "google_generative_ai" }
 ] as const) {
-  const preferredCount = provider.type === "anthropic" ? 3 : 4;
   const endpointPaths = configSchema.parse({
     ...connections,
     providers: {
@@ -212,8 +216,9 @@ for (const provider of [
     defaultModel: "plain"
   });
   const endpointDomains = resolveToolModelCandidates(endpointPaths).map((candidate) => candidate.failureDomain);
-  assert.equal(endpointDomains[0], endpointDomains[preferredCount], `${provider.type} 末尾斜线不改变实际请求路径`);
-  assert.equal(endpointDomains[0], endpointDomains[preferredCount * 2], `${provider.type} 多余的末尾斜线不改变实际请求路径`);
+  assert.equal(endpointDomains.length, 3, "第三方地址只有已添加的型号");
+  assert.equal(endpointDomains[0], endpointDomains[1], `${provider.type} 末尾斜线不改变实际请求路径`);
+  assert.equal(endpointDomains[0], endpointDomains[2], `${provider.type} 多余的末尾斜线不改变实际请求路径`);
 }
 const officialAnthropicPaths = configSchema.parse({
   ...connections,

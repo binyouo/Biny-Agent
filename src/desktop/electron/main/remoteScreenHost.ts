@@ -74,7 +74,7 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
       return { stopEpoch: data.stop_epoch, localActive: data.local_active };
     },
     async input(event) {
-      checked(await driver.daemonCommand("remote_input", { ...event }));
+      checked(await driver.daemonCommand("remote_host_input", { ...event }));
     }
   };
 }

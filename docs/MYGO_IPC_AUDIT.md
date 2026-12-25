@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 279 项，同名引用 221，未检出 16，专用协议 19，原生路径 23。
+共 280 项，同名引用 222，未检出 16，专用协议 19，原生路径 23。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -79,6 +79,7 @@
 | `setPermissionMode` | `desktop:permission:mode` | 同名引用 | app/store.go |
 | `switchModel` | `desktop:model:switch` | 同名引用 | app/chatprefs.go |
 | `testModelConfiguration` | `desktop:model:test-configuration` | 同名引用 | settings/models_login.go |
+| `testToolModel` | `desktop:model:test-tool-model` | 同名引用 | settings/page_general.go |
 | `readModelApiKey` | `desktop:model:read-api-key` | 同名引用 | settings/page_models.go |
 | `fetchModelCatalog` | `desktop:model:fetch-catalog` | 同名引用 | settings/memory_embedding.go |
 | `startModelLogin` | `desktop:model:login:start` | 同名引用 | settings/providers.go |

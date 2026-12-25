@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" id="vp" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, system-ui, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  #out { display: flex; justify-content: center; padding: 12px; box-sizing: border-box; }
+  #out svg { display: block; height: auto; }
+  body.fit #out svg { max-width: 100% !important; }
+  body.full #out { align-items: center; padding: 24px; min-height: 100vh; }
+  body.full #out svg { max-width: none !important; }
+</style>
+<script src="mermaid.min.js"></script>
+</head>
+<body>
+<div id="out"></div>
+<script>
+(function () {
+  // iOS: a WKScriptMessageHandler; Android: a JavascriptInterface taking JSON.
+  var post = function (m) {
+    try {
+      if (window.BinyMermaid) window.BinyMermaid.postMessage(JSON.stringify(m));
+      else window.webkit.messageHandlers.mermaid.postMessage(m);
+    } catch (e) {}
+  };
+  var cfg = window.__binyMermaid || { code: '', dark: false, full: false };
+  document.body.className = cfg.full ? 'full' : 'fit';
+  if (cfg.full) {
+    document.getElementById('vp').setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=0.2, maximum-scale=6, user-scalable=yes');
+  }
+  if (!window.mermaid) { post({ type: 'error', message: 'mermaid did not load' }); return; }
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: cfg.dark ? 'dark' : 'default',
+    themeVariables: { fontFamily: '-apple-system, system-ui, Roboto, sans-serif', background: 'transparent' },
+    flowchart: { useMaxWidth: !cfg.full, htmlLabels: true },
+    sequence: { useMaxWidth: !cfg.full },
+  });
+  mermaid.render('d' + Date.now(), cfg.code).then(function (r) {
+    var out = document.getElementById('out');
+    out.innerHTML = r.svg;
+    var svg = out.querySelector('svg');
+    if (svg && cfg.full) {
+      var vb = svg.viewBox && svg.viewBox.baseVal;
+      if (vb && vb.width) {
+        // Opens fitted to the screen, centred; a pinch zooms in (the
+        // picture is vector, so it stays sharp).
+        var k = Math.min((window.innerWidth - 48) / vb.width, (window.innerHeight - 48) / vb.height, 2);
+        svg.setAttribute('width', Math.round(vb.width * k)); svg.setAttribute('height', Math.round(vb.height * k)); svg.style.maxWidth = 'none';
+      }
+    }
+    var report = function () {
+      post({ type: 'size', height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(out.scrollWidth) });
+    };
+    requestAnimationFrame(report);
+    if (window.ResizeObserver) new ResizeObserver(report).observe(out);
+  }).catch(function (e) {
+    post({ type: 'error', message: String(e && e.message || e) });
+  });
+})();
+</script>
+</body>
+</html>

@@ -120,6 +120,26 @@ test("remote tunnel dispatches only authenticated requests, encrypts replies/eve
   assert.equal(relay.counts().closed, 1);
 });
 
+test("an oversized packet closes only the channel that sent it, not the relay connection the other devices share", { timeout: 10_000 }, async t => {
+  const relay = await fixture(t);
+  const connect = async (id: string) => {
+    relay.send({ t: "wopen", id, path: "/__biny_e2e__" });
+    await relay.next("wopened", id);
+    return await phoneHandshake(relay.code, text => relay.send({ t: "wmsg", id, s: text }), async () => (await relay.next("wmsg", id)).s);
+  };
+  const other = await connect("other");
+  // 刚超过单条消息上限，以及超过原先 2 MiB 的中继帧上限。
+  for (const [id, bytes] of [["over", 1024 * 1024 + 64 * 1024], ["huge", 6 * 1024 * 1024]] as const) {
+    await connect(id);
+    relay.send({ t: "wmsg", id, b: Buffer.alloc(bytes).toString("base64") });
+    assert.equal((await relay.next("wclose", id)).code, 1009);
+  }
+  const id = randomUUID();
+  relay.send({ t: "wmsg", id: "other", b: await sealForRelay(other, { id, method: "projects" }) });
+  assert.deepEqual(await openFromRelay(other, (await relay.next("wmsg", "other")).b), { t: "response", id, result: { answer: "private answer" } });
+  assert.deepEqual(relay.counts(), { opened: 3, closed: 2, connections: 1 });
+});
+
 test("a retired pairing code answers every handshake with proof that the code was replaced, and never reaches the Host", { timeout: 5000 }, async t => {
   const relay = await fixture(t, false, true);
   relay.send({ t: "wopen", id: "old-phone", path: "/__biny_e2e__" });

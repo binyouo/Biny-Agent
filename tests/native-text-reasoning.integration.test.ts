@@ -111,6 +111,21 @@ test("explicit undefined provider options clears inherited settings but keeps st
   assert.equal(requests[0]!.max_tokens, 128);
 });
 
+test("tool model thinking overrides each background task and leaves room for the answer", async () => {
+  const { settings, requests } = setup();
+  const run = async (auxiliaryThinking: "least" | "medium" | "high" | "model", reasoning?: "off") => {
+    await generateNativeText({ ...settings.model, auxiliaryThinking }, messages, { reasoning, maxOutputTokens: 128 });
+    return requests.at(-1)!;
+  };
+  assert.deepEqual((await run("least")).thinking, { type: "disabled" }, "least also covers tasks that set nothing");
+  assert.equal((await run("least", "off")).max_tokens, 128);
+  for (const thinking of ["medium", "high", "model"] as const) {
+    const request = await run(thinking, "off");
+    assert.equal((request.thinking as { type: string }).type, "enabled", thinking);
+    assert.ok(Number(request.max_tokens) > 128 + Number((request.thinking as { budget_tokens: number }).budget_tokens), thinking);
+  }
+});
+
 function captureModel(calls: LanguageModelV4CallOptions[]): AgentModel {
   const provider: LanguageModelV4 = {
     specificationVersion: "v4", provider: "fixture", modelId: "fixture", supportedUrls: {},

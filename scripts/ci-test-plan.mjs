@@ -325,7 +325,8 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
 
 export function checkResults(plan, needs) {
   const required = { plan: true, static: plan.documentationOnly !== true, test: plan.standard.length > 0, e2e: plan.e2e.length > 0,
-    build: plan.build, renderer: plan.renderer, mygo: plan.mygo, mygo_windows: plan.mygo, windows: plan.windows };
+    build: plan.build, renderer: plan.renderer, windows: plan.windows, windows_desktop: plan.windows,
+    ...Object.fromEntries(["mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime"].map(lane => [lane, plan.mygo])) };
   for (const [lane, selected] of Object.entries(required)) {
     const expected = selected ? "success" : "skipped";
     if (needs[lane]?.result !== expected) throw new Error(`${lane}: expected ${expected}, received ${needs[lane]?.result ?? "missing"}`);
@@ -396,7 +397,8 @@ async function main() {
   if (process.env.GITHUB_OUTPUT) {
     const lanes = { static: !docsOnly, standard: plan.standard.length > 0, e2e: plan.e2e.length > 0, build: plan.build, renderer: plan.renderer, mygo: plan.mygo, windows: plan.windows };
     appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(lanes).map(([key, value]) => `${key}=${value}\n`).join(""));
-    const maxShards = plan.standard.length >= 1000 ? 12 : plan.standard.length >= 400 ? 8 : 4;
+    // 每片同时运行 4 个文件，分片少一些，给同时进行的其他 PR 留出 runner。
+    const maxShards = plan.standard.length >= 1000 ? 8 : plan.standard.length >= 400 ? 4 : 2;
     const shards = Array.from({ length: Math.max(1, Math.min(maxShards, plan.standard.length)) }, (_, index) => index + 1);
     appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(shards)}\n`);
     appendFileSync(process.env.GITHUB_OUTPUT, `windows_package=${plan.windowsPackage}\n`);

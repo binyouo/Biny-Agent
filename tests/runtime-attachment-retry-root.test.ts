@@ -175,7 +175,7 @@ test("Runtime cold resume keeps a later picture on its user after an ordinary pa
   const restored = cold.messages[pictureIndex];
   assert.ok(restored?.role === "user" && Array.isArray(restored.content));
   assert.deepEqual(restored.content.filter(part => part.type === "image"), [
-    { type: "image", data: png.toString("base64"), mimeType: "image/png" }
+    { type: "image", data: png.toString("base64"), mimeType: "image/png", path: f.reference.path }
   ]);
 
   const start = f.requests.length;

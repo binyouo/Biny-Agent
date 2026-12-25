@@ -58,6 +58,7 @@ const RESTART_RELEVANT_CONFIG_FIELDS: readonly string[] = [
   "configVersion",
   "defaultModel",
   "toolModel",
+  "toolModelThinking",
   "providers",
   "credentialRevisions",
   "models",

@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biny · 2.5D</title>
+<style>
+  :root { color-scheme: light; --page: #E4E7EC; --ink: #1D1D1F; --muted: #4C525B; }
+  html, body { margin: 0; height: 100%; background: var(--page); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif; color: var(--ink); }
+  html { -webkit-tap-highlight-color: transparent; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; overflow: hidden; }
+  #stage { width: min(78vmin, 520px); aspect-ratio: 1; touch-action: none; display: block; }
+  .bar { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.66); backdrop-filter: blur(20px) saturate(180%); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.06); }
+  .bar button { all: unset; cursor: pointer; padding: 0 16px; height: 36px; display: grid; place-items: center; border-radius: 999px; color: var(--muted); font-weight: 500; }
+  .bar button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .bar button:active { transform: scale(.97); }
+  #say { min-height: 22px; color: var(--muted); max-width: 520px; text-align: center; }
+  body.rec .bar { visibility: hidden; }
+  /* inside the app: just her, head and shoulders, on whatever is behind */
+  body.embed { background: transparent; display: block; position: relative; }
+  body.embed .bar, body.embed #say { display: none; }
+  body.embed #stage { position: absolute; width: 140vw; height: 140vw; left: -20vw; top: -12vw; }
+  /* bust: head to chest, the shirt running off the bottom (an avatar disc) */
+  body.embed.bust #stage { width: 100vw; height: 100vw; left: 0; top: 1vw; }
+  /* mood symbols (anger mark, sweat, sparkles, notes) float over her, laid on the stage by script */
+  #fx { position: fixed; pointer-events: none; }
+  .bar { flex-wrap: wrap; justify-content: center; max-width: 92vw; border-radius: 22px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<canvas id="fx"></canvas>
+<div id="say"></div>
+<div class="bar" id="moods">
+  <button data-mood="idle" aria-pressed="true">待机</button>
+  <button data-mood="listen">在听</button>
+  <button data-mood="think">在想</button>
+  <button data-mood="speak">说话</button>
+  <button data-mood="happy">开心</button>
+  <button data-mood="shy">害羞</button>
+  <button data-mood="angry">愤怒</button>
+  <button data-mood="busy">忙碌</button>
+  <button data-mood="relaxed">惬意</button>
+  <button data-mood="embarrassed">难堪</button>
+  <button data-mood="nervous">紧张</button>
+  <button data-mood="scared">害怕</button>
+  <button data-mood="tired">劳累</button>
+  <button data-mood="exhausted">疲惫</button>
+  <button data-mood="sob">爆哭</button>
+  <button data-mood="wronged">委屈</button>
+  <button data-mood="hurt">受伤</button>
+  <button data-mood="like">喜欢</button>
+  <button data-mood="smitten">痴迷</button>
+  <button data-mood="love">爱情</button>
+</div>
+<script type="module">
+const rig = await (await fetch('rig.json')).json();
+const load = (src) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; });
+const [base, rigMap] = await Promise.all([load('base.png'), load('rig.png')]);
+const eyes = {};
+for (const k of ['L', 'R']) {
+  const [white, iris] = await Promise.all(['white', 'iris'].map(n => load(`eye-${k}-${n}.png`)));
+  eyes[k] = { ...rig.eyes[k], white, irisImg: iris };
+}
+const [S] = rig.size;
+
+// ---------- springs: every parameter eases toward its target ----------
+// critically damped unless a bounce is asked for (zeta < 1)
+class Spring {
+  constructor(v = 0, response = 0.35, zeta = 1) { this.v = v; this.t = v; this.vel = 0; this.set(response, zeta); }
+  set(response, zeta) { this.k = (2 * Math.PI / response) ** 2; this.c = 4 * Math.PI * zeta / response; }
+  step(dt) {
+    // small fixed substeps: a 50 ms blink spring is stiff, and one big
+    // Euler step on a slow frame would fling it to infinity
+    const n = Math.ceil(dt / (1 / 480));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) { const a = this.k * (this.t - this.v) - this.c * this.vel; this.vel += a * h; this.v += this.vel * h; }
+    return this.v;
+  }
+}
+const P = {
+  yaw: new Spring(0, 0.55), pitch: new Spring(0, 0.55), roll: new Spring(0, 0.7),
+  eyeX: new Spring(0, 0.12), eyeY: new Spring(0, 0.12),
+  open: new Spring(1, 0.06), smile: new Spring(0, 0.25), mouth: new Spring(0, 0.07),
+  lean: new Spring(0, 0.6),
+  // feelings: each eases in and out so one mood melts into the next
+  blush: new Spring(0, 0.5), brow: new Spring(0, 0.25), iris: new Spring(1, 0.18),
+  frown: new Spring(0, 0.25), wave: new Spring(0, 0.25), crook: new Spring(0, 0.3),
+  trem: new Spring(0, 0.3), gloom: new Spring(0, 0.4),
+  anger: new Spring(0, 0.22, 0.6), sweat: new Spring(0, 0.35), spark: new Spring(0, 0.3), note: new Spring(0, 0.4),
+  // sadness and pain: brows lifted in the middle, wet eyes, tears, a wince
+  sad: new Spring(0, 0.3), glint: new Spring(0, 0.35), tear: new Spring(0, 0.45), squeeze: new Spring(0, 0.12),
+  wink: new Spring(0, 0.1), plaster: new Spring(0, 0.3), sigh: new Spring(0, 0.4), soul: new Spring(0, 0.6),
+  // fondness: hearts around her, hearts in her eyes
+  hearts: new Spring(0, 0.4), heart: new Spring(0, 0.22, 0.55),
+};
+const FEEL = ['blush', 'brow', 'frown', 'wave', 'crook', 'trem', 'gloom', 'anger', 'sweat', 'spark', 'note',
+  'sad', 'glint', 'tear', 'squeeze', 'wink', 'plaster', 'sigh', 'soul', 'hearts', 'heart'];
+function heartPath(c, x, y, s) {
+  c.beginPath(); c.moveTo(x, y + s * 0.9);
+  c.bezierCurveTo(x - s * 1.6, y - s * 0.1, x - s * 0.7, y - s * 1.25, x, y - s * 0.45);
+  c.bezierCurveTo(x + s * 0.7, y - s * 1.25, x + s * 1.6, y - s * 0.1, x, y + s * 0.9); c.closePath();
+}
+// hair: a damped pendulum pushed by the head's own motion
+const hair = { x: 0, v: 0, prevYaw: 0, prevRoll: 0 };
+
+// ---------- 2D composite (eyes, mouth drawn live over the base) ----------
+const comp = document.createElement('canvas'); comp.width = comp.height = S;
+const cx = comp.getContext('2d');
+const patch = document.createElement('canvas'); patch.width = 550; patch.height = 450;
+const px = patch.getContext('2d');
+const tmp = document.createElement('canvas'); tmp.width = tmp.height = 200;
+const tx = tmp.getContext('2d');
+let frameT = 0;            // the frame's clock, for marks that wobble
+const DIRTY = { x: 340, y: 440, w: 550, h: 450 };   // brows and gloom above the eyes, tears down to the chin
+
+const INK = '#3B2A38', LASH = '#2A1A2C', HAIR = '#DDD8E2', SKIN = '#F9DAD5';
+// Biny's upper lashes stay in the base art. The eye itself is drawn inside
+// its opening (the alpha of eye-*-white): sclera, the iris that follows the
+// gaze, then a skin-coloured lid that comes down over it.
+function drawEye(e, open, smile, ex, ey, sq) {
+  const [icx, icy, rx, ry] = e.iris;
+  tx.clearRect(0, 0, 200, 200);
+  tx.globalCompositeOperation = 'source-over';
+  tx.drawImage(e.white, 0, 0);
+  tx.globalCompositeOperation = 'source-atop';
+  // pupils shrink when she is frightened
+  const ix = icx - e.x + ex * 16, iy = icy - e.y + ey * 7, k = P.iris.v;
+  tx.save(); tx.translate(ix, iy); tx.scale(k, k); tx.translate(-ix, -iy);
+  tx.drawImage(e.irisImg, ex * 16, ey * 7);
+  tx.restore();
+  const hv = P.heart.v, gv = P.glint.v;
+  if (hv > 0.02) {
+    // heart eyes, beating
+    const hs = rx * 0.78 * Math.min(1.15, hv) * (1 + 0.09 * Math.max(0, Math.sin(frameT * 9)));
+    heartPath(tx, ix, iy + 4, hs);
+    tx.fillStyle = '#FF4F78'; tx.fill(); tx.lineWidth = 5; tx.strokeStyle = INK; tx.stroke();
+    tx.fillStyle = '#fff'; tx.beginPath(); tx.ellipse(ix - hs * 0.55, iy - hs * 0.35, hs * 0.2, hs * 0.13, -0.6, 0, Math.PI * 2); tx.fill();
+  }
+  if (gv > 0.02) {
+    // eyes brimming: water pooled along the bottom, big wobbling highlights
+    const wob = Math.sin(frameT * 5) * 2;
+    tx.globalAlpha = Math.min(1, gv);
+    tx.fillStyle = 'rgba(140, 200, 255, 0.55)';
+    tx.beginPath(); tx.ellipse(ix, iy + ry * 0.62 + wob, rx * 1.15, ry * 0.32, 0, 0, Math.PI * 2); tx.fill();
+    tx.fillStyle = '#fff';
+    tx.beginPath(); tx.arc(ix - rx * 0.35, iy - ry * 0.3 + wob * 0.5, rx * 0.3, 0, Math.PI * 2); tx.fill();
+    tx.beginPath(); tx.arc(ix + rx * 0.3, iy + ry * 0.2 - wob * 0.5, rx * 0.14, 0, Math.PI * 2); tx.fill();
+    tx.globalAlpha = 1;
+  }
+  if (open < 0.99) {
+    // the lid, its edge bowed like the lash above it
+    const top = e.h * 0.12, edge = top + (e.h * 0.95 - top) * (1 - open);
+    tx.fillStyle = SKIN;
+    tx.beginPath(); tx.moveTo(-4, -4); tx.lineTo(e.w + 4, -4); tx.lineTo(e.w + 4, edge + 8);
+    tx.quadraticCurveTo(e.w / 2, edge - 8, -4, edge + 8); tx.closePath(); tx.fill();
+    if (open > 0.08) {
+      tx.strokeStyle = LASH; tx.lineWidth = 9;
+      tx.beginPath(); tx.moveTo(-4, edge + 8); tx.quadraticCurveTo(e.w / 2, edge - 8, e.w + 4, edge + 8); tx.stroke();
+    }
+  }
+  tx.globalCompositeOperation = 'source-over';
+  cx.drawImage(tmp, 0, 0, e.w, e.h, e.x, e.y, e.w, e.h);
+  if (open < 0.25 && sq > 0.05) {
+    // squeezed shut: two short creases under the lashes, pinched toward the nose
+    const inner = e === eyes.L ? icx + rx * 0.9 : icx - rx * 0.9, dir = e === eyes.L ? 1 : -1;
+    cx.save(); cx.globalAlpha = Math.min(1, sq); cx.lineCap = 'round'; cx.lineWidth = 6; cx.strokeStyle = LASH;
+    cx.beginPath(); cx.moveTo(inner - dir * 34, icy + 6); cx.lineTo(inner, icy - 14); cx.stroke();
+    cx.beginPath(); cx.moveTo(inner - dir * 30, icy + 24); cx.lineTo(inner + dir * 4, icy + 4); cx.stroke();
+    cx.restore();
+  }
+}
+
+function drawMouth(open, smile) {
+  const { cx: mx, cy: my, w } = rig.mouth;
+  const frown = P.frown.v, wave = P.wave.v, crook = P.crook.v, t = frameT;
+  cx.save();
+  cx.fillStyle = cx.strokeStyle = INK; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  const hw = w / 2 + smile * 4 + open * 2 + wave * 5;
+  if (open < 0.08) {
+    // one stroke: ∪ smiling, ∩ cross, ~ wobbling, / a wry half-smile
+    cx.lineWidth = 6;
+    cx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 12 - 1;
+      const y = my - smile * 3 + frown * 5 + (1 - u * u) * (6 * smile - 8 * frown)
+        + wave * 4 * Math.sin(u * Math.PI * 2.5 + t * 6 * wave)
+        - crook * (6 * u + 4 * Math.max(0, u) ** 2);
+      i ? cx.lineTo(mx + u * hw, y) : cx.moveTo(mx + u * hw, y);
+    }
+    cx.stroke();
+  } else {
+    const h = 4 + open * 22;
+    cx.beginPath();
+    cx.moveTo(mx - hw, my - 2 - smile * 3);
+    cx.quadraticCurveTo(mx, my - 6 + smile * 2, mx + hw, my - 2 - smile * 3);
+    cx.quadraticCurveTo(mx + hw * 0.6, my + h, mx, my + h);
+    cx.quadraticCurveTo(mx - hw * 0.6, my + h, mx - hw, my - 2 - smile * 3);
+    cx.fill();
+  }
+  cx.restore();
+}
+
+// manga marks drawn on her face: blush hatching, knitted brows, shadow lines
+function drawFeelings() {
+  const b = P.blush.v, br = P.brow.v, gm = P.gloom.v, sd = P.sad.v, te = P.tear.v;
+  if (te > 0.02) {
+    // tears: a bead welling at the lid, or (sobbing) two streams down the cheeks
+    cx.save(); cx.lineJoin = cx.lineCap = 'round';
+    for (const e of [eyes.L, eyes.R]) {
+      const x0 = e.iris[0] + (e === eyes.L ? 18 : -18), y0 = 662, len = Math.max(0, te - 0.25) / 0.75 * 210;
+      const wd = 10 + 14 * Math.min(1, te);
+      cx.beginPath();
+      for (let i = 0; i <= 12; i++) { const u = i / 12, y = y0 + u * len; cx[i ? 'lineTo' : 'moveTo'](x0 - wd / 2 + Math.sin(u * 7 + frameT * 6) * 4 * u, y); }
+      cx.arc(x0, y0 + len, wd / 2, Math.PI, 0, true);
+      for (let i = 12; i >= 0; i--) { const u = i / 12, y = y0 + u * len; cx.lineTo(x0 + wd / 2 + Math.sin(u * 7 + frameT * 6 + 1) * 4 * u, y); }
+      cx.closePath();
+      cx.fillStyle = '#A9DBFF'; cx.fill(); cx.strokeStyle = INK; cx.lineWidth = 5; cx.stroke();
+      // a glint sliding down the stream
+      if (len > 30) { const u = (frameT * 0.9) % 1; cx.fillStyle = '#fff'; cx.beginPath(); cx.ellipse(x0 - 2, y0 + u * len, 3, 9, 0, 0, Math.PI * 2); cx.fill(); }
+    }
+    cx.restore();
+  }
+  if (sd > 0.02) {
+    // brows lifted where they meet: worry, hurt, about to cry
+    cx.save(); cx.lineCap = 'round';
+    for (const [x0, y0, x1, y1] of [[420, 518, 548, 482], [830, 518, 702, 482]]) {
+      const yb = y1 + (1 - sd) * 30;
+      cx.strokeStyle = HAIR; cx.lineWidth = 28 * sd; cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x1, yb); cx.stroke();
+      cx.strokeStyle = INK; cx.lineWidth = 14 * sd; cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x1, yb); cx.stroke();
+    }
+    cx.restore();
+  }
+  if (b > 0.02) {
+    cx.save();
+    for (const [x, y] of [[470, 738], [785, 738]]) {
+      cx.fillStyle = `rgba(255, 110, 140, ${0.6 * Math.min(1, b)})`;
+      cx.beginPath(); cx.ellipse(x, y, 54, 22, 0, 0, Math.PI * 2); cx.fill();
+      cx.strokeStyle = `rgba(122, 48, 74, ${0.85 * Math.min(1, b)})`; cx.lineWidth = 6; cx.lineCap = 'round';
+      for (let i = -1.5; i <= 1.5; i++) { cx.beginPath(); cx.moveTo(x + i * 20 - 7, y + 12); cx.lineTo(x + i * 20 + 7, y - 12); cx.stroke(); }
+    }
+    if (b > 1.02) {
+      // flushed right across the nose
+      const k = Math.min(1, (b - 1) / 0.3);
+      cx.fillStyle = `rgba(255, 110, 140, ${0.45 * k})`;
+      cx.beginPath(); cx.ellipse(627, 728, 110, 18, 0, 0, Math.PI * 2); cx.fill();
+      cx.strokeStyle = `rgba(122, 48, 74, ${0.8 * k})`;
+      for (const i of [-2.5, -1.5, 1.5, 2.5]) { cx.beginPath(); cx.moveTo(627 + i * 20 - 6, 740); cx.lineTo(627 + i * 20 + 6, 716); cx.stroke(); }
+    }
+    cx.restore();
+  }
+  if (br > 0.02) {
+    // brows pulled down toward the nose, over the bangs
+    cx.save(); cx.lineCap = 'round';
+    for (const [x0, y0, x1, y1] of [[408, 470, 552, 526], [838, 470, 696, 526]]) {
+      const ya = y0 + (1 - br) * 34;
+      cx.strokeStyle = HAIR; cx.lineWidth = 34 * br; cx.beginPath(); cx.moveTo(x0, ya); cx.lineTo(x1, y1); cx.stroke();
+      cx.strokeStyle = INK; cx.lineWidth = 20 * br; cx.beginPath(); cx.moveTo(x0, ya); cx.lineTo(x1, y1); cx.stroke();
+    }
+    cx.restore();
+  }
+  if (gm > 0.02) {
+    cx.save(); cx.lineCap = 'round'; cx.lineWidth = 5;
+    cx.strokeStyle = `rgba(52, 70, 140, ${0.6 * Math.min(1, gm)})`;
+    for (let i = 0; i < 16; i++) {
+      const x = 428 + i * 26, len = (40 + ((i * 37) % 5) * 12) * gm;
+      cx.beginPath(); cx.moveTo(x, 448); cx.lineTo(x, 448 + len); cx.stroke();
+    }
+    cx.restore();
+  }
+}
+
+function compose(full) {
+  const r = full ? { x: 0, y: 0, w: S, h: S } : DIRTY;
+  cx.clearRect(r.x, r.y, r.w, r.h);
+  cx.drawImage(base, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+  const open = Math.max(0, Math.min(1, P.open.v)), smile = P.smile.v;
+  const sq = P.squeeze.v, wk = Math.max(0, Math.min(1, P.wink.v));
+  drawEye(eyes.L, open, smile, P.eyeX.v, P.eyeY.v, sq);
+  drawEye(eyes.R, open * (1 - wk), smile, P.eyeX.v, P.eyeY.v, Math.max(sq, wk));
+  drawMouth(Math.max(0, P.mouth.v), smile);
+  drawFeelings();
+  return r;
+}
+
+// ---------- WebGL: the art on a grid, warped per vertex ----------
+const canvas = document.getElementById('stage');
+const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: true, alpha: true });
+// No context at all (iOS caps how many a process may hold): try again
+// shortly, once she is on screen, rather than stay blank for good.
+if (!gl) {
+  const retry = () => document.hidden ? setTimeout(retry, 1000) : location.reload();
+  setTimeout(retry, 3000);
+  throw new Error('mascot: no WebGL context');
+}
+const vs = `#version 300 es
+in vec2 aUV;
+uniform sampler2D uRig;
+uniform float uYaw, uPitch, uRoll, uSway, uBreath, uLean;
+out vec2 vUV;
+const float S = ${S}.0;
+void main() {
+  vec3 m = texture(uRig, aUV).rgb;
+  float z = m.r * 2.0 - 1.0, head = m.g, sway = m.b;
+  vec2 p = aUV * S;
+  // head: turn on a sphere (deeper points travel further), tilt on the neck
+  vec2 neck = vec2(625.0, 930.0);
+  vec2 q = p - neck;
+  float c = cos(uRoll), s = sin(uRoll);
+  vec2 rolled = neck + vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+  vec2 turn = vec2(uYaw, uPitch) * z * 150.0 + vec2(uYaw * 26.0, uPitch * 16.0 + uLean * 10.0);
+  vec2 hp = rolled + turn;
+  // body: breathe from the bottom up, follow the head a little
+  vec2 bp = p + vec2(uYaw * 7.0, -(1180.0 - p.y) * uBreath * 0.010 + uLean * 4.0);
+  vec2 w = mix(bp, hp, head);
+  // hanging hair swings, lifting slightly at the end of its arc
+  w += vec2(uSway * 46.0, -abs(uSway) * 12.0) * sway * head;
+  vUV = aUV;
+  vec2 ndc = w / S * 2.0 - 1.0;
+  gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+}`;
+const fs = `#version 300 es
+precision highp float;
+in vec2 vUV; uniform sampler2D uArt; out vec4 o;
+void main() { o = texture(uArt, vUV); }`;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
+gl.useProgram(prog);
+const G = 120;
+const uv = [], idx = [];
+for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) uv.push(i / G, j / G);
+for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const a = j * (G + 1) + i, b = a + 1, c = a + G + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'aUV'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+function tex(unit, img, mip) {
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+  return t;
+}
+gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+const rigTex = (() => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, rigMap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; })();
+compose(true);
+const artTex = tex(0, comp, true);
+let artMip = true;
+const uLoc = Object.create(null);
+const U = n => (n in uLoc ? uLoc[n] : (uLoc[n] = gl.getUniformLocation(prog, n)));
+gl.uniform1i(U('uArt'), 0); gl.uniform1i(U('uRig'), 1);
+gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+const fx = document.getElementById('fx'), fc = fx.getContext('2d');
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 3), r = canvas.getBoundingClientRect();
+  canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
+  Object.assign(fx.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  fx.width = canvas.width; fx.height = canvas.height;
+  const needMip = canvas.width > 0 && canvas.width < S * 0.7;
+  if (needMip !== artMip) {
+    artMip = needMip;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, artMip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (artMip) gl.generateMipmap(gl.TEXTURE_2D);
+  }
+}
+addEventListener('resize', () => { resize(); wake(0.4); }); resize();
+
+// ---------- behaviour ----------
+let mood = 'idle', pointer = null, lastPointer = -1e9;
+const params = new URLSearchParams(location.search);
+const manual = params.has('manual');
+// Still (?still, window.__still, or biny.still(true)): no frame loop, only a short run after
+// each change, so a phone isn't drawing her sixty times a second for as long
+// as she is on screen. A blink under way finishes first: never frozen mid-blink.
+let still = window.__still ?? params.has('still'), stillUntil = 0, looping = false;
+let paused = !!window.__paused;
+function asleep() { return still && performance.now() / 1000 > stillUntil && blinkPhase < 0; }
+function wake(sec) { stillUntil = Math.max(stillUntil, performance.now() / 1000 + sec); if (looping && !paused) schedule(); }
+let clock = 0;
+const now = () => manual ? clock : performance.now() / 1000;
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  pointer = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1 };
+  lastPointer = now();
+});
+addEventListener('pointermove', e => {
+  if (e.target === canvas) return;
+  const r = canvas.getBoundingClientRect();
+  pointer = { x: Math.max(-2, Math.min(2, ((e.clientX - r.left) / r.width) * 2 - 1)), y: Math.max(-2, Math.min(2, ((e.clientY - r.top) / r.height) * 2 - 1)) };
+  lastPointer = now();
+});
+canvas.addEventListener('pointerdown', () => { wake(1.5); poke(); });
+const embed = new URLSearchParams(location.search).has('embed');
+if (embed) { document.body.classList.add('embed'); if (new URLSearchParams(location.search).has('bust')) document.body.classList.add('bust'); document.documentElement.style.background = 'transparent'; resize(); }
+// the app drives her: mood from the conversation, a pulse per streamed chunk
+let mouthOff = 0;
+window.biny = {
+  setMood: (m) => { if (m !== mood) setMood(m); },
+  // a syllable: she can talk through any feeling, not only plain speech
+  pulse: () => { if (talk || still) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
+  poke,
+  // Visual effects off in the app: she holds still, and only moves for a
+  // moment when something changes (a new mood, a touch, a new size).
+  still: (on) => { still = !!on; wake(on ? 0.4 : 0); },
+  setPaused: (on) => {
+    const next = !!on;
+    if (next === paused) return;
+    paused = next;
+    if (paused) {
+      cancelAnimationFrame(rafId); rafId = 0;
+      clearTimeout(tmId); tmId = 0;
+    } else {
+      lastTick = performance.now();
+      last = now();
+      if (looping) schedule();
+    }
+  },
+};
+
+let nextBlink = now() + 1.5, blinkPhase = -1, doubleBlink = false;
+let gaze = { x: 0, y: 0 }, nextGaze = now() + 2;
+let talk = null;            // { text, i, t }
+let pokeT = -1;
+
+function poke() { pokeT = now(); P.roll.vel += 1.6 * (Math.random() < .5 ? -1 : 1); P.smile.t = 1; setTimeout(() => { if (mood !== 'happy') P.smile.t = 0; }, 900); }
+
+const LINES = ['早上好！今天有两件事要你看一下。', '航班已经订好了，靠窗，不托运。', '好的，这个我记住了。'];
+function setMood(m) {
+  mood = m; wake(2);
+  for (const b of document.querySelectorAll('#moods button')) b.setAttribute('aria-pressed', String(b.dataset.mood === m));
+  document.getElementById('say').textContent = '';
+  talk = null;
+  if (m === 'speak' && !embed) { talk = { text: LINES[Math.floor(Math.random() * LINES.length)], i: 0, t: now() }; }
+}
+document.getElementById('moods').addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mood; if (m) setMood(m); });
+// A mood the app sent while her art was loading; only now is everything
+// setMood touches (talk, LINES) declared.
+if (window.__mood) setMood(window.__mood);
+
+function behave(t, dt) {
+  const following = !embed && t - lastPointer < 2.5 && pointer;
+  // where to look
+  if (following && !embed) gaze = { x: Math.max(-1, Math.min(1, pointer.x * 1.2)), y: Math.max(-1, Math.min(1, (pointer.y + 0.15) * 1.2)) };
+  else if (t > nextGaze) {
+    // idle glances: mostly at you, now and then away
+    const away = Math.random() < 0.45;
+    gaze = away ? { x: (Math.random() * 2 - 1) * 0.7, y: (Math.random() * 2 - 1) * 0.35 } : { x: 0, y: 0 };
+    nextGaze = t + (away ? 0.9 + Math.random() * 1.2 : 2 + Math.random() * 3);
+  }
+  let g = { ...gaze }, roll = 0, lean = 0, smile = 0, wide = 1;
+  if (mood === 'listen') { lean = 1; wide = 1.0; roll = -0.03; if (embed && !following) g = { x: 0.15, y: 0.55 }; }  // the composer is below her
+  if (mood === 'think') { if (!following) g = { x: -0.7, y: -0.9 }; roll = 0.07; }
+  if (mood === 'happy') { smile = 1; roll = Math.sin(t * 2.2) * 0.05; }
+  if (mood === 'speak') { roll = Math.sin(t * 1.3) * 0.025; }
+  const f = feel(t, g);
+  if (f.g) g = f.g;
+  if (f.roll !== undefined) roll = f.roll;
+  if (f.lean !== undefined) lean = f.lean;
+  if (f.smile !== undefined) smile = f.smile;
+  if (f.wide !== undefined) wide = f.wide;
+  for (const k of FEEL) P[k].t = f[k] ?? 0;
+  P.iris.t = f.iris ?? 1;
+  // eyes lead, the head follows part of the way
+  P.eyeX.t = g.x; P.eyeY.t = g.y;
+  P.yaw.t = g.x * 0.62 + Math.sin(t * 0.37) * 0.04 + (f.yaw ?? 0);
+  P.pitch.t = g.y * 0.45 + Math.sin(t * 0.29 + 1) * 0.03 + (mood === 'listen' ? 0.15 : 0) + (f.pitch ?? 0);
+  P.roll.t = roll + (mood === 'idle' ? Math.sin(t * 0.21) * 0.02 : 0);
+  P.lean.t = lean;
+  if (mood !== 'happy' && pokeT < t - 0.9) P.smile.t = smile;
+  if (mood === 'happy') P.smile.t = 1;
+
+  // blink: lids snap shut fast and open a bit slower; sometimes twice
+  if (mood === 'happy' || mood === 'love' || mood === 'sob') { P.open.t = 0; }
+  else {
+    if (blinkPhase < 0 && t > nextBlink) { blinkPhase = 0; doubleBlink = Math.random() < (mood === 'nervous' ? 0.6 : 0.18); }
+    if (blinkPhase >= 0) {
+      blinkPhase += dt;
+      P.open.t = blinkPhase < 0.07 ? 0 : wide;
+      P.open.set(blinkPhase < 0.07 ? 0.05 : 0.11, 1);
+      if (blinkPhase > 0.22) {
+        if (doubleBlink) { doubleBlink = false; blinkPhase = -1; nextBlink = t + 0.08; }
+        else { blinkPhase = -1; nextBlink = t + (mood === 'nervous' ? 0.7 + Math.random() * 1.2 : mood === 'scared' ? 4 + Math.random() * 3 : 2.2 + Math.random() * 3.5); }
+      }
+    } else P.open.t = wide;
+  }
+
+  // talking: the mouth opens on each syllable; punctuation rests it
+  if (talk) {
+    const el = document.getElementById('say');
+    const cps = 9;
+    const n = Math.floor((t - talk.t) * cps);
+    if (n !== talk.i) {
+      talk.i = n;
+      el.textContent = talk.text.slice(0, Math.min(n, talk.text.length));
+      const ch = talk.text[n];
+      P.mouth.t = n >= talk.text.length || /[，。！？、,.!?]/.test(ch ?? '') ? 0 : 0.35 + Math.random() * 0.65;
+    }
+    if (n > talk.text.length + 14) { talk = { text: LINES[Math.floor(Math.random() * LINES.length)], i: 0, t }; }
+  } else if (embed && t < mouthOff + 0.3) { if (t > mouthOff) P.mouth.t = f.mouth ?? 0; }
+  else P.mouth.t = f.mouth ?? 0;
+}
+
+// ---------- feelings ----------
+// each mood is a pose (where she looks, how she holds her head) plus the
+// marks a manga face uses for it; the springs blend one into the next
+let peek = 0, huff = 0, huffDir = 1, dart = { x: 0, y: 0 }, nextDart = 0, yawn = 0;
+function feel(t, g) {
+  switch (mood) {
+    case 'shy': {
+      // eyes down and away; every few seconds a quick peek back at you
+      if (t > peek + 3.2) peek = t + Math.random() * 1.5;
+      const peeking = t > peek && t < peek + 0.55;
+      return { g: peeking ? { x: 0.1, y: 0.15 } : { x: 0.55, y: 0.6 }, roll: 0.1, pitch: 0.14, wide: 0.86,
+               smile: 0.25, blush: 1, wave: 0.35, lean: -0.3 };
+    }
+    case 'angry': {
+      // a glare, and now and then a huff: the head snaps aside, "hmph"
+      if (t > huff + 3.6) { huff = t; huffDir = Math.random() < 0.5 ? -1 : 1; }
+      const turned = t - huff < 1.1;
+      return { g: turned ? { x: 0.85 * huffDir, y: -0.1 } : { x: 0, y: 0.05 }, roll: turned ? -0.08 * huffDir : -0.03,
+               pitch: 0.1, wide: 0.6, brow: 1, frown: 1, anger: 1, blush: 0.25 };
+    }
+    case 'busy': {
+      // reading down a page: eyes sweep a line, flick back, next line
+      const ph = (t * 1.6) % 1;
+      const x = ph < 0.82 ? -0.55 + ph / 0.82 * 1.1 : 0.55 - (ph - 0.82) / 0.18 * 1.1;
+      return { g: { x, y: 0.5 }, roll: Math.sin(t * 3.1) * 0.015, pitch: 0.12 + Math.sin(t * 6) * 0.02, wide: 0.9, sweat: 0.55 };
+    }
+    case 'happy':
+      return { pitch: -Math.abs(Math.sin(t * 4.2)) * 0.12, spark: 1, blush: 0.35, smile: 1 };
+    case 'relaxed':
+      // half-lidded, a slow sway, humming
+      return { g: { x: 0.12, y: -0.15 }, roll: Math.sin(t * 0.7) * 0.07, pitch: -0.05, wide: 0.5, smile: 0.7, blush: 0.25, note: 1 };
+    case 'embarrassed':
+      // an awkward half-smile, eyes off to the side, a big sweat drop
+      return { g: { x: -0.6, y: 0.2 }, roll: -0.07, wide: 0.82, crook: 1, sweat: 1, blush: 0.3, gloom: 0.35 };
+    case 'nervous': {
+      if (t > nextDart) { dart = { x: (Math.random() * 2 - 1) * 0.6, y: (Math.random() * 2 - 1) * 0.3 }; nextDart = t + 0.25 + Math.random() * 0.45; }
+      return { g: dart, roll: 0.02, wide: 1.06, wave: 1, trem: 0.35, sweat: 0.7, blush: 0.15 };
+    }
+    case 'scared':
+      // pulled back, staring, pupils pinned small, trembling, mouth agape
+      return { g: { x: Math.sin(t * 9) * 0.04, y: -0.05 }, roll: 0, pitch: -0.12, lean: -1, wide: 1.1, iris: 0.55,
+               wave: 0.5, trem: 1, gloom: 1, sweat: 0.5, mouth: 0.28 + Math.sin(t * 13) * 0.06 };
+    case 'tired': {
+      // heavy lids, a slow nod as she nearly drops off, a sigh, now and then a yawn
+      if (t > yawn + 7) yawn = t + 1 + Math.random() * 2;
+      const y = t - yawn, yawning = y > 0 && y < 1.6, nod = Math.max(0, Math.sin(t * 0.9)) ** 6;
+      return { g: { x: 0.1, y: 0.35 }, roll: Math.sin(t * 0.5) * 0.05, pitch: 0.12 + nod * 0.22, wide: yawning ? 0 : 0.42,
+               sad: 0.5, gloom: 0.35, sigh: yawning ? 0 : 1, squeeze: yawning ? 1 : 0, frown: 0.3,
+               mouth: yawning ? Math.sin(Math.min(1, y / 1.6) * Math.PI) * 0.95 : 0 };
+    }
+    case 'exhausted':
+      // spent: head hanging, eyes barely open, mouth slack, her soul drifting out
+      return { g: { x: 0, y: 0.7 }, roll: 0.13 + Math.sin(t * 0.6) * 0.03, pitch: 0.32, lean: -0.6, wide: 0.28, iris: 0.8,
+               sad: 0.7, gloom: 1, soul: 1, mouth: 0.22, frown: 0.2 };
+    case 'sob':
+      // wailing: eyes squeezed shut, two waterfalls, mouth wide, shoulders shaking
+      return { g: { x: 0, y: -0.2 }, roll: Math.sin(t * 2.4) * 0.05, pitch: -0.1 + Math.abs(Math.sin(t * 5)) * 0.04, wide: 0,
+               squeeze: 1, tear: 1, sad: 1, trem: 0.55, blush: 0.3, mouth: 0.75 + Math.sin(t * 11) * 0.15 };
+    case 'wronged': {
+      // eyes brimming, lip trembling in a pout, looking down; a glance up at you to see if you noticed
+      if (t > peek + 3.6) peek = t + Math.random() * 1.5;
+      const peeking = t > peek && t < peek + 0.8;
+      return { g: peeking ? { x: 0.05, y: -0.1 } : { x: 0.2, y: 0.5 }, roll: 0.06, pitch: 0.12, wide: 0.94, sad: 1,
+               glint: 1, tear: 0.3, frown: 0.7, wave: 0.35, blush: 0.35, trem: 0.1, lean: -0.2 };
+    }
+    case 'hurt':
+      // a wince: one eye squeezed, a plaster on her cheek, sucking air through her teeth
+      return { g: { x: -0.15, y: 0.15 }, roll: -0.07 + Math.sin(t * 1.3) * 0.02, pitch: 0.06, lean: -0.4, wide: 0.9,
+               wink: 1, sad: 0.8, plaster: 1, frown: 0.5, wave: 0.6, trem: 0.25, sweat: 0.6, glint: 0.4 };
+    case 'like':
+      // a warm look at you, a little sway, a heart or two
+      return { g: { x: 0, y: 0 }, roll: Math.sin(t * 1.1) * 0.05, wide: 0.92, smile: 0.8, blush: 0.6, hearts: 0.6, glint: 0.3 };
+    case 'smitten':
+      // lost in it: hearts for eyes, mouth a little open, leaning in, swaying
+      return { g: { x: 0, y: -0.05 }, roll: Math.sin(t * 1.2) * 0.08, lean: 0.7, wide: 1.02, heart: 1, blush: 0.9,
+               hearts: 0.8, mouth: 0.18, smile: 0.4 };
+    case 'love':
+      // in love: eyes closed in a smile, cheeks pink, hearts rising around her
+      return { g: { x: 0, y: -0.1 }, roll: Math.sin(t * 0.9) * 0.09, pitch: -0.05 - Math.abs(Math.sin(t * 1.8)) * 0.04,
+               wide: 0, smile: 1, blush: 1, hearts: 1 };
+  }
+  return {};
+}
+
+// symbols around her head, drawn on the fx layer; they ride on the head
+function headAt(x, y, z = 0.35) {
+  const nx = 625, ny = 930, r = P.roll.v + trem.roll, c = Math.cos(r), s = Math.sin(r);
+  const qx = x - nx, qy = y - ny;
+  const yaw = P.yaw.v * 0.32 + trem.yaw, pitch = P.pitch.v * 0.22;
+  return [nx + c * qx - s * qy + yaw * z * 150 + yaw * 26, ny + s * qx + c * qy + pitch * z * 150 + pitch * 16 + P.lean.v * 10];
+}
+const trem = { yaw: 0, roll: 0 };
+function outline(fill, stroke, wOut, wIn) {
+  fc.lineJoin = fc.lineCap = 'round';
+  fc.strokeStyle = '#fff'; fc.lineWidth = wOut; fc.stroke();
+  if (fill) { fc.fillStyle = fill; fc.fill(); }
+  fc.strokeStyle = stroke; fc.lineWidth = wIn; fc.stroke();
+}
+function drawFx(t) {
+  const k = fx.width / S;
+  const a = P.anger.v, sw = P.sweat.v, sp = P.spark.v, no = P.note.v;
+  const hs = P.hearts.v, si = P.sigh.v, so = P.soul.v, pl = P.plaster.v;
+  const any = Math.max(a, sw, sp, no, hs, si, so, pl) >= 0.02;
+  // an empty overlay stays empty: no clear, no repaint
+  if (!any && !fxDrawn) return;
+  fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height);
+  fxDrawn = any;
+  if (!any) return;
+  const big = embed ? 1.35 : 1;
+  const at = (x, y, sc) => { const [hx, hy] = headAt(x, y); fc.setTransform(k * sc, 0, 0, k * sc, hx * k, hy * k); };
+  if (a > 0.02) {
+    // the cross-vein mark, throbbing
+    const beat = 1 + Math.max(0, Math.sin(t * 7)) * 0.12;
+    at(330, 360, Math.min(1.2, a) * beat * big);
+    fc.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const c = Math.cos(i * Math.PI / 2), s = Math.sin(i * Math.PI / 2);
+      const P2 = (x, y) => [c * x - s * y, s * x + c * y];
+      const [ax, ay] = P2(18, -70), [bx, by] = P2(18, -18), [ex, ey] = P2(70, -18);
+      fc.moveTo(ax, ay); fc.quadraticCurveTo(bx, by, ex, ey);
+    }
+    outline(null, '#E5484D', 34, 18);
+  }
+  if (sw > 0.02) {
+    // a drop at the temple, sliding down and starting over
+    const drop = (x, y, size, phase) => {
+      const fall = ((t * 0.35 + phase) % 1);
+      at(x, y + fall * 60, size * Math.min(1, sw) * big);
+      fc.globalAlpha = Math.min(1, sw) * (fall > 0.85 ? (1 - fall) / 0.15 : 1);
+      fc.beginPath(); fc.moveTo(0, -62);
+      fc.bezierCurveTo(10, -30, 34, -6, 34, 16); fc.arc(0, 16, 34, 0, Math.PI); fc.bezierCurveTo(-34, -6, -10, -30, 0, -62);
+      outline('#BFE4FF', '#1D1D1F', 20, 8);
+      fc.globalAlpha = 1;
+    };
+    drop(870, 470, 1.15, 0);
+    if (mood === 'nervous' || mood === 'scared' || mood === 'hurt') drop(360, 540, 0.75, 0.45);
+  }
+  if (sp > 0.02) {
+    const star = (x, y, r, ph) => {
+      const tw = 0.6 + 0.4 * Math.abs(Math.sin(t * 3 + ph));
+      at(x, y, r * tw * Math.min(1, sp) * big);
+      fc.beginPath();
+      for (let i = 0; i < 8; i++) { const rr = i % 2 ? 16 : 60, an = i * Math.PI / 4 - Math.PI / 2; fc[i ? 'lineTo' : 'moveTo'](Math.cos(an) * rr, Math.sin(an) * rr); }
+      fc.closePath();
+      outline('#FFD34D', '#1D1D1F', 18, 7);
+    };
+    star(300, 430, 1, 0); star(950, 360, 0.8, 1.7); star(960, 640, 0.6, 3.1);
+  }
+  if (hs > 0.02) {
+    // hearts drifting up beside her, each its own size and pace
+    const n = hs > 0.7 ? 3 : hs > 0.4 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const ph = i / n, u = (t * 0.28 + ph) % 1, side = i % 2 ? 1 : -1;
+      const x = 625 + side * (330 + i * 30) + Math.sin(u * 7 + i) * 20, y = 640 - u * 300;
+      at(x, y, (0.75 + 0.35 * (i === 0)) * Math.min(1, hs) * big * (1 + 0.06 * Math.sin(t * 8 + i)));
+      fc.globalAlpha = Math.min(1, hs) * Math.sin(u * Math.PI);
+      heartPath(fc, 0, 0, 44);
+      outline('#FF4F78', '#1D1D1F', 20, 8);
+      fc.globalAlpha = 1;
+    }
+  }
+  if (si > 0.02) {
+    // a sigh: a puff of breath from the corner of her mouth, drifting off
+    const u = (t * 0.45) % 1;
+    at(700 + u * 150, 800 - u * 20, (0.7 + u * 0.6) * Math.min(1, si) * big);
+    fc.globalAlpha = Math.min(1, si) * Math.min(1, Math.sin(u * Math.PI) * 2.2);
+    fc.beginPath();
+    fc.arc(-26, 6, 26, 0, Math.PI * 2); fc.moveTo(40, 0); fc.arc(14, 0, 26, 0, Math.PI * 2); fc.moveTo(54, -10); fc.arc(28, -16, 26, 0, Math.PI * 2);
+    outline('#fff', '#1D1D1F', 18, 7);
+    fc.beginPath(); fc.arc(-26, 6, 23, 0, Math.PI * 2); fc.arc(14, 0, 23, 0, Math.PI * 2); fc.arc(28, -16, 23, 0, Math.PI * 2);
+    fc.fillStyle = '#fff'; fc.fill();
+    fc.globalAlpha = 1;
+  }
+  if (so > 0.02) {
+    // her soul squeezing out of her slack mouth: a little ghost whose tail
+    // stays in her mouth while it drifts off to the side, past her cheek, until it
+    // lets go and fades
+    const u = (t * 0.22) % 1;
+    const grow = Math.min(1, u / 0.3), free = Math.max(0, (u - 0.62) / 0.38);
+    at(rig.mouth.cx, rig.mouth.cy + 6, 0.9 * Math.min(1, so) * big);
+    fc.globalAlpha = Math.min(1, so) * (1 - free);
+    const r = 40 * (0.35 + 0.65 * grow);
+    const hx = 26 + 240 * u, hy = -r - 6 - 80 * u + Math.sin(u * 9) * 8;
+    // the tail's tip: in her mouth, then following the ghost once it lets go
+    const tx = hx * free * 0.7, ty = hy * free * 0.7, wig = Math.sin(t * 5) * 6;
+    fc.beginPath();
+    fc.moveTo(hx - r, hy); fc.arc(hx, hy, r, Math.PI, 0);
+    fc.bezierCurveTo(hx + r, hy + r * 1.1, tx + 26 + wig, ty - 22, tx, ty);
+    fc.bezierCurveTo(tx - 4 + wig, ty - 30, hx - r, hy + r * 0.8, hx - r, hy);
+    outline('#F4F7FF', '#1D1D1F', 18, 7);
+    fc.fillStyle = '#1D1D1F';
+    fc.beginPath(); fc.ellipse(hx - r * 0.32, hy - 4, 5, 8, 0, 0, Math.PI * 2); fc.ellipse(hx + r * 0.32, hy - 4, 5, 8, 0, 0, Math.PI * 2); fc.fill();
+    fc.globalAlpha = 1;
+  }
+  if (pl > 0.02) {
+    // a cross of sticking plaster on her cheek
+    at(805, 715, 0.85 * Math.min(1, pl));
+    for (const r of [0.6, -0.6]) {
+      fc.save(); fc.rotate(r);
+      fc.beginPath(); fc.roundRect(-58, -17, 116, 34, 15);
+      outline('#F6D9B6', '#1D1D1F', 16, 6);
+      fc.fillStyle = 'rgba(0,0,0,.35)';
+      for (const x of [-30, 30]) for (const y of [-6, 6]) { fc.beginPath(); fc.arc(x, y, 2.6, 0, Math.PI * 2); fc.fill(); }
+      fc.restore();
+    }
+  }
+  if (no > 0.02) {
+    // a little note drifting up from her, now and then
+    for (const ph of [0, 0.5]) {
+      const u = (t * 0.3 + ph) % 1;
+      at(300 + Math.sin(u * 6) * 18, 560 - u * 260, 0.9 * Math.min(1, no) * big);
+      fc.globalAlpha = Math.min(1, no) * Math.sin(u * Math.PI);
+      fc.beginPath();
+      fc.ellipse(-14, 40, 24, 17, -0.4, 0, Math.PI * 2);
+      fc.moveTo(8, 34); fc.lineTo(8, -46); fc.quadraticCurveTo(30, -30, 38, -6);
+      outline('#1D1D1F', '#1D1D1F', 22, 9);
+      fc.globalAlpha = 1;
+    }
+  }
+}
+
+// ---------- loop ----------
+let last = now();
+let script = null;
+if (params.has('demo')) { document.body.classList.add('rec'); script = demo(); }
+// Embedded in the app she is a small avatar that is on screen for hours.
+// Her motion (head, breath, hair: a mesh warp on the GPU) is cheap and
+// runs at the display's rate, so she always moves smoothly. What kept
+// phones hot was redrawing her face texture every frame (2D redraw, GPU
+// readback, upload, mipmaps): that happens only when her face changed,
+// and at most 30 times a second while a feeling keeps it wobbling for
+// hours (sleepy, in tears…); a blink or a syllable still gets every frame.
+const GL_ONLY = new Set(['yaw', 'pitch', 'roll', 'lean', 'trem']);
+let faceSig = '', fxDrawn = true, lastFace = -1e9;
+function faceDue(t) {
+  if (!embed || manual) return true;
+  let feeling = false;
+  for (const k of FEEL) if (P[k].v > 0.01) { feeling = true; break; }
+  if (feeling && t - lastFace < 1 / 30 - 0.004) return false;
+  if (!faceChanged()) return false;
+  lastFace = t; return true;
+}
+function faceChanged() {
+  // feelings wobble on their own clock: redraw while any shows
+  for (const k of FEEL) if (P[k].v > 0.01) return true;
+  let s = '';
+  for (const k in P) if (!GL_ONLY.has(k)) s += Math.round(P[k].v * 400) + ',';
+  if (s === faceSig) return false;
+  faceSig = s; return true;
+}
+function frame() {
+  const t = now(); const dt = Math.min(embed ? 0.1 : 1 / 30, t - last); last = t; frameT = t;
+  if (script) script(t);
+  behave(t, dt);
+  for (const s of Object.values(P)) s.step(dt);
+  // hair: driven by how fast the head turns and tilts, plus a slow breeze
+  const yawV = (P.yaw.v - hair.prevYaw) / Math.max(dt, 1e-3), rollV = (P.roll.v - hair.prevRoll) / Math.max(dt, 1e-3);
+  hair.prevYaw = P.yaw.v; hair.prevRoll = P.roll.v;
+  const kH = (2 * Math.PI / 0.9) ** 2, cH = 4 * Math.PI * 0.28 / 0.9;
+  const drive = -yawV * 0.55 - rollV * 1.4 + Math.sin(t * 0.9) * 0.05;
+  for (let i = 0, n = Math.ceil(dt * 480), h = dt / n; i < n; i++) { hair.v += (-kH * hair.x - cH * hair.v + drive * 9) * h; hair.x += hair.v * h; }
+
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
+  if (faceDue(t)) {
+    const r = compose(false);
+    if (patch.width !== r.w || patch.height !== r.h) { patch.width = r.w; patch.height = r.h; }
+    px.clearRect(0, 0, r.w, r.h);
+    px.drawImage(comp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+    if (artMip) gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  // trembling rides on top of the springs: too fast to ease
+  const tr = Math.max(0, P.trem.v);
+  trem.yaw = tr * (Math.sin(t * 47) + Math.sin(t * 31)) * 0.012; trem.roll = tr * Math.sin(t * 53) * 0.012;
+  gl.uniform1f(U('uYaw'), P.yaw.v * 0.32 + trem.yaw); gl.uniform1f(U('uPitch'), P.pitch.v * 0.22);
+  gl.uniform1f(U('uRoll'), P.roll.v + trem.roll); gl.uniform1f(U('uSway'), Math.max(-1.2, Math.min(1.2, hair.x)));
+  gl.uniform1f(U('uBreath'), (Math.sin(t * 2 * Math.PI / 4.2) + 1) / 2);
+  gl.uniform1f(U('uLean'), P.lean.v);
+  gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+  drawFx(t);
+}
+// She must never freeze. The loop is one rAF chain that always comes back,
+// even when a frame throws; a watchdog restarts it when the view sees no
+// frames (WKWebView can stop rAF after a view leaves and rejoins a window),
+// and drives her on a timer while rAF stays dead.
+let rafId = 0, tmId = 0, lastTick = performance.now(), lastDraw = 0, rafDead = false;
+function tick(ts) {
+  if (ts !== undefined) { rafDead = false; rafId = 0; }  // a real rAF: the timer can stop
+  clearTimeout(tmId); tmId = 0;
+  const pnow = performance.now();
+  lastTick = pnow;
+  if (paused) return;
+  // Cap embedded WebGL to 60fps on 120Hz ProMotion displays (skip alternate rAFs)
+  // while keeping watchdog liveness intact.
+  if (embed && !manual && ts !== undefined && pnow - lastDraw < 14) {
+    schedule();
+    return;
+  }
+  lastDraw = pnow;
+  try { frame(); } catch (e) { console.error('mascot frame', e); }
+  schedule();
+}
+function schedule() {
+  if (manual || document.hidden || paused || asleep()) return;
+  if (!rafId) rafId = requestAnimationFrame(tick);
+  if (rafDead && !tmId) tmId = setTimeout(tick, 16);
+}
+function kick() {
+  if (manual || document.hidden || paused || asleep()) return;
+  if (performance.now() - lastTick > 600) { rafDead = performance.now() - lastTick > 1200; cancelAnimationFrame(rafId); rafId = 0; tick(); }
+}
+setInterval(kick, 500);
+// Back on screen: drop any rAF asked for before she was hidden (it may
+// never come back) and start a fresh one.
+function resume() { if (document.hidden || paused) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); wake(0.4); schedule(); }
+document.addEventListener('visibilitychange', resume);
+addEventListener('pageshow', resume);
+window.biny.kick = kick;
+// iOS drops WebGL contexts (backgrounding, memory pressure); without this
+// her last frame stays on screen, frozen. Get a fresh page instead: the app
+// sends the mood again when it loads.
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => location.reload());
+// Lost and never given back: reload, but never sooner than 5 s after this
+// page loaded, so a context that keeps failing can't spin reloads. (Page
+// age, not sessionStorage: a custom-scheme page may not have storage.)
+setInterval(() => {
+  if (manual || document.hidden || paused || !gl.isContextLost() || performance.now() < 5000) return;
+  location.reload();
+}, 1500);
+if (manual) {
+  // recordings: advance a virtual clock in fixed frames, render on demand
+  clock = 0; last = 0;
+  window.__advance = (sec, fps = 30) => { const n = Math.round(sec * fps); for (let i = 0; i < n; i++) { clock += 1 / fps; frame(); } };
+} else { looping = true; wake(1.5); }
+
+// scripted tour for recordings: a virtual pointer and the moods in turn
+function demo() {
+  const t0 = now();
+  const steps = [
+    [0, () => setMood('idle')],
+    [1.2, () => {}],
+    [5.5, () => setMood('listen')],
+    [8.0, () => setMood('think')],
+    [10.5, () => setMood('speak')],
+    [15.0, () => setMood('happy')],
+    [17.5, () => setMood('idle')],
+  ];
+  let i = 0;
+  return (t) => {
+    const e = t - t0;
+    while (i < steps.length && e >= steps[i][0]) steps[i++][1]();
+    if (e > 1.2 && e < 5.5) {           // a finger drifting around her
+      const u = (e - 1.2) / 4.3 * Math.PI * 2;
+      pointer = { x: Math.sin(u) * 1.1, y: Math.sin(u * 2) * 0.55 - 0.1 }; lastPointer = t;
+    }
+    if (Math.abs(e - 16.2) < 0.02) poke();
+    window.__demoDone = e > 19.5;
+  };
+}
+window.__ready = true;
+</script>
+</body>
+</html>

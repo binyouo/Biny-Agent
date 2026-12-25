@@ -4,6 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 import { test } from "node:test";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
+import { nativeFailure } from "../src/computer/almaProtocol.js";
 
 const source = ts.createSourceFile("nativeDriver.ts", readFileSync(
   new URL("../src/computer/nativeDriver.ts", import.meta.url), "utf8"
@@ -11,7 +12,7 @@ const source = ts.createSourceFile("nativeDriver.ts", readFileSync(
 const classes = source.statements.filter(ts.isClassDeclaration);
 const driver = classes.find(node => node.name?.text === "NativeProcessDriver");
 assert.ok(driver);
-const methodNames = ["onData", "onReply", "call", "failHost", "isExpectedIdle", "failAndRetire", "detach", "detachHost", "stop", "stopHost"];
+const methodNames = ["onData", "onReply", "request", "failHost", "isExpectedIdle", "failAndRetire", "detach", "detachHost", "stop", "stopHost"];
 const methods = methodNames.map(name => {
   const matches = driver.members.filter(ts.isMethodDeclaration).filter(node => node.name.getText(source) === name);
   assert.equal(matches.length, 1, name);
@@ -50,11 +51,10 @@ interface Host {
   closed: boolean; connected: boolean; lastActivityAt: number; socket: { write(value: string): void; destroy(): void };
   decoder: { write(value: MeasuredBuffer): string };
 }
-interface Reply { data: unknown; images: unknown[] }
-interface Job { timer: number; cleanup(): void; resolve(value: Reply): void; reject(error: Error): void }
+interface Job { timer: number; cleanup(): void; resolve(value: unknown): void; reject(error: Error): void }
 interface Receiver {
   host?: Host; idleTimeout: number; pending: Map<string, Job>; eventListeners: Set<(name: string, data: unknown) => void>;
-  onReply(line: string): void; shape(value: unknown): Reply; armIdle(): void;
+  onReply(line: string): void; mirrors: { reset(): void }; observed: Map<number, unknown>; armIdle(): void;
   failAndRetire(host: Host, reason: string): void;
   assertLive(): void; ensureHost(): Promise<void>;
 }
@@ -81,7 +81,7 @@ function fixture() {
   let onWrite: (() => void) | undefined;
   const context = createContext({
     Buffer: buffers, maxIpcBytes: cap, maxPending: 32,
-    screenshotCommands: new Set(["get_app_state"]), screenshotTimeoutMs: 30_000, requestTimeoutMs: 20_000, shutdownTimeoutMs: 2_000,
+    screenshotCommands: new Set(["get_app_state"]), inputCommands: new Set(["click"]), nativeFailure, screenshotTimeoutMs: 30_000, requestTimeoutMs: 20_000, shutdownTimeoutMs: 2_000,
     crypto: Object.freeze({ randomUUID: () => `request-${++requestId}` }),
     performance: Object.freeze({ now: () => 0 }),
     setTimeout: (callback: () => void) => { timers.set(++timerId, callback); return timerId; },
@@ -101,7 +101,8 @@ function fixture() {
   receiver.idleTimeout = 900_000;
   receiver.pending = new Map();
   receiver.eventListeners = new Set();
-  receiver.shape = data => ({ data, images: [] });
+  receiver.mirrors = { reset: () => undefined };
+  receiver.observed = new Map();
   receiver.armIdle = () => { idle++; };
   receiver.assertLive = () => undefined;
   receiver.ensureHost = async () => undefined;
@@ -118,7 +119,7 @@ function fixture() {
     invoke("for (const chunk of chunks) receiver.onData(host, chunk);");
   }
   function job(id: string) {
-    const results: Reply[] = [], errors: Error[] = [];
+    const results: unknown[] = [], errors: Error[] = [];
     let cleanup = 0;
     receiver.pending.set(id, { timer: ++timerId, cleanup: () => { cleanup++; }, resolve: value => { results.push(value); }, reject: error => { errors.push(error); } });
     return { results, errors, get cleanup() { return cleanup; } };
@@ -126,7 +127,7 @@ function fixture() {
   async function request(signal?: AbortSignal): Promise<{ id: string; result: Promise<unknown> }> {
     context.signal = signal;
     const written = new Promise<void>(resolve => { onWrite = resolve; });
-    const result = Promise.resolve(invoke('receiver.call("list_apps", {}, signal)')).then(value => value, error => error);
+    const result = Promise.resolve(invoke('receiver.request("list_apps", {}, signal)')).then(value => value, error => error);
     try {
       await Promise.race([written, result.then(value => {
         throw new Error(`Inert call settled before socket.write: ${String(value && typeof value === "object" && "message" in value ? value.message : value)}`);
@@ -151,7 +152,7 @@ test("large legal AX text frames use linear copy and scan work across chunk size
     const chunks: Buffer[] = [];
     for (let offset = 0; offset < bytes.length; offset += chunkSize) chunks.push(bytes.subarray(offset, offset + chunkSize));
     f.feed(chunks);
-    assert.equal(JSON.stringify(result.results[0]?.data), JSON.stringify({ elements: [{ role: "AXTextArea", value }] }));
+    assert.equal(JSON.stringify(result.results[0]), JSON.stringify({ elements: [{ role: "AXTextArea", value }] }));
     assert.equal(result.cleanup, 1);
     console.log(JSON.stringify({ size, chunkSize, ...f.counts }));
     assert.ok(f.counts.copied <= 4 * bytes.length, `repeated prefix copies: ${f.counts.copied}`);
@@ -174,15 +175,15 @@ test("UTF-8 split at every byte, multiple frames, empty frames and partial suffi
   for (let split = 0; split <= bytes.length; split++) {
     const f = fixture(), a = f.job("a"), b = f.job("b");
     f.feed([bytes.subarray(0, split), Buffer.alloc(0), bytes.subarray(split)]);
-    assert.equal(a.results[0]?.data, "中文😀");
-    assert.equal(b.results[0]?.data, "fin");
+    assert.equal(a.results[0], "中文😀");
+    assert.equal(b.results[0], "fin");
     assert.equal(f.lines.length, 2);
   }
   const f = fixture(), a = f.job("a"), b = f.job("b");
   f.feed([Buffer.concat([frame("a", 1), frame("b", 2).subarray(0, 10)])]);
   assert.equal(a.results.length, 1); assert.equal(b.results.length, 0);
   f.feed([frame("b", 2).subarray(10)]);
-  assert.equal(b.results[0]?.data, 2);
+  assert.equal(b.results[0], 2);
 });
 
 test("the shared decoder preserves existing malformed UTF-8 behavior across LF frames", () => {
@@ -205,7 +206,7 @@ test("aggregate cap rejects the entire incoming chunk before dispatching an earl
   const exact = fixture(), result = exact.job("a");
   const reply = frame("a", 1);
   exact.feed([Buffer.concat([Buffer.alloc(cap - reply.length, 32), reply])]);
-  assert.equal(result.results[0]?.data, 1);
+  assert.equal(result.results[0], 1);
   const needsLf = fixture();
   needsLf.feed([Buffer.alloc(cap, 32), Buffer.from("\n")]);
   assert.deepEqual(needsLf.lines, []);
@@ -220,7 +221,7 @@ test("consumption precedes callbacks and a thrown callback leaves subsequent fra
   assert.throws(() => f.feed([Buffer.concat([frame("a", 1), frame("b", 2)])]), /listener failure/);
   assert.equal(a.results.length, 1); assert.equal(b.results.length, 0);
   f.feed([Buffer.alloc(0)]);
-  assert.equal(a.results.length, 1); assert.equal(b.results[0]?.data, 2);
+  assert.equal(a.results.length, 1); assert.equal(b.results[0], 2);
 });
 
 test("capacity reuse never scans stale bytes outside the active payload", () => {
@@ -229,7 +230,7 @@ test("capacity reuse never scans stale bytes outside the active payload", () => 
   f.feed([reply.subarray(0, 4000), Buffer.concat([reply.subarray(4000), frame("b", 2).subarray(0, 5)])]);
   assert.equal(a.results.length, 1); assert.equal(b.results.length, 0);
   f.feed([frame("b", 2).subarray(5)]);
-  assert.equal(b.results[0]?.data, 2);
+  assert.equal(b.results[0], 2);
   assert.equal(f.lines.length, 2);
 });
 
@@ -252,7 +253,7 @@ test("synchronous reply reentry retains all already-received frames before new d
     if (once) { once = false; f.feed([frame("c", 3)]); }
   };
   f.feed([Buffer.concat([frame("a", 1), frame("b", 2)])]);
-  assert.deepEqual([a.results[0]?.data, b.results[0]?.data, c.results[0]?.data], [1, 2, 3]);
+  assert.deepEqual([a.results[0], b.results[0], c.results[0]], [1, 2, 3]);
   assert.deepEqual(f.lines.map(line => (JSON.parse(line) as { id: string }).id), ["a", "b", "c"]);
 });
 
@@ -260,7 +261,7 @@ test("timeout and cancellation keep partial frames for late-reply cleanup withou
   for (const reason of ["timeout", "cancel"]) {
     const f = fixture(), controller = new AbortController();
     const request = await f.request(controller.signal);
-    const bytes = frame(request.id, { screenshot: "inert-late-image.jpg" });
+    const bytes = frame(request.id, { screenshot: { path: "inert-late-image.jpg" } });
     f.feed([bytes.subarray(0, 12)]);
     if (reason === "cancel") controller.abort();
     else { const callback = f.timers.values().next().value; assert.ok(callback); callback(); }

@@ -174,7 +174,7 @@ for (const attachment of [image, audio]) {
   test(`${attachment.mimeType}: public context preparation does not fabricate placeholder text`, async () => {
     const prepared = await contextMemory().prepareTurn("", "system", undefined, [attachment], false);
     assert.deepEqual(prepared.messages.at(-1)?.content, [{
-      type: attachment.mimeType.startsWith("image/") ? "image" : "audio", data: attachment.data, mimeType: attachment.mimeType
+      ...(attachment.mimeType.startsWith("image/") ? { type: "image", path: attachment.path } : { type: "audio" }), data: attachment.data, mimeType: attachment.mimeType
     }]);
     assert.ok(!JSON.stringify(prepared.messages).includes("(empty task)"));
   });
@@ -185,6 +185,6 @@ test("media-only turn context preserves the original media content", async () =>
   const user = prepared.messages.at(-1);
   assert.equal(user?.role, "user");
   if (user?.role !== "user") throw new Error("Missing user message.");
-  assert.deepEqual(user.originalContent, [{ type: "image", data: image.data, mimeType: image.mimeType }]);
+  assert.deepEqual(user.originalContent, [{ type: "image", data: image.data, mimeType: image.mimeType, path: image.path }]);
   assert.ok(!JSON.stringify(user).includes("(empty task)"));
 });

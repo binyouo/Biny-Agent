@@ -1,11 +1,13 @@
 {
  "catalog": [
   {
+   "iconTone": "anthropic",
    "id": "claude-code-acp",
    "label": "Claude Code（ACP）",
    "acpCommand": "claude-agent-acp",
    "acpSetup": {
     "installCommand": "npm install -g @agentclientprotocol/claude-agent-acp",
+    "npx": true,
     "loginCommand": "claude-agent-acp --cli auth login",
     "docsUrl": "https://github.com/agentclientprotocol/claude-agent-acp"
    },
@@ -15,16 +17,17 @@
    "connectionMode": "acp",
    "baseUrl": "",
    "requiresApiKey": false,
-   "iconTone": "compatible",
    "models": [],
    "alias": "claude-code-acp"
   },
   {
+   "iconTone": "openai",
    "id": "codex-acp",
    "label": "Codex（ACP）",
    "acpCommand": "codex-acp",
    "acpSetup": {
     "installCommand": "npm install -g @agentclientprotocol/codex-acp",
+    "npx": true,
     "loginCommand": "codex-acp cli login",
     "docsUrl": "https://github.com/agentclientprotocol/codex-acp"
    },
@@ -34,11 +37,143 @@
    "connectionMode": "acp",
    "baseUrl": "",
    "requiresApiKey": false,
-   "iconTone": "compatible",
    "models": [],
    "alias": "codex-acp"
   },
   {
+   "iconTone": "gemini",
+   "id": "gemini-acp",
+   "label": "Gemini CLI（ACP）",
+   "acpCommand": "gemini",
+   "acpArgs": [
+    "--acp"
+   ],
+   "acpSetup": {
+    "installCommand": "npm install -g @google/gemini-cli",
+    "npx": true,
+    "loginCommand": "gemini",
+    "docsUrl": "https://geminicli.com/docs/cli/acp-mode/"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "models": [],
+   "alias": "gemini-acp"
+  },
+  {
+   "iconTone": "gemini",
+   "id": "antigravity-acp",
+   "label": "Antigravity CLI（ACP）",
+   "acpCommand": "agy",
+   "acpArgs": [
+    "acp"
+   ],
+   "acpSetup": {
+    "loginCommand": "agy acp --login",
+    "docsUrl": "https://antigravity.google/docs/cli/acp/"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "models": [],
+   "alias": "antigravity-acp"
+  },
+  {
+   "iconTone": "compatible",
+   "id": "cursor-acp",
+   "label": "Cursor（ACP）",
+   "acpCommand": "cursor-agent",
+   "acpArgs": [
+    "acp"
+   ],
+   "acpSetup": {
+    "loginCommand": "cursor-agent login",
+    "docsUrl": "https://zed.dev/acp/agent/cursor"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "models": [],
+   "alias": "cursor-acp"
+  },
+  {
+   "iconTone": "compatible",
+   "id": "pi-acp",
+   "label": "Pi（ACP）",
+   "acpCommand": "pi-acp",
+   "acpSetup": {
+    "installCommand": "npm install -g pi-acp",
+    "npx": true,
+    "loginCommand": "pi",
+    "docsUrl": "https://github.com/svkozak/pi-acp"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "models": [],
+   "alias": "pi-acp"
+  },
+  {
+   "iconTone": "compatible",
+   "id": "command-code-acp",
+   "label": "Command Code（ACP）",
+   "acpCommand": "commandcode",
+   "acpArgs": [
+    "acp"
+   ],
+   "acpSetup": {
+    "installCommand": "npm install -g command-code",
+    "npx": true,
+    "loginCommand": "commandcode login",
+    "docsUrl": "https://commandcode.ai/docs/acp"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "models": [],
+   "alias": "command-code-acp"
+  },
+  {
+   "iconTone": "deepseek",
+   "id": "deepseek-harness-acp",
+   "label": "DeepSeek Harness（ACP）",
+   "acpCommand": "dsh",
+   "acpArgs": [
+    "--profile",
+    "acp"
+   ],
+   "acpSetup": {
+    "installCommand": "npm install -g @deepseek-ai/dsh",
+    "npx": true,
+    "loginCommand": "dsh web",
+    "docsUrl": "https://github.com/deepseek-ai/deepseek-harness"
+   },
+   "value": "acp",
+   "description": "本地外部 Agent",
+   "badge": "ACP",
+   "connectionMode": "acp",
+   "baseUrl": "",
+   "requiresApiKey": false,
+   "models": [],
+   "alias": "deepseek-harness-acp"
+  },
+  {
+   "iconTone": "compatible",
    "id": "custom-acp",
    "label": "自定义 ACP",
    "acpCommand": "",
@@ -48,7 +183,6 @@
    "connectionMode": "acp",
    "baseUrl": "",
    "requiresApiKey": false,
-   "iconTone": "compatible",
    "models": [],
    "alias": "custom-acp"
   },
