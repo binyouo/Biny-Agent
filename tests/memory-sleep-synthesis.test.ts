@@ -72,7 +72,7 @@ for (const fault of ["none", "unavailable-runtime", "vector-write", "stale-vecto
           WHEN NEW.memory_id NOT IN (${sourceIds.map((id) => `'${id}'`).join(",")})
           BEGIN UPDATE memories SET revision = revision + 1 WHERE id = NEW.memory_id; END`);
       }
-      await memoryMaintenance.runMemoryMaintenance({}, {
+      await memoryMaintenance.runMemoryMaintenance({ useLlm: fault !== "oversized-cluster" }, {
         findSimilarPairs: (entries, threshold, signal) => embedding.findSimilarPairs(entries, threshold, signal),
         prepareSynthesis: (content, signal) => fault === "unavailable-runtime" ? Promise.resolve(undefined) : embedding.prepareSynthesis(content, signal)
       });
@@ -115,7 +115,7 @@ for (const fault of ["none", "unavailable-runtime", "vector-write", "stale-vecto
           if (fault === "oversized-cluster") {
             assert.equal(modelCalls, 0);
             assert.equal(run.progressEvents?.find((event) => event.stage === "similarity")?.skippedOversizedClusters, 1,
-              "skipping an oversized cluster must leave a persisted diagnostic");
+              "an oversized cluster left alone without the model must leave a persisted diagnostic");
           }
         }
       } finally {

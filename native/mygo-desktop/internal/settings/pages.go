@@ -29,6 +29,7 @@ var pages = []page{
 	{tab: "聊天", label: "聊天偏好", icon: "message-text", snapshot: true, project: true, about: "设置回复的显示方式与长度，以及新对话的默认能力。", keywords: "流式 令牌 token Markdown 数学公式 思考 链接 默认工具 技能 压缩 Hashline 安全 权限 工具审批 确认 自动 批准 工具权限", fields: []string{"chatParams", "permission", "compaction"}, items: []setting{
 		{label: "默认工具选择", keywords: "新对话 能力"},
 		{label: "默认技能选择", keywords: "新对话 能力 skill"},
+		{label: "拟人陪伴", keywords: "人格 情绪 疲劳 自拍 companion"},
 		{label: "自动批准所有工具请求", keywords: "安全 权限 审批 确认"},
 		{label: "执行时展开工具详情", keywords: "命令 差异"},
 		{label: "显示编辑差异预览", keywords: "diff"},

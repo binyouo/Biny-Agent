@@ -111,7 +111,7 @@ import { SoulStorage } from "./context/soulStorage.js";
 import { readSecurityPolicy } from "./context/securityPolicy.js";
 import { EmotionStorage } from "./context/emotionStorage.js";
 import { renderEmotionPrompt } from "./context/emotionPrompt.js";
-import { retainEmotionHistory, withEmotionHistory, emotionSnapshotFromPrompt } from "./context/emotionHistory.js";
+import { retainEmotionHistory, withEmotionHistory, withoutEmotion, emotionSnapshotFromPrompt } from "./context/emotionHistory.js";
 import {
   analyzeContextEmotion,
   EmotionAnalysisScheduler,
@@ -584,6 +584,7 @@ export class AgentSession {
     const configurationIdentityCache = new WeakMap<AgentConfig, string>();
     const contextCompactionOptions: ContextCompactionOptions = {
         ...options.config.context.compaction,
+        companionEnabled: () => (this.manualCompactionConfig ?? this.activeConfig).chat.companionEnabled,
         canRequestSummary: () => this.activeOperation !== "agent turn" || !this.sessionGoalBudgetStopped(),
         resolveSummaryModel,
         getUsageModelInfo: (model) => this.auxiliaryUsageModels.get(model),
@@ -818,7 +819,7 @@ export class AgentSession {
     const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, personalAssistantPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
     signal?.throwIfAborted();
     const soulPrompt = soulSnapshot.source === "user"
-      ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path)
+      ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path, this.activeConfig.chat.companionEnabled)
       : undefined;
     const extensions = await this.extensionPrompt(selection, runId);
     const bundle = buildPromptBundle({
@@ -834,6 +835,7 @@ export class AgentSession {
       personalAssistantPrompt,
       emotionPrompt,
       soulSource: soulSnapshot.source,
+      companionEnabled: this.activeConfig.chat.companionEnabled,
       dailyNotesPrompt,
       activityGreetingPrompt: activityContextPrompt?.kind === "greeting" ? activityContextPrompt.text : undefined,
       activityRelevantPrompt: activityContextPrompt?.kind === "relevant" ? activityContextPrompt.text : undefined,
@@ -959,6 +961,7 @@ export class AgentSession {
   }
 
   private async currentEmotionPrompt(now = new Date()): Promise<string | undefined> {
+    if (!this.activeConfig.chat.companionEnabled) return undefined;
     const fatigue = await this.fatigueService.currentStatus();
     const blended = await this.emotionStorage.readBlended(this.recorder.sessionId, fatigue.fatigue, now);
     const recorder = this.recorder;
@@ -987,7 +990,7 @@ export class AgentSession {
   }
 
   private async analyzeContextEmotion(sessionId: string, signal: AbortSignal, messageId?: string): Promise<void> {
-    if (this.closed || sessionId !== this.recorder.sessionId) return;
+    if (this.closed || sessionId !== this.recorder.sessionId || !this.activeConfig.chat.companionEnabled) return;
     const recorder = this.recorder;
     await recorder.flush();
     const runtime = recorder.runtimeContextSnapshot();
@@ -1355,7 +1358,7 @@ export class AgentSession {
   }
 
   private async recordFatigueForMessages(count: number, enabled: boolean): Promise<void> {
-    if (count < 1 || !enabled) return;
+    if (count < 1 || !enabled || !this.activeConfig.chat.companionEnabled) return;
     for (let index = 0; index < count; index += 1) {
       await this.fatigueService.recordMessage().catch(() => undefined);
     }
@@ -2103,6 +2106,8 @@ export class AgentSession {
       const isNewUserMessage = (!continuing && !retrying) || runOptions.replacementUserMessage !== undefined;
       if (!isNewUserMessage) return;
       if (runOptions.emotionAnalysis === false && runOptions.replacementUserMessage === undefined) return;
+      // 这时本轮还没有刷新 activeConfig，直接看最新配置。
+      if (!(this.currentModelManager()?.getConfigSnapshot() ?? this.activeConfig).chat.companionEnabled) return;
       fatigueRecorded = true;
       await this.fatigueService.recordMessage().catch(() => undefined);
     };
@@ -2861,6 +2866,7 @@ export class AgentSession {
     }
     const savedEmotionSnapshots = new Map<string, string>();
     const refreshEmotion = async (currentMessages: AgentMessage[]): Promise<void> => {
+      if (!this.activeConfig.chat.companionEnabled) return;
       const prompt = await this.currentEmotionPrompt();
       refreshRuntimeTurnContext(currentMessages, prompt);
       const message = [...currentMessages].reverse().find(item => item.role === "user" && !isRuntimeContext(item));
@@ -3043,7 +3049,8 @@ export class AgentSession {
         const view = pruned[index];
         if (original.role === "toolResult" && view?.role === "toolResult") original.requestSnapshot = { content: view.content, details: view.details };
       }
-      const visible = await projectVision(pruned, imageWithholding(activeModelSettings.model.supportsVision, this.imageRejections.has(imageModelKey()), visionAlias !== undefined));
+      const companion = this.activeConfig.chat.companionEnabled ? pruned : pruned.flatMap(message => withoutEmotion(message) ?? []);
+      const visible = await projectVision(companion, imageWithholding(activeModelSettings.model.supportsVision, this.imageRejections.has(imageModelKey()), visionAlias !== undefined));
       sentImages = messagesContainImages(visible);
       return visible;
     };

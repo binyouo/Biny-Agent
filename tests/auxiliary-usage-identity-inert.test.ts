@@ -239,6 +239,7 @@ function fixture(options: { alias?: string; sameId?: boolean; unpriced?: boolean
   const auxiliary: AgentModel = options.sameAdapter ? chat : { provider: "memory-provider", modelId: options.sameId ? "chat-wire" : "memory-wire" };
   if (options.sameId || options.sameAdapter) auxiliary.provider = chat.provider;
   const config = {
+    chat: { companionEnabled: true },
     defaultModel: "chat", toolModel: undefined,
     providers: { chatProvider: { type: chat.provider }, memoryProvider: { type: auxiliary.provider } },
     models: {

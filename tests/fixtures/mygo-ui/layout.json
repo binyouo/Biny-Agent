@@ -87,9 +87,9 @@
       }
     },
     "pixels": {
-      "agentFailure": 0.0453,
-      "agentFailure-expanded": 0.051,
-      "agentFailure-collapsed": 0.0403
+      "agentFailure": 0.0488,
+      "agentFailure-expanded": 0.0539,
+      "agentFailure-collapsed": 0.0432
     }
   },
   "agent": {
@@ -192,9 +192,9 @@
       }
     },
     "pixels": {
-      "agent": 0.028,
-      "agent-expanded": 0.0379,
-      "agent-collapsed": 0.0251
+      "agent": 0.0303,
+      "agent-expanded": 0.0398,
+      "agent-collapsed": 0.027
     }
   },
   "script": {
@@ -276,8 +276,8 @@
       }
     },
     "pixels": {
-      "script": 0.0261,
-      "script-expanded": 0.037
+      "script": 0.0287,
+      "script-expanded": 0.0392
     }
   },
   "widget": {
@@ -354,7 +354,7 @@
       }
     },
     "pixels": {
-      "reply": 0.0408
+      "reply": 0.0443
     }
   },
   "mixed": {
@@ -430,8 +430,8 @@
       }
     },
     "pixels": {
-      "mixed": 0.0594,
-      "mixed-expanded": 0.0742
+      "mixed": 0.0632,
+      "mixed-expanded": 0.0773
     }
   },
   "source": {
@@ -480,7 +480,7 @@
       }
     },
     "pixels": {
-      "source": 0.0332
+      "source": 0.0367
     }
   },
   "math": {
@@ -529,7 +529,7 @@
       }
     },
     "pixels": {
-      "math": 0.0347
+      "math": 0.0382
     }
   },
   "date": {
@@ -584,7 +584,7 @@
       }
     },
     "pixels": {
-      "date": 0.034,
+      "date": 0.0375,
       "date-expanded": 0.2212
     }
   },
@@ -640,7 +640,7 @@
       }
     },
     "pixels": {
-      "chat": 0.0473
+      "chat": 0.0508
     }
   },
   "thinking": {
@@ -722,9 +722,9 @@
       }
     },
     "pixels": {
-      "thinking": 0.0349,
-      "thinking-expanded": 0.0392,
-      "thinking-hover": 0.0359
+      "thinking": 0.0399,
+      "thinking-expanded": 0.0436,
+      "thinking-hover": 0.0403
     }
   },
   "tools": {
@@ -800,8 +800,8 @@
       }
     },
     "pixels": {
-      "tools": 0.0483,
-      "tools-expanded": 0.0671
+      "tools": 0.0534,
+      "tools-expanded": 0.0713
     }
   },
   "routines": {

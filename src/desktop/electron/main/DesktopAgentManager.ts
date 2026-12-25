@@ -579,6 +579,11 @@ export class DesktopAgentManager {
     return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && sessionOccupied(snapshot));
   }
 
+  /** 只看已连接的 Host，不为查看启动它。 */
+  isSessionRunning(projectId: string, sessionId: string): boolean {
+    return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && activeRun(snapshot) !== undefined);
+  }
+
   private runtimeSnapshots(projectId: string): InteractiveRuntimeSnapshot[] {
     const managed = this.residentRuntime(projectId);
     if (managed === undefined) return [];

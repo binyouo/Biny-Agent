@@ -827,6 +827,7 @@ async function initializeCommandRuntime(
       activeHoursEnd: config.heartbeat.activeHoursEnd,
       timezone: config.heartbeat.timezone
     },
+    companion: async () => (await configStore.load(workspaceRoot)).chat.companionEnabled,
     run: async (prompt, signal) => {
       const run = (async () => {
         const leases = await SessionLeaseStore.open(persistenceRoot);

@@ -207,7 +207,7 @@ test("搜索按设置内容定位子页，空结果可清除，跨页草稿继�
     assert.equal(document.querySelector('.settings-titlebar h2')?.textContent, "聊天偏好");
     assert.ok(document.activeElement === document.querySelector('.settings-titlebar h2'), "搜索跳转后应聚焦页面标题");
     assert.deepEqual([...document.querySelectorAll('.settings-chat-page h3')].map(node => node.textContent),
-      ["新对话默认能力", "工具审批", "聊天参数", "回复显示", "自动压缩", "编辑工具"], "聊天首屏优先展示新对话配置，显示与维护设置随后");
+      ["新对话默认能力", "陪伴人格", "工具审批", "聊天参数", "回复显示", "自动压缩", "编辑工具"], "聊天首屏优先展示新对话配置，显示与维护设置随后");
     assert.ok(document.querySelector('[aria-label="启用流式响应"]'));
     for (const selector of ['[aria-label="温度"]', '#chat-max-output-tokens', '[aria-label="压缩阈值"]']) {
       const control = document.querySelector(selector);
