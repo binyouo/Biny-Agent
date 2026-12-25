@@ -303,6 +303,17 @@ jobs:
       - name: Build and verify MyGo Beta
         id: mygo_build
         run: pnpm mygo:build
+      - name: Compare personal routines and desktop settings
+        env:
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
+        run: node scripts/compare-mygo-ui.mjs --pages
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mygo-parity-pages
+          path: ${{ runner.temp }}/mygo-parity
+          if-no-files-found: warn
+          retention-days: 7
 
   mygo_compare:
     needs: [plan]
@@ -320,18 +331,10 @@ jobs:
           native: "true"
       - name: Build MyGo runtime
         run: node scripts/build-mygo-beta.mjs --runtime-only
-      - name: Compare chat, personal routines and desktop settings
+      - name: Compare Electron and MyGo chat rendering
         env:
-          SHOTS: ${{ runner.temp }}/mygo-parity
-        run: |
-          # 两组对拍各用自己的临时目录和窗口，同时进行；任何一组失败都算失败。
-          BINY_MYGO_SHOTS="$SHOTS/pages" node scripts/compare-mygo-ui.mjs --pages > "$RUNNER_TEMP/pages.log" 2>&1 &
-          pages=$!
-          status=0
-          BINY_MYGO_SHOTS="$SHOTS" node scripts/compare-mygo-ui.mjs || status=1
-          wait "$pages" || status=1
-          cat "$RUNNER_TEMP/pages.log"
-          exit "$status"
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
+        run: node scripts/compare-mygo-ui.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -534,7 +537,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nsis"
-          echo 'SetCompress off' > "$RUNNER_TEMP/nsis/nsisconf.nsh"
+          # 只写 SetCompress off 时，脚本里的固实 LZMA 仍会处理全部文件，要先锁定为非固实格式。
+          printf 'SetCompressor /FINAL zlib\nSetCompress off\n' > "$RUNNER_TEMP/nsis/nsisconf.nsh"
           echo "NSISCONFDIR=$RUNNER_TEMP\\nsis" >> "$GITHUB_ENV"
       - name: Build MyGo installer
         run: node scripts/build-mygo-beta.mjs --installer

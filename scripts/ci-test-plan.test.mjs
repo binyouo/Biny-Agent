@@ -624,9 +624,9 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const runtimeOnly = "node scripts/build-mygo-beta.mjs --runtime-only";
   const compared = running(compare, "node scripts/compare-mygo-ui.mjs");
   assert.ok(running(compare, runtimeOnly) >= 0 && running(compare, runtimeOnly) < compared);
-  assert.match(compare.steps[compared].run, /compare-mygo-ui\.mjs --pages .*&\n/u);
-  assert.match(compare.steps[compared].run, /compare-mygo-ui\.mjs \|\| status=1\n/u);
-  assert.match(compare.steps[compared].run, /wait "\$pages" \|\| status=1\n[\s\S]*exit "\$status"/u);
+  assert.equal(compare.steps[compared].run, "node scripts/compare-mygo-ui.mjs");
+  assert.ok(running(mygo, "node scripts/compare-mygo-ui.mjs --pages") > running(mygo, "pnpm mygo:build"));
+  assert.equal(mygo.steps.find(step => step.with?.name === "mygo-parity-pages").if, "always()");
   assert.equal(compare.steps.find(step => step.with?.name === "mygo-parity").if, "always()");
   assert.ok(replay.env.BINY_MYGO_TEST_RUNTIME);
   const toured = running(replay, "tests/mygo-bridge-*.test.ts");
@@ -647,7 +647,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const setup = workflow.jobs.mygo_windows;
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
-  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress off")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
+  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
   const everyday = workflow.jobs.mygo_windows_runtime.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
   assert.equal(everyday.if, afterBuild);
   assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);

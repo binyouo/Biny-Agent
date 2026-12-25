@@ -86,7 +86,7 @@ node scripts/ci-test-plan.mjs --full
 
 Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows lane 执行的测试或全量验证时运行；无关的纯测试变更不启动 Windows 构建。类型检查统一在静态门禁执行，Windows 不重复运行。完整 NSIS/ZIP 打包只在全量验证时运行，所有打包配置、依赖、资源和脚本变更都属于全量触发范围。MyGo 受影响时另有 `MyGo Windows package` 任务构建安装程序，并实际安装、启动、卸载一遍；全量验证时上传安装包 `windows-mygo-x64`，不随 Release 公开发布。CI 的 ZIP/NSIS 测试包使用压缩级别 1，仍执行完整打包和压缩流程；发布配置不变。已压缩的安装包上传时不再重复压缩。Windows 只额外缓存锁文件及准备脚本匹配的 Electron PTY 构建结果，在 Node 平台测试之后恢复，避免影响 Node/Electron ABI 边界。Renderer 记忆设置夹具只在其运行依赖受影响或全量验证时启动；未知动态依赖仍保守保留。Linux 构建由 Desktop 构建统一包含 CLI。测试运行器、计划器、模型元数据及 Code Mode runtime 的前置回归在静态任务运行一次，不在四个分片重复。
 
-为缩短等待，平台检查拆成互不等待的任务，各自构建所需的内容。Windows 的 Desktop 构建和打包在 `Windows desktop build` 中进行；PR 只生成 NSIS，ZIP 由 main、定时和手动运行生成。PR 的 MyGo 安装包不压缩，main、定时和手动运行使用与发布相同的 LZMA；打包后的运行时由 `MyGo Windows runtime` 另行试用。macOS 分为构建并核对应用、界面对拍、回放打包后的会话、原生界面测试四个任务。设置页、面板和主窗口在 macOS 上做竞态检测；其余包在 macOS 上普通运行一次，竞态检测由 Linux 上的 `MyGo race detection` 完成。原生辅助程序按源码、构建脚本和系统镜像缓存。
+为缩短等待，平台检查拆成互不等待的任务，各自构建所需的内容。Windows 的 Desktop 构建和打包在 `Windows desktop build` 中进行；PR 只生成 NSIS，ZIP 由 main、定时和手动运行生成。PR 的 MyGo 安装包不压缩，main、定时和手动运行使用与发布相同的 LZMA；打包后的运行时由 `MyGo Windows runtime` 另行试用。macOS 分为构建并核对应用（含设置页对拍）、聊天界面对拍、回放打包后的会话、原生界面测试四个任务。设置页、面板和主窗口在 macOS 上做竞态检测；其余包在 macOS 上普通运行一次，竞态检测由 Linux 上的 `MyGo race detection` 完成。原生辅助程序按源码、构建脚本和系统镜像缓存。
 
 `pnpm test:runner` 验证影响选择、累计比较基准、全量回退、门禁、分片覆盖、失败传播和进程目录隔离，并在隔离夹具中实际执行选中测试与全量测试，确认两者都捕获注入的运行行为与文件输入错误。当前选择器对动态读取采取保守范围；受影响测试通过不等于所有未运行的行为都已验证。
 
