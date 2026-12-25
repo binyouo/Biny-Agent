@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -140,4 +141,22 @@ func TestShortcutsPage(t *testing.T) {
 	t.Cleanup(func() { kit.GlobalKeyError.Set("") })
 	r.settle()
 	r.want("这个组合可能已被其他应用占用，换一个试试。")
+}
+
+// 没安装的字体不能拿来排字：macOS 会去找可下载的字体，界面跟着卡住。
+func TestFontOptionsOnlyInstalled(t *testing.T) {
+	curated := []option{{"system", "系统默认"}, {"Songti SC", "宋体"}, {"Kaiti SC", "楷体"}}
+	fonts, monos := fontOptions(curated, []ui.FontFamily{{Name: "Songti SC"}, {Name: "Avenir"}, {Name: "Menlo", Monospaced: true}, {Name: ".Hidden"}})
+	if want := []option{{"system", "系统默认"}, {"Songti SC", "宋体"}, {"Avenir", "Avenir"}}; !slices.Equal(fonts, want) {
+		t.Errorf("界面字体：%v", fonts)
+	}
+	if len(monos) != 2 || monos[1].value != "Menlo" {
+		t.Errorf("代码字体：%v", monos)
+	}
+	if face := faceOf(fonts, "Kaiti SC", kit.UIStack); face != "" {
+		t.Errorf("没安装的字体不应用来显示：%q", face)
+	}
+	if face := faceOf(fonts, "Songti SC", kit.UIStack); face != "Songti SC, system-ui" {
+		t.Errorf("已安装的字体应用自己的样子显示：%q", face)
+	}
 }

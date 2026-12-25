@@ -55,26 +55,46 @@ func loadFontFamilies() {
 		if !kit.Mac {
 			curated = windowsFontFamilies
 		}
-		fonts, monos := slices.Clone(curated), []option{{"", kit.MonoFamily + "（内置）"}}
-		seen := map[string]bool{strings.ToLower(kit.MonoFamily): true}
-		for _, item := range fonts {
-			seen[strings.ToLower(item.value)] = true
-		}
-		for _, fam := range ui.FontFamilies() {
-			name := strings.TrimSpace(fam.Name)
-			key := strings.ToLower(name)
-			if name == "" || strings.HasPrefix(name, ".") || seen[key] {
-				continue
-			}
-			seen[key] = true
-			if fam.Monospaced {
-				monos = append(monos, option{value: name, label: name})
-			} else {
-				fonts = append(fonts, option{value: name, label: name})
-			}
-		}
-		cachedFontList, cachedMonoList = fonts, monos
+		cachedFontList, cachedMonoList = fontOptions(curated, ui.FontFamilies())
 	})
+}
+
+// fontOptions 只列出已安装的字体。macOS 有些字体（如楷体）要另外下载，没下载时用它排字会让系统接口长时间不返回，界面跟着卡住。
+func fontOptions(curated []option, installed []ui.FontFamily) (fonts, monos []option) {
+	present := map[string]bool{"system": true}
+	for _, fam := range installed {
+		present[strings.ToLower(strings.TrimSpace(fam.Name))] = true
+	}
+	monos = []option{{"", kit.MonoFamily + "（内置）"}}
+	seen := map[string]bool{strings.ToLower(kit.MonoFamily): true}
+	for _, item := range curated {
+		if key := strings.ToLower(item.value); present[key] {
+			seen[key] = true
+			fonts = append(fonts, item)
+		}
+	}
+	for _, fam := range installed {
+		name := strings.TrimSpace(fam.Name)
+		key := strings.ToLower(name)
+		if name == "" || strings.HasPrefix(name, ".") || seen[key] {
+			continue
+		}
+		seen[key] = true
+		if fam.Monospaced {
+			monos = append(monos, option{value: name, label: name})
+		} else {
+			fonts = append(fonts, option{value: name, label: name})
+		}
+	}
+	return fonts, monos
+}
+
+// faceOf 让已安装的字体用自己的样子显示；没安装的（如从另一台电脑同步来的）返回空串，用界面字体写出名称。
+func faceOf(installed []option, family string, stack func(string) string) string {
+	if !slices.ContainsFunc(installed, func(item option) bool { return item.value == family }) {
+		return ""
+	}
+	return stack(family)
 }
 
 // withCurrent 在列表里补上当前值，换过电脑或卸载了字体时也能看到正在用的是哪个。
@@ -116,17 +136,19 @@ func (c *Center) appearancePage() {
 				})
 				chooseFace("界面字体", func() []option { return withCurrent(availableFontFamilies(), font().Family) }, func() string { return font().Family }, func(value string) {
 					d.setAppearance(func(a *desk.Appearance) { a.Font.Family = value })
-				}, locked, kit.UIStack).Style(st.Width(220))
+				}, locked, func(family string) string { return faceOf(availableFontFamilies(), family, kit.UIStack) }).Style(st.Width(220))
 			})
 			row("代码字体", "代码块、终端和差异里使用的等宽字体。", func() {
 				resetTo("代码字体", func() bool { return kit.CodeFont.Get() != "" }, func() { c.setLocal(kit.PrefCodeFont, kit.CodeFont, "") })
 				chooseFace("代码字体", func() []option { return withCurrent(availableMonoFamilies(), kit.CodeFont.Get()) }, kit.CodeFont.Get, func(value string) {
 					c.setLocal(kit.PrefCodeFont, kit.CodeFont, value)
 				}, nil, func(family string) string {
-					if family == "" {
-						return kit.MonoFont
-					}
-					return family + ", " + kit.MonoFont
+					return faceOf(availableMonoFamilies(), family, func(family string) string {
+						if family == "" {
+							return kit.MonoFont
+						}
+						return family + ", " + kit.MonoFont
+					})
 				}).Style(st.Width(220))
 			})
 			row("字体大小", "调整基准字号，界面控件与对话正文同步缩放。", func() {
