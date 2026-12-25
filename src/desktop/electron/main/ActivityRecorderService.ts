@@ -107,6 +107,8 @@ interface InputStatusMessage {
   screenLocked?: boolean;
   /** 距上次任意键鼠操作的毫秒数，不需要辅助功能权限。 */
   systemIdleMs?: number;
+  /** 系统过热。Apple 芯片的 pmset 不报告降速，只能由原生进程读取。 */
+  thermalThrottled?: boolean;
   currentApplication?: string;
   error?: string;
 }
@@ -166,6 +168,7 @@ export class ActivityRecorderService {
   private readonly browserHelper?: AppleScriptHelper;
   private power: PowerState = NO_POWER_LIMITS;
   private systemIdleMs = 0;
+  private thermalThrottled = false;
   private readonly store = new ActivityStore();
   private readonly configStore: AgentConfigStore;
   private readonly agentDir: string;
@@ -798,6 +801,7 @@ export class ActivityRecorderService {
     this.browserHelper?.stop();
     this.power = NO_POWER_LIMITS;
     this.systemIdleMs = 0;
+    this.thermalThrottled = false;
     this.browserPollRequest = undefined;
     this.browserPollFailures.clear();
     this.browserPollDisabled.clear();
@@ -992,6 +996,7 @@ export class ActivityRecorderService {
       this.fallbackAvailable = message.fallbackAvailable ?? message.screenRecordingGranted;
       if (message.screenLocked === true) this.screenLocked = true;
       this.systemIdleMs = message.systemIdleMs ?? 0;
+      this.thermalThrottled = message.thermalThrottled ?? false;
       if (this.inputMonitorStopping) return;
       if (!this.foregroundBundle) this.currentApplication = message.currentApplication ?? this.currentApplication;
       if (message.status === "paused") this.setState("paused", message.error);
@@ -1034,7 +1039,7 @@ export class ActivityRecorderService {
   /** 用电池、低电量、发热或没人使用时，定时截图和文字识别放慢或暂停；用户操作触发的截图不受影响。 */
   private pace(): CapturePace {
     const recentInput = this.lastInputAt !== undefined && this.now() - this.lastInputAt < DEEP_IDLE_MS;
-    return capturePace(this.power, this.systemIdleMs >= DEEP_IDLE_MS && !recentInput);
+    return capturePace({ ...this.power, hot: this.power.hot || this.thermalThrottled }, this.systemIdleMs >= DEEP_IDLE_MS && !recentInput);
   }
 
   private probePower(): void {

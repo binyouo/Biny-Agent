@@ -25,7 +25,7 @@ interface Recorder {
   captures(): number; error(): string | undefined; rows(sql: string): Array<Record<string, unknown>>;
 }
 
-async function recorder(options: { power?: PowerState; idleMs?: number; bundleId?: string; settings?: object; ocrText?: string; readBrowser?: () => Promise<string> }, run: (context: Recorder) => Promise<void>): Promise<void> {
+async function recorder(options: { power?: PowerState; idleMs?: number; thermalThrottled?: boolean; bundleId?: string; settings?: object; ocrText?: string; readBrowser?: () => Promise<string> }, run: (context: Recorder) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-pacing-"));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}
@@ -34,7 +34,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const command = JSON.parse(line);
   if (command.type === "stop") process.exit(0);
   if (command.type !== "start") return;
-  console.log(JSON.stringify({ type: "status", status: "running", screenRecordingGranted: true, accessibilityGranted: true, systemIdleMs: ${options.idleMs ?? 0} }));
+  console.log(JSON.stringify({ type: "status", status: "running", screenRecordingGranted: true, accessibilityGranted: true, systemIdleMs: ${options.idleMs ?? 0}, thermalThrottled: ${options.thermalThrottled ?? false} }));
   console.log(JSON.stringify({ type: "event", eventType: "app_focus", occurredAt: new Date().toISOString(), application: "Test App", bundleId: "${options.bundleId ?? "com.example.editor"}" }));
 });
 `, { mode: 0o700 });
@@ -78,6 +78,7 @@ test("pmset output maps to capture pacing", () => {
 for (const [label, options, timed] of [
   ["normal power", {}, true],
   ["low power mode", { power: { ...NO_POWER_LIMITS, lowPower: true } }, false],
+  ["overheating reported by the native monitor", { thermalThrottled: true }, false],
   ["five minutes without input", { idleMs: DEEP_IDLE_MS }, false]
 ] as const) test(`${label} ${timed ? "keeps" : "stops"} timed captures`, async () => {
   // 每种情况开头都由切换应用触发了一次截图，不受降频影响。
