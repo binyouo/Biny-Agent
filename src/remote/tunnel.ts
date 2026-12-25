@@ -21,10 +21,12 @@ interface TunnelOptions {
   onPeerCount?(count: number): void;
 }
 
-// 握手帧以文本 s 转发；加密包是二进制，中继以 base64 的 b 转发。超过这里的上限会断开整条中继连接，
-// 所以 s 的上限放宽，握手帧的长度由 crypto.ts 按单条通道检查。
-const envelope = z.object({ t: z.string(), id: z.string().min(1).max(128).optional(), path: z.string().max(4096).optional(), s: z.string().max(1_600_000).optional(),
-  b: z.string().max(Math.ceil(remoteMaxPacketBytes / 3) * 4).optional() }).passthrough();
+// 握手帧以文本 s 转发；加密包是二进制，中继以 base64 的 b 转发。这里校验失败会断开所有设备共用的中继连接，
+// 所以不在这里限制 s 和 b 的长度：超长的包只关闭发送它的那条通道，握手帧的长度由 crypto.ts 检查。
+const envelope = z.object({ t: z.string(), id: z.string().min(1).max(128).optional(), path: z.string().max(4096).optional(), s: z.string().optional(), b: z.string().optional() }).passthrough();
+const maxPacketChars = Math.ceil(remoteMaxPacketBytes / 3) * 4;
+// 单帧超过这个值时 ws 会以 1009 断开整条中继连接，因此远大于单条消息上限，只用来限制内存占用。
+const maxRelayFrameBytes = 64 * 1024 * 1024;
 const terminalCodes = new Set([4000, 4002, 4003, 4401]);
 
 export class RelayRegistrationRejectedError extends Error {
@@ -51,7 +53,7 @@ export async function runRemoteTunnel(options: TunnelOptions, signal: AbortSigna
 }
 
 async function connect(url: URL, tokenHash: string, options: TunnelOptions, signal: AbortSignal): Promise<{ code: number; registered: boolean }> {
-  const socket = new WebSocket(url, { maxPayload: 2 * 1024 * 1024, handshakeTimeout: 10_000, followRedirects: false });
+  const socket = new WebSocket(url, { maxPayload: maxRelayFrameBytes, handshakeTimeout: 10_000, followRedirects: false });
   const peers = new Map<string, RemoteChannel>();
   const pending = new Set<Promise<void>>();
   let registered = false;
@@ -113,6 +115,7 @@ async function connect(url: URL, tokenHash: string, options: TunnelOptions, sign
       if (frame.t !== "wmsg") return;
       const channel = peers.get(id);
       if (!channel) return;
+      if ((frame.b?.length ?? 0) > maxPacketChars) { peers.delete(id); track(channel.release()); send({ t: "wclose", id, code: 1009, reason: "Remote message exceeds limit" }); return; }
       // 握手阶段只收文本帧，握手完成后只收加密包；通道自己检查阶段是否匹配。
       const text = frame.s;
       const packet = typeof frame.b === "string" ? Buffer.from(frame.b, "base64") : undefined;

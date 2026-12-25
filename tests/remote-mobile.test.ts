@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -10,6 +10,8 @@ import { generateConnectCode, initiateRemoteHandshake, type RemoteCipher, type R
 import { rowDeltas, stableRequestId, turnRows, type MobileRow } from "../src/remote/mobile/rows.js";
 import { createMobileInputTranslator, encodeMobileFrame, mobileKey, mobileQuality } from "../src/remote/mobile/screen.js";
 import type { RemoteTimelineTurn } from "../src/remote/timeline.js";
+import { attachmentFilePath, attachmentRoot } from "../src/attachments/store.js";
+import { updateSessionCatalogMetadata } from "../src/session/catalog.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { until } from "./helpers/remoteRelay.js";
@@ -271,6 +273,32 @@ test("sending streams the reply as deltas and links it to the phone's own bubble
   await until(() => control.calls.includes("steer:also") && control.calls.includes("cancel:r1"), "steer or stop did not arrive");
 });
 
+test("a file is stored through its own request, and the message only names it", async t => {
+  const { client, control, sessionId, root } = await fixture(t);
+  await client.request("GET", "/api/health");
+  const socket = client.socket("/ws/threads");
+  await until(() => socket.open, "not open");
+  const bytes = Buffer.alloc(3 * 1024 * 1024, 5);
+  const upload = (body: Buffer, type: string) => client.request("POST", `/api/threads/${sessionId}/attachments`, body, { "content-type": type, "x-biny-filename": encodeURIComponent("报告.pdf") });
+  const saved = await upload(bytes, "application/pdf");
+  assert.equal(saved.status, 201);
+  const { url } = saved.json();
+  const file = new URL(url, "http://x").searchParams.get("path")!;
+  assert.ok((await readFile(attachmentFilePath(attachmentRoot(root), file)!)).equals(bytes));
+  assert.equal((await upload(Buffer.alloc(0), "application/pdf")).status, 413);
+  const send = (fileUrl: string, mediaType: string) => socket.send({ type: "generate_response", data: { threadId: sessionId, userMessage: { role: "user", parts: [{ type: "file", mediaType, url: fileUrl, filename: "报告.pdf" }, { type: "text", text: "read" }] } } });
+  send(url, "application/pdf");
+  await until(() => control.calls.length > 0, "nothing was submitted");
+  assert.deepEqual(control.calls, ["submit:read:application/pdf::"]);
+  const errors = () => socket.messages.filter(item => item.type === "generation_error").length;
+  // 内容不是图片却声称是图片、别的会话的地址、越界路径都不能发送。
+  for (const [index, [target, type]] of [[url, "image/png"], [url.replace(sessionId, "other"), "application/pdf"], [`/api/biny/attachment?thread=${sessionId}&path=../../etc/passwd`, "application/pdf"]].entries()) {
+    send(target!, type!);
+    await until(() => errors() === index + 1, `sent ${target}`);
+  }
+  assert.equal(control.calls.length, 1);
+});
+
 test("editing and regenerating target the original message; a missing one is reported, not sent as new", async t => {
   const { client, control, sessionId } = await fixture(t);
   await client.request("GET", "/api/health");
@@ -372,6 +400,52 @@ test("rename, favorite, delete, react and create go through the host", async t =
   assert.equal((await client.request("POST", "/api/threads", { title: "x", workspaceId: "other" })).status, 404);
   assert.equal((await client.request("DELETE", `/api/threads/${sessionId}`)).status, 200);
   assert.deepEqual(calls, [["rename", "p1", sessionId, "New name"], ["pin", "p1", sessionId, true], ["delete", "p1", sessionId]]);
+});
+
+test("archiving goes through the host, archived chats stay reachable, and other statuses are refused", async t => {
+  let workspace = "";
+  const { client, sessionId, root } = await fixture(t, { archiveSession: async (_project, id, archived) => { await updateSessionCatalogMetadata(workspace, id, { archived }); } });
+  workspace = root;
+  const set = (gtdStatus: string) => client.request("PUT", `/api/threads/${sessionId}`, { metadata: { gtdStatus }, skipUpdatedAt: true });
+  const listed = async () => (await client.request("GET", "/api/threads")).json().map((row: any) => [row.id, row.metadata.gtdStatus]);
+  assert.equal((await set("archived")).json().metadata.gtdStatus, "archived");
+  assert.deepEqual(await listed(), [[sessionId, "archived"]]);
+  assert.equal((await set("inbox")).status, 200);
+  assert.deepEqual(await listed(), [[sessionId, undefined]]);
+  assert.equal((await set("in_progress")).status, 400);
+  const unsupported = await fixture(t);
+  assert.equal((await unsupported.client.request("PUT", `/api/threads/${unsupported.sessionId}`, { metadata: { gtdStatus: "archived" } })).status, 501);
+});
+
+test("the personal conversation can't be renamed, archived or deleted from the phone, wherever it lives", async t => {
+  const calls: string[] = [];
+  const manage = { renameSession: async () => { calls.push("rename"); }, archiveSession: async () => { calls.push("archive"); }, deleteSession: async () => { calls.push("delete"); } };
+  const refused = async ({ client, sessionId }: Awaited<ReturnType<typeof fixture>>) => {
+    assert.equal((await client.request("PUT", `/api/threads/${sessionId}`, { title: "x" })).status, 403);
+    assert.equal((await client.request("PUT", `/api/threads/${sessionId}`, { metadata: { gtdStatus: "archived" } })).status, 403);
+    assert.equal((await client.request("DELETE", `/api/threads/${sessionId}`)).status, 403);
+    assert.equal((await client.request("GET", `/api/threads/${sessionId}?tail=4`)).status, 200);
+  };
+  let root = "";
+  const hidden = await fixture(t, { ...manage, list: async () => [], listHidden: async () => [{ id: "p1", name: "Biny", path: "/personal", workspaceRoot: root }] });
+  root = hidden.root;
+  await refused(hidden);
+  let main = "";
+  const visible = await fixture(t, { ...manage, personal: async () => ({ projectId: "p1", sessionId: main, title: "Biny" }) });
+  main = visible.sessionId;
+  await refused(visible);
+  assert.deepEqual(calls, []);
+});
+
+test("a new personal conversation is made by the host, without creating an ordinary chat", async t => {
+  const { client } = await fixture(t, {
+    personal: async () => ({ projectId: "p1", sessionId: "old", title: "Biny" }), newPersonal: async () => ({ sessionId: "next" }), pastPersonal: async () => [{ sessionId: "old", title: "Biny" }],
+    personalPages: { overview: async () => { throw new Error("unused"); }, act: async () => undefined, preferences: async () => [], settings: async () => ({ quietHours: null, receiptEmoji: null }) }
+  });
+  const created = await client.request("POST", "/api/personal/main");
+  assert.deepEqual([created.status, created.json()], [201, { threadId: "next" }]);
+  assert.deepEqual((await client.request("GET", "/api/personal/past")).json(), { threads: [{ threadId: "old", title: "Biny" }] });
+  assert.equal((await client.request("GET", "/api/threads")).json().length, 1);
 });
 
 test("the screen waits for consent on the computer, then sends frames and takes input", async t => {

@@ -13,15 +13,18 @@ import { remoteDeviceSchema, type RemoteDeviceInfo, type RemoteHostProvider, typ
 import { remoteImageType, remoteUploadMaxBytes } from "../upload.js";
 import { createMobileHost, MobileError, type MobileEvents, type MobileGenerate, type MobileJson, type MobileUpload } from "./host.js";
 import { personalApprovalJson, personalJobRuns, personalJobs, personalRunJson, personalTodayJson } from "./personal.js";
+import { attachmentUrl } from "./rows.js";
 import { openMobileScreen } from "./screen.js";
 import { createMobileTunnel, type MobileRequest, type MobileResponse, type MobileSocket, type MobileSocketHandler } from "./tunnel.js";
 
 const identifyTimeoutMs = 10_000;
 const imageCacheBytes = 50 * 1024 * 1024;
 const imageExtensions: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+const mimePattern = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/iu;
 const cachedImage = /^\/api\/gallery\/cache\/([a-f0-9]{64}\.(?:png|jpg|gif|webp))$/u;
 // 这些页面在 Biny 里没有对应功能，手机据此不显示入口。
-const hiddenFeatures = ["bots", "boards", "legion", "goals", "scheduledSend", "promptOptimize", "git", "terminal", "browser", "outputs", "simulator"];
+// 最后三项不在手机的「显示的功能」设置里，只用来隐藏按钮。
+const hiddenFeatures = ["bots", "boards", "legion", "goals", "scheduledSend", "promptOptimize", "git", "terminal", "browser", "outputs", "simulator", "providers", "projectEditing", "dedupeReplies"];
 
 // 手机断线重连后仍可能用先前上传得到的地址发送，所以按主机保存，不随一条通道释放。
 const imageCaches = new WeakMap<RemoteHostProvider, Map<string, { type: string; bytes: Buffer }>>();
@@ -73,7 +76,7 @@ export function createRemoteMobilePeer(provider: RemoteHostProvider, session: Re
     }
     return `/api/gallery/cache/${name}`;
   };
-  const uploadOf = (part: MobileJson): MobileUpload => {
+  const uploadOf = (part: MobileJson, threadId: string): MobileUpload => {
     const url = typeof part.url === "string" ? part.url : "";
     const label = typeof part.filename === "string" && part.filename.trim() ? part.filename.trim().slice(0, 240) : undefined;
     const cached = cachedImage.exec(url.startsWith("/") ? url : safePath(url));
@@ -81,6 +84,11 @@ export function createRemoteMobilePeer(provider: RemoteHostProvider, session: Re
       const image = images.get(cached[1]!);
       if (!image) throw new MobileError(410, "图片已过期，请重新添加后再发送。");
       return { name: label ?? cached[1]!, mimeType: image.type, bytes: image.bytes };
+    }
+    const stored = storedAttachment(url, threadId);
+    if (stored) {
+      const mimeType = typeof part.mediaType === "string" && mimePattern.test(part.mediaType) ? part.mediaType.toLowerCase() : "application/octet-stream";
+      return { name: label ?? "attachment.bin", mimeType, path: stored };
     }
     const data = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,/iu.exec(url);
     if (!data) throw new MobileError(400, "This attachment can't be read on the computer.");
@@ -103,7 +111,7 @@ export function createRemoteMobilePeer(provider: RemoteHostProvider, session: Re
     return { threadId: string(data.threadId), model: optional(data.model), reasoningEffort: optional(data.reasoningEffort), steer,
       // 回复某条消息时，Biny 没有单独的引用字段，把原文摘录放在正文前面。
       text: message ? quoted ? `${quoted.slice(0, 2000).split("\n").map(line => `> ${line}`).join("\n")}\n\n${text}` : text : undefined,
-      uploads: parts.filter(part => part.type === "file").slice(0, 8).map(uploadOf),
+      uploads: parts.filter(part => part.type === "file").slice(0, 8).map(part => uploadOf(part, string(data.threadId))),
       optimisticId: optional(metadata.optimisticId), retryOf: optional(data.retryOfMessageId), replaceMessageId: optional(data.replaceMessageId), regenerate: data.regenerate === true };
   };
 
@@ -116,7 +124,8 @@ export function createRemoteMobilePeer(provider: RemoteHostProvider, session: Re
         running: overview.runs.filter(run => run.status === "running").length, pendingApprovals: overview.approvals.length });
     }
     if (method === "PUT" && path === "/api/personal/settings") throw new MobileError(403, "请在电脑的「设置 → 个人助手」里修改。");
-    if (method === "GET" && path === "/api/personal/past") return json({ threads: [] });
+    if (method === "GET" && path === "/api/personal/past") return json({ threads: (await provider.pastPersonal?.() ?? []).map(({ sessionId, title }) => ({ threadId: sessionId, title })) });
+    if (method === "POST" && path === "/api/personal/main" && provider.newPersonal) return json({ threadId: (await provider.newPersonal()).sessionId }, 201);
     if (method === "GET" && path === "/api/personal/today") {
       const { query } = request;
       return json(personalTodayJson(await pages.overview(), { date: query.get("date") ?? undefined, days: Number(query.get("days")) || 1, tz: Number(query.get("tz")) || 0 }));
@@ -232,6 +241,14 @@ export function createRemoteMobilePeer(provider: RemoteHostProvider, session: Re
       if (method === "DELETE") { await host.remove(id); return json({ ok: true }); }
       return undefined;
     }
+    if (method === "POST" && action === "attachments") {
+      const { body, headers } = request;
+      if (!body.length || body.length > remoteUploadMaxBytes) throw new MobileError(413, "The attachment is empty or too large.");
+      const mimeType = headers["content-type"] ?? "";
+      if (!mimePattern.test(mimeType)) throw new MobileError(400, "Invalid attachment type.");
+      const name = decoded(headers["x-biny-filename"]).trim().slice(0, 240) || "attachment.bin";
+      return json({ url: attachmentUrl(id, await host.store(id, name, mimeType.toLowerCase(), body)) }, 201);
+    }
     if (method === "POST" && (action === "read" || action === "pat")) return json({ ok: true });
     if (method === "GET" && (action === "subagent-messages" || action === "subagents/live")) return json([]);
     return undefined;
@@ -341,8 +358,16 @@ function limitOf(request: MobileRequest, fallback: number): number {
 function safePath(url: string): string {
   try { return new URL(url).pathname; } catch { return ""; }
 }
+/** 这条会话先前上传的附件地址里的存储路径；别的会话的地址不认，文件是否存在由附件存储检查。 */
+function storedAttachment(url: string, threadId: string): string | undefined {
+  if (safePath(url.startsWith("/") ? `http://biny.local${url}` : url) !== "/api/biny/attachment") return undefined;
+  const query = new URL(url, "http://biny.local").searchParams;
+  const file = query.get("path") ?? "";
+  return query.get("thread") === threadId && attachmentRelativePath(file) !== undefined ? file : undefined;
+}
+function decoded(value = ""): string {
+  try { return decodeURIComponent(value); } catch { return value; /* 不是百分号编码时按原文 */ }
+}
 function deviceName(value: string | undefined): string {
-  let name = value ?? "";
-  try { name = decodeURIComponent(name); } catch { /* 不是百分号编码时按原文 */ }
-  return name.trim().slice(0, 80) || "iPhone";
+  return decoded(value).trim().slice(0, 80) || "iPhone";
 }

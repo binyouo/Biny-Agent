@@ -305,6 +305,8 @@ async function startDesktopApplication(): Promise<void> {
     appVersion: app.getVersion(),
     list: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path !== personal.workspacePath),
     personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
+    newPersonal: async () => await personal.newMain(),
+    pastPersonal: async () => await personal.pastMains(),
     listHidden: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path === personal.workspacePath),
     attach: projectId => agents.attachRemoteClient(projectId),
     resident: () => agents.residentProjectIds(),
@@ -313,6 +315,7 @@ async function startDesktopApplication(): Promise<void> {
       : undefined,
     pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
     renameSession: async (projectId, sessionId, title) => { await agents.renameSession(projectId, sessionId, title); },
+    archiveSession: async (projectId, sessionId, archived) => { await agents.archiveSession(projectId, sessionId, archived); },
     deleteSession: async (projectId, sessionId) => {
       const result = await agents.deleteSessions([{ projectId, sessionId }]);
       if (result.failures.length > 0) throw new Error(result.failures[0]!.error);

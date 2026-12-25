@@ -192,8 +192,12 @@ export interface RemoteHostProvider {
   pinSession?(projectId: string, sessionId: string, pinned: boolean): Promise<void>;
   deleteSession?(projectId: string, sessionId: string): Promise<void>;
   renameSession?(projectId: string, sessionId: string, title: string): Promise<void>;
+  archiveSession?(projectId: string, sessionId: string, archived: boolean): Promise<void>;
   screen?: RemoteScreenHost;
   personal?(): Promise<{ projectId: string; sessionId: string; title: string }>;
+  /** 新建一条空会话作为个人助手的主对话；换下来的由 pastPersonal 列出。 */
+  newPersonal?(): Promise<{ sessionId: string }>;
+  pastPersonal?(): Promise<Array<{ sessionId: string; title: string }>>;
   /** 运行时已经在电脑上启动的项目；手机查看运行中列表时一并接入，接入它们不会再启动新的 Host。 */
   resident?(): string[];
   /** 不在项目列表里、但运行状态仍要告诉手机的工作区（个人助手主对话的主动问候、等待授权）。 */

@@ -17,6 +17,7 @@ import { SessionNotFoundError } from "../../session/store.js";
 import type { MessageReaction } from "../../session/reactions.js";
 import { redactSecrets, redactSensitiveValue } from "../../utils/secrets.js";
 import { listed, sendRemoteMessage, sessionItem, type RemoteHostProvider, type RemoteWorkspace } from "../api.js";
+import { remoteImageType } from "../upload.js";
 import { createRemoteSessionTimeline, fitRemoteValue, type RemoteSessionTimeline, type RemoteTimelineTurn } from "../timeline.js";
 import { clean, mobileReactions, rowDeltas, sameRow, stableRequestId, turnRows, userRow, withPendingTool, type MobileAttachment, type MobileRow, type MobileRowSource } from "./rows.js";
 
@@ -24,8 +25,8 @@ export type MobileJson = Record<string, unknown>;
 /** 带 HTTP 状态的失败，路由层原样转给手机。 */
 export class MobileError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
-/** 手机发来的一条附件：上传缓存里的图片，或消息里直接带的数据。 */
-export interface MobileUpload { name: string; mimeType: string; bytes: Buffer }
+/** 手机发来的一条附件：图片或消息里直接带的数据是 bytes；已经存进该项目附件存储的文件只有 path。 */
+export type MobileUpload = { name: string; mimeType: string } & ({ bytes: Buffer } | { path: string });
 
 export interface MobileGenerate {
   threadId: string;
@@ -131,6 +132,10 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
     if (!found) throw new MobileError(404, "This chat no longer exists on the computer.");
     return found;
   };
+  /** 个人助手的会话不在手机的会话列表里，只能在电脑上改名、归档和删除；主对话也可能在普通项目里。 */
+  const assertManageable = async (sessionId: string, located: Located): Promise<void> => {
+    if (located.hidden || await personalProject(sessionId) !== undefined) throw new MobileError(403, "个人助手的对话只能在电脑上管理。");
+  };
 
   // ---- 接入项目 ----
 
@@ -198,8 +203,9 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
 
   const threads = async (): Promise<MobileJson[]> => {
     await attachResidents();
-    const all = (await sessions(true)).filter(entry => !entry.hidden && !entry.item!.archived && listed(entry.item!));
-    const rows = await Promise.all(all.sort((left, right) => Date.parse(right.item!.summary.updatedAt) - Date.parse(left.item!.summary.updatedAt)).slice(0, listLimit)
+    // 已归档的也交给手机，由它放进「已归档」；排在最后，不占用未归档会话的名额。
+    const all = (await sessions(true)).filter(entry => !entry.hidden && listed(entry.item!));
+    const rows = await Promise.all(all.sort((left, right) => Number(left.item!.archived === true) - Number(right.item!.archived === true) || Date.parse(right.item!.summary.updatedAt) - Date.parse(left.item!.summary.updatedAt)).slice(0, listLimit)
       .map(async entry => threadJson(entry, entry.item!.id, snapshotOf((await attachedNow(entry.workspace.id))?.client, entry.item!.id))));
     const present = new Set(rows.map(row => row.id));
     const list = await provider.list();
@@ -478,10 +484,12 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
 
   const loadUploads = (workspaceRoot: string, uploads: MobileUpload[], kept: MobileAttachment[] = []) => async (): Promise<AgentAttachment[]> => {
     const references: AttachmentReference[] = [...kept.map(item => ({ ...item, size: item.size ?? 0 }))];
-    for (const upload of uploads) references.push(await saveAttachment(workspaceRoot, upload.name, upload.mimeType, upload.bytes));
-    return await Promise.all(references.map(async reference => {
+    for (const upload of uploads) references.push("path" in upload ? { ...upload, size: 0 } : await saveAttachment(workspaceRoot, upload.name, upload.mimeType, upload.bytes));
+    return await Promise.all(references.map(async (reference, index) => {
       const loaded = await readAttachment(workspaceRoot, reference).catch(() => undefined);
       if (!loaded) throw new Error(`附件文件不可读取：${reference.name}。请重新添加附件后重试。`);
+      // 编辑重发时保留的旧附件（可能是电脑上添加的 SVG 等）不检查。
+      if (index >= kept.length && loaded.mimeType.startsWith("image/") && !remoteImageType(Buffer.from(loaded.data, "base64"))) throw new Error(`${reference.name} 不是可以识别的图片。`);
       return loaded;
     }));
   };
@@ -561,6 +569,14 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
     async update(sessionId: string, fields: MobileJson): Promise<MobileJson> {
       const located = await require(sessionId);
       const projectId = located.workspace.id;
+      const status = (fields.metadata as { gtdStatus?: unknown } | null | undefined)?.gtdStatus;
+      // Biny 的会话只有归档与否，没有待办、进行中这类状态。
+      if (status !== undefined && status !== "archived" && status !== "inbox") throw new MobileError(400, "Biny 的会话没有这种状态。");
+      if (status !== undefined || typeof fields.title === "string") await assertManageable(sessionId, located);
+      if (status !== undefined) {
+        if (!provider.archiveSession) throw new MobileError(501, "This computer does not support archiving chats.");
+        await provider.archiveSession(projectId, sessionId, status === "archived");
+      }
       if (typeof fields.title === "string" && fields.title.trim()) {
         if (!provider.renameSession) throw new MobileError(501, "This computer does not support renaming chats.");
         await provider.renameSession(projectId, sessionId, fields.title.trim().slice(0, 160));
@@ -579,6 +595,7 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
     },
     async remove(sessionId: string): Promise<void> {
       const located = await require(sessionId);
+      await assertManageable(sessionId, located);
       if (!provider.deleteSession) throw new MobileError(501, "This computer does not support deleting chats.");
       await provider.deleteSession(located.workspace.id, sessionId);
       open.get(sessionId)?.timeline.close();
@@ -627,6 +644,10 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
         answers: request.questions.map((question, index) => ({ id: question.id, selected: (answers[index]?.selected ?? []).filter(label => question.options.some(option => option.label === label)), text: answers[index]?.custom })) });
       questions.delete(requestId);
       emit("questions", { type: "resolved", decision: { requestId } });
+    },
+    /** 把一个文件存进会话所在项目的附件存储，返回发送时引用的路径。 */
+    async store(sessionId: string, name: string, mimeType: string, bytes: Buffer): Promise<string> {
+      return (await saveAttachment((await require(sessionId)).workspace.workspaceRoot, name, mimeType, bytes)).path;
     },
     async workspaceRoot(sessionId: string): Promise<string> { return (await require(sessionId)).workspace.workspaceRoot; },
     subscribe(channel: MobileEvents, listener: (value: MobileJson) => void): () => void {
