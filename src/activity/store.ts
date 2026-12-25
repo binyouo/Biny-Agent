@@ -1689,19 +1689,17 @@ export class ActivityStore {
     return rows.map(parseHttpSessionRow);
   }
 
-  getLatestApplicationFocus(sessionId: string, untilIso: string): { occurredAt: string; application?: string; bundleId?: string } | undefined {
-    const row = this.requireDatabase().prepare(`
-      SELECT timestamp, app_name, data FROM activity_events
-      WHERE session_id = ? AND kind = 'app_focus' AND timestamp <= ?
-      ORDER BY timestamp DESC, id DESC LIMIT 1
-    `).get(sessionId, activityEpochMilliseconds(untilIso)) as Record<string, unknown> | undefined;
-    if (!row) return undefined;
-    const data = parseJsonObject<Record<string, unknown>>(row.data);
-    return {
-      occurredAt: activityTimestampString(row.timestamp),
-      application: nullableString(row.app_name),
-      bundleId: typeof data?.bundleId === "string" ? data.bundleId : undefined
-    };
+  listSessionApplications(sessionId: string, until: number, limit: number): string[] {
+    const rows = this.requireDatabase().prepare(`
+      SELECT app_name FROM (
+        SELECT timestamp, app_name FROM activity_events WHERE session_id = ? AND timestamp <= ?
+        UNION ALL
+        SELECT timestamp, app_name FROM activity_snapshots WHERE session_id = ? AND timestamp <= ?
+      )
+      WHERE TRIM(app_name) <> ''
+      GROUP BY app_name ORDER BY MIN(timestamp), app_name LIMIT ?
+    `).all(sessionId, until, sessionId, until, limit);
+    return rows.map(row => String(row.app_name));
   }
 
   listOpenHttpSessions(limit = 1): ActivityHttpSessionRecord[] {
