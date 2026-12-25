@@ -126,8 +126,9 @@ func focusFrontProcessWindow(pid: pid_t, windowId: CGWindowID) -> Bool {
 }
 
 /// Watch `NSWorkspace.didActivateApplicationNotification` while active.
-/// If ANY process other than `preservePid` becomes frontmost, snap back
-/// to `preservePid` immediately — no delay, no polling.
+/// If the target we are driving becomes frontmost on its own, snap back
+/// to `preservePid` immediately — no delay, no polling. Any other switch,
+/// and any switch the user may have made, is left alone.
 ///
 /// Why this exists: many Cocoa / CEF apps respond to a mouse click by
 /// calling `[NSApp activateIgnoringOtherApps:]` in their click handler.
@@ -137,10 +138,13 @@ func focusFrontProcessWindow(pid: pid_t, windowId: CGWindowID) -> Bool {
 /// or dock-highlight jump.
 final class PreserveFrontmostWatcher {
     private let preservePid: pid_t
+    private let isTarget: (NSRunningApplication) -> Bool
+    private let startedAt = Date()
     private var observer: NSObjectProtocol?
 
-    init(preservePid: pid_t) {
+    init(preservePid: pid_t, isTarget: @escaping (NSRunningApplication) -> Bool) {
         self.preservePid = preservePid
+        self.isTarget = isTarget
     }
 
     func begin() {
@@ -153,9 +157,10 @@ final class PreserveFrontmostWatcher {
             guard let self = self else { return }
             guard let app = notif.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             if FocusStealPreventer.isActivationTemporarilyAllowed(app.processIdentifier) { return }
-            if app.processIdentifier != self.preservePid {
-                // Someone else (likely the click target self-activating)
-                // just became frontmost. Force the original back right now.
+            if InputTargeting.shouldRevertActivation(
+                ofTarget: app.processIdentifier != self.preservePid && self.isTarget(app),
+                sinceInput: Date().timeIntervalSince(self.startedAt), sinceUserInput: InputTargeting.secondsSinceUserInput()
+            ) {
                 _ = restoreFrontProcess(pid: self.preservePid)
             }
         }
@@ -231,12 +236,8 @@ final class FocusStealPreventer {
     /// Shared set of pids for which activation notifications should be
     /// swallowed. Members added before launching / clicking a target,
     /// removed after the operation settles.
-    private static var disallowedThiefPids = Set<pid_t>()
-    /// When set, EVERY activation targeting a pid different from this
-    /// allowed pid is swallowed. Used during cold-launches where we
-    /// don't yet know the target's pid — we lock frontmost to the
-    /// user's original for the launch window.
-    private static var onlyAllowPid: pid_t?
+    /// The value is when our input began; see `shouldRevertActivation`.
+    private static var disallowedThiefPids: [pid_t: Date] = [:]
     private static var temporarilyAllowedActivations: [pid_t: Date] = [:]
 
     // Whether the guard has EVER armed successfully, and how often arming has
@@ -266,21 +267,14 @@ final class FocusStealPreventer {
     }
     private static let lock = NSLock()
 
-    static func addDisallowed(_ pid: pid_t) {
+    static func addDisallowed(_ pid: pid_t, since start: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
-        disallowedThiefPids.insert(pid)
+        disallowedThiefPids[pid] = start
     }
 
     static func removeDisallowed(_ pid: pid_t) {
         lock.lock(); defer { lock.unlock() }
-        disallowedThiefPids.remove(pid)
-    }
-
-    /// Lock frontmost to `pid` — drop activations targeting anyone else.
-    /// Pass nil to release the lock.
-    static func setOnlyAllow(_ pid: pid_t?) {
-        lock.lock(); defer { lock.unlock() }
-        onlyAllowPid = pid
+        disallowedThiefPids.removeValue(forKey: pid)
     }
 
     static func allowActivation(pid: pid_t, for seconds: TimeInterval) {
@@ -303,9 +297,10 @@ final class FocusStealPreventer {
     static func shouldDrop(targetPid pid: pid_t) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if hasTemporaryAllowanceLocked(pid, now: Date()) { return false }
-        if disallowedThiefPids.contains(pid) { return true }
-        if let only = onlyAllowPid, pid != only { return true }
-        return false
+        guard let start = disallowedThiefPids[pid] else { return false }
+        return InputTargeting.shouldRevertActivation(
+            ofTarget: true, sinceInput: Date().timeIntervalSince(start), sinceUserInput: InputTargeting.secondsSinceUserInput()
+        )
     }
 
     /// Drop all suppression state. Called from the `turn_ended` cmd so
@@ -315,16 +310,14 @@ final class FocusStealPreventer {
     /// suppression (anything longer risks pinning the user's real
     /// frontmost for seconds after the agent hangs or crashes).
     ///
-    /// Returns a small summary for the caller to log.
+    /// Returns how many pids were released, for the caller to log.
     @discardableResult
-    static func releaseAll() -> (disallowedCount: Int, hadOnlyAllow: Bool) {
+    static func releaseAll() -> Int {
         lock.lock(); defer { lock.unlock() }
         let count = disallowedThiefPids.count
-        let hadOnly = onlyAllowPid != nil
         disallowedThiefPids.removeAll()
-        onlyAllowPid = nil
         temporarilyAllowedActivations.removeAll()
-        return (count, hadOnly)
+        return count
     }
 
     func begin() {
@@ -377,8 +370,7 @@ final class FocusStealPreventer {
                 if nse.subtype.rawValue == 8 {
                     // data1's low word is typically the target pid for
                     // new-front / key-focus CPS notifications. Drop if
-                    // the pid is one we're silencing OR if onlyAllowPid
-                    // is set and this isn't it.
+                    // the pid is one we're silencing.
                     let pid = pid_t(Int32(truncatingIfNeeded: nse.data1))
                     if FocusStealPreventer.shouldDrop(targetPid: pid) {
                         return nil
@@ -427,7 +419,8 @@ final class FocusStealPreventer {
         tap = t
         src = CFMachPortCreateRunLoopSource(nil, t, 0)
         if let s = src {
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), s, .commonModes)
+            // 请求在工作线程上处理，那里的 run loop 不转；监听挂在上面会扣住事件，拆除时再重放一次。
+            CFRunLoopAddSource(CFRunLoopGetMain(), s, .commonModes)
         }
         CGEvent.tapEnable(tap: t, enable: true)
     }
@@ -438,7 +431,7 @@ final class FocusStealPreventer {
             CFMachPortInvalidate(t)
         }
         if let s = src {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), s, .commonModes)
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes)
         }
         tap = nil
         src = nil

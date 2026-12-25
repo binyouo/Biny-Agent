@@ -744,7 +744,7 @@ export class NativeProcessDriver implements ComputerDriver {
 
   actRaw(action: string, params: Record<string, unknown>, pid?: number, signal?: AbortSignal): Promise<DriverReply> {
     const target = pid ?? this.lastPid;
-    return this.input(action, { ...params, pid: target, window_id: params.window_id ?? this.lastCapture?.windowId }, signal);
+    return this.input(action, { ...params, pid: target, window_id: params.window_id ?? (this.lastCapture?.pid === target ? this.lastCapture?.windowId : undefined) }, signal);
   }
 
   /** 截取主屏幕。给出 pid 时画面里只有这个应用的窗口。 */

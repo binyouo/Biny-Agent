@@ -249,6 +249,7 @@ enum AXBridge {
         let windowBounds: CGRect?
         /// False when the window is on another Space (native full screen).
         var windowOnCurrentSpace: Bool = true
+        var windowMinimized: Bool = false
         let elements: [SerializedElement]
         /// Number of walk attempts performed. 1 = populated on first try,
         /// ≥2 = had to wait for AX tree to wake up on an Electron/CEF app.
@@ -299,12 +300,13 @@ enum AXBridge {
         var targetTitle: String?
         var targetBounds: CGRect?
         var targetOnSpace = true
+        var targetMinimized = false
         var attempts = 0
         var waitedNs: UInt64 = 0
 
         func doWalk() {
             out.removeAll(keepingCapacity: true)
-            targetId = nil; targetTitle = nil; targetBounds = nil; targetOnSpace = true
+            targetId = nil; targetTitle = nil; targetBounds = nil; targetOnSpace = true; targetMinimized = false
             let wins = (try? windows(of: app)) ?? []
             if !wins.isEmpty {
                 let target: WindowInfo = {
@@ -313,13 +315,14 @@ enum AXBridge {
                         ?? wins.first(where: { $0.onCurrentSpace && !$0.minimized }) ?? wins[0]
                 }()
                 targetOnSpace = target.onCurrentSpace
+                targetMinimized = target.minimized
                 targetId = target.id
                 targetTitle = target.title
                 targetBounds = target.bounds
                 var visited = 0
                 walk(target.element, depth: depth, maxDepth: depth,
                      interactiveOnly: interactiveOnly,
-                     pid: app.processIdentifier, snapId: snapId,
+                     pid: app.processIdentifier, windowId: target.id == 0 ? nil : target.id, snapId: snapId,
                      store: store, out: &out, visited: &visited)
             } else if let wlist = WindowList.topWindow(for: app.processIdentifier) {
                 targetId = wlist.id
@@ -384,6 +387,7 @@ enum AXBridge {
             windowTitle: targetTitle,
             windowBounds: targetBounds,
             windowOnCurrentSpace: targetOnSpace,
+            windowMinimized: targetMinimized,
             elements: out,
             wakeupAttempts: attempts,
             wakeupDurationMs: Int(waitedNs / 1_000_000),
@@ -453,6 +457,7 @@ enum AXBridge {
         maxDepth: Int,
         interactiveOnly: Bool,
         pid: pid_t,
+        windowId: CGWindowID?,
         snapId: String,
         store: ElementStore,
         out: inout [SerializedElement],
@@ -557,7 +562,7 @@ enum AXBridge {
                 parentRoles: chain
             )
 
-            let ref = store.register(el, snapshotId: snapId, pid: pid, descriptor: descriptor)
+            let ref = store.register(el, snapshotId: snapId, pid: pid, windowId: windowId, descriptor: descriptor)
             out.append(SerializedElement(
                 ref: ref, role: role, subrole: subrole, roleDescription: roleDesc,
                 title: title.flatMap(nonEmpty),
@@ -578,7 +583,7 @@ enum AXBridge {
             for child in children {
                 if visited >= maxWalkNodes { break }
                 walk(child, depth: depth - 1, maxDepth: maxDepth,
-                     interactiveOnly: interactiveOnly, pid: pid, snapId: snapId,
+                     interactiveOnly: interactiveOnly, pid: pid, windowId: windowId, snapId: snapId,
                      store: store, out: &out, visited: &visited, parentRoles: childChain)
             }
         }
@@ -653,7 +658,7 @@ enum AXBridge {
         guard let c = center else {
             throw CUError.actionUnsupported("click: element has no AX action and no screen bounds for a physical click")
         }
-        try EventDispatch.click(at: c, button: button, clickCount: clickCount, pid: entry.pid)
+        try EventDispatch.click(at: c, button: button, clickCount: clickCount, pid: entry.pid, windowId: windowId(of: entry))
         if shouldRenderLens { LensOverlay.shared.clickPulse() }
     }
 
@@ -663,6 +668,7 @@ enum AXBridge {
     static func clickAtPoint(
         at point: CGPoint,
         pid: pid_t,
+        windowId: CGWindowID?,
         button: EventDispatch.MouseButton = .left,
         clickCount: Int = 1,
         showCursor: Bool = true
@@ -671,7 +677,7 @@ enum AXBridge {
         if shouldRenderLens { LensOverlay.shared.showAt(axPoint: point) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
 
-        try EventDispatch.click(at: point, button: button, clickCount: clickCount, pid: pid)
+        try EventDispatch.click(at: point, button: button, clickCount: clickCount, pid: pid, windowId: windowId)
         if shouldRenderLens { LensOverlay.shared.clickPulse() }
     }
 
@@ -701,7 +707,7 @@ enum AXBridge {
         guard let c = center else {
             throw CUError.actionUnsupported("perform_secondary_action (no AXShowMenu and no bounds)")
         }
-        try EventDispatch.secondaryClick(at: c, pid: entry.pid)
+        try EventDispatch.secondaryClick(at: c, pid: entry.pid, windowId: windowId(of: entry))
         if shouldRenderLens { LensOverlay.shared.clickPulse() }
     }
 
@@ -712,13 +718,14 @@ enum AXBridge {
         from start: CGPoint,
         to end: CGPoint,
         pid: pid_t,
+        windowId: CGWindowID?,
         button: EventDispatch.MouseButton = .left,
         showCursor: Bool = true
     ) throws {
         let shouldRenderLens = showCursor
         if shouldRenderLens { LensOverlay.shared.showAt(axPoint: start) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
-        try EventDispatch.drag(from: start, to: end, button: button, pid: pid)
+        try EventDispatch.drag(from: start, to: end, button: button, pid: pid, windowId: windowId)
         if shouldRenderLens { LensOverlay.shared.clickPulse() }
     }
 
@@ -1084,6 +1091,13 @@ enum AXBridge {
     }
 
     // MARK: - Helpers
+
+    /// 控件实际所在的窗口；弹出层有自己的窗口，和观察的窗口不同。
+    private static func windowId(of entry: ElementStore.Entry) -> CGWindowID? {
+        var window: CGWindowID = 0
+        guard _AXUIElementGetWindow(entry.element, &window) == .success, window != 0 else { return entry.windowId }
+        return window
+    }
 
     private static func resolveRef(_ ref: String, store: ElementStore) throws -> ElementStore.Entry {
         guard let entry = store.resolve(ref) else { throw CUError.elementNotFound(ref) }

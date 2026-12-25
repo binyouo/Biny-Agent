@@ -43,6 +43,8 @@ final class ElementStore {
         var element: AXUIElement
         let snapshotId: String
         let pid: pid_t
+        /// 观察时所在的窗口。弹出层的控件也记在被观察的窗口名下。
+        let windowId: CGWindowID?
         let descriptor: ElementDescriptor?
         /// Set by the AXObserver callback when the element is
         /// destroyed. `resolveRef` checks this before the cheap
@@ -103,6 +105,7 @@ final class ElementStore {
         _ element: AXUIElement,
         snapshotId: String,
         pid: pid_t,
+        windowId: CGWindowID?,
         descriptor: ElementDescriptor? = nil
     ) -> String {
         lock.lock(); defer { lock.unlock() }
@@ -114,7 +117,7 @@ final class ElementStore {
                 // Also update the descriptor — labels/identifiers can
                 // shift between snapshots (e.g. dynamic button text).
                 table[ref] = Entry(
-                    element: element, snapshotId: snapshotId, pid: pid,
+                    element: element, snapshotId: snapshotId, pid: pid, windowId: windowId,
                     descriptor: descriptor ?? entry.descriptor
                 )
                 currentSnapshotRefs.insert(ref)
@@ -124,7 +127,7 @@ final class ElementStore {
         counter += 1
         let ref = "e\(counter)"
         table[ref] = Entry(
-            element: element, snapshotId: snapshotId, pid: pid,
+            element: element, snapshotId: snapshotId, pid: pid, windowId: windowId,
             descriptor: descriptor
         )
         currentSnapshotRefs.insert(ref)
@@ -233,12 +236,15 @@ final class ElementStore {
             let myRole = (readAttr(el, kAXRoleAttribute) as? String) ?? ""
             let nextChain = roleChain + [myRole]
             for c in kids {
+                // 只在原窗口里找，免得绑到另一个窗口的同名控件上。
+                var window: CGWindowID = 0
+                if depth == 0, let owner = entry.windowId, _AXUIElementGetWindow(c, &window) == .success, window != owner { continue }
                 stack.append((c, depth + 1, nextChain))
             }
         }
         guard matches.count == 1 else { return nil }
         let fresh = Entry(
-            element: matches[0], snapshotId: entry.snapshotId, pid: entry.pid,
+            element: matches[0], snapshotId: entry.snapshotId, pid: entry.pid, windowId: entry.windowId,
             descriptor: desc
         )
         table[ref] = fresh

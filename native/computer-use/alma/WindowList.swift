@@ -154,6 +154,15 @@ enum WindowList {
     }
 
     private static func windows(for pid: pid_t, opts: CGWindowListOption) -> [Entry] {
+        // Topmost (smallest layer) first, then largest area.
+        return frontToBack(for: pid, opts: opts).sorted {
+            if $0.layer != $1.layer { return $0.layer < $1.layer }
+            return ($0.bounds.width * $0.bounds.height) > ($1.bounds.width * $1.bounds.height)
+        }
+    }
+
+    /// 按屏幕上的前后次序排列；`windows(for:)` 按面积排序，重叠时不能用来判断点到了谁。
+    static func frontToBack(for pid: pid_t, opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]) -> [Entry] {
         guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
@@ -177,10 +186,6 @@ enum WindowList {
             let title = info[kCGWindowName as String] as? String
             out.append(Entry(id: wid, title: title, bounds: rect, pid: pid, layer: layer))
         }
-        // Topmost (smallest layer) first, then largest area.
-        return out.sorted {
-            if $0.layer != $1.layer { return $0.layer < $1.layer }
-            return ($0.bounds.width * $0.bounds.height) > ($1.bounds.width * $1.bounds.height)
-        }
+        return out
     }
 }

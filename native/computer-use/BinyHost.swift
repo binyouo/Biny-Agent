@@ -199,9 +199,15 @@ enum BinyHost {
         let actions = ["up": "AXScrollUpByPage", "down": "AXScrollDownByPage", "left": "AXScrollLeftByPage", "right": "AXScrollRightByPage"]
         guard let action = actions[direction] else { throw CUError.invalidArg("direction must be up|down|left|right") }
         let pages = max(1, min(20, args["pages"] as? Int ?? 1))
+        let point = CGPoint(x: x, y: y)
+        let requested = (args["window_id"] as? Int).flatMap { $0 == 0 ? nil : CGWindowID(exactly: $0) }
+        _ = try InputTargeting.window(requested: requested, at: point, in: WindowList.frontToBack(for: pid))
         var hit: AXUIElement?
+        var hitWindow: CGWindowID = 0
         let app = AXUIElementCreateApplication(pid)
-        if AXUIElementCopyElementAtPosition(app, Float(x), Float(y), &hit) == .success {
+        // 命中的可能是盖在目标上面的另一个窗口，那时改为向指定窗口投递滚轮事件。
+        if AXUIElementCopyElementAtPosition(app, Float(x), Float(y), &hit) == .success, let element = hit,
+           requested == nil || _AXUIElementGetWindow(element, &hitWindow) == .success && hitWindow == requested {
             var candidate = hit
             for _ in 0..<12 {
                 guard let element = candidate else { break }
@@ -218,7 +224,7 @@ enum BinyHost {
                 candidate = parent(element)
             }
         }
-        try EventDispatch.scroll(at: CGPoint(x: x, y: y), direction: direction, pages: pages, pid: pid)
+        try EventDispatch.scroll(at: point, direction: direction, pages: pages, pid: pid, windowId: requested)
         return ["scrolled": direction, "pages": pages, "via": "wheel"]
     }
 

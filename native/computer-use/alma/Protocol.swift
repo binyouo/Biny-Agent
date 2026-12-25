@@ -67,6 +67,9 @@ struct CUError: Error {
             hint: nil
         )
     }
+    static func windowUnavailable(_ msg: String) -> CUError {
+        CUError(code: "window_unavailable", message: msg, hint: nil)
+    }
     static func actionUnsupported(_ action: String) -> CUError {
         CUError(code: "action_unsupported", message: "Element does not support action \(action).", hint: nil)
     }

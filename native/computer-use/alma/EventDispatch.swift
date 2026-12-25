@@ -100,10 +100,11 @@ enum EventDispatch {
         button: MouseButton = .left,
         clickCount: Int = 1,
         pid: pid_t,
+        windowId: CGWindowID?,
         modifiers: CGEventFlags = []
     ) throws {
+        let cgWindowId = try InputTargeting.window(requested: windowId, at: point, in: WindowList.frontToBack(for: pid))
         try withFocusPreserved(activating: pid, style: .bgclick) {
-            let cgWindowId = resolveClickWindowID(forPid: pid, screenPoint: point)
             let winBounds = cgWindowId.flatMap { windowBounds(cgWindowId: $0) }
             let targetIsActive = NSRunningApplication(processIdentifier: pid)?.isActive ?? false
 
@@ -201,8 +202,8 @@ enum EventDispatch {
     /// Right-click (a.k.a. secondary click). Distinct from "hold control and
     /// left-click" — this dispatches a real `rightMouseDown/Up` pair, which is
     /// what context-menu-sensitive apps listen for.
-    static func secondaryClick(at point: CGPoint, pid: pid_t) throws {
-        try click(at: point, button: .right, clickCount: 1, pid: pid)
+    static func secondaryClick(at point: CGPoint, pid: pid_t, windowId: CGWindowID?) throws {
+        try click(at: point, button: .right, clickCount: 1, pid: pid, windowId: windowId)
     }
 
     /// Scroll at a point. Vertical only in v1 (Codex exposes a richer surface,
@@ -213,8 +214,10 @@ enum EventDispatch {
         at point: CGPoint,
         direction: String,
         pages: Int = 1,
-        pid: pid_t
+        pid: pid_t,
+        windowId: CGWindowID?
     ) throws {
+        let cgWindowId = try InputTargeting.window(requested: windowId, at: point, in: WindowList.frontToBack(for: pid))
         try withFocusPreserved(activating: pid) {
             let (dy, dx) = scrollDeltas(direction: direction, pages: max(1, pages))
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
@@ -234,6 +237,10 @@ enum EventDispatch {
                 throw CUError.internalError("CGEvent creation failed (scroll)")
             }
             ev.location = point
+            if let cgWindowId, let bounds = windowBounds(cgWindowId: cgWindowId) {
+                for field: UInt32 in [51, 91, 92] { ev.setIntegerValueField(CGEventField(rawValue: field)!, value: Int64(cgWindowId)) }
+                SetWindowLocation.fn(ev, CGPoint(x: point.x - bounds.minX, y: point.y - bounds.minY))
+            }
             post(ev, toPid: pid)
         }
     }
@@ -261,10 +268,11 @@ enum EventDispatch {
         to end: CGPoint,
         button: MouseButton = .left,
         pid: pid_t,
+        windowId: CGWindowID?,
         steps: Int = 12
     ) throws {
+        let cgWindowId = try InputTargeting.window(requested: windowId, at: start, in: WindowList.frontToBack(for: pid))
         try withFocusPreserved(activating: pid, style: .bgclick) {
-            let cgWindowId = resolveClickWindowID(forPid: pid, screenPoint: start)
             let winBounds = cgWindowId.flatMap { windowBounds(cgWindowId: $0) }
             let targetIsActive = NSRunningApplication(processIdentifier: pid)?.isActive ?? false
 
@@ -322,10 +330,9 @@ enum EventDispatch {
         /// untouched, while posting cmd+1 was accepted and silently did
         /// nothing.
         case menuAction = "menu_ax_press"
-        /// No route that respects the user's focus could deliver this chord.
-        /// NOT posted: an unhandled chord doesn't just get discarded, AppKit's
-        /// no-responder path plays the system alert sound — the "咚咚咚"
-        /// users hear while an agent flails at an unfocused app.
+        /// 目标在后台，没有菜单项对应这个按键，已直接投递给目标进程。
+        case background = "background_key_event"
+        /// 对应的菜单项已停用，没有投递。
         case suppressed = "suppressed"
 
         var delivered: Bool { self != .suppressed }
@@ -344,40 +351,37 @@ enum EventDispatch {
     ///   • target already owns the key window, or is the frontmost app →
     ///     post the chord normally;
     ///   • target is backgrounded → find the ENABLED menu item that owns this
-    ///     chord and invoke it via AX (`AXPress`). Do NOT post the chord: a
-    ///     background app is not listening to the keyboard, and macOS's
-    ///     no-responder path answers with the system alert beep.
-    ///   • nothing matched → suppressed, reported honestly to the caller.
+    ///     chord and invoke it via AX (`AXPress`): Finder accepts a posted
+    ///     cmd+1 and silently does nothing. A disabled item → suppressed;
+    ///   • no menu item owns it (Return, arrows, …) → post it to the pid; the
+    ///     app hands it to its own first responder without activating.
     ///
-    /// Two rejected alternatives, both measured, both kept out on purpose:
-    /// posting the chord anyway (Finder accepted cmd+1 and silently did
-    /// nothing), and a momentary CPS key grant (frontmost visibly flipped
-    /// Chrome → Finder → Chrome — exactly the focus theft this must never do).
+    /// Rejected on purpose: a momentary CPS key grant (frontmost visibly
+    /// flipped Chrome → Finder → Chrome — the focus theft this must never do).
     @discardableResult
-    static func pressKey(_ combo: String, pid: pid_t) throws -> KeyDelivery {
+    static func pressKey(_ combo: String, pid: pid_t, windowId: CGWindowID?, menuDisabled: Bool) throws -> KeyDelivery {
         let parsed = try KeyParser.parse(combo)
         var outcome: KeyDelivery = .suppressed
         try withFocusPreserved(activating: pid) {
             let ownsKeyboard = TypeVerification.hasKeyWindow(pid: pid)
                 || (NSRunningApplication(processIdentifier: pid)?.isActive ?? false)
 
-            guard ownsKeyboard else {
-                // Backgrounded: AX is the only route that both works and
-                // leaves the user's focus alone.
-                if let item = enabledMenuItem(for: parsed, pid: pid),
-                   AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
-                {
+            if !ownsKeyboard {
+                if let item = enabledMenuItem(for: parsed, pid: pid) {
+                    // 失败时菜单命令可能已经执行，不能再投递一次按键。
+                    let err = AXUIElementPerformAction(item, kAXPressAction as CFString)
+                    guard err == .success else { throw CUError.axFailure(err, context: "pressing the menu item for \(combo)") }
                     outcome = .menuAction
-                } else {
-                    outcome = .suppressed
+                    return
                 }
-                return
+                if menuDisabled { return }
+                try checkKeyWindow(pid: pid, requested: windowId)
             }
 
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
-            outcome = TypeVerification.hasKeyWindow(pid: pid) ? .keyWindow : .activeApp
+            outcome = !ownsKeyboard ? .background : TypeVerification.hasKeyWindow(pid: pid) ? .keyWindow : .activeApp
             guard
                 let down = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: true),
                 let up = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: false)
@@ -392,6 +396,19 @@ enum EventDispatch {
             post(up, toPid: pid)
         }
         return outcome
+    }
+
+    /// 应用总把按键交给自己的焦点窗口，事件里写别的窗口号也没用；焦点在另一个窗口时拒绝，免得按错地方。
+    private static func checkKeyWindow(pid: pid_t, requested: CGWindowID?) throws {
+        guard let requested,
+              let raw = try? AXBridge.copyAttr(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute),
+              CFGetTypeID(raw as CFTypeRef) == AXUIElementGetTypeID() else { return }
+        let focused = raw as! AXUIElement
+        var window: CGWindowID = 0
+        // 表单和弹出层属于被观察的窗口，只比较独立窗口。
+        guard _AXUIElementGetWindow(focused, &window) == .success, window != 0, window != requested,
+              (try? AXBridge.copyAttr(focused, kAXRoleAttribute)) as? String == kAXWindowRole else { return }
+        throw CUError.windowUnavailable("the app's keyboard focus is in window \(window), not window \(requested). Nothing was sent, because moving that focus would raise the window. Act on a control by its ref (click or set_value), or report this to the user.")
     }
 
     /// The menu path ("File › Save") of a menu item that owns `combo` in
@@ -622,10 +639,9 @@ enum EventDispatch {
         _ body: () throws -> T
     ) throws -> T {
         // Capture the user's real frontmost app NOW, before we touch
-        // anything. We'll lock the CPS tap to this pid — any activation
-        // targeting anyone else (including the target itself when it
-        // self-activates from its click handler) is dropped in flight.
-        let originalFrontPid: pid_t = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        // anything. An activation of the target caused by this input is
+        // dropped or undone in its favour; the user's own switches are not.
+        let originalFrontPid: pid_t = frontProcessPid() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         // If the user's own frontmost IS the target, there's no one to
         // steal from — skip the lock so we don't accidentally block the
         // target's own normal activation events.
@@ -644,9 +660,8 @@ enum EventDispatch {
         let preventer = FocusStealPreventer()
         preventer.begin()
 
-        // Belt-and-braces: explicitly mark the target as disallowed so
-        // even if onlyAllowPid is later cleared, trailing self-activations
-        // from async startup/click code are still dropped.
+        // Mark the target as disallowed so self-activations from its click
+        // handler or trailing async code are dropped.
         FocusStealPreventer.addDisallowed(targetPid)
 
         // Per-pid observation tap on the victim + ViewBridge helper
@@ -656,14 +671,7 @@ enum EventDispatch {
         let observer = VictimObserver(pid: targetPid)
         observer.begin()
 
-        // Primary guard: onlyAllow lockdown — every activation not aimed
-        // at the user's original frontmost is dropped by the tap before
-        // the Window Server commits.
-        if lockFrontmost {
-            FocusStealPreventer.setOnlyAllow(originalFrontPid)
-        }
-
-        // Secondary guard: NSWorkspace observer that catches any activation
+        // Secondary guard: NSWorkspace observer that catches a target activation
         // that slipped past the tap (e.g. Electron's renderer → main IPC
         // delays the click handler → activateIgnoringOtherApps by >3s;
         // Electron's AppKit-layer activation sometimes bypasses the CPS
@@ -671,7 +679,7 @@ enum EventDispatch {
         // user's original frontmost via SetFrontProcessWithOptions BEFORE
         // Dock / menu bar / window chrome have a chance to redraw.
         let watcher: PreserveFrontmostWatcher? = lockFrontmost
-            ? PreserveFrontmostWatcher(preservePid: originalFrontPid)
+            ? PreserveFrontmostWatcher(preservePid: originalFrontPid) { $0.processIdentifier == targetPid }
             : nil
         watcher?.begin()
 
@@ -697,10 +705,9 @@ enum EventDispatch {
                     // moved, only the key window did. So claim the key back one
                     // final time before the guards come down — once more, only
                     // if the user has not moved to another app since.
-                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == originalFrontPid {
+                    if frontProcessPid() == originalFrontPid {
                         _ = makeWindowKeyWithoutActivating(pid: originalFrontPid)
                     }
-                    FocusStealPreventer.setOnlyAllow(nil)
                 }
                 FocusStealPreventer.removeDisallowed(pidToRelease)
                 preventer.end()
@@ -752,7 +759,7 @@ enum EventDispatch {
         //    old pid would itself become the focus theft this whole file
         //    exists to prevent.
         defer {
-            if lockFrontmost, NSWorkspace.shared.frontmostApplication?.processIdentifier == originalFrontPid {
+            if lockFrontmost, frontProcessPid() == originalFrontPid {
                 _ = makeWindowKeyWithoutActivating(pid: originalFrontPid)
             }
         }
@@ -793,20 +800,6 @@ enum EventDispatch {
         eventNumberLock.lock(); defer { eventNumberLock.unlock() }
         eventNumberCounter &+= 1
         return eventNumberCounter & 0x7FFF_FFFF
-    }
-
-    /// Pick the CGWindowID that should receive a click at `screenPoint`.
-    /// Preferred match: an on-screen window owned by `pid` whose bounds
-    /// contain `screenPoint`. Fallback: the topmost (smallest layer) window
-    /// of `pid`. Returns nil if the pid has no on-screen window, in which
-    /// case the click-event builder skips the 91/92 field writes and relies
-    /// on WindowServer's standard hit-test for routing.
-    private static func resolveClickWindowID(forPid pid: pid_t, screenPoint: CGPoint) -> CGWindowID? {
-        let entries = WindowList.windows(for: pid)
-        if let hit = entries.first(where: { $0.bounds.contains(screenPoint) }) {
-            return hit.id
-        }
-        return entries.first?.id
     }
 
     /// Bounds of `cgWindowId` from CGWindowList, used to translate the

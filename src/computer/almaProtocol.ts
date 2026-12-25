@@ -13,7 +13,7 @@ const records = (value: unknown): Record<string, unknown>[] => Array.isArray(val
 const finite = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /** 这些错误在投递前就返回，可以确定没有任何输入发出。其余错误按结果未知处理。 */
-const notDispatched = new Set(["invalid_arg", "ax_not_granted", "sc_not_granted", "app_not_found", "element_not_found", "ref_stale", "action_unsupported", "forbidden_target"]);
+const notDispatched = new Set(["invalid_arg", "ax_not_granted", "sc_not_granted", "app_not_found", "element_not_found", "ref_stale", "action_unsupported", "forbidden_target", "window_unavailable", "ref_target_mismatch"]);
 
 export function nativeFailure(error: { code?: string; message?: string; hint?: string | null } | undefined): { message: string; inputNotDispatched?: boolean } {
   const code = error?.code, text = error?.message;
@@ -141,7 +141,7 @@ function decodeObservation(data: Record<string, unknown>, args: Record<string, u
     elements: elements.slice(0, limit), omittedElements: elements.length > limit ? elements.length - limit : undefined,
     screenshot: shot.path, screenshotWidth: shot.width ?? 0, screenshotHeight: shot.height ?? 0,
     screenshot_error: args.no_shot === true ? undefined : data.screenshot_error ?? (shot.path === undefined ? "capture_window_not_found: 没有可截取的窗口" : undefined),
-    windowFrame: window.bounds, screenFrame: window.bounds, onCurrentSpace: window.on_current_space,
+    windowFrame: window.bounds, screenFrame: window.bounds, onCurrentSpace: window.on_current_space, minimized: window.minimized === true ? true : undefined,
     menuShortcuts: image ? undefined : data.menu_shortcuts, axStatus: image ? undefined : status, interactiveOnly: args.interactive_only ?? true,
     warning: image || !status ? undefined : observationWarnings[status]
   });

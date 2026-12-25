@@ -310,6 +310,15 @@ final class Daemon {
             )
         }
 
+        if let ref = req.args.str("ref"), let entry = store.resolve(ref) {
+            var pid = req.args.int("pid").map { pid_t($0) }
+            if pid == nil, let bundle = req.args.str("bundle") {
+                let owner = NSRunningApplication(processIdentifier: entry.pid)
+                pid = owner?.bundleIdentifier == bundle || owner?.localizedName == bundle ? entry.pid : 0
+            }
+            try InputTargeting.checkRef(ref, owner: (entry.pid, entry.windowId), pid: pid, window: windowId(req))
+        }
+
         // Biny: host-only commands and cancellation, see BinyHost.swift.
         BinyHost.begin(req)
         defer { BinyHost.end() }
@@ -559,30 +568,11 @@ final class Daemon {
                 }
             }
 
-            var snap = try AXBridge.snapshot(
+            let snap = try AXBridge.snapshot(
                 bundle: bundle, pid: pid, windowId: windowId,
                 depth: depth, interactiveOnly: interactiveOnly, store: store,
                 wakeupSeconds: wakeup
             )
-            // Cross-Space + minimized handling: ScreenCaptureKit captures
-            // any windowID regardless of Mission Control Space, but a
-            // minimized window draws nothing. If the target is minimized,
-            // un-hide it silently (no activation) so subsequent screenshots
-            // and clicks actually land.
-            if wantShot, let wins = try? AXBridge.windows(of: snap.app),
-               let targetWin = wins.first(where: { $0.id == snap.windowId })
-            {
-                if AXBridge.unminimizeIfNeeded(targetWin.element) {
-                    // Re-snapshot so bounds reflect the restored window.
-                    // Skip wake-up retry here — the first call already
-                    // paid that cost.
-                    snap = (try? AXBridge.snapshot(
-                        bundle: bundle, pid: pid, windowId: windowId,
-                        depth: depth, interactiveOnly: interactiveOnly, store: store,
-                        wakeupSeconds: 0.0
-                    )) ?? snap
-                }
-            }
             var out = snapToDictDiffed(snap, disableDiff: req.args.bool("disable_diff") ?? false)
 
             // Enumerate menu-bar keyboard shortcuts (Codex-parity):
@@ -594,7 +584,10 @@ final class Daemon {
                     ["path": $0.path, "combo": $0.combo] as [String: Any?]
                 }
             }
-            if wantShot, let wid = snap.windowId {
+            if wantShot, snap.windowMinimized {
+                // 最小化的窗口不绘制。观察不能改动用户的窗口，只如实说明。
+                out["screenshot_error"] = "window_minimized: the window is minimized, so it cannot be captured. It was left as it is."
+            } else if wantShot, let wid = snap.windowId {
                 let outPath = req.args.str("screenshot_path")
                     ?? "/tmp/biny-cu-state-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
                 do {
@@ -673,7 +666,7 @@ final class Daemon {
                 }
                 let settleTok = settlePrelude(pid: pid)
                 try AXBridge.clickAtPoint(
-                    at: p, pid: pid,
+                    at: p, pid: pid, windowId: windowId(req),
                     button: button, clickCount: clickCount, showCursor: show
                 )
                 settlePostlude(settleTok, budgetMs: settleMs)
@@ -703,7 +696,7 @@ final class Daemon {
                 }
                 let settleTok = settlePrelude(pid: p)
                 try AXBridge.clickAtPoint(
-                    at: CGPoint(x: translated.0, y: translated.1), pid: p,
+                    at: CGPoint(x: translated.0, y: translated.1), pid: p, windowId: windowId(req),
                     button: button, clickCount: clickCount, showCursor: show
                 )
                 settlePostlude(settleTok, budgetMs: settleMs)
@@ -828,13 +821,10 @@ final class Daemon {
             let settleMs = req.args.int("settle_ms") ?? 600
             let disabledMenu = EventDispatch.disabledMenuPath(for: combo, pid: pid)
             let settleTok = settlePrelude(pid: pid)
-            let delivery = try EventDispatch.pressKey(combo, pid: pid)
+            let delivery = try EventDispatch.pressKey(combo, pid: pid, windowId: windowId(req), menuDisabled: disabledMenu != nil)
             settlePostlude(settleTok, budgetMs: settleMs)
             // A chord has no readable side effect to verify, so report the
-            // delivery outcome instead of a flat "pressed". A suppressed chord
-            // was never posted at all: with no key window and no enabled menu
-            // item claiming it, posting would only make AppKit play the system
-            // alert sound on the user's speakers.
+            // delivery outcome instead of a flat "pressed".
             switch delivery {
             case .keyWindow, .activeApp:
                 // Posting means the key event went out, not that the app
@@ -847,31 +837,22 @@ final class Daemon {
                 return ["pressed": combo, "delivered": true]
             case .menuAction:
                 return ["pressed": combo, "delivered": true, "via": delivery.rawValue]
+            case .background:
+                return [
+                    "pressed": combo, "delivered": true, "via": delivery.rawValue,
+                    "verification_note": "sent to the app in the background; whether it acted on the key could not be confirmed",
+                ]
             case .suppressed:
                 // The owner is known and greyed out: say which, so the
-                // caller learns the command is unavailable, not merely that
-                // nothing was posted (Been: a background app's disabled
-                // File › Save came back as "no ENABLED menu item").
-                if let path = disabledMenu {
-                    return [
-                        "pressed": combo,
-                        "delivered": false,
-                        "menu_disabled": path,
-                        "delivery_note": "its menu item \"\(path)\" is disabled, so the command is unavailable right now "
-                            + "and nothing was posted. Act on the element directly or report this to the user; "
-                            + "NEVER bring the app to the foreground to force it.",
-                    ]
-                }
+                // caller learns the command is unavailable.
+                let path = disabledMenu ?? ""
                 return [
                     "pressed": combo,
                     "delivered": false,
-                    "delivery_note": "the target app is in the background and no ENABLED menu item owns this chord, "
-                        + "so nothing was posted — a background app is not listening to the keyboard and macOS would "
-                        + "have answered with the system alert beep. Often the command is simply unavailable right now "
-                        + "(macOS greys out window-scoped commands when the app has no usable window). "
-                        + "Act on the element directly (click or set_value with a ref) or report this to the user. "
-                        + "NEVER bring the app to the foreground to force a keypress through — "
-                        + "Biny absolutely must not steal the user's focus.",
+                    "menu_disabled": path,
+                    "delivery_note": "its menu item \"\(path)\" is disabled, so the command is unavailable right now "
+                        + "and nothing was posted. Act on the element directly or report this to the user; "
+                        + "NEVER bring the app to the foreground to force it.",
                 ]
             }
 
@@ -888,7 +869,7 @@ final class Daemon {
                 }
                 let settleTok = settlePrelude(pid: pid)
                 try AXBridge.clickAtPoint(
-                    at: p, pid: pid,
+                    at: p, pid: pid, windowId: windowId(req),
                     button: .right, clickCount: 1, showCursor: show
                 )
                 settlePostlude(settleTok, budgetMs: settleMs)
@@ -930,7 +911,7 @@ final class Daemon {
             let settleTok = settlePrelude(pid: pid)
             try AXBridge.drag(
                 from: fromP, to: toP,
-                pid: pid, button: button, showCursor: show
+                pid: pid, windowId: windowId(req), button: button, showCursor: show
             )
             settlePostlude(settleTok, budgetMs: settleMs)
             return ["dragged": [
@@ -1539,8 +1520,7 @@ final class Daemon {
             let released = FocusStealPreventer.releaseAll()
             return [
                 "turn_ended": true,
-                "released_disallowed": released.disallowedCount,
-                "released_only_allow": released.hadOnlyAllow,
+                "released_disallowed": released,
             ]
 
         case "shutdown":
@@ -1791,6 +1771,10 @@ final class Daemon {
         return store.resolve(r)?.pid
     }
 
+    private func windowId(_ req: Request) -> CGWindowID? {
+        req.args.int("window_id").flatMap { $0 == 0 ? nil : CGWindowID(exactly: $0) }
+    }
+
     /// Resolve the target pid from either `pid` or `bundle` in the
     /// request args. Action handlers should call this instead of
     /// reading `pid` directly — it lets the model pass EITHER:
@@ -1815,33 +1799,25 @@ final class Daemon {
     }
 
     /// Launch a bundle in the background while a PreserveFrontmostWatcher
-    /// is active. The watcher catches any app that tries to become
-    /// frontmost during the launch (including the new app itself on its
-    /// first NSApp.finishLaunching) and re-asserts the user's original
+    /// is active. The watcher catches the new app becoming frontmost
+    /// (usually on its first NSApp.finishLaunching) and re-asserts the user's original
     /// frontmost via SetFrontProcessWithOptions. All in the same main-
     /// loop cycle, so Dock / menu bar / window chrome don't have time to
     /// redraw.
     fileprivate func launchWithFrontmostPreserved(bundle: String) -> NSRunningApplication? {
         // Capture the user's original frontmost app BEFORE we do anything.
-        // We'll lock the tap to allow ONLY this pid's activations during
-        // the launch window — everyone else is silenced. This is critical
-        // because NSWorkspace.openApplication's completion fires AFTER
-        // the new app's applicationDidFinishLaunching, so a reactive
-        // pid-blacklist-after-launch is always too late to catch the
-        // very first kCPSNotifyNewFront.
-        let originalFrontPid: pid_t = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        let startedAt = Date()
+        let originalFrontPid: pid_t = frontProcessPid() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
 
         // Install the CPS-notification tap + reactive snap-back watcher
-        // BEFORE doing anything. The tap drops activation notifications
-        // targeting anyone other than originalFrontPid; the watcher is
-        // a belt-and-braces snap-back for activations that bypass the
-        // tap (Electron's AppKit-layer self-activation sometimes does).
+        // BEFORE doing anything. The new pid is unknown until the launch
+        // returns, so until then only the watcher, which matches the
+        // bundle, catches the app's first self-activation.
         let preventer = FocusStealPreventer()
         preventer.begin()
         var watcher: PreserveFrontmostWatcher?
         if originalFrontPid > 0 {
-            FocusStealPreventer.setOnlyAllow(originalFrontPid)
-            watcher = PreserveFrontmostWatcher(preservePid: originalFrontPid)
+            watcher = PreserveFrontmostWatcher(preservePid: originalFrontPid) { $0.bundleIdentifier == bundle }
             watcher?.begin()
         }
 
@@ -1849,11 +1825,10 @@ final class Daemon {
 
         // Also mark the new pid as permanently disallowed for a short
         // window so trailing delayed self-activations (e.g. from async
-        // startup work) are caught even after we release the only-allow
-        // lock.
+        // startup work) are caught.
         let newPid: pid_t? = app?.processIdentifier
         if let p = newPid {
-            FocusStealPreventer.addDisallowed(p)
+            FocusStealPreventer.addDisallowed(p, since: startedAt)
         }
 
         // Give the app ~800ms to run its finishLaunching (where it typically
@@ -1866,7 +1841,6 @@ final class Daemon {
         // easily span several seconds. After that we tear everything down.
         let w = watcher
         DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
-            FocusStealPreventer.setOnlyAllow(nil)
             if let p = newPid {
                 FocusStealPreventer.removeDisallowed(p)
             }
@@ -1957,6 +1931,7 @@ final class Daemon {
                     ["x": $0.origin.x, "y": $0.origin.y, "w": $0.size.width, "h": $0.size.height]
                 } as Any?,
                 "on_current_space": snap.windowOnCurrentSpace,
+                "minimized": snap.windowMinimized,
             ] as [String: Any?],
             "elements": snap.elements.map { $0.toDict() },
         ]

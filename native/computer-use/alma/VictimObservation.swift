@@ -68,7 +68,7 @@ final class VictimObserver {
             CFMachPortInvalidate(t)
         }
         if let s = src {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), s, .commonModes)
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes)
         }
         tap = nil
         src = nil
@@ -166,7 +166,8 @@ final class VictimObserver {
         self.tap = t
         src = CFMachPortCreateRunLoopSource(nil, t, 0)
         if let s = src {
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), s, .commonModes)
+            // 同 FocusStealPreventer：必须挂在主线程，否则输入会在拆除时重复送达。
+            CFRunLoopAddSource(CFRunLoopGetMain(), s, .commonModes)
         }
         CGEvent.tapEnable(tap: t, enable: true)
     }
