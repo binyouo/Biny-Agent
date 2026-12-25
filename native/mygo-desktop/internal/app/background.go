@@ -291,7 +291,7 @@ func (b *backgroundBar) row(id string) {
 					ui.Text(title).Tooltip(title).Style(st.Width(st.Fill), st.SingleLine(true), kit.Font(13), st.FontWeight(st.Medium), st.FixedLineHeight(18))
 					ui.Show(func() bool { return title() != process().Command }, func() {
 						command := func() string { return process().Command }
-						ui.Text(command).Tooltip(command).Style(st.Width(st.Fill), st.SingleLine(true), st.Font(kit.MonoFont), kit.Font(12), st.FixedLineHeight(16), st.TextColor(kit.Secondary))
+						ui.Text(command).Tooltip(command).Style(st.Width(st.Fill), st.SingleLine(true), kit.Mono, kit.Font(12), st.FixedLineHeight(16), st.TextColor(kit.Secondary))
 					})
 					ui.Row().Style(st.Wrap(true), st.Align(st.Center), st.Gap(8), kit.Font(12), st.FixedLineHeight(16), st.TextColor(kit.Tertiary), kit.Tabular).Children(func() {
 						ui.Text(func() string { return process().status() }).Style(st.When(func() bool { return process().State == "failed" }, st.TextColor(kit.Red)))
@@ -428,7 +428,7 @@ func (b *backgroundBar) log(id string) {
 						return "正在读取日志…"
 					}
 					return "暂无输出"
-				}).Selectable().Style(st.Width(st.Fill), st.Font(kit.MonoFont), kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Secondary))
+				}).Selectable().Style(st.Width(st.Fill), kit.Mono, kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Secondary))
 			})
 		})
 	})
