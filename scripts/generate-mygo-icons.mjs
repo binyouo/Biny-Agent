@@ -22,7 +22,9 @@ const { version } = JSON.parse(readFileSync(path.join(library, "../package.json"
 names.push(
   { name: "add-bold", glyph: "Plus", strokeWidth: 2.25 }, { name: "tools", glyph: "Settings2", strokeWidth: 2.25 },
   { name: "pull-draft", glyph: "GitPullRequestDraft" }, { name: "pull-closed", glyph: "GitPullRequestClosed" }, { name: "merge", glyph: "GitMerge" },
-  { name: "rocket", glyph: "Rocket" }, { name: "circle-dot", glyph: "CircleDot" }, { name: "circle-slash", glyph: "CircleSlash" }
+  { name: "rocket", glyph: "Rocket" }, { name: "circle-dot", glyph: "CircleDot" }, { name: "circle-slash", glyph: "CircleSlash" },
+  { name: "keyboard", glyph: "Keyboard" }, { name: "palette", glyph: "Palette" }, { name: "rotate-ccw", glyph: "RotateCcw" },
+  { name: "chevrons-up-down", glyph: "ChevronsUpDown" }, { name: "chevrons-down-up", glyph: "ChevronsDownUp" }
 );
 
 const rows = names.map(({ name, glyph, strokeWidth = 1.75 }) => {

@@ -57,13 +57,13 @@ func Turn(open *ui.Signal[bool], size float32, duration time.Duration) ui.Elemen
 	return ui.Box().Style(st.Size(size), st.NoShrink(true), st.Rotate(-90), st.When(open, st.Rotate(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: duration, Ease: ui.CubicBezier(0.33, 1, 0.68, 1)}, Pose: true})).Children(func() { Icon("chevron", size) })
 }
 
-// SmallSwitch 是 26×15 的开关。
+// SmallSwitch 是弹层和工具条里的开关，与设置里的开关同为 32×19：一大一小两种开关放在一起会被当成两种控件。
 func SmallSwitch(checked func() bool, label string, toggle func()) ui.Element {
 	slide := ui.Animate(&ui.Transition{Animation: Lively, Colors: true, Pose: true})
 	return ui.ButtonBase().Group().Role(ui.RoleSwitch).Label(label).Checked(checked).FocusRing(false).OnClick(toggle).Style(
-		st.Width(26), st.Height(15), st.NoShrink(true), st.Padding(2), st.Radius(8), st.Align(st.Start), st.Justify(st.Start), st.Background(BorderStrong), st.When(checked, st.Background(SwitchOn)), FocusRing, slide,
+		st.Width(32), st.Height(19), st.NoShrink(true), st.Padding(2), st.Radius(999), st.Align(st.Start), st.Justify(st.Start), st.Background(SwitchOff), st.When(checked, st.Background(SwitchOn)), FocusRing, slide,
 	).Children(func() {
-		ui.Box().Style(st.Size(11), st.Radius(5.5), st.Background(SwitchThumb), ThumbShadow, st.GroupPressed(st.ScaleX(1.15)), st.When(checked, st.X(11)), slide)
+		ui.Box().Style(st.Size(15), st.Radius(999), st.Background(SwitchThumb), SwitchKnobShadow, st.GroupPressed(st.ScaleX(1.15)), st.When(checked, st.X(13), st.Background(SwitchThumbOn)), slide)
 	})
 }
 

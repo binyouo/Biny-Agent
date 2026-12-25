@@ -544,7 +544,7 @@ func (c *Center) mcpProject(project string) {
 		})
 	})
 
-	// MCP 编辑器作为独立二级弹窗，避免与设置中心底栏「保存」冲突。
+	// MCP 编辑器作为独立二级弹窗，填完点自己的「保存」才写入，半填的配置不会被自动保存。
 	ui.DynamicOn(editor.Get, func(m *mcpEditor) {
 		if m == nil {
 			return

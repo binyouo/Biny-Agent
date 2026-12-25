@@ -18,17 +18,30 @@ func Shortcut(key string) string {
 	return "Ctrl+" + key
 }
 
-// claimed 记下主窗口自己使用的组合键。焦点在网页里时，其余组合交给网页。
-var claimed sync.Map
+// claimed 记下主窗口自己使用的组合键和登记的次数。焦点在网页里时，其余组合交给网页。
+var (
+	claimedMu sync.Mutex
+	claimed   = map[chord]int{}
+)
 
 type chord struct {
 	mods ui.Modifiers
 	key  ui.Key
 }
 
-// Bind 登记主窗口的快捷键。
+// Bind 登记主窗口的快捷键，随所在的组件一起撤销。改键后旧组合不再算作主窗口使用。
 func Bind(mods ui.Modifiers, key ui.Key, run func()) {
-	claimed.Store(chord{mods, key}, true)
+	at := chord{mods, key}
+	claimedMu.Lock()
+	claimed[at]++
+	claimedMu.Unlock()
+	ui.OnCleanup(func() {
+		claimedMu.Lock()
+		defer claimedMu.Unlock()
+		if claimed[at]--; claimed[at] <= 0 {
+			delete(claimed, at)
+		}
+	})
 	ui.Shortcut(mods, key, run)
 }
 
@@ -42,8 +55,9 @@ func Bound(mods ui.Modifiers, key ui.Key) bool {
 	case chord{0, ui.KeyF10}, chord{0, ui.KeyF11}:
 		return !Mac // 菜单栏和全屏。
 	}
-	_, ok := claimed.Load(chord{mods, key})
-	return ok
+	claimedMu.Lock()
+	defer claimedMu.Unlock()
+	return claimed[chord{mods, key}] > 0
 }
 
 // RevealLabel 是在系统文件管理器里定位文件的菜单名。

@@ -7,8 +7,7 @@ import (
 
 // GhostButton 平时没有边框和底色，用于弹窗里的取消等次要动作。
 func GhostButton(label string, run func()) ui.Element {
-	none := st.RGBA(0, 0, 0, 0)
-	return Button(label, run).Style(st.BorderColor(none), st.Background(none), st.Hover(st.Background(Hover)))
+	return Button(label, run).Style(GhostLook)
 }
 
 // ErrorText 在有内容时显示一条错误。

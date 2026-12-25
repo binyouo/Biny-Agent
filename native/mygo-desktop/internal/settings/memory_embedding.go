@@ -291,7 +291,7 @@ func (m *memories) embeddingModel() {
 			set()
 			return
 		}
-		m.ask(question{title: "切换嵌入模型？", text: "现有记忆会保留，但旧向量不能用于新模型的自动召回。保存设置后需要重建嵌入向量；重建完成前自动召回会暂停。", action: "确认切换", plain: true, yes: set})
+		m.ask(question{title: "切换嵌入模型？", text: "现有记忆会保留，但旧向量不能用于新模型的自动召回。切换后需要重建嵌入向量；重建完成前自动召回会暂停。", action: "确认切换", plain: true, yes: set})
 	}
 	small := st.Of(kit.Font(12), st.LineHeight(1.45), st.TextColor(kit.Tertiary))
 	warning := func(text func() string, action string, disabled func() bool, act func()) {
@@ -387,7 +387,7 @@ func (m *memories) embeddingModel() {
 				ui.Text("如有需要，手动重新生成所有记忆的嵌入向量。").Style(small, kit.Grow)
 				button("重建嵌入向量", secondary, rebuild).Disabled(cannot)
 			})
-			ui.Show(func() bool { return d.dirtyCount() > 0 && changed() }, func() { ui.Text("模型选择还在草稿中，请先保存设置。").Style(small) })
+			ui.Show(func() bool { return d.dirtyCount() > 0 && changed() }, func() { ui.Text("模型选择保存后才能重建。").Style(small) })
 		})
 	})
 }

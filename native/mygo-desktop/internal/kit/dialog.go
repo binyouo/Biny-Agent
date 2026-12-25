@@ -59,15 +59,16 @@ func Field(value *ui.Signal[string], label, placeholder string) *ui.TextInputEle
 	return input
 }
 
-// FieldRing 是输入框获得焦点时的强调色描边。内圈保证在会裁剪的容器里也完整可见。
+// FieldRing 是输入框获得焦点时的样子：边框换成石墨色，内侧铺一圈 3 宽的淡光晕。画在内侧，在会裁剪的容器里也完整可见。
 var FieldRing = st.Focused(FieldGlow)
 
-var FieldGlow = st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: FieldFocusRing}, st.BoxShadow{Spread: 2.5, Color: Fade(Accent, 0.16)})
+var FieldGlow = st.Of(st.BorderColor(Primary), st.Shadow(st.BoxShadow{Spread: 3, Inset: true, Color: Fade(Primary, 0.22)}))
 
 // FieldRingWithin 用于由外框描边、内含输入框的控件。
 var FieldRingWithin = st.FocusWithin(FieldGlow)
 
+// FieldStyle 是单行输入框：高 27，浅色下透明底只靠描边区分，深色下带一层淡底。
 var FieldStyle = st.Of(
-	st.Width(st.Fill), st.MinHeight(32), st.Padding(6, 9), st.Radius(8), st.BorderWidth(1), st.BorderColor(Border), st.Background(Raised), st.TextColor(Text),
-	st.PlaceholderColor(Tertiary), st.Hover(st.BorderColor(BorderStrong)), FieldRing, st.Disabled(st.Opacity(0.5)), Colors(Quick),
+	st.Width(st.Fill), st.MinHeight(27), st.Padding(4, 10), st.Radius(7), st.BorderWidth(1), st.BorderColor(Border), st.Background(FieldFill), st.TextColor(Text),
+	Font(12.5), st.LineHeight(1.4), st.PlaceholderColor(Fade(Tertiary, 0.6)), FieldRing, st.Disabled(st.Opacity(0.5)), Colors(Quick),
 )

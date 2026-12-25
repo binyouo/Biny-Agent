@@ -520,19 +520,24 @@ func stop(cancel *func()) {
 }
 
 func (p *Panels) shortcuts() {
-	bind := func(mods ui.Modifiers, key ui.Key, run func()) {
-		kit.Bind(mods, key, func() {
+	bind := func(id string, run func()) {
+		kit.BindAction(id, func() {
 			if !ui.Current().ShortcutRepeated() && p.scope.Peek().project != "" {
 				run()
 			}
 		})
 	}
-	bind(ui.Ctrl, ui.KeyBackquote, p.ToggleTerminal)
-	bind(ui.Cmd, ui.KeyT, func() { p.Toggle(Browser) })
-	bind(ui.Cmd|ui.Shift, ui.KeyD, func() { p.Toggle(Changes) })
-	bind(ui.Cmd|ui.Shift, ui.KeyG, func() { p.Toggle(Commit) })
-	bind(ui.Cmd, ui.KeyP, func() { p.Toggle(Files) })
-	bind(ui.Cmd|ui.Alt, ui.KeyS, func() { p.Toggle(Tools) })
+	// 终端的组合键固定，终端获得焦点时也靠它收起面板。
+	kit.Bind(ui.Ctrl, ui.KeyBackquote, func() {
+		if !ui.Current().ShortcutRepeated() && p.scope.Peek().project != "" {
+			p.ToggleTerminal()
+		}
+	})
+	bind("browser", func() { p.Toggle(Browser) })
+	bind("changes", func() { p.Toggle(Changes) })
+	bind("commit", func() { p.Toggle(Commit) })
+	bind("files", func() { p.Toggle(Files) })
+	bind("tools", func() { p.Toggle(Tools) })
 }
 
 // normalizePath 统一目录写法，根目录写作“.”。

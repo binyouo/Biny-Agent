@@ -31,7 +31,7 @@ func diffBlock(text, marks, filename string, maxHeight float32) ui.Element {
 	}
 	return ui.Column().Style(box, st.Height(height), st.Padding(8, 0)).Children(func() {
 		ui.List(items, func(l line) int { return l.index }, func(l line, r ui.ListRow) {
-			ui.Spans(l.spans).PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(size), st.Width(st.Fill), st.MinHeight(lineHeight), st.LineHeight(1.55), st.Padding(0, 12), diffLine(l.mark))
+			ui.Spans(l.spans).PreserveSpaces().Style(kit.Mono, st.FontSize(size), st.Width(st.Fill), st.MinHeight(lineHeight), st.LineHeight(1.55), st.Padding(0, 12), diffLine(l.mark))
 		}).EstimatedRowHeight(lineHeight).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Label("差异").Style(st.Grow(1))
 	})
 }
