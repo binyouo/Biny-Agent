@@ -276,7 +276,7 @@ func (v *htmlView) math(run htmlRun) {
 			return
 		}
 	}
-	ui.Text(run.math).Style(run.style, st.Font(kit.MonoFont))
+	ui.Text(run.math).Style(run.style, kit.Mono)
 }
 
 func (v *htmlView) inline(node *html.Node, h htmlStyle) htmlStyle {
@@ -298,7 +298,7 @@ func (v *htmlView) inline(node *html.Node, h htmlStyle) htmlStyle {
 	case atom.Mark:
 		return h.with(st.Background(kit.AccentSoft))
 	case atom.Code, atom.Kbd, atom.Samp, atom.Tt:
-		return h.with(st.Of(st.Font(kit.MonoFont), st.Background(kit.InlineCodeBg), st.FontSize(v.em(v.o.Theme.InlineCodeSize))))
+		return h.with(st.Of(kit.Mono, st.Background(kit.InlineCodeBg), st.FontSize(v.em(v.o.Theme.InlineCodeSize))))
 	case atom.Small:
 		return h.with(st.FontSize(v.em(.85)))
 	case atom.Sup:

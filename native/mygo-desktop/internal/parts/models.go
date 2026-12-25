@@ -272,7 +272,7 @@ func modelMeta(model desk.Model, name string) {
 			CapabilityBadges(c, 16, 10)
 		}
 		if model.Model != name {
-			ui.Text(model.Model).Style(kit.Grow, st.SingleLine(true), st.TextAlign(st.End), st.Font(kit.MonoFont), kit.Font(11))
+			ui.Text(model.Model).Style(kit.Grow, st.SingleLine(true), st.TextAlign(st.End), kit.Mono, kit.Font(11))
 		}
 	})
 }

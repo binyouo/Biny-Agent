@@ -107,7 +107,7 @@ func (s *Store) resolvedPermission(permission Permission) {
 		kit.Icon(svg, 13).Style(st.TextColor(color))
 		ui.Text(label).Style(kit.Font(12), st.NoWrap(true), st.NoShrink(true))
 		target := firstOf(permission.Command, permission.Path, permission.Title)
-		ui.Text(target).Style(kit.Font(12), st.Font(kit.MonoFont), st.SingleLine(true), st.MinWidth(0))
+		ui.Text(target).Style(kit.Font(12), kit.Mono, st.SingleLine(true), st.MinWidth(0))
 		if permission.Message != "" && !permission.Approved {
 			ui.Text("理由："+permission.Message).Style(kit.Font(12), st.SingleLine(true), st.MinWidth(0))
 		}
@@ -140,7 +140,7 @@ func (s *Store) pendingPermission(permission Permission) {
 		} else if permission.Command != "" {
 			s.toolCodeBlock(toolCodeOpts{GroupLabel: "命令", CopyLabel: "复制命令", Text: permission.Command, Language: "bash", MaxHeight: 180})
 		} else if permission.Path != "" {
-			ui.Text(permission.Path).Selectable().Style(kit.Font(12), st.Font(kit.MonoFont), st.TextColor(kit.Secondary))
+			ui.Text(permission.Path).Selectable().Style(kit.Font(12), kit.Mono, st.TextColor(kit.Secondary))
 		} else if permission.Details != "" {
 			ui.Text(permission.Details).Selectable().Style(kit.Font(12), st.TextColor(kit.Secondary), st.MaxLines(12))
 		}

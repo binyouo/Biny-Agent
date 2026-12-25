@@ -111,7 +111,7 @@ func TestNotificationOpensSession(t *testing.T) {
 	r := newRig(t, 1000, 700)
 	var title, body string
 	var open func()
-	r.store.platform.Notify = func(a, b string, fn func()) { title, body, open = a, b, fn }
+	r.store.platform.Notify = func(a, b string, _ bool, fn func()) { title, body, open = a, b, fn }
 	r.ready(sessionOne, sessionTwo)
 	r.event(params{"type": "desktop", "method": "notify", "payload": params{"projectId": "p1", "sessionId": "s2", "title": "Biny 等待权限", "body": "运行命令 · Bash"}})
 	if title != "Biny 等待权限" || body != "运行命令 · Bash" {
