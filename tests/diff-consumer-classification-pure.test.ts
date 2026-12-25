@@ -211,9 +211,9 @@ test("classification spans the 500-line display boundary without truncating sour
 
 test("actual view wiring preserves full classification, display slicing and raw CopyButton value", () => {
   const view = declaration(activity, "DiffView");
-  assert.match(view, /const lines = diffLines\(diff\);/u);
+  assert.match(view, /const lines = useMemo\(\(\) => showEditDiffPreview \? diffLines\(diff\) : \[\], \[diff, showEditDiffPreview\]\);/u);
   assert.match(view, /const visibleLines = showAll \? lines : lines\.slice\(0, 500\);/u);
   assert.match(view, /<CopyButton label="复制 Diff" value=\{diff\} \/>/u);
   assert.match(view, /visibleLines\.map\(\(line, index\) => <DiffLine[^\n]+line=\{line\}/u);
-  assert.match(lineComponent.getText(activity), /\{line\.text\}\{"\\n"\}/u);
+  assert.match(lineComponent.getText(activity), /\{"\\n"\}<\/span>/u);
 });

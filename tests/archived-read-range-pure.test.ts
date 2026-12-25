@@ -26,7 +26,7 @@ const methods = new Set([
   "entries", "filter", "map", "some", "join", "set", "get", "push", "has", "add", "delete",
   "keys", "isArray", "isFinite", "isSafeInteger", "parse", "stringify", "includes",
   "test", "trim", "replace", "match", "toLowerCase", "sort", "fromEntries", "endsWith",
-  "slice", "exec", "hasOwn", "floor", "max", "min", "charCodeAt", "byteLength", "update", "digest", "archiveResult", "toString"
+  "slice", "search", "exec", "hasOwn", "floor", "max", "min", "charCodeAt", "byteLength", "update", "digest", "archiveResult", "toString"
 ]);
 
 function check(node: ts.Node): void {

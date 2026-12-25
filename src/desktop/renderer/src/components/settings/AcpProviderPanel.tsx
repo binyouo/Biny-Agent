@@ -7,9 +7,11 @@ import { copyToClipboard } from "../../copyToClipboard.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import { NativeSelect } from "../NativeSelect.js";
 
-export function AcpProviderPanel({ catalog, connection, currentModel, onSave, onTest, onDelete }: {
+export function AcpProviderPanel({ catalog, connection, currentAlias, currentModel, onSave, onTest, onDelete }: {
   catalog: ProviderCatalogItem;
   connection?: DesktopModelConnection;
+  /** 已有连接换模型时沿用原来的标识，正在使用它的会话和设置跟着换。 */
+  currentAlias?: string;
   currentModel?: string;
   onSave(input: DesktopModelConfigurationInput): Promise<boolean>;
   onTest(input: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult>;
@@ -46,7 +48,7 @@ export function AcpProviderPanel({ catalog, connection, currentModel, onSave, on
     try { parsedArgs = JSON.parse(args); } catch { throw new Error('启动参数格式有误，请填写 JSON 数组，例如 ["--stdio"]。'); }
     try { parsedEnv = JSON.parse(env); } catch { throw new Error('环境变量格式有误，请填写 JSON 对象，例如 {"API_KEY":"MY_AGENT_KEY"}。'); }
     return {
-      alias: modelAliasFor(alias.trim(), model), displayName: model === "default" ? `${catalog.label} · 默认` : model,
+      alias: currentAlias ?? modelAliasFor(alias.trim(), model), displayName: model === "default" ? `${catalog.label} · 默认` : model,
       providerAlias: alias.trim(), providerType: "acp", model, requiresApiKey: false, supportsTools: true,
       acp: acpConfigSchema.parse({ command, args: parsedArgs, env: parsedEnv, mcpServers: mcp.split("\n").map((name) => name.trim()).filter(Boolean),
         allowMemory, promptTimeoutMs: connection?.acp?.promptTimeoutMs, maxOutputBytes: connection?.acp?.maxOutputBytes,

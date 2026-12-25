@@ -126,7 +126,7 @@ export function SettingsImportContent({ snapshot, error, busy, onRetry, onChoose
       </div></section>
     {snapshot ? <>
       <section><h3>自动同步</h3><div className="settings-row-group import-card">
-        <SettingsSwitch checked={snapshot.sync.enabled} disabled={busy || !snapshot.sync.hasSelection} label="保持导入同步" detail={!snapshot.sync.hasSelection ? "首次导入后，可开启已选内容的自动同步。" : snapshot.sync.enabled ? "每分钟检查已选内容；变化的会话创建新副本。" : "同步已暂停。所选内容与导入历史保留。"} onChange={onSyncChange} />
+        <SettingsSwitch checked={snapshot.sync.enabled} disabled={busy || !snapshot.sync.hasSelection} label="保持导入同步" detail={!snapshot.sync.hasSelection ? "首次导入后，可开启已选内容的自动同步。" : snapshot.sync.enabled ? "每分钟检查。来源的新消息会接到已导入的会话里；已在 Biny 里继续的会话不变，新内容另存一份。" : "同步已暂停。所选内容与导入历史保留。"} onChange={onSyncChange} />
         <div className="settings-preference-row import-card-row"><span className="settings-row-copy"><strong>要同步的内容</strong><small>{snapshot.sync.hasSelection ? "沿用首次导入选择；重新导入可更新选择。" : "首次导入后可用。"}</small></span><button type="button" className="settings-action settings-secondary-button" disabled={busy || !snapshot.sync.hasSelection} onClick={onCustomize}>自定义</button></div>
         {snapshot.sync.hasSelection ? <div className="settings-preference-row import-card-row"><span className="settings-row-copy">检查已选择的来源内容</span><button type="button" className="settings-action settings-secondary-button" disabled={busy || !snapshot.sync.enabled} onClick={onSync}>立即检查</button></div> : null}
         {snapshot.sync.lastError ? <p role="alert" className="import-warning">{snapshot.sync.lastError}</p> : null}

@@ -65,7 +65,7 @@ export type AgentHostEvent =
   | (AgentEventBase & { type: "session.title"; title: string })
   /** 消息上的表情变了；reactions 是这条消息现在的完整列表。 */
   | (AgentEventBase & { type: "message.reactions"; messageId: string; reactions: import("../session/reactions.js").MessageReaction[] })
-  | (AgentEventBase & { type: "message.user"; messageId: string; content: string; attachments?: AttachmentReference[]; delivery?: "steer" | "queue"; source?: "auto" })
+  | (AgentEventBase & { type: "message.user"; messageId: string; content: string; attachments?: AttachmentReference[]; delivery?: "steer" | "queue"; source?: "auto"; queuedMessageIds?: string[] })
   | (AgentEventBase & AgentSessionUpdate)
   | (AgentEventBase & { type: "permission.requested"; requestId: string; toolCallId: string; request: AgentPermissionEventRequest })
   | (AgentEventBase & { type: "permission.resolved"; requestId: string; toolCallId: string; tool: string; approved: boolean; action?: PermissionAction; scope?: PermissionGrantScope; message?: string })
@@ -152,6 +152,8 @@ export interface ActiveRunSnapshot {
   runId: string;
   messageId: string;
   retryOfMessageId?: string;
+  /** 合并进这一轮的排队消息。 */
+  queuedMessageIds?: string[];
   input: string;
   status: AgentRunStatus;
   startedAt: string;
@@ -209,10 +211,17 @@ export interface QueuedRunMessageSnapshot {
 export interface AgentRuntimeUpdate {
   event?: AgentHostEvent;
   snapshot: InteractiveRuntimeSnapshot;
+  /** 此前可能漏了事件，执行中的回合要从磁盘补齐。 */
+  resync?: boolean;
 }
 
 export function activeRun(snapshot: InteractiveRuntimeSnapshot | undefined): ActiveRunSnapshot | undefined {
   return snapshot?.state.kind === "runs" ? snapshot.state.activeRun : undefined;
+}
+
+/** 后台还会发送或正在发送的排队消息，不算未投递。 */
+export function queuedMessageIds(snapshot: InteractiveRuntimeSnapshot | undefined): string[] {
+  return [...snapshot?.queuedMessages?.map((message) => message.messageId) ?? [], ...activeRun(snapshot)?.queuedMessageIds ?? []];
 }
 
 export function pendingPermission(snapshot: InteractiveRuntimeSnapshot | undefined): PendingPermissionSnapshot | undefined {

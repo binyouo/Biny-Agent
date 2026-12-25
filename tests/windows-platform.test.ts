@@ -42,8 +42,7 @@ test("PowerShell carries command text outside argv and replaces inherited privat
   const invocation = shellCommandInvocation({ kind: "powershell", executable: "powershell.exe" }, command, { Path: "C:\\Tools", biny_shell_command: "stale-command" });
   assert.ok(!invocation.args.some((arg) => arg.includes(command)));
   assert.deepEqual(invocation.env, { Path: "C:\\Tools", BINY_SHELL_COMMAND: command });
-  const script = Buffer.from(invocation.args.at(-1)!, "base64").toString("utf16le");
-  assert.match(script, /SetEnvironmentVariable\('BINY_SHELL_COMMAND', \$null\)/u);
+  assert.match(invocation.args.at(-1)!, /SetEnvironmentVariable\('BINY_SHELL_COMMAND', \$null\)/u);
 });
 
 test("foreground Bash executes the declared Windows shell explicitly and preserves Unicode output", async (context) => {
@@ -107,7 +106,8 @@ for (const { name, shell: explicitShellPlan } of windowsPowerShellPlans) {
         { name: "successful output recovers a native failure", command: `${nativeCommand}\nWrite-Output 'recovered'`, exitCode: 0, stdout: "中文输出recovered" },
         { name: "terminating throw exits 1", command: "throw 'biny-terminating-error'", exitCode: 1, stderr: "biny-terminating-error" },
         { name: "using namespace remains a valid script header", command: "using namespace System.Text\nWrite-Output ([StringBuilder]::new('namespace-ok').ToString())", exitCode: 0, stdout: "namespace-ok" },
-        { name: "explicit exit preserves exit 7", command: "exit 7", exitCode: 7, stdout: "" }
+        { name: "explicit exit preserves exit 7", command: "exit 7", exitCode: 7, stdout: "" },
+        { name: "missing command exits 127", command: "biny-missing-command", exitCode: 127, stderr: "biny-missing-command" }
       ];
       for (const scenario of cases) {
         await context.test(scenario.name, { timeout: 20_000 }, async () => {
@@ -120,6 +120,7 @@ for (const { name, shell: explicitShellPlan } of windowsPowerShellPlans) {
             assert.equal(scenario.command === nativeCommand ? result.stdout : result.stdout.trimEnd(), scenario.stdout);
           }
           if (scenario.stderr !== undefined) assert.ok(result.stderr.includes(scenario.stderr), result.stderr);
+          assert.doesNotMatch(result.stderr, /CLIXML|\u001b/u, "报错必须是纯文本");
         });
       }
     } finally {

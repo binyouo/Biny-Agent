@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { RemoteAccessSaved } from "../../../remote/access.js";
 import { binyRelayOrigin } from "../../../remote/address.js";
+import { moveIntoPlace } from "../../../utils/fs.js";
 import type { SafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
 
 const deviceRecord = z.object({ id: z.string().min(1).max(200), name: z.string().max(200), app: z.string().max(200).optional(), lastSeen: z.string().max(64), remoteControl: z.literal("always").optional() }).strict();
@@ -89,7 +90,7 @@ export class DesktopRemoteStore {
       const temporary = `${target}.${process.pid}.tmp`;
       await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
       await fs.writeFile(temporary, encrypted, { encoding: "utf8", mode: 0o600 });
-      await fs.rename(temporary, target);
+      await moveIntoPlace(temporary, target);
     });
     this.writes = run.catch(() => undefined);
     await run;

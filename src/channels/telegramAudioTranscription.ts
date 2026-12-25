@@ -75,7 +75,7 @@ function decodeTelegramAudio(bytes: Buffer, signal: AbortSignal, ffmpegPath = "f
     const child = spawn(ffmpegPath, [
       "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-map", "0:a:0", "-vn",
       "-ac", "1", "-ar", String(telegramSampleRate), "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"
-    ], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    ], { cwd: process.env.SystemRoot, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
     const chunks: Buffer[] = [];
     const maximumBytes = telegramSampleRate * telegramAudioMaxSeconds * Float32Array.BYTES_PER_ELEMENT;
     let outputBytes = 0;

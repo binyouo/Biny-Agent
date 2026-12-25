@@ -49,6 +49,11 @@ export function toWorkspaceRelative(workspaceRoot: string, absolutePath: string)
   return path.relative(canonicalRoot, canonicalizePath(path.resolve(absolutePath))) || ".";
 }
 
+/** Windows 上用户、模型和系统给出的路径会混用两种斜杠，统一后才能对上同一个文件。 */
+export function slashedPath(value: string): string {
+  return path.sep === "\\" ? value.replaceAll("\\", "/") : value;
+}
+
 function canonicalizePath(value: string): string {
   const absolute = path.resolve(value);
   try {

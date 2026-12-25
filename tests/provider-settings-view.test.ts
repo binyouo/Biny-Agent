@@ -263,7 +263,7 @@ test("real ProviderSettings: late completion after unmount releases its handle w
   const h = await loginFixture(t);
   await h.finishStart();
   assert.deepEqual(h.completed, [["openai-codex", h.request.authRequestId]]);
-  assert.match(h.document.querySelector(".login-status")?.textContent ?? "", /正在验证/u);
+  assert.match(h.document.querySelector(".login-status")?.textContent ?? "", /等待登录/u);
   await h.remove();
   assert.equal(h.document.querySelector(".provider-settings"), null);
   assert.deepEqual(h.canceled, [["openai-codex", h.request.authRequestId]]);
@@ -284,7 +284,7 @@ test("real ProviderSettings: mounted completion reaches draft callbacks and disp
   const saved = h.saves[0];
   assert.ok(saved && typeof saved !== "function");
   assert.deepEqual(saved.oauthCredentialHandles, [h.result.handle]);
-  assert.equal(saved.upserts[0]?.model, "inert-model");
+  assert.deepEqual(saved.upserts, [], "Account models come from the confirmed credential, not from the page");
   assert.deepEqual(h.released, [h.result.handle]);
   assert.deepEqual(h.canceled, []);
   assert.match(h.document.querySelector('.login-error[role="alert"]')?.textContent ?? "", /登录配置保存失败，请重新登录/u);

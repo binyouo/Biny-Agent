@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { readBoundedBinaryFile } from "../../tools/file/safeFileIo.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 
 export class SelfieAlbum {
   readonly directory: string;
@@ -26,7 +27,7 @@ export class SelfieAlbum {
     const temporary = `${target}.tmp`;
     try {
       await fs.writeFile(temporary, data, { mode: 0o600, flag: "wx" });
-      await fs.rename(temporary, target);
+      await moveIntoPlace(temporary, target);
     } finally { await fs.rm(temporary, { force: true }); }
     return target;
   }

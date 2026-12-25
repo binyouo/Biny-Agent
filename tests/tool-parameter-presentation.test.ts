@@ -71,7 +71,7 @@ test("普通工具按实际字段展示参数，不把 content 字段当成整�
   } finally { dom.window.close(); }
 });
 
-for (const [status, expected] of [["running", "运行中"], ["waiting", "等待中"], ["failed", "失败"], ["cancelled", "已取消"], ["unknown", "结果未知"]] as const) {
+for (const [status, expected] of [["running", "运行中"], ["waiting", "等待中"], ["failed", "^结果$"], ["cancelled", "已取消"], ["unknown", "结果未知"]] as const) {
   test(`脚本 ${status} 不因已有局部输出而显示成功`, () => {
     const dom = render({ ...script, status, result: undefined, children: [], updates: [{ text: "partial output" }] });
     try {
@@ -161,13 +161,15 @@ test("多个脚本子调用分别展开与收起，失败不改变其他调用�
   await renderInteractive({ ...script, children, result: { ok: true, value: "done", childCalls: children.map(child => ({ tool: child.tool, toolCallId: child.id })) } }, async document => {
     const toggle = document.querySelector<HTMLButtonElement>(".script-calls-toggle")!;
     assert.equal(toggle.textContent, "3 tool calls");
-    assert.equal(document.querySelector(".script-child-call"), null);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
     await React.act(() => toggle.click());
     const rows = [...document.querySelectorAll<HTMLElement>(".script-child-call")];
     assert.deepEqual(rows.map(row => row.dataset.toolCallId), ["read-1", "read-2", "read-3"]);
-    assert.deepEqual(rows.map(row => row.querySelector(".tool-execution-status")?.getAttribute("data-status")), ["success", "failed", "success"]);
-    const error = rows[1]!.querySelector(".script-child-error-preview")!;
-    assert.equal(error.getAttribute("title"), "ENOENT: no such file");
+    for (const row of rows) {
+      assert.ok(row.querySelector("button > svg:first-child"));
+      assert.equal(row.querySelector(".tool-execution-status"), null);
+      assert.doesNotMatch(row.textContent ?? "", /ENOENT|失败/);
+    }
     for (const row of rows) assert.equal(row.querySelector(".script-child-name")?.getAttribute("title"), "Read");
     await React.act(() => rows[0]!.querySelector<HTMLButtonElement>("button")!.click());
     await React.act(() => rows[1]!.querySelector<HTMLButtonElement>("button")!.click());
@@ -211,7 +213,7 @@ test("脚本空结果、显式 null 和错误分别保留，子调用失败不�
     try {
       assert.match(dom.window.document.querySelector(".script-result")?.textContent ?? "", new RegExp(expected));
       assert.match(dom.window.document.querySelector(".script-result-summary .tool-execution-status")?.textContent ?? "", /成功/);
-      assert.equal(dom.window.document.querySelector(".script-child-call"), null);
+      assert.equal(dom.window.document.querySelector(".script-child-detail"), null);
     } finally { dom.window.close(); }
   }
 });

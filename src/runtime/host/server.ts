@@ -48,6 +48,9 @@ interface PendingOwnerNotification {
   timeout: ReturnType<typeof setTimeout>;
 }
 
+/** 高频流式事件攒批落盘。其余事件标志状态变化，立即写入。 */
+const streamedEventTypes: ReadonlySet<string> = new Set(["assistant.delta", "reasoning.delta", "tool.input", "tool.progress"]);
+
 export class RuntimeHostServer {
   private readonly server = net.createServer((socket) => this.accept(socket));
   readonly connections = new Set<HostConnection>();
@@ -496,7 +499,7 @@ export class RuntimeHostServer {
       connection.socket.destroy(new Error("Invalid Runtime Host request."));
       return;
     }
-    if (frame.operation === "client.pause-owned-runs") connection.exitingForPause = true;
+    if (frame.operation === "client.pause-owned-runs") connection.exitingForPause = asRecord(frame.payload).exiting !== false;
     this.pendingRequests += 1;
     this.activityRevision += 1;
     this.idleSince = undefined;
@@ -882,7 +885,14 @@ export class RuntimeHostServer {
     if (!owner || owner.clientId !== connection.clientId || owner.pendingCompletions > 0) return;
     const managed = this.registry.get(sessionId);
     if (managed?.runtime.getSnapshot().state.kind !== "idle") return;
-    await this.releaseIdleSessionWriter(sessionId, managed);
+    await this.settleSessionWriter(sessionId, managed);
+  }
+
+  /** 还有排队消息时转到后台等它们跑完：调用方占着会话的操作队列，等下去会挡住停止和授权。 */
+  private async settleSessionWriter(sessionId: string, managed: ManagedSessionRuntime): Promise<void> {
+    const releasing = this.releaseIdleSessionWriter(sessionId, managed);
+    if (!managed.runtime.getSnapshot().queuedMessages?.length) return await releasing;
+    void releasing.catch(() => undefined);
   }
 
   async releaseSessionWriters(clientId: string): Promise<void> {
@@ -891,7 +901,7 @@ export class RuntimeHostServer {
     for (const sessionId of owned) {
       const managed = this.registry.get(sessionId);
       if (managed?.runtime.getSnapshot().state.kind !== "idle" || this.dispatcher.hasPendingSession(sessionId)) continue;
-      await this.releaseIdleSessionWriter(sessionId, managed);
+      await this.settleSessionWriter(sessionId, managed);
     }
   }
 
@@ -921,7 +931,10 @@ export class RuntimeHostServer {
     }
     this.history.push({ sequence, update });
     if (this.history.length > eventHistoryLimit) this.history.splice(0, this.history.length - eventHistoryLimit);
-    if (this.sequenceRecovered) void this.journal.persist(sequence, () => this.history);
+    if (this.sequenceRecovered) {
+      if (update.event && streamedEventTypes.has(update.event.type)) this.journal.persistSoon(sequence, () => this.history);
+      else void this.journal.persist(sequence, () => this.history);
+    }
     for (const connection of this.connections) {
       if (connection.authenticated && connection.subscribed && !connection.eventReplay && this.matchesSessionFilter(connection, update)) {
         this.sendEvent(connection, sequence, update);

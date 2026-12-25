@@ -1001,7 +1001,7 @@ test("selecting the current project through search supersedes an in-flight sessi
 
 test("selecting another project keeps the source session rows available during and after loading", async (context) => {
   const view = await fixture(context, true);
-  const sourceRow = () => view.buttons().find(button => button.className === "biny-sidebar-session-item" && button.title === "parent");
+  const sourceRow = () => view.buttons().find(button => button.className === "biny-sidebar-session-item" && button.getAttribute("data-session-title") === "parent");
   assert.ok(sourceRow());
   await act(async () => view.props().onSelectSession("other", "remote"));
   assert.ok(sourceRow(), "changing the highlighted project must not collapse the source folder");
@@ -1056,14 +1056,14 @@ test("row delete exits before a slow response and restores failures without bloc
   assert.equal(view.mutations.length, 1);
   assert.ok(view.document.querySelector(".is-removing"), "animation starts before the delete response");
   assert.ok(view.document.querySelector(".biny-sidebar-session-tree-row")?.classList.contains("is-removing"), "exit retains the original row position");
-  await view.click(view.buttons().find(button => button.title === "second")!);
+  await view.click(view.buttons().find(button => button.getAttribute("data-session-title") === "second")!);
   assert.equal(view.opens.at(-1)?.sessionId, "second", "other sessions remain selectable during deletion");
   await act(async () => context.mock.timers.tick(160));
   assert.equal(remove(), undefined, "the row leaves on schedule even while the request remains pending");
   await act(async () => view.mutations[0]!.reject(new Error("file locked")));
   assert.ok(remove(), "a failed delete remains available for retry");
   assert.equal(view.document.querySelector(".is-removing"), null);
-  assert.equal(view.document.querySelector(".biny-sidebar-session-item")?.getAttribute("title"), "parent");
+  assert.equal(view.document.querySelector(".biny-sidebar-session-item")?.getAttribute("data-session-title"), "parent");
   await view.click(remove()!);
   await view.click(view.buttons().find(button => button.getAttribute("aria-label") === "确认删除 parent")!);
   await act(async () => context.mock.timers.tick(750));
@@ -1107,17 +1107,17 @@ test("consecutive row deletes start independently while both storage replies are
   assert.equal(view.mutations.length, 2, "both requests are sent without waiting for the previous result");
   assert.equal(view.document.querySelectorAll(".is-removing").length, 2);
   await act(async () => context.mock.timers.tick(750));
-  assert.equal(view.buttons().some(button => button.title === "parent" || button.title === "second"), false);
+  assert.equal(view.buttons().some(button => button.getAttribute("data-session-title") === "parent" || button.getAttribute("data-session-title") === "second"), false);
   await act(async () => view.mutations[1]!.resolve(workspace("project", [])));
   await act(async () => view.mutations[0]!.reject(new Error("file locked")));
-  assert.ok(view.buttons().some(button => button.title === "parent"), "only the failed row is restored");
-  assert.equal(view.buttons().some(button => button.title === "second"), false);
+  assert.ok(view.buttons().some(button => button.getAttribute("data-session-title") === "parent"), "only the failed row is restored");
+  assert.equal(view.buttons().some(button => button.getAttribute("data-session-title") === "second"), false);
 });
 
 test("multi-select deletes once, preserves failed rows, and Escape leaves selection mode", async (context) => {
   const view = await fixture(context, true);
   await view.refresh(workspace("project", [session("parent"), session("second")]));
-  const parent = view.buttons().find(button => button.className === "biny-sidebar-session-item" && button.title === "parent")!;
+  const parent = view.buttons().find(button => button.className === "biny-sidebar-session-item" && button.getAttribute("data-session-title") === "parent")!;
   await act(async () => parent.dispatchEvent(new view.document.defaultView!.MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
   await view.click(view.buttons().find(button => button.textContent === "多选")!);
   const check = view.document.querySelector<HTMLInputElement>('input[aria-label="选择 second"]')!;
@@ -1154,8 +1154,8 @@ test("confirmed deletion skips the exit animation for reduced motion and removes
   const confirm = view.buttons().find(button => button.getAttribute("aria-label") === "确认删除 parent")!;
   await act(async () => confirm.click());
   assert.equal(view.mutations.length, 1);
-  assert.equal(view.buttons().some(button => button.title === "parent"), false, "reduced motion hides the row before storage finishes");
+  assert.equal(view.buttons().some(button => button.getAttribute("data-session-title") === "parent"), false, "reduced motion hides the row before storage finishes");
   await act(async () => view.mutations[0]!.resolve(workspace("project", [])));
   assert.equal(view.document.querySelector(".is-removing"), null);
-  assert.equal(view.buttons().some(button => button.title === "parent"), false);
+  assert.equal(view.buttons().some(button => button.getAttribute("data-session-title") === "parent"), false);
 });

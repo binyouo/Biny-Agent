@@ -28,7 +28,7 @@ test("浏览器新建后聚焦地址、搜索、恢复地址及标签键盘切�
       environments.push(environment); return environment;
     },
     updateBrowserEnvironment: async () => environments[1]!,
-    deleteBrowserEnvironment: async () => {}, clearBrowserEnvironment: async () => {}, importBrowserEnvironmentCookies: async () => ({ imported: 2 }),
+    deleteBrowserEnvironment: async () => {}, clearBrowserEnvironment: async () => {}, importBrowserEnvironmentCookies: async () => ({ imported: 2, failed: 0 }),
     browserCapture: async () => ({ kind: "scratch", uri: "biny://scratch/page", label: "Page", content: "Page body" }),
     browserInspect: async (_: string, tabId: string, enabled: boolean) => {
       snapshot = { ...snapshot, revision: snapshot.revision + 1, tabs: snapshot.tabs.map((tab) => tab.id === tabId ? { ...tab, inspecting: enabled } : tab) };

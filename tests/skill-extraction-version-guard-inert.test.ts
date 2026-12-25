@@ -29,7 +29,7 @@ const calls = new Set([
   "collectTurnMaterial", "analyzeWithModel", "authorWithModel", "input.onNotice",
   "input.refreshSkills", "defaultManagedSkillRoot", "path.join", "fileExists",
   "withGlobalConfigWriteLock", "fs.lstat", "fs.lstat(skillDirectory).catch",
-  "status.isDirectory", "fs.mkdir", "fs.writeFile", "fs.rename", "fs.access",
+  "status.isDirectory", "fs.mkdir", "fs.writeFile", "moveIntoPlace", "fs.access",
   "randomBytes", 'randomBytes(6).toString', "setSkillExtraction"
 ]);
 function audit(node: ts.Node, file: ts.SourceFile): void {
@@ -124,7 +124,7 @@ function fixture(initial: Entry = "directory", priorBody = "old") {
     }
   };
   const run = runInNewContext(extractionCode, {
-    fs, path: { join: (...parts: string[]) => parts.join("/") }, process: { pid: 1 },
+    fs, moveIntoPlace: fs.rename, path: { join: (...parts: string[]) => parts.join("/") }, process: { pid: 1 },
     randomBytes: () => ({ toString: () => String(++sequence) }),
     defaultManagedSkillRoot: () => managedRoot,
     withGlobalConfigWriteLock: async <T>(target: string, operation: () => Promise<T>) => await lock(target, async () => {

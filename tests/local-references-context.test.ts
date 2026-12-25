@@ -18,5 +18,15 @@ try {
   assert.equal((await localReferenceContext("@[伪造](biny://thread/other/message/m1)", service, "p1", 100)).includes("真实需求正文"), false);
   assert.ok(context.length <= 100);
   assert.equal(await localReferenceContext("没有引用", service, "p1", 100), "");
+
+  // 长文件只附开头并说明被截断，后面的引用仍有自己的篇幅。
+  await writeFile(path.join(workspace, "long.md"), "长".repeat(60_000));
+  await writeFile(path.join(workspace, "short.md"), "简短的说明");
+  const both = await localReferenceContext("对比 @[长](biny://file/long.md) 和 @[短](biny://file/short.md)，再看 @[长](biny://file/long.md)", service, "p1", 1_000);
+  assert.match(both, /\[file\] biny:\/\/file\/long\.md\n长+\n\[Truncated: only the beginning is included\.\]\n\[file\] biny:\/\/file\/short\.md\n简短的说明$/u);
+  assert.ok(both.length <= 1_000);
+  const reversed = await localReferenceContext("@[短](biny://file/short.md) @[长](biny://file/long.md)", service, "p1", 1_000);
+  assert.ok(reversed.length > 950, "前面用不完的篇幅留给后面的长文件");
+  assert.doesNotMatch(reversed, /简短的说明\n\[Truncated/u);
   console.log("local reference context tests passed");
 } finally { await rm(root, { recursive: true, force: true }); }

@@ -25,6 +25,7 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import { StaticPreviewServer } from "../src/desktop/electron/main/StaticPreviewServer.js";
 import { createSessionFile } from "../src/session/store.js";
 import { requestBrowser } from "../src/tools/browser.js";
+import { preparesPage } from "./helpers/browserPreparation.js";
 
 const cli = path.resolve("src/cli/index.ts");
 
@@ -53,10 +54,10 @@ class BrowserContents extends EventEmitter {
     goForward: () => { this.cursor++; queueMicrotask(() => this.emit("did-stop-loading")); }
   };
   debugger = Object.assign(new EventEmitter(), { isAttached: () => true, attach() {}, sendCommand: async (method: string, params: Record<string, unknown>) => {
-    if (method === "Page.enable") return {};
+    if (method === "Page.enable" || preparesPage(method, params)) return { result: {} };
     if (method === "Page.getLayoutMetrics") return { cssContentSize: { width: 1200, height: 2400 } };
     if (method === "Page.captureScreenshot") {
-      assert.deepEqual(params, { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1200, height: 2400, scale: 1 } });
+      assert.deepEqual(params, { format: "png", ...(params.captureBeyondViewport ? { captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1200, height: 2400, scale: 1 } } : {}) });
       return { data: "iVBORw0KGgo=" };
     }
     if (method === "Emulation.setDeviceMetricsOverride") { this.viewport = params; return {}; }
@@ -100,7 +101,6 @@ class BrowserContents extends EventEmitter {
   send() {}
   stop() {}
   close() { this.destroyed = true; this.resumeDialog?.(); this.emit("destroyed"); }
-  async capturePage() { return { toPNG: () => Buffer.from("89504e470d0a1a0a", "hex") }; }
   async printToPDF() { return Buffer.from("%PDF-1.7\nCLI page export"); }
 }
 class BrowserFileInput {

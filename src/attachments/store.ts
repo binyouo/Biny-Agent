@@ -5,7 +5,7 @@ import path from "node:path";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 import { attachmentPathPrefix, attachmentRelativePath } from "./paths.js";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 export { attachmentPathPrefix } from "./paths.js";
 
 export interface AttachmentReference {
@@ -440,7 +440,7 @@ export async function updatePendingAttachmentContext(root: string, virtualPath: 
     return await withPrivateContextTemp(binding.parent, context, async temp => {
       const current = await attachmentParent(root, virtualPath);
       if (current.identity.dev !== binding.identity.dev || current.identity.ino !== binding.identity.ino) throw new Error("attachment_path_invalid");
-      await fs.rename(temp, pending);
+      await moveIntoPlace(temp, pending);
       return true;
     });
   });

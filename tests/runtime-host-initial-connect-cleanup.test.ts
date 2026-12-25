@@ -12,7 +12,7 @@ const declaration = parsed.statements.find((node): node is ts.ClassDeclaration =
 assert.ok(declaration);
 const methodNames = ["closed", "retired", "isSynchronized", "open", "openSocket", "close", "disconnectSocket", "request", "send", "readClientData", "handleClientFrame",
   "requestRaw", "applyHostStatus", "waitForReady", "waitForLifecycleReady", "synchronizeExecution", "retryConnection",
-  "noteConnectionEstablished", "noteConnectionDropped", "scheduleReconnect", "reconnect", "performReconnect", "rejectPendingRequests", "rejectCompletions", "reportError"];
+  "noteConnectionEstablished", "noteConnectionDropped", "scheduleReconnect", "reconnect", "performReconnect", "settlePreviousSessions", "notifyUnloaded", "rejectPendingRequests", "rejectCompletions", "reportError"];
 const methods = methodNames.map((name) => {
   const method = declaration.members.find((node): node is ts.MethodDeclaration | ts.GetAccessorDeclaration => (ts.isMethodDeclaration(node) || ts.isGetAccessorDeclaration(node)) && ts.isIdentifier(node.name) && node.name.text === name);
   assert.ok(method, `Missing reviewed method ${name}`);
@@ -206,7 +206,7 @@ function fixture(scenario: Scenario, synchronousClose = false) {
     readinessWaiters: new Set(), lifecycle: "initializing",
     connectionState: { kind: "unsynchronized" }, reconnectInProgress: false, reconnectAttempts: 0,
     handshakeTimeoutMs: 10_000, environmentTakeoverHandshake: false,
-    pending: new Map<string, Pending>(), completions: new Map<string, Pending>(), idleWaiters: new Set<() => void>(),
+    pending: new Map<string, Pending>(), completions: new Map<string, Pending>(), idleWaiters: new Set<() => void>(), previousSnapshots: new Map(),
     capabilities: [], consumedSequence: 0, browserAutomationConfigured: false, ownerNotificationListeners: new Set(),
     applySnapshot: (value: Snapshot, _sequence: number, epoch?: string) => { state.snapshot = value; snapshots.push(value); if (epoch) state.hostEpoch = epoch; },
     applySessionSummaries: () => undefined,

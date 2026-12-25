@@ -129,6 +129,7 @@ always-inject: true
   * 全局级：`~/.config/biny/skills/`；
   * 内置级：随安装包内置的核心技能。
   * 优先级：**项目级 > 全局级 > 内置级**。
+  * 全局级目录中的符号链接会跟随到目标目录，并以链接名作为 Skill 名称的校验依据；项目级仍拒绝指向外部目录的符号链接。
 - **调用方式**：
   * 终端 TUI 输入 `/skills` 唤出搜索面板，或输入 `/skill:<名称>` 快捷补全。
   * `always-inject: true`：声明常驻技能，其名称与简介会自动进入每个交互回合的候选清单；正文仍由模型按需调用 `Skill` 工具加载。
@@ -142,6 +143,7 @@ always-inject: true
 | `file-manager` | 文件分类整理、移动与归档；执行覆盖与删除时遵守工作区权限。 |
 | `system-info` | 只读检查操作系统、内存、磁盘、端口与进程状态，不执行修改。 |
 | `notebook` | 读取与编辑 `.ipynb` 单元格，修改代码时自动清除旧输出。 |
+| `programmatic-tools` | 使用 `run_script` 编写脚本批量编排工具调用；包含工具发现、返回值处理与失败恢复约束。 |
 | `web-search` | 使用 `WebSearch` 搜索互联网公开资料并溯源核实。 |
 | `web-fetch` | 使用 `WebFetch` 抓取并解析目标网页的正文内容。 |
 | `image-gen` | 调用 `biny image` 进行多模态生图与修改。 |

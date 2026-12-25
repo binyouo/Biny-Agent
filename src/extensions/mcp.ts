@@ -19,6 +19,7 @@ import { ToolAccesses } from "../tools/access.js";
 import { z } from "zod";
 import { McpOAuthProvider, McpAuthRequiredError } from "./mcpOAuth.js";
 import { getSharedNonBrowserFetch } from "../network/proxyFetch.js";
+import { programPath } from "../utils/programs.js";
 import { isSensitiveFieldName, redactSecrets } from "../utils/secrets.js";
 import { computerImageSchema } from "../computer/protocol.js";
 
@@ -917,7 +918,7 @@ export class McpToolHost {
     }
     try {
       return await this.tryConnect(managed, new StdioClientTransport({
-        command: serverConfig.command ?? "",
+        command: programPath(serverConfig.command ?? "", { env: { ...process.env, ...serverConfig.env }, batch: true }),
         args: serverConfig.args,
         env: serverConfig.env,
         cwd: await resolveWorkingDirectory(this.workspaceRoot, serverConfig.cwd),

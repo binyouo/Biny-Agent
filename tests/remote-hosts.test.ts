@@ -119,19 +119,53 @@ test("ssh runs in batch mode with a shared connection, and exit 255 becomes an e
   assert.match(failure.message, /无法通过 SSH 连接 build box：.*主机不可达/u);
 });
 
-test("a command that outlives its timeout on a live shared connection is killed and the connection is reset", async t => {
+test("Stop and timeouts end the whole command on the host and leave the shared connection to other sessions", { timeout: 40_000 }, async t => {
   // 共享连接已建立（-O check 成功）：不加登录宽限，超时归为命令本身慢。
-  const fake = await fakeSsh(t, "case \"$*\" in *\"-O check\"*) exit 0;; esac");
+  const fake = await fakeSsh(t, "case \"$*\" in *\"-O check\"*) exit 0;; *hang-me*) exec sleep 20;; esac");
   const control = await mkdtemp(path.join(tmpdir(), "biny-cm-"));
   t.after(() => rm(control, { recursive: true, force: true }));
   const ssh = new SshExecutor({ controlDir: control, sshBinary: fake.binary, platform: "linux" });
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const ended = async (output: string): Promise<void> => {
+    const pids = output.trim().split(/\s+/u).map(Number);
+    assert.ok(pids.length >= 2 && pids.every(pid => pid > 1), output);
+    for (const deadline = Date.now() + 6_000; pids.some(alive);) {
+      assert.ok(Date.now() < deadline, "the command is still running on the host");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  // 命令带着一个不理会 TERM 的子进程。
+  const stubborn = "(trap '' TERM; while :; do sleep 0.1; done) & echo $$ $!; wait";
+
   const started = Date.now();
-  const failure = await ssh.run(host(), "sleep 5", { timeoutMs: 300 }).then(() => undefined, (error: unknown) => error);
+  const failure = await ssh.run(host(), stubborn, { timeoutMs: 1_000 }).then(() => undefined, (error: unknown) => error);
   assert.ok(failure instanceof SshConnectionError);
-  assert.equal(failure.mark, "SSH command timed out after 0s");
-  assert.match(failure.message, /已连接 build box，但命令/u);
-  assert.ok(Date.now() - started < 4_000, "the sign-in grace is not added once the shared connection is up");
-  assert.ok((await readFile(fake.log, "utf8")).includes("-O exit"), "the shared connection is reset after a timeout");
+  assert.equal(failure.mark, "SSH command timed out after 1s");
+  assert.match(failure.message, /已在 build box 上停止/u);
+  assert.ok(Date.now() - started < 5_500, "the sign-in grace is not added once the shared connection is up");
+  await ended(failure.output!.stdout);
+
+  const stop = new AbortController();
+  let seen = "";
+  await assert.rejects(ssh.run(host(), stubborn, { signal: stop.signal, onStdout: chunk => { seen += chunk.toString("utf8"); stop.abort(); } }), { name: "AbortError" });
+  await ended(seen);
+
+  // 输出超限时直接断开这条通道，命令同样不能留下。
+  const flooded = await ssh.run(host(), "sleep 30 & echo $$ $!; printf '%2000s' ''; wait", { maxOutputBytes: 1_000 });
+  assert.equal(flooded.truncated, true);
+  await ended(flooded.stdout);
+
+  // 正常结束的命令可以在后台留下进程。
+  const left = Number((await ssh.run(host(), "sleep 30 >/dev/null 2>&1 & echo $!")).stdout);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(alive(left), true);
+  process.kill(left);
+  assert.ok(!(await readFile(fake.log, "utf8")).includes("-O exit"), "a responsive connection is kept");
+
+  const stalled = await ssh.run(host(), "hang-me", { timeoutMs: 300 }).then(() => undefined, (error: unknown) => error);
+  assert.ok(stalled instanceof SshConnectionError);
+  assert.match(stalled.message, /已重置这条连接/u);
+  assert.ok((await readFile(fake.log, "utf8")).includes("-O exit"), "a connection that does not answer is reset");
 });
 
 test("the host store refuses duplicate targets and the service refuses to delete a host still used by projects", async t => {
@@ -150,6 +184,13 @@ test("the host store refuses duplicate targets and the service refuses to delete
   projects = 0;
   assert.equal(await service.remove(created.id), true);
   assert.deepEqual(await reloaded.list(), []);
+  // 桌面端和 CLI 各有一个实例，同时增删也不会丢掉对方的登记。
+  const cli = new RemoteHostStore(path.join(root, "remote-hosts.json"));
+  const kept = await store.create({ sshTarget: "first" });
+  await Promise.all([cli.create({ sshTarget: "from-cli" }), store.create({ sshTarget: "second" })]);
+  assert.equal(await cli.remove(kept.id), true);
+  assert.deepEqual((await store.list()).map(item => item.sshTarget).sort(), ["from-cli", "second"]);
+  await assert.rejects(store.create({ sshTarget: "from-cli" }), RemoteHostConflictError);
 });
 
 test("test and browse read the remote home and directory listing", async t => {

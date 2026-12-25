@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { agentDir, isHeartbeatSessionId, listSessionFilePaths, sessionFilePath, sessionIdFromFile } from "../session/store.js";
+import { moveIntoPlace } from "../utils/fs.js";
 
 export async function resolveHeartbeatSessionId(persistenceRoot: string): Promise<string> {
   const bindingPath = path.join(agentDir(persistenceRoot), "heartbeat-session");
@@ -41,7 +42,7 @@ async function writeBinding(bindingPath: string, id: string): Promise<void> {
   const temporary = `${bindingPath}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporary, `${id}\n`, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, bindingPath);
+    await moveIntoPlace(temporary, bindingPath);
   } finally {
     await fs.rm(temporary, { force: true });
   }

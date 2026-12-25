@@ -163,10 +163,63 @@ test("删除非默认模型不会改变现有默认模型的思考选择", async
   });
 });
 
-for (const scenario of ["invalid-effort", "last-model", "project-default"] as const) {
+test("删除正被使用的模型时，引用它的设置改回默认选择，其余设置不变", async () => {
+  const memory = { ...defaultConfig.context.memory, memoryModel: "previous", rewriteModel: "previous", extractModel: "remaining" };
+  await withSettings({
+    defaultModel: "remaining", toolModel: "previous",
+    context: { ...defaultConfig.context, memory, compaction: { ...defaultConfig.context.compaction, triggerPercent: 0.7, summaryModel: "previous" } },
+    extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true, runtime: "builtin", model: "previous" } }
+  }, async (f) => {
+    const result = await f.save({ upserts: [], removeAliases: ["previous"] });
+    assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
+    const saved = await f.reload();
+    assert.deepEqual([saved.toolModel, saved.context.memory.memoryModel, saved.context.memory.rewriteModel, saved.context.memory.extractModel],
+      [undefined, undefined, undefined, "remaining"]);
+    assert.deepEqual([saved.context.compaction.summaryModel, saved.context.compaction.triggerPercent], [undefined, 0.7]);
+    assert.deepEqual([saved.extensions.subagent.enabled, saved.extensions.subagent.model], [true, undefined]);
+  });
+});
+
+test("同一个模型换了标识后，引用原标识的设置跟着换", async () => {
+  await withSettings({
+    context: { ...defaultConfig.context, compaction: { ...defaultConfig.context.compaction, summaryModel: "remaining" } },
+    extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true, runtime: "builtin", model: "remaining" } }
+  }, async (f) => {
+    const result = await f.save({ removeAliases: [], upserts: [{ alias: "renamed", displayName: "Renamed", providerAlias: "local", providerType: "openai-compatible",
+      model: "remaining-model", requiresApiKey: false, supportsTools: true }] });
+    assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
+    const saved = await f.reload();
+    assert.deepEqual(Object.keys(saved.models).sort(), ["previous", "renamed"]);
+    assert.deepEqual([saved.context.compaction.summaryModel, saved.extensions.subagent.model], ["renamed", "renamed"]);
+  });
+});
+
+test("Codex 子代理的同名模型不随 Biny 的模型一起清除", async () => {
+  await withSettings({
+    extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true, runtime: "codex", model: "previous" } }
+  }, async (f) => {
+    assert.equal((await f.save({ upserts: [], removeAliases: ["previous"] })).status, "committed");
+    assert.equal((await f.reload()).extensions.subagent.model, "previous");
+  });
+});
+
+test("子代理的费用上限不适用于剩余模型时，用文字说明原因而不是返回校验数据", async () => {
+  const pricing = { inputPerMillionTokens: 1, outputPerMillionTokens: 1, cacheReadPerMillionTokens: 1, cacheWritePerMillionTokens: 1 };
+  await withSettings({
+    models: { ...baseModels, previous: { ...baseModels.previous!, pricing } },
+    extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true, model: "previous", maxCostUsd: 1 } }
+  }, async (f) => {
+    const result = await f.save({ upserts: [], removeAliases: ["previous"] });
+    assert.equal(result.status, "rolled_back");
+    assert.match(result.message ?? "", /^Subagent cost stop thresholds require .+ pricing for model remaining\.$/u);
+  });
+});
+
+for (const scenario of ["invalid-effort", "last-model", "project-default", "project-summary"] as const) {
   test(`拒绝${scenario}删除不会写入候选模型或修改原配置`, async () => {
     await withSettings({}, async (f) => {
       if (scenario === "project-default") await saveProjectSettings(f.workspace, { defaultModel: "previous" });
+      if (scenario === "project-summary") await saveProjectSettings(f.workspace, { context: { compaction: { summaryModel: "previous" } } });
       const before = await f.reload();
       const result = await f.save({ upserts: [],
         removeAliases: scenario === "last-model" ? ["previous", "remaining"] : ["previous"],

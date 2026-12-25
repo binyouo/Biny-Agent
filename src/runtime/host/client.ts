@@ -9,7 +9,7 @@ import net from "node:net";
 import type { AgentAttachment, AgentSessionInfo, ResumedAgentSession } from "../../agent/AgentSession.js";
 import type { AgentCapabilitySelection } from "../../agent/capabilitySelection.js";
 import type { AgentTurnCancellationReason } from "../../agent/types.js";
-import type { AgentRunOutcome, InteractiveRuntimeHandle, QueuedAgentMessage, RuntimeRequestIds, SubmittedAgentRun } from "../InteractiveAgentRuntime.js";
+import type { AgentRunOutcome, InteractiveRuntimeHandle, QueuedAgentMessage, QueuedRunOptions, RuntimeRequestIds, SubmittedAgentRun } from "../InteractiveAgentRuntime.js";
 import type { ContextStatus } from "../../agent/context/types.js";
 import type { MemorySleepPreview } from "../../agent/context/memoryTypes.js";
 import type { AgentRuntimeUpdate, InteractiveRuntimeSnapshot, RuntimeOperation } from "../agentEvents.js";
@@ -136,6 +136,8 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   private readonly pendingUpdates: AgentRuntimeUpdate[] = [];
   private readonly snapshots = new Map<string, InteractiveRuntimeSnapshot>();
   private readonly snapshotSequences = new Map<string, number>();
+  /** 上一个 Host 里的会话，等新 Host 报出它加载了哪些。 */
+  private readonly previousSnapshots = new Map<string, InteractiveRuntimeSnapshot>();
   private runtimeSessions: RuntimeHostSessionSummary[] = [];
   private readonly sessionListReads = new Set<SessionListRead>();
   private sessionListOrdinal = 0;
@@ -187,6 +189,11 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     const client = new RuntimeHostClient({ ...options });
     await client.open();
     return client;
+  }
+
+  /** 多次启动 Host 都失败、已经停止重连的原因。 */
+  get connectionFailure(): Error | undefined {
+    return this.connectionRecoveryError;
   }
 
   get hostInfo(): RuntimeHostInfo | undefined {
@@ -424,13 +431,15 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.queueRunMessageForSession(this.focusedSessionId, input, delivery, attachments, requestIds);
   }
 
+  /** 排队、改队列和审批都不带修订号：运行中的每个事件都会改变它，流式输出时会随机失败。目标由运行、消息和请求编号限定。 */
   async queueRunMessageForSession(
     sessionId: string | undefined,
     input: string,
     delivery: "steer" | "queue",
     attachments: AgentAttachment[] = [],
     requestIds?: RuntimeRequestIds,
-    expectedRunId?: string
+    expectedRunId?: string,
+    options?: QueuedRunOptions
   ): Promise<HostOperationResult<QueuedAgentMessage>> {
     const ids = normalizeRequestIds(requestIds);
     return await this.request("run.queue", {
@@ -438,10 +447,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       delivery,
       attachments,
       expectedRunId,
+      ...options,
       messageId: ids.messageId,
       sessionId,
-      writeIntent: true,
-      expectedRevision: this.currentRevision(sessionId)
+      writeIntent: true
     });
   }
 
@@ -450,7 +459,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     action: "update" | "remove" | "move" | "steer" | "send-all",
     payload: { messageId?: string; input?: string; targetMessageId?: string; placeAfter?: boolean } = {}
   ): Promise<void> {
-    await this.requestWithRuntimeRevision("run.queue.mutate", {
+    await this.request("run.queue.mutate", {
       sessionId,
       action,
       messageId: payload.messageId,
@@ -458,7 +467,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       targetMessageId: payload.targetMessageId,
       placeAfter: payload.placeAfter,
       writeIntent: true
-    }, sessionId);
+    });
   }
 
   async cancelRunRequest(
@@ -469,15 +478,16 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("run.cancel", { runId, reason, sessionId });
   }
 
-  async pauseOwnedRunsForExit(): Promise<Array<{ sessionId: string; runId: string }>> {
+  /** 暂停由这个客户端启动的任务和目标。`exiting` 为真时，后台随后不再接收它的新任务。 */
+  async pauseOwnedRuns(exiting: boolean): Promise<Array<{ sessionId: string; runId: string }>> {
     if (!this.capabilities.includes("runtime.client-owned-control")) {
       throw new Error("Runtime Host cannot safely pause only this client's runs.");
     }
-    return await this.request("client.pause-owned-runs", {});
+    return await this.request("client.pause-owned-runs", { exiting });
   }
 
   async answerPermissionRequest(requestId: string, result: PermissionResult, sessionId?: string): Promise<HostOperationResult<{ requestId: string }>> {
-    return await this.request("run.permission", { requestId, result, sessionId, writeIntent: true, expectedRevision: this.currentRevision(sessionId) });
+    return await this.request("run.permission", { requestId, result, sessionId, writeIntent: true });
   }
 
   async pendingUserInput(sessionId: string): Promise<PendingUserInput[]> {
@@ -805,8 +815,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       delivery: "steer",
       messageId: ids.messageId,
       sessionId: this.focusedSessionId,
-      writeIntent: true,
-      expectedRevision: this.currentRevision()
+      writeIntent: true
     });
   }
 
@@ -819,8 +828,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       delivery: "queue",
       messageId: ids.messageId,
       sessionId: this.focusedSessionId,
-      writeIntent: true,
-      expectedRevision: this.currentRevision()
+      writeIntent: true
     });
   }
 
@@ -912,7 +920,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   }
 
   answerPermission(requestId: string, result: PermissionResult): void {
-    void this.request("permission", { requestId, result, sessionId: this.focusedSessionId, writeIntent: true, expectedRevision: this.currentRevision() }).catch((error) => this.reportError(error));
+    void this.request("permission", { requestId, result, sessionId: this.focusedSessionId, writeIntent: true }).catch((error) => this.reportError(error));
   }
 
   async claimSession(session: string): Promise<void> {
@@ -1542,6 +1550,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       runtimeHostSpawnCircuitFor(this.options.registration.endpoint).recordSuccess();
       this.connectionRecoveryError = undefined;
       this.connectionRecoveryAttempt = undefined;
+      this.settlePreviousSessions();
       await this.recoverCompletions();
     } catch (error) {
       if (this.connectionRecoveryAttempt !== attempt) return;
@@ -1561,6 +1570,27 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.reportError(error);
     this.rejectCompletions(error);
     for (const settle of [...this.idleWaiters]) settle(error);
+    this.settlePreviousSessions();
+    for (const [sessionId, snapshot] of this.snapshots) {
+      const stopped = this.notifyUnloaded(snapshot);
+      this.snapshots.set(sessionId, stopped);
+      if (this.snapshot === snapshot) this.snapshot = stopped;
+    }
+  }
+
+  /** 换了 Host 之后，没有重新加载的会话不会再有更新。 */
+  private settlePreviousSessions(): void {
+    const previous = [...this.previousSnapshots];
+    this.previousSnapshots.clear();
+    for (const [sessionId, snapshot] of previous) if (!this.snapshots.has(sessionId)) this.notifyUnloaded(snapshot);
+  }
+
+  /** 执行会话的进程已经结束。按空闲通知一次，界面才会放下它的运行状态。 */
+  private notifyUnloaded(snapshot: InteractiveRuntimeSnapshot): InteractiveRuntimeSnapshot {
+    if (snapshot.state.kind === "idle" && !snapshot.queuedMessages?.length && !snapshot.backgroundProcesses?.length) return snapshot;
+    const idle: InteractiveRuntimeSnapshot = { ...snapshot, state: { kind: "idle" }, queuedMessages: undefined, backgroundProcesses: undefined };
+    for (const listener of this.allListeners) listener({ snapshot: idle });
+    return idle;
   }
 
   private async applyBrowserAutomationLease(assertCurrent?: (socket: net.Socket) => void): Promise<boolean> {
@@ -1781,7 +1811,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       for (const sessionId of sessionIds) {
         const snapshot = this.snapshots.get(sessionId);
         if (!snapshot) continue;
-        const update: AgentRuntimeUpdate = { snapshot };
+        const update: AgentRuntimeUpdate = { snapshot, resync: true };
         for (const listener of this.allListeners) listener(update);
         if (this.focusedSessionId === sessionId) {
           if (this.listeners.size) {
@@ -1883,6 +1913,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.hostEpoch = hostEpoch;
     this.sequence = 0;
     this.consumedSequence = 0;
+    for (const [sessionId, snapshot] of this.snapshots) this.previousSnapshots.set(sessionId, snapshot);
     this.snapshots.clear();
     this.snapshotSequences.clear();
     this.runtimeSessions = [];

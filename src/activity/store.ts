@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, realpathSync, renameSync } from "node:fs";
-import { chmod, lstat, mkdir, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { type Dirent, lstatSync, realpathSync, renameSync } from "node:fs";
+import { chmod, lstat, mkdir, readdir, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -23,7 +23,9 @@ import type {
 import { activityEventData, ensureActivityTables, activityEventProjection } from "./schema.js";
 import { activitySummary, redactActivityOcrText, redactActivityText } from "./redaction.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
+import { enableWal } from "../utils/sqlite.js";
 import { AGENT_DATABASE_FILE } from "../config/paths.js";
+import { defaultActivityDirectory } from "./settings.js";
 
 export interface ActivitySummaryWriteSnapshot {
   kind: ActivitySummaryKind;
@@ -329,8 +331,13 @@ export interface ActivitySessionDetail {
   analysis?: ActivitySessionAnalysis;
 }
 
-export function resolveActivityDirectory(value: string): string {
+/**
+ * 截图索引在数据目录的数据库里。默认截图目录必须跟随同一数据目录，
+ * 否则独立环境的空索引会把日常目录中的截图当成无主文件清理掉。
+ */
+export function resolveActivityDirectory(value: string, agentDir: string): string {
   const trimmed = value.trim();
+  if (trimmed === defaultActivityDirectory) return path.join(path.resolve(agentDir), path.basename(defaultActivityDirectory));
   if (trimmed === "~") return os.homedir();
   if (trimmed.startsWith("~/")) return path.join(os.homedir(), trimmed.slice(2));
   return path.resolve(trimmed);
@@ -341,10 +348,12 @@ export type ActivitySnapshotCompressor = (file: string, target: { width: number;
 export class ActivityStore {
   private database?: DatabaseSync;
   private root?: string;
+  private defaultRoot?: string;
 
   async open(directory: string, agentDir: string): Promise<void> {
     await this.close();
-    const root = resolveActivityDirectory(directory);
+    const root = resolveActivityDirectory(directory, agentDir);
+    const defaultRoot = resolveActivityDirectory(defaultActivityDirectory, agentDir);
     const agentRoot = path.resolve(agentDir);
     const snapshots = path.join(root, "snapshots");
     await mkdir(agentRoot, { recursive: true, mode: 0o700 });
@@ -355,8 +364,11 @@ export class ActivityStore {
     const canonicalAgentRoot = await realpath(agentRoot);
     await chmod(agentRoot, 0o700);
     await mkdir(snapshots, { recursive: true, mode: 0o700 });
-    await chmod(root, 0o700);
-    await chmod(snapshots, 0o700);
+    // 自定义目录可能是用户已有的文件夹，不改它的权限；截图和日期目录建立时已限制为仅本人可读。
+    if (root === defaultRoot) {
+      await chmod(root, 0o700);
+      await chmod(snapshots, 0o700);
+    }
     const databasePath = path.join(canonicalAgentRoot, AGENT_DATABASE_FILE);
     try {
       const databaseStat = await lstat(databasePath);
@@ -366,10 +378,12 @@ export class ActivityStore {
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
     }
-    const database = new DatabaseSync(databasePath);
+    const database = new DatabaseSync(databasePath, { timeout: 5_000 });
     try {
       await chmod(databasePath, 0o600);
-      database.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+      enableWal(database);
+      // 桌面和命令行可能同时打开。检查和补齐表结构放在同一个写事务里，不会重复添加字段。重建旧版的表要先关闭外键，事务里不能再改。
+      database.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
       database.exec("CREATE TABLE IF NOT EXISTS activity_generation (id INTEGER PRIMARY KEY CHECK (id = 1), revision TEXT NOT NULL);");
       database.prepare("INSERT OR IGNORE INTO activity_generation (id, revision) VALUES (1, ?)").run(randomUUID());
       if (!(database.prepare("PRAGMA table_info(activity_generation)").all() as Array<{ name: string }>).some((column) => column.name === "data_revision")) {
@@ -388,6 +402,8 @@ export class ActivityStore {
       this.ensureSessionColumns(database);
       this.ensureSessionCompatibilityColumns(database);
       ensureActivityTables(database);
+      // 旧版本写入的截图没有记录目录，它们属于当前设置里的目录。
+      database.prepare("UPDATE activity_snapshots SET directory = ? WHERE directory IS NULL").run(root === defaultRoot ? "" : root);
       database.exec(`
         CREATE TABLE IF NOT EXISTS activity_summaries (
           id TEXT PRIMARY KEY,
@@ -423,8 +439,10 @@ export class ActivityStore {
             END;`);
         }
       }
+      database.exec("COMMIT; PRAGMA foreign_keys = ON;");
       this.database = database;
       this.root = root;
+      this.defaultRoot = defaultRoot;
     } catch (error) {
       database.close();
       throw error;
@@ -435,6 +453,12 @@ export class ActivityStore {
     this.database?.close();
     this.database = undefined;
     this.root = undefined;
+  }
+
+  /** 截图文件和记录要一起改。锁放在数据目录里：自定义目录可能是用户的文件夹，也可能在不支持文件权限的外接磁盘上。 */
+  private async withFileLock<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.defaultRoot === undefined) throw new Error("Activity 存储目录尚未初始化。");
+    return await withLocalFileWriteLock(this.defaultRoot, ".activity.files.lock", operation);
   }
 
   startSession(startedAt: string, triggerKind = "idle"): string {
@@ -458,15 +482,18 @@ export class ActivityStore {
       .run(activityEpochMilliseconds(endedAt), durationBetween(row.started_at, endedAt), Date.now(), sessionId);
   }
 
-  closeOpenSessions(endedAt: string): void {
-    const endedAtMs = activityEpochMilliseconds(endedAt);
+  /** 关闭上次没有正常结束的会话（崩溃、断电）。结束时间取最后一条事件或截图，之后没有记录，不能算成活动。 */
+  closeOpenSessions(): void {
+    const lastSeen = `MAX(started_at,
+      COALESCE((SELECT MAX(timestamp) FROM activity_events WHERE session_id = activity_sessions.id), 0),
+      COALESCE((SELECT MAX(timestamp) FROM activity_snapshots WHERE session_id = activity_sessions.id), 0))`;
     this.requireDatabase().prepare(`
       UPDATE activity_sessions
-      SET ended_at = ?,
-          duration_ms = MAX(0, ? - started_at),
+      SET ended_at = ${lastSeen},
+          duration_ms = ${lastSeen} - started_at,
           updated_at = ?
       WHERE ended_at IS NULL
-    `).run(endedAtMs, endedAtMs, Date.now());
+    `).run(Date.now());
   }
 
   recordEvent(input: ActivityEventInput): ActivityStoredEvent {
@@ -475,7 +502,7 @@ export class ActivityStore {
 
   async recordFallbackCapture(input: ActivityFallbackCaptureInput): Promise<ActivityStoredEvent> {
     const root = this.requireRoot();
-    return await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+    return await this.withFileLock(async () => {
       const captureId = normalizeShortText(input.captureId);
       if (captureId) {
         const existing = this.findStoredEventByCaptureId(captureId);
@@ -833,7 +860,7 @@ export class ActivityStore {
       LIMIT ?
     `).all(sessionId, limit) as Array<Record<string, unknown>>;
     const snapshotRows = database.prepare(`
-      SELECT id, session_id, captured_at, file_path, bytes, width, height,
+      SELECT id, session_id, captured_at, file_path, directory, bytes, width, height,
         trigger, content_hash, histogram_change, pixel_diff, storage_tier
       FROM activity_snapshots
       WHERE session_id = ?
@@ -867,7 +894,7 @@ export class ActivityStore {
         id: String(row.id),
         sessionId: String(row.session_id),
         capturedAt: String(row.captured_at),
-        filePath: row.file_path ? path.resolve(this.requireRoot(), String(row.file_path)) : undefined,
+        filePath: this.snapshotFile(row),
         bytes: Number(row.bytes),
         width: nullableInteger(row.width),
         height: nullableInteger(row.height),
@@ -1127,15 +1154,34 @@ export class ActivityStore {
   }
 
   getSnapshotPath(snapshotId: ActivityRecordId): string | undefined {
-    const row = this.requireDatabase().prepare(
-      "SELECT file_path FROM activity_snapshots WHERE id = ?"
-    ).get(snapshotId) as { file_path: string | null } | undefined;
-    const relativePath = row?.file_path;
-    if (!relativePath) return undefined;
+    const row = this.requireDatabase().prepare("SELECT file_path, directory FROM activity_snapshots WHERE id = ?").get(snapshotId);
+    return row && this.snapshotFile(row);
+  }
+
+  /** 判断一个已解析真实路径的文件是不是记录里的截图。 */
+  async ownsSnapshotFile(file: string): Promise<boolean> {
+    const database = this.requireDatabase();
+    const roots = database.prepare("SELECT DISTINCT directory FROM activity_snapshots WHERE file_path IS NOT NULL").all()
+      .map(({ directory }) => ({ directory: directory!, root: this.snapshotRoot(directory) }));
+    for (const { directory, root } of roots) {
+      const canonical = await realpath(root).catch(() => undefined);
+      if (canonical !== undefined
+        && database.prepare("SELECT 1 FROM activity_snapshots WHERE directory IS ? AND file_path = ?").get(directory, path.relative(canonical, file))) return true;
+    }
+    return false;
+  }
+
+  /** 截图所在的目录随记录保存，改过设置后旧截图仍能查看和清理。空字符串是数据目录里的默认位置，会随数据目录搬动。 */
+  private snapshotRoot(directory: unknown): string {
     const root = this.requireRoot();
-    const absolutePath = path.resolve(root, relativePath);
-    if (absolutePath !== root && !absolutePath.startsWith(`${root}${path.sep}`)) return undefined;
-    return absolutePath;
+    // 同时开着的旧版本不写目录，它用的是当前设置。
+    if (typeof directory !== "string") return root;
+    return directory === "" ? this.defaultRoot ?? root : directory;
+  }
+
+  private snapshotFile(row: Record<string, unknown>): string | undefined {
+    const relativePath = nullableString(row.file_path);
+    return relativePath ? safeStoredSnapshotPath(this.snapshotRoot(row.directory), relativePath) : undefined;
   }
 
   updateSnapshotOcr(snapshotId: ActivityRecordId, rawOcrText: string | undefined): void {
@@ -1603,7 +1649,7 @@ export class ActivityStore {
       })),
       snapshots: snapshots.map((snapshot) => ({
         id: String(snapshot.id), sessionId: String(snapshot.session_id), timestamp: Number(snapshot.timestamp ?? Date.parse(String(snapshot.captured_at))),
-        filePath: nullableString(snapshot.file_path) ? safeStoredSnapshotPath(this.requireRoot(), String(snapshot.file_path)) ?? null : null,
+        filePath: this.snapshotFile(snapshot) ?? null,
         width: nullableInteger(snapshot.width) ?? 0, height: nullableInteger(snapshot.height) ?? 0,
         sizeBytes: Number(snapshot.bytes), trigger: nullableString(snapshot.trigger) ?? "heartbeat",
         appName: nullableString(snapshot.app_name) ?? null, windowTitle: nullableString(snapshot.window_title) ?? null,
@@ -1668,19 +1714,17 @@ export class ActivityStore {
 
   async deleteSession(sessionId: string): Promise<"deleted" | "not_found" | "active"> {
     const database = this.requireDatabase();
-    const root = this.requireRoot();
-    return await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+    return await this.withFileLock(async () => {
       database.exec("BEGIN IMMEDIATE;");
-      let paths: Array<{ snapshot_path: string }>;
+      let files: Array<string | undefined>;
       try {
         const session = database.prepare("SELECT ended_at FROM activity_sessions WHERE id = ?").get(sessionId) as { ended_at: number | null } | undefined;
         if (!session || session.ended_at === null) {
           database.exec("ROLLBACK;");
           return session ? "active" : "not_found";
         }
-        paths = database.prepare(`
-          SELECT file_path AS snapshot_path FROM activity_snapshots WHERE session_id = ? AND file_path IS NOT NULL
-        `).all(sessionId) as Array<{ snapshot_path: string }>;
+        files = database.prepare("SELECT file_path, directory FROM activity_snapshots WHERE session_id = ? AND file_path IS NOT NULL")
+          .all(sessionId).map((row) => this.snapshotFile(row));
         database.prepare("UPDATE activity_generation SET revision = ? WHERE id = 1").run(randomUUID());
         database.exec("DELETE FROM activity_summaries;");
         database.prepare("DELETE FROM activity_sessions WHERE id = ?").run(sessionId);
@@ -1689,10 +1733,7 @@ export class ActivityStore {
         database.exec("ROLLBACK;");
         throw error;
       }
-      for (const row of paths) {
-        const snapshotPath = safeStoredSnapshotPath(root, row.snapshot_path);
-        if (snapshotPath) await unlink(snapshotPath).catch(() => undefined);
-      }
+      for (const file of files) if (file) await unlink(file).catch(() => undefined);
       return "deleted";
     });
   }
@@ -1727,29 +1768,34 @@ export class ActivityStore {
   async clear(): Promise<void> {
     const database = this.requireDatabase();
     const root = this.requireRoot();
-    await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+    await this.withFileLock(async () => {
       database.exec("BEGIN IMMEDIATE;");
-      let paths: Array<{ snapshot_path: string }>;
+      let files: Array<{ directory: string; file?: string }>;
       try {
         database.prepare("UPDATE activity_generation SET revision = ? WHERE id = 1").run(randomUUID());
-        paths = database.prepare(`
-          SELECT file_path AS snapshot_path FROM activity_snapshots WHERE file_path IS NOT NULL
-        `).all() as Array<{ snapshot_path: string }>;
+        files = database.prepare("SELECT file_path, directory FROM activity_snapshots WHERE file_path IS NOT NULL").all()
+          .map((row) => ({ directory: this.snapshotRoot(row.directory), file: this.snapshotFile(row) }));
         database.exec("DELETE FROM activity_summaries; DELETE FROM activity_ocr_frames; DELETE FROM activity_snapshots; DELETE FROM activity_events; DELETE FROM activity_sessions;");
         database.exec("COMMIT;");
       } catch (error) {
         database.exec("ROLLBACK;");
         throw error;
       }
-      for (const row of paths) {
-        const snapshotPath = safeStoredSnapshotPath(root, row.snapshot_path);
-        if (snapshotPath) await unlink(snapshotPath).catch(() => undefined);
+      const remaining = new Set<string>();
+      for (const { directory, file } of files) {
+        if (file) await unlinkIfPresent(file).catch(() => remaining.add(directory));
       }
-      const snapshots = path.join(root, "snapshots");
-      await rm(snapshots, { recursive: true, force: true });
-      await mkdir(snapshots, { recursive: true, mode: 0o700 });
-      await chmod(snapshots, 0o700);
-      await rm(path.join(root, ".capture-tmp"), { recursive: true, force: true });
+      for (const directory of new Set([root, ...files.map((entry) => entry.directory)])) {
+        if (await stat(directory).catch(() => undefined) === undefined) {
+          remaining.add(directory);
+          continue;
+        }
+        await removeSnapshotFiles(directory);
+        await rm(path.join(directory, ".capture-tmp"), { recursive: true, force: true });
+      }
+      if (remaining.size) {
+        throw new Error(`记录已清除，但以下文件夹里的截图没能删除（文件夹不在或没有权限），需要手动处理：${[...remaining].join("、")}`);
+      }
     });
   }
 
@@ -1761,45 +1807,21 @@ export class ActivityStore {
       summary: "", snapshotPath: nullableString(row.file_path), inputEventCount: 0, captureId };
   }
 
+  /** 清理当前目录里没有对应记录的截图，例如写入中途退出留下的文件。 */
   async reconcileSnapshotFiles(): Promise<void> {
     const database = this.requireDatabase();
     const root = this.requireRoot();
-    await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
-      const referenced = new Set<string>();
-      const rows = database.prepare(`
-        SELECT file_path AS snapshot_path FROM activity_snapshots WHERE file_path IS NOT NULL
-      `).all() as Array<{ snapshot_path: unknown }>;
-      for (const row of rows) {
-        const relativePath = typeof row.snapshot_path === "string" ? row.snapshot_path : undefined;
-        const absolutePath = relativePath === undefined ? undefined : safeStoredSnapshotPath(root, relativePath);
-        if (absolutePath) referenced.add(path.resolve(absolutePath));
+    await this.withFileLock(async () => {
+      const rows = database.prepare("SELECT file_path, directory FROM activity_snapshots WHERE file_path IS NOT NULL").all();
+      const rootStat = await stat(root, { bigint: true });
+      // 同一个文件夹可能有不同写法（软链、大小写），按文件系统身份判断。
+      const here = new Map<string, boolean>();
+      for (const directory of new Set(rows.map((row) => this.snapshotRoot(row.directory)))) {
+        const other = await stat(directory, { bigint: true }).catch(() => undefined);
+        here.set(directory, other?.dev === rootStat.dev && other.ino === rootStat.ino);
       }
-
-      const snapshotsRoot = path.join(root, "snapshots");
-      const walk = async (directory: string): Promise<void> => {
-        let entries;
-        try {
-          entries = await readdir(directory, { withFileTypes: true });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-          throw error;
-        }
-        for (const entry of entries) {
-          const absolutePath = path.join(directory, entry.name);
-          if (entry.isDirectory() && !entry.isSymbolicLink()) {
-            await walk(absolutePath);
-            continue;
-          }
-          if (referenced.has(path.resolve(absolutePath))) continue;
-          try {
-            await unlink(absolutePath);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          }
-        }
-      };
-
-      await walk(snapshotsRoot);
+      await removeSnapshotFiles(root, new Set(rows.filter((row) => here.get(this.snapshotRoot(row.directory)))
+        .map((row) => path.normalize(String(row.file_path)))));
       await rm(path.join(root, ".capture-tmp"), { recursive: true, force: true });
     });
   }
@@ -1869,15 +1891,16 @@ export class ActivityStore {
         const nextSnapshotId = randomUUID();
         database.prepare(`
           INSERT INTO activity_snapshots (
-            id, session_id, capture_id, captured_at, file_path, bytes, width, height,
+            id, session_id, capture_id, captured_at, file_path, directory, bytes, width, height,
             trigger, content_hash, histogram_change, pixel_diff
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           nextSnapshotId,
           input.sessionId,
           captureId ?? null,
           input.occurredAt,
           snapshot.relativeSnapshotPath,
+          this.root === this.defaultRoot ? "" : this.requireRoot(),
           snapshot.bytes,
           normalizeDimension(snapshot.width),
           normalizeDimension(snapshot.height),
@@ -1979,7 +2002,6 @@ export class ActivityStore {
     if (signal?.aborted) return;
     const database = this.requireDatabase();
     const root = this.requireRoot();
-    const canonicalRoot = await realpath(root);
     const isCurrentStore = (): boolean => !signal?.aborted && this.database === database && this.root === root;
     const processTier = async (
       tier: ActivitySnapshotStorageTier,
@@ -1987,7 +2009,7 @@ export class ActivityStore {
       thresholdMs: number,
       target: { width: number; height: number; quality: number }
     ): Promise<void> => {
-      const rows = await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+      const rows = await this.withFileLock(async () => {
         if (!isCurrentStore()) return [];
         return database.prepare(`
           SELECT id FROM activity_snapshots WHERE storage_tier = ?
@@ -1996,22 +2018,25 @@ export class ActivityStore {
       });
       for (const { id: snapshotId } of rows) {
         if (!isCurrentStore()) return;
-        const candidate = await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+        const candidate = await this.withFileLock(async () => {
           if (!isCurrentStore()) return undefined;
           const row = database.prepare(`
-            SELECT file_path, bytes, storage_tier, captured_at FROM activity_snapshots WHERE id = ?
-          `).get(snapshotId) as { file_path: string | null; bytes: number; storage_tier: string; captured_at: string } | undefined;
+            SELECT file_path, directory, bytes, storage_tier, captured_at FROM activity_snapshots WHERE id = ?
+          `).get(snapshotId) as { file_path: string | null; directory: string; bytes: number; storage_tier: string; captured_at: string } | undefined;
           if (!row || row.storage_tier !== tier) return undefined;
           const capturedAt = Date.parse(row.captured_at);
           if (!Number.isFinite(capturedAt) || now.getTime() - capturedAt <= thresholdMs) return undefined;
-          const relativePath = nullableString(row.file_path);
-          const absolutePath = relativePath ? safeStoredSnapshotPath(root, relativePath) : undefined;
+          const absolutePath = this.snapshotFile(row);
           if (!absolutePath || Number(row.bytes) <= 0) {
             this.updateSnapshotTier(snapshotId, nextTier);
             return undefined;
           }
           if (!recompress) return undefined;
-          const canonicalPath = path.resolve(canonicalRoot, path.relative(root, absolutePath));
+          const directory = this.snapshotRoot(row.directory);
+          // 目录所在的磁盘可能没有挂载，留到下次再压缩。
+          const canonicalRoot = await realpath(directory).catch(() => undefined);
+          if (canonicalRoot === undefined) return undefined;
+          const canonicalPath = path.resolve(canonicalRoot, path.relative(directory, absolutePath));
           let identity: SnapshotFileIdentity | undefined;
           try {
             identity = await snapshotFileIdentity(absolutePath, canonicalPath);
@@ -2035,7 +2060,7 @@ export class ActivityStore {
             error instanceof Error ? error.name : typeof error);
         }
         if (!isCurrentStore()) return;
-        await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+        await this.withFileLock(async () => {
           if (!isCurrentStore() || this.clearRevision() !== candidate.generation) return;
           const current = database.prepare(`
             SELECT file_path, bytes, storage_tier, captured_at FROM activity_snapshots WHERE id = ?
@@ -2082,20 +2107,17 @@ export class ActivityStore {
     if (!isCurrentStore()) return;
     await processTier("warm", "cold", SNAPSHOT_COLD_AGE_MS, SNAPSHOT_COLD_SIZE);
     if (!isCurrentStore()) return;
-    await withLocalFileWriteLock(root, ".activity.files.lock", async () => {
+    await this.withFileLock(async () => {
       if (!isCurrentStore()) return;
       const coldRows = database.prepare(`
-        SELECT id, file_path, bytes
+        SELECT id, file_path, directory
         FROM activity_snapshots
         WHERE storage_tier = 'cold' AND captured_at < ?
         ORDER BY captured_at ASC, id ASC
         LIMIT 1000
       `).all(new Date(now.getTime() - SNAPSHOT_COLD_DELETE_AGE_MS).toISOString()) as Array<Record<string, unknown>>;
       for (const row of coldRows) {
-        await this.deleteSnapshot(
-          String(row.id),
-          nullableString(row.file_path)
-        );
+        await this.deleteSnapshot(String(row.id), this.snapshotFile(row));
         if (!isCurrentStore()) return;
       }
 
@@ -2106,7 +2128,7 @@ export class ActivityStore {
       let remainingBytes = Number(currentBytes.bytes);
       while (remainingBytes > targetBytes) {
         const candidates = database.prepare(`
-          SELECT id, file_path, bytes
+          SELECT id, file_path, directory, bytes
           FROM activity_snapshots
           WHERE file_path IS NOT NULL AND bytes > 0
           ORDER BY captured_at ASC, id ASC
@@ -2115,7 +2137,7 @@ export class ActivityStore {
         if (!candidates.length) break;
         for (const row of candidates) {
           if (remainingBytes <= targetBytes) break;
-          await this.deleteSnapshot(String(row.id), nullableString(row.file_path));
+          await this.deleteSnapshot(String(row.id), this.snapshotFile(row));
           if (!isCurrentStore()) return;
           remainingBytes -= Math.max(0, Number(row.bytes));
         }
@@ -2141,19 +2163,10 @@ export class ActivityStore {
       .run(Date.now(), snapshotId);
   }
 
-  private async deleteSnapshot(snapshotId: ActivityRecordId, relativePath: string | undefined): Promise<void> {
+  private async deleteSnapshot(snapshotId: ActivityRecordId, file: string | undefined): Promise<void> {
     const database = this.requireDatabase();
     const root = this.requireRoot();
-    if (relativePath) {
-      const absolutePath = safeStoredSnapshotPath(root, relativePath);
-      if (absolutePath) {
-        try {
-          await unlink(absolutePath);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
-      }
-    }
+    if (file) await unlinkIfPresent(file);
     if (this.database !== database || this.root !== root) return;
     database.prepare("DELETE FROM activity_snapshots WHERE id = ?").run(snapshotId);
   }
@@ -2576,6 +2589,37 @@ function safeStoredSnapshotPath(root: string, relativePath: string): string | un
   const absolutePath = path.resolve(absoluteRoot, relativePath);
   if (absolutePath === absoluteRoot || absolutePath.startsWith(`${absoluteRoot}${path.sep}`)) return absolutePath;
   return undefined;
+}
+
+// 截图目录可以是用户自己的文件夹，清理时只认 Biny 起的文件名，其他内容一律不碰。
+const snapshotDayPattern = /^(?:\d{4}-\d{2}-\d{2}|unknown-date)$/u;
+const snapshotNamePattern = /^\.?\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z-[0-9a-f]{8}\.jpg(?:\.[0-9a-f-]{36}\.tmp)?$/u;
+
+/** 删除目录里由 Biny 写入的截图，keep 列出的相对路径除外。 */
+async function removeSnapshotFiles(root: string, keep?: ReadonlySet<string>): Promise<void> {
+  for (const day of await directoryEntries(path.join(root, "snapshots"))) {
+    if (!day.isDirectory() || !snapshotDayPattern.test(day.name)) continue;
+    const directory = path.join("snapshots", day.name);
+    for (const file of await directoryEntries(path.join(root, directory))) {
+      const relativePath = path.join(directory, file.name);
+      if (file.isFile() && snapshotNamePattern.test(file.name) && !keep?.has(relativePath)) await unlinkIfPresent(path.join(root, relativePath));
+    }
+    // 只有空目录才删得掉。
+    await rmdir(path.join(root, directory)).catch(() => undefined);
+  }
+}
+
+async function directoryEntries(directory: string): Promise<Dirent[]> {
+  return await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+}
+
+async function unlinkIfPresent(file: string): Promise<void> {
+  await unlink(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
 }
 
 interface SnapshotFileIdentity {

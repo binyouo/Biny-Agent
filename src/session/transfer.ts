@@ -7,7 +7,7 @@ import { parseSessionEvents, readStoredSessionEvents } from "./events.js";
 import type { SessionEvent } from "./recorder.js";
 import { createSessionId } from "./recorder.js";
 import { rebaseForkedSessionEvents } from "./fork.js";
-import { createSessionFile, sessionIdFromFile } from "./store.js";
+import { appendSessionFile, createSessionFile, sessionIdFromFile } from "./store.js";
 import { readSessionCatalogRecord, refreshSessionIndex, SESSION_CATALOG_MISSING_REVISION, writeSessionCatalogRecord } from "./catalog.js";
 import { chatPersonalizationOverrideSchema, type ChatPersonalizationOverride } from "../personalization/index.js";
 import { publicAssistantMessage } from "./publicMessage.js";
@@ -272,6 +272,27 @@ export async function persistImportedSession(
     if (!retainedAttachmentPaths.length) throw error;
     throw new SessionImportCleanupError(error, retainedAttachmentPaths);
   }
+}
+
+/**
+ * 来源在导入后又有新内容时，把新增的部分接到原来那份会话后面，已有内容和消息标识保持不变。
+ * 已经在 Biny 里继续过，或者来源改动了导入过的部分，都接不上，返回 false。调用方要先占用会话。
+ */
+export async function extendImportedSession(workspaceRoot: string, sessionId: string, source: ParsedSessionImport): Promise<boolean> {
+  const { events: saved, sizeBytes } = await readStoredSessionEvents(workspaceRoot, sessionId);
+  if (saved.length > source.events.length || saved.some((event) => event.importSource === undefined)) return false;
+  const savedIds = new Map<string, string>();
+  const serialize = (event: SessionEvent): string => JSON.stringify(event, (_key, value: unknown) => typeof value === "string" ? savedIds.get(value) ?? value : value);
+  for (const [index, event] of saved.entries()) {
+    const next = source.events[index]!;
+    if ("messageId" in event && event.messageId && "messageId" in next && next.messageId) savedIds.set(next.messageId, event.messageId);
+    if (serialize(next) !== JSON.stringify(event)) return false;
+  }
+  if (saved.length < source.events.length) {
+    await appendSessionFile(workspaceRoot, sessionId, sizeBytes, Buffer.from(`${source.events.slice(saved.length).map(serialize).join("\n")}\n`, "utf8"));
+    refreshSessionIndex(workspaceRoot);
+  }
+  return true;
 }
 
 function importEventsFromSource(raw: string, format: Exclude<SessionTransferFormat, "chatgpt">, sourcePath: string): SessionEvent[] {

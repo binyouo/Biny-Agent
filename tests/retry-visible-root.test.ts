@@ -404,6 +404,11 @@ test("followup boundary rejects forged mode and incompatible admitted checkpoint
   const saved = await f.store.load(); assert.ok(saved);
   const events = await readSessionEvents(f.file);
   assert.ok(witnessedPausedFollowupMarker(events, saved, true));
+  const receipt: SessionEvent = { type: "user_message", messageId: "queued", content: "later", auditOnly: true, metadata: { queuedDelivery: "queue" } };
+  const marker = events.findLastIndex(event => event.type === "turn_interrupted");
+  const pause = events.findLastIndex(event => event.type === "turn_status" && event.stopReason === "paused");
+  assert.ok(witnessedPausedFollowupMarker([...events.slice(0, marker + 1), receipt, ...events.slice(marker + 1, pause + 1), receipt, ...events.slice(pause + 1), receipt], saved, true),
+    "queued-message receipts are not execution");
   for (const patch of [{ terminal: { status: "incomplete" as const, stopReason: "model_length", summary: "incomplete" } },
     { retryWindow: paused.retryWindow }, { retryOrigin: paused.retryOrigin }, { completedSteps: 1 }]) {
     assert.throws(() => witnessedPausedFollowupMarker(events, { ...saved, ...patch }, true));

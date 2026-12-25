@@ -12,7 +12,6 @@ import { createSkillId, createSkillRef } from "./skillRef.js";
 import type { SkillRef } from "./skillTypes.js";
 import type { CapabilitySelectionValue } from "../agent/capabilitySelection.js";
 import { builtinSkillRoot } from "./builtinSkills.js";
-import { isManagedSkillVersionPath, readManagedSkillVersion } from "./skillVersions.js";
 
 const maxSkillResourceBytes = 512 * 1024;
 const maxSkillDescriptionChars = 1024;
@@ -70,6 +69,7 @@ interface SkillFileCandidate {
   path: string;
   rootPath: string;
   snapshot: SkillFileSnapshot;
+  directoryName?: string;
 }
 
 interface SkillCandidate {
@@ -141,12 +141,11 @@ export async function loadSkills(options: LoadSkillsOptions): Promise<SkillBundl
         errors.push(message);
       }
     }
-    const allowedGlobalDirectories = [...new Set(resolvedGlobalRoots.map(({ canonicalPath }) => canonicalPath))];
     const globalSeen = new Set<string>();
     for (const { configuredPath, canonicalPath } of resolvedGlobalRoots) {
       try {
         const globalFiles: SkillFileCandidate[] = [];
-        await collectSkillFiles(canonicalPath, canonicalPath, globalFiles, globalSeen, true, allowedGlobalDirectories);
+        await collectSkillFiles(canonicalPath, canonicalPath, globalFiles, globalSeen, true);
         await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, globalFiles, "global", skillRootPrecedence("global", configuredPath), sourceForGlobalRoot(configuredPath));
       } catch (error) {
         const message = `Skipped skill root ${canonicalPath}: ${errorMessage(error)}`;
@@ -530,7 +529,9 @@ function resolveSkill(bundle: SkillBundle, requested: string): SkillDefinition |
 
 async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandidate, scope: SkillScope, source: SkillRootSource): Promise<{ skill: SkillDefinition; content: string }> {
   const rootPath = candidate.rootPath;
-  const cached = parsedSkillCache.get(candidate.path);
+  const directoryName = candidate.directoryName ?? path.basename(path.dirname(candidate.path));
+  const cacheKey = `${candidate.path}\0${directoryName}`;
+  const cached = parsedSkillCache.get(cacheKey);
   let content: string;
   let frontmatter: SkillMetadata;
   let name: string;
@@ -554,7 +555,7 @@ async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandid
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(parsedName) || parsedName.length > 64) {
       throw new Error(`Invalid skill name: ${parsedName}. Use 1-64 lowercase letters, numbers, and single hyphens.`);
     }
-    if (standardSkill && path.basename(path.dirname(candidate.path)) !== parsedName) {
+    if (standardSkill && directoryName !== parsedName) {
       throw new Error(`Skill name ${parsedName} must match its directory name.`);
     }
     if (standardSkill && !frontmatter.description) throw new Error("SKILL.md frontmatter must include description.");
@@ -566,7 +567,7 @@ async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandid
     if (!description) throw new Error("Skill description cannot be empty.");
     name = parsedName;
     if (parsedSkillCache.size >= maxParsedSkillCacheEntries) parsedSkillCache.clear();
-    parsedSkillCache.set(candidate.path, { snapshot: candidate.snapshot, content, name, description, frontmatter });
+    parsedSkillCache.set(cacheKey, { snapshot: candidate.snapshot, content, name, description, frontmatter });
   }
   const relative = path.relative(rootPath, candidate.path);
   const ref = createSkillRef({ scope, name, projectRoot: scope === "project" ? projectRoot : undefined, source });
@@ -730,7 +731,7 @@ async function collectSkillFiles(
   files: SkillFileCandidate[],
   seen: Set<string>,
   allowDirectDirectorySymlink = false,
-  allowedDirectorySymlinks: readonly string[] = []
+  directoryName?: string
 ): Promise<void> {
   let stat;
   try {
@@ -747,11 +748,9 @@ async function collectSkillFiles(
     } catch {
       return;
     }
-    const managedVersionLink = await isCurrentManagedVersionLink(rootPath, target, canonical);
-    if (!managedVersionLink && !allowedDirectorySymlinks.some((directory) => isPathInside(directory, canonical))) return;
     const linkedStat = await fs.lstat(canonical, { bigint: true });
     if (!linkedStat.isDirectory()) return;
-    await collectSkillFiles(canonical, canonical, files, seen);
+    await collectSkillFiles(canonical, canonical, files, seen, allowDirectDirectorySymlink, path.basename(target));
     return;
   }
   if (await escapesRoot(rootPath, target)) throw new Error(`Skill path escapes workspace: ${target}`);
@@ -759,7 +758,11 @@ async function collectSkillFiles(
     if (stat.nlink !== 1n) throw new Error(`Skill files cannot be hardlinks: ${target}`);
     if (path.extname(target).toLowerCase() === ".md" && !seen.has(target)) {
       seen.add(target);
-      files.push({ path: target, rootPath, snapshot: skillSnapshot(stat) });
+      const candidate: SkillFileCandidate = { path: target, rootPath, snapshot: skillSnapshot(stat) };
+      if (directoryName && path.dirname(target) === rootPath && path.basename(target).toLowerCase() === "skill.md") {
+        candidate.directoryName = directoryName;
+      }
+      files.push(candidate);
     }
     return;
   }
@@ -772,7 +775,7 @@ async function collectSkillFiles(
   }
   const skillEntry = entries.find((entry) => entry.isFile() && entry.name.toLowerCase() === "skill.md");
   if (skillEntry) {
-    await collectSkillFiles(rootPath, path.join(target, skillEntry.name), files, seen);
+    await collectSkillFiles(rootPath, path.join(target, skillEntry.name), files, seen, allowDirectDirectorySymlink, directoryName);
     return;
   }
   const visibleEntries = entries
@@ -785,7 +788,7 @@ async function collectSkillFiles(
     const collected = await Promise.all(batch.map(async (entry) => {
       const localFiles: SkillFileCandidate[] = [];
       const localSeen = new Set<string>();
-      await collectSkillFiles(rootPath, path.join(target, entry.name), localFiles, localSeen, allowDirectDirectorySymlink, allowedDirectorySymlinks);
+      await collectSkillFiles(rootPath, path.join(target, entry.name), localFiles, localSeen, allowDirectDirectorySymlink);
       return localFiles;
     }));
     for (const localFiles of collected) {
@@ -796,17 +799,6 @@ async function collectSkillFiles(
         }
       }
     }
-  }
-}
-
-async function isCurrentManagedVersionLink(rootPath: string, linkPath: string, canonicalTarget: string): Promise<boolean> {
-  const name = path.basename(linkPath);
-  if (!isManagedSkillVersionPath(rootPath, name, canonicalTarget)) return false;
-  try {
-    const version = await readManagedSkillVersion(rootPath, name);
-    return version?.id === path.basename(path.dirname(canonicalTarget));
-  } catch {
-    return false;
   }
 }
 
@@ -840,11 +832,6 @@ async function resolveGlobalSkillRoot(globalRoot: string): Promise<string | unde
     if (isNotFound(error)) return undefined;
     throw error;
   }
-}
-
-function isPathInside(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
 }
 
 async function readBoundedSkillFile(

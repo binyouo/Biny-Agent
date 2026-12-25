@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import type { TimelineReasoningStep } from "../src/desktop/renderer/src/sessionTimeline.js";
 
-test("落定的长思考 chip 点击后在原位展开全文（含代码块），再次点击收起", async () => {
+test("展开活动组直接展示完整思考，无需二次展开", async () => {
   const dom = new JSDOM("<div id='root'></div>", { url: "https://localhost/", pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({
@@ -45,19 +45,11 @@ test("落定的长思考 chip 点击后在原位展开全文（含代码块）�
   try {
     await act(async () => render());
     await clickBy(".chat-activity-summary");
-    const chip = container.querySelector<HTMLButtonElement>("button.chat-think-chip");
-    assert.ok(chip, "落定的长思考应提供可点击的 chip");
-    assert.equal(chip.getAttribute("aria-expanded"), "false");
-    assert.equal(container.querySelector(".markdown-code-block"), null, "未展开时代码块不进入 DOM");
-
-    await clickBy("button.chat-think-chip");
-    assert.equal(container.querySelector("button.chat-think-chip")?.getAttribute("aria-expanded"), "true");
-    assert.ok(container.querySelector(".markdown-code-block"), "展开后代码块按 Markdown 渲染");
+    assert.equal(container.querySelector(".chat-think-more"), null);
+    assert.equal(container.querySelectorAll(".markdown-code-block").length, 1);
     assert.match(container.textContent ?? "", /确认配置来源。/u);
-
-    await clickBy("button.chat-think-chip");
-    assert.equal(container.querySelector("button.chat-think-chip")?.getAttribute("aria-expanded"), "false");
-    assert.equal(container.querySelector(".markdown-code-block"), null, "收起后正文移出 DOM");
+    await clickBy(".chat-activity-summary");
+    assert.doesNotMatch(container.textContent ?? "", /确认配置来源。/u);
   } finally {
     await act(async () => root.unmount());
     for (const [key, descriptor] of saved) {

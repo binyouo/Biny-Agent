@@ -1,3 +1,4 @@
+import path from "node:path";
 import { LocalMemory } from "../agent/context/LocalMemory.js";
 import type {
   ActivityAnalyzerDeps,
@@ -18,6 +19,21 @@ export interface ActivityMemoryPipelineOptions {
 
 export interface ActivityMemoryPipeline {
   writeMemories: NonNullable<ActivityAnalyzerDeps["writeMemories"]>;
+}
+
+/** 模型给出的项目可能是显示名、文件夹名或路径，大小写也不固定。同名的有多个时不猜，返回空。 */
+export function matchActivityProject<T extends { name: string; path: string; missing: boolean }>(name: string | undefined, projects: readonly T[]): T | undefined {
+  const wanted = name?.trim().toLocaleLowerCase();
+  if (!wanted) return undefined;
+  const available = projects.filter((project) => !project.missing);
+  for (const matches of [
+    path.isAbsolute(wanted) ? available.filter((project) => path.resolve(project.path).toLocaleLowerCase() === path.resolve(wanted)) : [],
+    available.filter((project) => project.name.trim().toLocaleLowerCase() === wanted),
+    available.filter((project) => path.basename(project.path).toLocaleLowerCase() === wanted)
+  ]) {
+    if (matches.length) return matches.length === 1 ? matches[0] : undefined;
+  }
+  return undefined;
 }
 
 export async function createActivityMemoryPipeline(options: ActivityMemoryPipelineOptions): Promise<ActivityMemoryPipeline> {

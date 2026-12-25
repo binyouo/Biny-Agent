@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { withLocalFileWriteLock } from "../utils/localFileLock.js";
+import { withLocalFileWriteLock, type LocalFileWriteLockOptions } from "../utils/localFileLock.js";
 import type { AgentConfig } from "./schema.js";
 import { assertTestStatePathIsolated } from "./paths.js";
 
@@ -39,9 +39,9 @@ export function assertConfigRevision(expectedRevision: string, config: AgentConf
   }
 }
 
-export async function withGlobalConfigWriteLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
+export async function withGlobalConfigWriteLock<T>(root: string, operation: () => Promise<T>, options?: LocalFileWriteLockOptions): Promise<T> {
   assertTestStatePathIsolated(root);
-  return await withLocalFileWriteLock(root, ".config.write.lock", operation);
+  return await withLocalFileWriteLock(root, ".config.write.lock", operation, options);
 }
 
 export function stableJson(value: unknown): string {

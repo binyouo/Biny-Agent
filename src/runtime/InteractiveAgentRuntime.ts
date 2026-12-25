@@ -4,6 +4,7 @@ import { createRunDeadlineSignal } from "./runDeadline.js";
 import { validateRunOptions, parseRunVerification, withRunTaskGuidance, resolveRunDeadlineBudget, runVerificationApproval, closureStopReason, type RunCommandOptions, type RunCommandResult } from "./oneShot.js";
 import type { ToolOptimization } from "../session/toolOptimization.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { AgentAttachment, AgentSessionInfo, ResumedAgentSession } from "../agent/AgentSession.js";
 import type { ModelManager } from "../llm/ModelManager.js";
 import type { AttachmentReference } from "../attachments/store.js";
@@ -59,6 +60,15 @@ export interface RuntimeRequestIds {
   continuationSource?: string;
   retryOfMessageId?: string;
   replaceUserMessageId?: string;
+  /** 合并进这一轮的排队消息。 */
+  queuedMessageIds?: string[];
+}
+
+/** 排队消息自己的发送选项，没有指定的沿用上一轮。 */
+export interface QueuedRunOptions {
+  promptContext?: string;
+  capabilitySelection?: AgentCapabilitySelection;
+  fastMode?: boolean;
 }
 
 export interface QueuedAgentMessage {
@@ -92,6 +102,11 @@ export function isUnattendedContinuation(continuationSource: string | undefined)
   return /^(?:automation:|graph:|plan-wake:|goal:|task-report:|personal-run:|personal-followup:|auto:)/u.test(continuationSource ?? "");
 }
 
+/** 会话目标和排队的消息按用户不在场执行，但文字是用户自己写的，记录和界面仍当作用户消息。 */
+function isUserWritten(continuationSource: string | undefined): boolean {
+  return /^(?:goal:|auto:message_queue$)/u.test(continuationSource ?? "");
+}
+
 export interface InteractiveRuntimeHandle {
   submitPrompt(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   submitUserPrompt?(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
@@ -105,10 +120,12 @@ export interface InteractiveRuntimeHandle {
   /** 给这条会话里的一条消息加或删一个表情；返回这条消息现在的表情。 */
   react?(messageId: string, change: { emoji: string; by: "user" | "assistant"; remove?: boolean; ifNone?: boolean }): Promise<MessageReaction[]>;
   steer(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
-  enqueue(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
+  enqueue(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, options?: QueuedRunOptions): Promise<QueuedAgentMessage>;
   updateQueuedRunMessage?(messageId: string, input: string): Promise<void>;
   removeQueuedRunMessage?(messageId: string): Promise<void>;
   moveQueuedRunMessage?(messageId: string, targetMessageId: string, placeAfter: boolean): Promise<void>;
+  takeHeldQueue?(): HeldQueue | undefined;
+  restoreHeldQueue?(held: HeldQueue): void;
   steerQueuedRunMessage?(messageId: string): Promise<void>;
   sendQueuedRunMessagesNow?(): Promise<void>;
   continueInterruptedTurn(): Promise<AgentRunOutcome | undefined>;
@@ -158,8 +175,11 @@ interface AgentRun extends ActiveRunSnapshot {
   supervision: boolean;
   planSupervision: boolean;
   source?: "auto";
+  /** 随用户消息保存的来源；只有不是用户自己写的提示词才标 auto。 */
+  messageSource?: "auto";
   /** 贴结论的回合：不调用模型，直接把这条消息写进会话。 */
   notice?: AssistantNotice;
+  queuedMessageIds?: string[];
 }
 
 interface PendingPermission extends PendingPermissionSnapshot {
@@ -174,6 +194,13 @@ interface RuntimeQueuedMessage {
   messageId: string;
   input: string;
   attachments: AgentAttachment[];
+  options: QueuedRunOptions;
+}
+
+/** 暂停后留着的队列，以及它接着的那一轮。 */
+export interface HeldQueue {
+  messages: RuntimeQueuedMessage[];
+  run: AgentRun;
 }
 
 interface SessionLeaseState {
@@ -289,8 +316,9 @@ export class InteractiveAgentRuntime {
     if (!held.length) return this.submitPrompt(input, attachments, requestIds, promptContext, capabilitySelection, modelRoute, fastMode);
     this.queuedMessages = [];
     const merged = [...held.map((item) => item.input), input].filter((content) => content.trim()).join("\n\n");
+    const queuedMessageIds = held.map((item) => item.messageId);
     try {
-      const submitted = this.startRun(merged, [...held.flatMap((item) => item.attachments), ...attachments], false, requestIds, undefined,
+      const submitted = this.startRun(merged, [...held.flatMap((item) => item.attachments), ...attachments], false, { ...requestIds, queuedMessageIds }, undefined,
         promptContext, capabilitySelection, false, false, false, modelRoute, fastMode);
       this.heldQueueRun = undefined;
       return submitted;
@@ -339,15 +367,16 @@ export class InteractiveAgentRuntime {
     return await this.queueMessage(input, attachments, "steer", requestIds);
   }
 
-  async enqueue(input: string, attachments: AgentAttachment[] = [], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage> {
-    return await this.queueMessage(input, attachments, "queue", requestIds);
+  async enqueue(input: string, attachments: AgentAttachment[] = [], requestIds?: RuntimeRequestIds, options: QueuedRunOptions = {}): Promise<QueuedAgentMessage> {
+    return await this.queueMessage(input, attachments, "queue", requestIds, options);
   }
 
   private async queueMessage(
     input: string,
     attachments: AgentAttachment[],
     delivery: "steer" | "queue",
-    requestIds?: RuntimeRequestIds
+    requestIds?: RuntimeRequestIds,
+    options: QueuedRunOptions = {}
   ): Promise<QueuedAgentMessage> {
     if (this.closed) throw new Error("Agent runtime is closed.");
     const run = this.activeExecution?.run;
@@ -358,13 +387,21 @@ export class InteractiveAgentRuntime {
       await this.commandRuntime.agent.queueSteering(messageId, input, attachments);
       if (this.activeExecution?.run === run) this.emit({ ...this.eventBase(run), type: "steering.accepted", messageId, content: redactSecrets(input) });
     } else {
-      this.queuedMessages.push({
-        messageId,
-        input,
-        attachments: attachments.map((attachment) => ({ ...attachment }))
-      });
+      const item: RuntimeQueuedMessage = { messageId, input, attachments: attachments.map((attachment) => ({ ...attachment })), options };
+      this.queuedMessages.push(item);
+      this.publishSnapshot();
+      try {
+        await this.commandRuntime.agent.saveQueuedMessage(messageId, input, item.attachments, { runId: run.runId, turnId: run.turnId });
+      } catch (error) {
+        const index = this.queuedMessages.indexOf(item);
+        // 已经随下一轮发出的消息会由那一轮保存。
+        if (index >= 0) {
+          this.queuedMessages.splice(index, 1);
+          this.publishSnapshot();
+          throw error;
+        }
+      }
     }
-    if (delivery === "queue") this.publishSnapshot();
     return { runId: run.runId, messageId, delivery };
   }
 
@@ -374,6 +411,7 @@ export class InteractiveAgentRuntime {
     if (!content && !item.attachments.length) throw new Error("Queued message cannot be empty.");
     item.input = content;
     this.publishSnapshot();
+    await this.commandRuntime.agent.updateSavedQueuedMessage(messageId, { queuedContent: content });
   }
 
   async removeQueuedRunMessage(messageId: string): Promise<void> {
@@ -381,6 +419,7 @@ export class InteractiveAgentRuntime {
     if (index < 0) throw new Error("Queued message is no longer pending.");
     this.queuedMessages.splice(index, 1);
     this.publishSnapshot();
+    await this.commandRuntime.agent.updateSavedQueuedMessage(messageId, { queuedState: "removed" });
   }
 
   async moveQueuedRunMessage(messageId: string, targetMessageId: string, placeAfter: boolean): Promise<void> {
@@ -403,7 +442,7 @@ export class InteractiveAgentRuntime {
     if (!item || index < 0) throw new Error("Queued message is no longer pending.");
     this.queuedMessages.splice(index, 1);
     try {
-      await this.commandRuntime.agent.queueSteering(item.messageId, item.input, item.attachments);
+      await this.commandRuntime.agent.queueSteering(item.messageId, item.input, item.attachments, true);
       if (run && this.activeExecution?.run === run) this.emit({ ...this.eventBase(run), type: "steering.accepted", messageId, content: redactSecrets(item.input) });
     } catch (error) {
       this.queuedMessages.splice(Math.min(index, this.queuedMessages.length), 0, item);
@@ -476,10 +515,28 @@ export class InteractiveAgentRuntime {
     this.queuedMessageStartCompletion = completion;
   }
 
-  private startQueuedMessageRun(previousRun: AgentRun, throwOnFailure = false): void {
-    if (this.closed || !this.queuedMessages.length) return;
-    const queued = this.queuedMessages;
+  /** 重建运行时会换掉这个对象，暂停后留着的队列交给新的。 */
+  takeHeldQueue(): HeldQueue | undefined {
+    const run = this.heldQueueRun;
+    if (!run || !this.queuedMessages.length) return undefined;
+    const messages = this.queuedMessages;
     this.queuedMessages = [];
+    this.heldQueueRun = undefined;
+    return { messages, run };
+  }
+
+  restoreHeldQueue(held: HeldQueue): void {
+    this.queuedMessages = held.messages;
+    this.heldQueueRun = held.run;
+    this.publishSnapshot();
+  }
+
+  private startQueuedMessageRun(previousRun: AgentRun, throwOnFailure = false): void {
+    const options = this.queuedMessages[0]?.options;
+    if (this.closed || !options) return;
+    // 选项不同的消息不能合成一轮，留到这一轮之后。
+    const other = this.queuedMessages.findIndex((item) => !isDeepStrictEqual(item.options, options));
+    const queued = this.queuedMessages.splice(0, other < 0 ? this.queuedMessages.length : other);
     const input = queued.map((item) => item.input).filter((content) => content.trim()).join("\n\n");
     const attachments = queued.flatMap((item) => item.attachments);
     try {
@@ -488,15 +545,18 @@ export class InteractiveAgentRuntime {
         attachments,
         false,
         // 用户不在场的回合里排队的消息接着按用户不在场执行：后台会话里追加的指令不能绕过个人助手的档位。
-        { parentRunId: previousRun.runId, continuationSource: previousRun.source === "auto" ? "auto:message_queue" : "message_queue", allowUserInput: previousRun.allowUserInput },
+        {
+          messageId: queued[0]!.messageId, queuedMessageIds: queued.map((item) => item.messageId),
+          parentRunId: previousRun.runId, continuationSource: previousRun.source === "auto" ? "auto:message_queue" : "message_queue", allowUserInput: previousRun.allowUserInput
+        },
         undefined,
-        undefined,
-        previousRun.capabilitySelection,
+        options.promptContext,
+        options.capabilitySelection ?? previousRun.capabilitySelection,
         false,
         false,
         false,
         undefined,
-        previousRun.fastMode
+        options.fastMode ?? previousRun.fastMode
       );
       this.heldQueueRun = undefined;
     } catch (error) {
@@ -580,11 +640,13 @@ export class InteractiveAgentRuntime {
       retryOfMessageId: requestIds?.retryOfMessageId,
       replaceUserMessageId: requestIds?.replaceUserMessageId,
       replacementUserMessageId: requestIds?.replaceUserMessageId === undefined ? undefined : randomUUID(),
+      queuedMessageIds: requestIds?.queuedMessageIds,
       supervision,
       planSupervision,
       notice,
       // 后台任务回报的回合没有用户消息，标成 auto 只用于按「用户不在场」执行。
-      source: isUnattendedContinuation(requestIds?.continuationSource) ? "auto" : undefined
+      source: isUnattendedContinuation(requestIds?.continuationSource) ? "auto" : undefined,
+      messageSource: isUnattendedContinuation(requestIds?.continuationSource) && !isUserWritten(requestIds?.continuationSource) ? "auto" : undefined
     };
     const controller = new AbortController();
     try {
@@ -625,7 +687,7 @@ export class InteractiveAgentRuntime {
     this.activeExecution = active;
     this.state = { kind: "runs", activeRun: {
       sessionId, runId, messageId, input, status: run.status,
-      startedAt: run.startedAt, retryOfMessageId: run.retryOfMessageId
+      startedAt: run.startedAt, retryOfMessageId: run.retryOfMessageId, queuedMessageIds: run.queuedMessageIds
     } };
     let execution: Promise<AgentRunOutcome>;
     try {
@@ -716,13 +778,18 @@ export class InteractiveAgentRuntime {
     this.pendingPermission = undefined;
   }
 
+  /** 还有排队消息时只能留在它们所属的会话里。 */
+  private assertQueueSession(sessionId: string): void {
+    if (this.queuedMessages.length > 0 && sessionId !== (this.heldQueueRun?.sessionId ?? this.getInfo().sessionId)) {
+      throw new Error("Cannot switch sessions while queued messages are pending.");
+    }
+  }
+
   async claimSession(session: string): Promise<void> {
     if (this.closed) throw new Error("Agent runtime is closed.");
     const filePath = await resolveSessionFile(this.commandRuntime.persistenceRoot, session);
     const sessionId = sessionIdFromFile(filePath);
-    if (this.queuedMessages.length > 0 && sessionId !== this.getInfo().sessionId) {
-      throw new Error("Cannot switch sessions while queued messages are pending.");
-    }
+    this.assertQueueSession(sessionId);
     if (this.sessionWriterClaim?.sessionId === sessionId) return;
     if (this.state.kind !== "idle" || this.activeExecution) {
       if (this.sessionLease?.sessionId === sessionId) {
@@ -757,13 +824,12 @@ export class InteractiveAgentRuntime {
     if (this.state.kind !== "idle" || this.activeExecution) {
       throw new Error("Cannot start resume while the runtime is busy.");
     }
-    if (this.queuedMessages.length > 0 && sessionId !== this.getInfo().sessionId) {
-      throw new Error("Cannot switch sessions while queued messages are pending.");
-    }
+    this.assertQueueSession(sessionId);
     const alreadyClaimed = this.sessionWriterClaim?.sessionId === sessionId;
     await this.claimSession(sessionId);
     try {
-      return await this.runMaintenanceOperation("resume", async () => await this.commandRuntime.agent.resume(sessionId), undefined, sessionId);
+      return await this.runMaintenanceOperation("resume", async () =>
+        await this.commandRuntime.agent.resume(sessionId, this.queuedMessages.map((item) => item.messageId)), undefined, sessionId);
     } catch (error) {
       if (!alreadyClaimed) await this.releaseSessionClaim(sessionId);
       throw error;
@@ -1263,7 +1329,8 @@ export class InteractiveAgentRuntime {
         attachments: run.attachments,
         replaceUserMessageId: replacingUserMessage ? run.replaceUserMessageId : undefined,
         replacementUserMessageId: replacingUserMessage ? run.replacementUserMessageId : undefined,
-        source: run.source
+        source: run.messageSource,
+        queuedMessageIds: run.queuedMessageIds
       });
     }
     if (!run.supervision && !run.continuation && !run.emptyTurn && run.retryOfMessageId === undefined) {
@@ -1273,7 +1340,8 @@ export class InteractiveAgentRuntime {
         messageId: run.messageId,
         content: run.input,
         attachments: sessionAttachmentReferences(run.attachments),
-        source: run.source
+        source: run.messageSource,
+        queuedMessageIds: run.queuedMessageIds
       });
     } else if (replacingUserMessage) {
       this.emit({

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { moveIntoPlace } from "../utils/fs.js";
 import type { SessionEvent } from "./recorder.js";
 import { redactSecrets } from "../utils/secrets.js";
 
@@ -71,7 +72,7 @@ export class RecipeStateStore {
     const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporaryPath, `${JSON.stringify({ version: 1, state })}\n`, { encoding: "utf8", mode: 0o600 });
-      await fs.rename(temporaryPath, filePath);
+      await moveIntoPlace(temporaryPath, filePath);
       await fs.chmod(filePath, 0o600);
     } finally {
       await fs.unlink(temporaryPath).catch(() => undefined);

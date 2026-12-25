@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
@@ -53,21 +54,20 @@ const script = stripTypeScriptTypes([
 ].join("\n"), { mode: "strip" });
 
 interface Attachment { name: string; mimeType: string; data: string; path: string; size: number }
-interface QueueItem { messageId: string; input: string; attachments: Attachment[] }
+interface QueueItem { messageId: string; input: string; attachments: Attachment[]; options: object }
 interface Snapshot { messageId: string; content: string; attachmentCount: number }
 interface RuntimeFixture {
   queuedMessages: QueueItem[];
   closed: boolean;
   publishSnapshot(): void;
   startRun(...args: unknown[]): void;
-  commandRuntime: { agent: { recordError(error: unknown): void } };
+  commandRuntime: { agent: { recordError(error: unknown): void; updateSavedQueuedMessage(messageId: string, metadata: { queuedContent: string }): Promise<void> } };
   updateQueuedRunMessage(messageId: string, input: string): Promise<void>;
   queuedMessageSnapshots(): Snapshot[];
   startQueuedMessageRun(previous: { runId: string; allowUserInput: boolean; capabilitySelection: unknown }): void;
 }
 interface HostFixture {
   runtime: RuntimeFixture;
-  assertRevision(payload: Record<string, unknown>, runtime: RuntimeFixture): void;
   ensureSessionWriter(connection: object, runtime: RuntimeFixture): Promise<void>;
   assertEventSequenceAvailable(): void;
 }
@@ -77,13 +77,13 @@ interface Extracted {
   QueueProjection: new () => RuntimeFixture;
   hostEdit(this: HostFixture, payload: Record<string, unknown>): Promise<void>;
 }
-const sandbox: { z: typeof z; extracted?: Extracted } = { z };
+const sandbox: { z: typeof z; isDeepStrictEqual: typeof isDeepStrictEqual; extracted?: Extracted } = { z, isDeepStrictEqual };
 runInNewContext(script, sandbox, { timeout: 1_000, contextCodeGeneration: { strings: false, wasm: false } });
 assert.ok(sandbox.extracted);
 const extracted = sandbox.extracted;
 
 function fixture(attachments: Attachment[] = media()) {
-  const item: QueueItem = { messageId: "queued", input: "original text and references", attachments };
+  const item: QueueItem = { messageId: "queued", input: "original text and references", attachments, options: {} };
   const runtime = new extracted.QueueProjection();
   const publications: Snapshot[][] = [];
   const starts: unknown[][] = [];
@@ -91,11 +91,14 @@ function fixture(attachments: Attachment[] = media()) {
   runtime.closed = false;
   runtime.publishSnapshot = () => { publications.push(runtime.queuedMessageSnapshots()); };
   runtime.startRun = (...args) => { starts.push(args); };
-  runtime.commandRuntime = { agent: { recordError(error) { throw error; } } };
+  const saved: unknown[] = [];
+  runtime.commandRuntime = { agent: {
+    recordError(error) { throw error; },
+    async updateSavedQueuedMessage(messageId, metadata) { saved.push([messageId, metadata.queuedContent]); }
+  } };
   const boundaries: string[] = [];
   const host: HostFixture = {
     runtime,
-    assertRevision() { boundaries.push("revision"); },
     async ensureSessionWriter() { boundaries.push("writer"); },
     assertEventSequenceAvailable() { throw new Error("update must not enter run admission"); }
   };
@@ -103,7 +106,7 @@ function fixture(attachments: Attachment[] = media()) {
     const parsed = ipcBoundary ? extracted.editSchema.parse(input) : input;
     await extracted.hostEdit.call(host, { action: "update", messageId, input: parsed });
   };
-  return { item, runtime, host, edit, starts, publications, boundaries };
+  return { item, runtime, host, edit, starts, publications, boundaries, saved };
 }
 
 function media(): Attachment[] {
@@ -123,7 +126,7 @@ for (const input of ["", " \t\n"]) {
     assert.equal(f.item.attachments, attachments);
     assert.equal(JSON.stringify(attachments), before);
     assert.deepEqual(JSON.parse(JSON.stringify(f.publications)), [[{ messageId: "queued", content: "", attachmentCount: 2 }]]);
-    assert.deepEqual(f.boundaries, ["revision", "writer"]);
+    assert.deepEqual(f.boundaries, ["writer"]);
     const selection = { tools: "none", skills: "none" };
     f.runtime.startQueuedMessageRun({ runId: "previous", allowUserInput: false, capabilitySelection: selection });
     assert.equal(f.starts.length, 1);
@@ -182,21 +185,21 @@ test("nonempty edits retain trimming and attachments", async () => {
   const attachments = f.item.attachments;
   await f.edit("  revised text  ");
   assert.equal(f.item.input, "revised text");
+  assert.deepEqual(f.saved, [["queued", "revised text"]]);
   assert.equal(f.item.attachments, attachments);
   assert.equal(f.publications.length, 1);
 });
 
-test("missing item and existing revision/writer errors leave the queue untouched", async () => {
-  for (const failure of ["missing", "revision", "writer"] as const) {
+test("a missing item and writer errors leave the queue untouched", async () => {
+  for (const failure of ["missing", "writer"] as const) {
     const f = fixture();
     const before = JSON.stringify(f.item);
-    if (failure === "revision") f.host.assertRevision = () => { throw new Error("revision sentinel"); };
     if (failure === "writer") f.host.ensureSessionWriter = async () => { throw new Error("writer sentinel"); };
     await assert.rejects(f.edit("changed", true, failure === "missing" ? "absent" : "queued"),
-      failure === "missing" ? /Queued message is no longer pending/u : new RegExp(failure + " sentinel", "u"));
+      failure === "missing" ? /Queued message is no longer pending/u : /writer sentinel/u);
     assert.equal(JSON.stringify(f.item), before);
     assert.equal(f.publications.length, 0);
-    assert.deepEqual(f.boundaries, failure === "missing" ? ["revision", "writer"] : failure === "writer" ? ["revision"] : []);
+    assert.deepEqual(f.boundaries, failure === "missing" ? ["writer"] : []);
   }
 });
 

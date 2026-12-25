@@ -84,7 +84,7 @@ export async function referenceOpenCommand(workspaceRoot: string, uri: string, o
   const result = await instance.resolve(uri, projectId);
   if ((options.platform ?? process.platform) !== "darwin") throw new Error("Desktop reference opening is available on macOS.");
   const launch = options.launch ?? (async (command: string, args: string[]) => { await promisify(execFile)(command, args); });
-  await launch("open", ["-n", "-a", "Biny", "--args", `--biny-ref=${result.uri}`, `--biny-project=${projectId}`]);
+  await launch("open", ["-n", "-a", process.env.BINY_DESKTOP_APP?.trim() || "Biny", "--args", `--biny-ref=${result.uri}`, `--biny-project=${projectId}`]);
 }
 
 export async function referenceGraphCommand(workspaceRoot: string,

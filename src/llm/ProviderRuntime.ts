@@ -37,6 +37,8 @@ export type ProviderCredentialWriter = (
 export interface ProviderCredentialPersistence {
   read?(providerAlias: string, previous: ProviderConfig, signal?: AbortSignal): Promise<ProviderConfig>;
   write: ProviderCredentialWriter;
+  /** 续期期间独占这份凭据，跨进程有效。 */
+  exclusive?<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
 export class ProviderAuthenticationError extends Error {
@@ -71,7 +73,8 @@ export interface ProviderRuntime {
   isConfigured(model?: ModelAliasConfig): boolean;
   validate(model?: ModelAliasConfig): void;
   createModelSettings(agentConfig: AgentConfig, model: ModelAliasConfig): ModelSettings;
-  refreshCredential(signal?: AbortSignal): Promise<ProviderConfig | undefined>;
+  /** 返回可以直接用于请求的连接配置；账号登录快过期时先续期并保存。 */
+  prepareCredential(signal?: AbortSignal): Promise<ProviderConfig>;
   listEmbeddingModels(): EmbeddingModelDescriptor[];
   createEmbeddingRuntime(modelId: string): EmbeddingModelRuntime;
 }
@@ -135,6 +138,8 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
   async refreshModels(signal?: AbortSignal, force = false): Promise<ModelCatalogEntry[]> {
     signal?.throwIfAborted();
     if (this.config.type === "acp") throw new Error("ACP 模型由 Agent 会话提供，请在连接设置中读取模型。");
+    // 续期后的凭据没有地方保存时不续期，否则已保存的登录会失效。
+    const config = this.credentialPersistence ? await this.prepareCredential(signal) : this.config;
     const cacheKey = modelCatalogCacheKey(this.id, this.config);
     const cached = this.modelsStore === undefined
       ? undefined
@@ -143,12 +148,12 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     let etag = cached?.etag;
     let lastModified = cached?.lastModified;
     if (this.definition.fetchModels) {
-      models = await this.definition.fetchModels({ providerAlias: this.id, config: this.config, signal, fetcher: this.fetcher });
+      models = await this.definition.fetchModels({ providerAlias: this.id, config, signal, fetcher: this.fetcher });
       etag = undefined;
       lastModified = undefined;
     } else {
       const result = await fetchModelCatalogSnapshot(
-        { alias: this.id, config: this.config, definition: this.definition },
+        { alias: this.id, config, definition: this.definition },
         signal,
         force ? {} : { etag: cached?.etag, lastModified: cached?.lastModified },
         this.fetcher
@@ -358,14 +363,15 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     };
   }
 
-  async refreshCredential(signal?: AbortSignal): Promise<ProviderConfig | undefined> {
-    if (this.config.enabled === false) return undefined;
-    const oauth = this.config.oauth;
-    if (
-      this.config.authMode !== "oauth-bearer"
-      || !oauth?.refreshToken
-      || this.resolveApiKey() && oauth.expiresAt - Date.now() > oauthRefreshWindowMs
-    ) return undefined;
+  private credentialExpiring(): boolean {
+    const { enabled, authMode, oauth } = this.config;
+    return enabled !== false && authMode === "oauth-bearer" && Boolean(oauth?.refreshToken)
+      && (!this.resolveApiKey() || oauth!.expiresAt - Date.now() <= oauthRefreshWindowMs);
+  }
+
+  private async refreshCredential(signal?: AbortSignal): Promise<ProviderConfig | undefined> {
+    if (!this.credentialExpiring()) return undefined;
+    const oauth = this.config.oauth!;
     const extensionHandler = this.ai.credentialHandler(oauth.provider);
     if (extensionHandler) return await extensionHandler(this.config, signal);
     if (oauth.provider !== "claude-code" && oauth.provider !== "openai-codex") {
@@ -375,7 +381,7 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     try {
       refreshed = await refreshSubscriptionOAuthTokens(oauth.provider, {
         accessToken: this.resolveApiKey() ?? "",
-        refreshToken: oauth.refreshToken,
+        refreshToken: oauth.refreshToken!,
         expiresAt: oauth.expiresAt,
         accountId: oauth.accountId
       }, signal, this.fetcher);
@@ -398,6 +404,14 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
   }
 
   private async prepareTextModel(agentConfig: AgentConfig, model: ModelAliasConfig, executable: AgentModel, signal?: AbortSignal): Promise<AgentModel> {
+    const prepared = await this.prepareCredential(signal);
+    if (prepared !== this.config) return this.withCredentials(prepared).createModelSettings(agentConfig, model).model;
+    this.validate(model);
+    return executable;
+  }
+
+  async prepareCredential(signal?: AbortSignal): Promise<ProviderConfig> {
+    if (this.config.authMode !== "oauth-bearer") return this.config;
     signal?.throwIfAborted();
     let flight = this.credentialPreparation;
     while (flight?.controller.signal.aborted) {
@@ -415,22 +429,28 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       this.credentialPreparation = created;
       created.promise = Promise.resolve().then(async () => {
         const preparationSignal = created.controller.signal;
-        preparationSignal.throwIfAborted();
-        let previous = this.preparedCredentials ?? this.config;
-        previous = await this.credentialPersistence?.read?.(this.id, previous, preparationSignal) ?? previous;
-        preparationSignal.throwIfAborted();
-        const provider = previous === this.config ? this : this.withCredentials(previous);
-        const renewed = await provider.refreshCredential(preparationSignal);
-        if (!renewed) {
+        const persistence = this.credentialPersistence;
+        const saved = async (previous: ProviderConfig): Promise<ConfiguredProviderRuntime> => {
           preparationSignal.throwIfAborted();
-          provider.validate(model);
-          this.preparedCredentials = previous;
-          return previous;
-        }
-        created.saving = true;
-        const saved = this.credentialPersistence ? await this.credentialPersistence.write(this.id, previous, renewed) : renewed;
-        this.preparedCredentials = saved;
-        return saved;
+          const config = await persistence?.read?.(this.id, previous, preparationSignal) ?? previous;
+          preparationSignal.throwIfAborted();
+          return config === this.config ? this : this.withCredentials(config);
+        };
+        const renew = async (provider: ConfiguredProviderRuntime): Promise<ProviderConfig> => {
+          const renewed = await provider.refreshCredential(preparationSignal);
+          if (!renewed) {
+            preparationSignal.throwIfAborted();
+            return provider.config;
+          }
+          created.saving = true;
+          return persistence ? await persistence.write(this.id, provider.config, renewed) : renewed;
+        };
+        const provider = await saved(this.preparedCredentials ?? this.config);
+        // 刷新令牌用过就作废，同时续期时后到的会被要求重新登录。所以一次只让一处续期，等到之后重新读取，别处续好了就直接用。
+        this.preparedCredentials = persistence?.exclusive && provider.credentialExpiring()
+          ? await persistence.exclusive(async () => await renew(await saved(provider.config)), preparationSignal)
+          : await renew(provider);
+        return this.preparedCredentials;
       }).finally(() => {
         if (this.credentialPreparation === created) this.credentialPreparation = undefined;
       });
@@ -459,7 +479,7 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       throw error;
     } finally { release(); }
     signal?.throwIfAborted();
-    return prepared === this.config ? executable : this.withCredentials(prepared).createModelSettings(agentConfig, model).model;
+    return prepared;
   }
 
   private withCredentials(config: ProviderConfig): ConfiguredProviderRuntime {

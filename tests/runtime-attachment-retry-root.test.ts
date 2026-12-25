@@ -137,10 +137,12 @@ test("Runtime cold resume keeps a later picture on its user after an ordinary pa
     const body = await request.clone().json();
     if (!JSON.stringify(body.messages).includes("Pause this text-only task")) return respond(request);
     return await new Promise<Response>((_resolve, reject) => {
-      const abort = () => reject(request.signal.reason ?? new Error("Fixture request paused"));
-      request.signal.addEventListener("abort", abort, { once: true });
+      // request.signal 只被 request 引用，等待时会一起被回收，中止就再也传不到这里。
+      const signal = init!.signal!;
+      const abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
       reachedProvider();
-      if (request.signal.aborted) abort();
+      if (signal.aborted) abort();
     });
   });
   const paused = f.runtime.submitPrompt("Pause this text-only task");

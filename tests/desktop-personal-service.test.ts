@@ -33,13 +33,14 @@ async function storeAutomations(): Promise<StoreAutomations> {
   };
 }
 
-async function fixture(automations?: PersonalAutomations, timeZone = (): string => "Asia/Shanghai", existingProjectName?: string): Promise<{ root: string; dataRoot: string; workRoot: string; registered: string[]; projectName(): string | undefined; service: DesktopPersonalService; statePath: string; cleanup(): Promise<void> }> {
+async function fixture(automations?: PersonalAutomations, timeZone = (): string => "Asia/Shanghai", existingProjectName?: string): Promise<{ root: string; dataRoot: string; workRoot: string; registered: string[]; unmounted: Set<string>; projectName(): string | undefined; service: DesktopPersonalService; statePath: string; cleanup(): Promise<void> }> {
   // 主对话指针和设置副本是全局的；每个用例从空的个人助手状态开始。
   await rm(personalStateDir(), { recursive: true, force: true });
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-personal-"));
   const dataRoot = path.join(root, "data");
   const workRoot = path.join(root, "work-data");
   const registered: string[] = [];
+  const unmounted = new Set<string>();
   const statePath = path.join(root, "state", "personal-assistant.json");
   // 与桌面项目存储一致：同一路径重复登记时沿用已有名称。
   let projectName = existingProjectName;
@@ -48,14 +49,14 @@ async function fixture(automations?: PersonalAutomations, timeZone = (): string 
     createProject: async (projectPath, _icon, name) => { registered.push(`${projectPath}|${name}`); projectName ??= name; return { id: "personal-project", path: projectPath, name: projectName }; },
     renameProject: async (_projectId, name) => { projectName = name; },
     // 与桌面项目存储一致：数据目录在交给会话存储前已经建好。
-    dataRoot: async (project) => { const target = roots[project.id]!; await mkdir(target, { recursive: true }); await ensureAgentDirs(target); return target; },
+    dataRoot: async (project) => { if (unmounted.has(project.id)) throw new Error(`ENOENT: ${project.path}`); const target = roots[project.id]!; await mkdir(target, { recursive: true }); await ensureAgentDirs(target); return target; },
     requireProject: (projectId) => {
       if (projectId === "personal-project") return { id: projectId, path: path.join(root, "personal"), name: projectName ?? "Biny" };
       if (projectId === "work-project") return { id: projectId, path: path.join(root, "work"), name: "Work" };
       throw new Error(`Unknown project: ${projectId}`);
     }
   }, path.join(root, "personal"), statePath, automations, () => timeZone());
-  return { root, dataRoot, workRoot, registered, projectName: () => projectName, service, statePath, cleanup: () => rm(root, { recursive: true, force: true }) };
+  return { root, dataRoot, workRoot, registered, unmounted, projectName: () => projectName, service, statePath, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
 /** 在工作项目里建一条普通会话，代表用户想设为主对话的那条。 */
@@ -255,6 +256,34 @@ test("a deleted main conversation in a project is replaced by a new one in the p
     assert.equal(replaced.projectId, "personal-project");
     assert.equal(await readPersonalMainPointer(dataRoot), replaced.sessionId);
     assert.equal((JSON.parse(await readFile(statePath, "utf8")) as { mainProjectId?: string }).mainProjectId, undefined);
+  } finally { await cleanup(); }
+});
+
+test("主对话所在的磁盘没接上时保留原对话，仍可改设置或换一条", async () => {
+  const automations = await storeAutomations();
+  const projects: string[] = [];
+  const list = automations.list;
+  automations.list = async (projectId) => { projects.push(projectId); return await list(projectId); };
+  const { workRoot, service, statePath, unmounted, cleanup } = await fixture(automations);
+  try {
+    await service.setCheckIn(true);
+    await workSession(workRoot, "trip-chat", "东京旅行");
+    const trip = await service.setMain("work-project", "trip-chat");
+    const saved = await readFile(statePath, "utf8");
+    unmounted.add("work-project");
+    await assert.rejects(service.main(), /暂时打不开/u);
+    assert.equal(await readFile(statePath, "utf8"), saved, "读不到不等于被删除");
+    assert.equal((await service.updateSettings({ reportResults: false })).reportResults, false);
+    unmounted.clear();
+    assert.deepEqual(await service.main(), trip, "接回磁盘后还是原来那条");
+
+    unmounted.add("work-project");
+    projects.length = 0;
+    const fresh = await service.newMain();
+    assert.equal(fresh.projectId, "personal-project");
+    assert.deepEqual([...new Set(projects)], ["personal-project"], "打不开的项目没有 Host 可停");
+    unmounted.clear();
+    assert.ok((await service.pastMains()).some((item) => item.sessionId === "trip-chat"));
   } finally { await cleanup(); }
 });
 

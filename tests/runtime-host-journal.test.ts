@@ -67,7 +67,7 @@ async function serverFixture(root: string, rows: unknown[], commands = {} as Com
     server,
     journalPath,
     queueActions,
-    emit(): void { updates.emit(runtimeUpdate); },
+    emit(event?: AgentRuntimeUpdate["event"]): void { updates.emit({ ...runtimeUpdate, event }); },
     submit(): Promise<unknown> {
       return entry.execute({}, {
         kind: "request", requestId: "exhausted-submit", operation: "run.submit", payload: { input: "must not start" }
@@ -164,6 +164,28 @@ async function serverSequenceRecovery(root: string): Promise<void> {
       [16], "the server's first event must atomically repair the damaged replay window"
     );
   }
+}
+
+async function serverStreamBatching(root: string): Promise<void> {
+  const fixture = await serverFixture(root, [record(1)]);
+  const base = { sessionId: "journal-session", runId: "run", timestamp: "2026-12-22T10:00:00.000Z" };
+  const sequences = async (): Promise<number[]> =>
+    (await readFile(fixture.journalPath, "utf8")).trim().split("\n").map((line) => (JSON.parse(line) as { sequence: number }).sequence);
+  try {
+    await fixture.server.initialize();
+    for (const text of ["流", "式"]) fixture.emit({ ...base, type: "assistant.delta", messageId: "reply", text } as AgentRuntimeUpdate["event"]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await sequences(), [1], "streamed text must not reach the disk one token at a time");
+    assert.equal((await fixture.replayAfter(1, fixture.server.info.hostEpoch)).frames.length, 2, "replay must not wait for the disk");
+    fixture.emit({ ...base, type: "run.completed", durationMs: 1 } as AgentRuntimeUpdate["event"]);
+    const deadline = Date.now() + 5_000;
+    while (fixture.server.status.journal.state === "healthy" && fixture.server.status.journal.persistedSequence < 4 && Date.now() < deadline) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.deepEqual(await sequences(), [1, 2, 3, 4], "a finished run is written together with the text before it");
+    fixture.emit({ ...base, type: "assistant.delta", messageId: "reply", text: "尾" } as AgentRuntimeUpdate["event"]);
+  } finally { await fixture.server.close(); }
+  assert.deepEqual(await sequences(), [1, 2, 3, 4, 5], "closing the Host must not lose a pending batch");
 }
 
 async function serverCommandAdmission(root: string): Promise<void> {
@@ -296,6 +318,7 @@ async function main(): Promise<void> {
     assert.deepEqual(invalidUpdateLoad.records, [], "an invalid update must invalidate the whole replay window");
     await invalidUpdateJournal.close();
     await serverSequenceRecovery(root);
+    await serverStreamBatching(root);
     await serverCommandAdmission(root);
   } finally {
     if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR;

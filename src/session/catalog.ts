@@ -11,6 +11,7 @@ import {
   type ChatPersonalizationOverride
 } from "../personalization/index.js";
 import { sessionToolSelectionSchema, type SessionToolSelection } from "../agent/capabilitySelection.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { listSessionSummaries, readSessionSummary, type SessionSummary } from "./events.js";
 import { sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
 import { ensureAgentDirs } from "./store.js";
@@ -204,7 +205,8 @@ export async function updateSessionCatalogMetadata(
   sessionId: string,
   patch: SessionCatalogMetadataPatch,
   expectedRevision?: string,
-  options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void } = {}
+  /** draft 表示会话还没有内容，先写下创建时选好的设置。 */
+  options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void; draft?: boolean } = {}
 ): Promise<SessionCatalogRecord> {
   assertSessionId(sessionId);
   const directory = await ensureCatalogDirectory(workspaceRoot);
@@ -220,7 +222,7 @@ export async function updateSessionCatalogMetadata(
             throw error;
           })
         : undefined;
-      if (!summary && !existing) throw new Error(`Session not found: ${sessionId}`);
+      if (!summary && !existing && !options.draft) throw new Error(`Session not found: ${sessionId}`);
       const now = new Date().toISOString();
       const base = existing ?? {
         version: catalogVersion,
@@ -790,7 +792,7 @@ async function writeAtomically(target: string, content: string): Promise<void> {
   try {
     await fs.writeFile(temporary, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
     await fs.chmod(temporary, 0o600);
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
   }

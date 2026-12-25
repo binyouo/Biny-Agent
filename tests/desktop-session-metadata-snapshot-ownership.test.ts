@@ -201,18 +201,18 @@ async function fixture(t: TestContext, ids = ["a", "b", "c"]) {
     async tick(ms:number) { await React.act(async()=>t.mock.timers.tick(ms)); },
     async unmount() { if(resources.root) { await React.act(()=>resources.root!.unmount()); resources.root=undefined; } }, archives, deletions, refreshes, pages, removals, selections, sends, slashes, actions, commitments, api, click, emit,
     async sessionMenu(id: string, label: string) {
-      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); assert.ok(row, `Session ${id}`);
+      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); assert.ok(row, `Session ${id}`);
       await React.act(async () => row.dispatchEvent(new window.MouseEvent("contextmenu", {bubbles:true, clientX:100, clientY:100})));
       await React.act(() => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback(performance.now())); });
       const button = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"]:not([inert]) [role="menuitem"]')].find(item => item.textContent === label);
       assert.ok(button, `Session action ${label}`); await React.act(async () => button.click());
     },
-    async chooseSession(id: string) { await click(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); },
+    async chooseSession(id: string) { await click(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); },
     async expandSession(id: string) {
-      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[title="Conversation ${id}"]`)?.closest('.biny-sidebar-session-tree-row');
+      const row = document.querySelector<HTMLButtonElement>(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`)?.closest('.biny-sidebar-session-tree-row');
       const button = row?.querySelector<HTMLButtonElement>('.biny-sidebar-session-toggle'); assert.ok(button); await React.act(async () => button.click());
     },
-    hasSession: (id: string) => Boolean(document.querySelector(`button.biny-sidebar-session-item[title="Conversation ${id}"]`)),
+    hasSession: (id: string) => Boolean(document.querySelector(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`)),
     async submit(kind: "send" | "slash", input = kind === "send" ? "Source action input" : "/tasks") {
       const textarea = document.querySelector<HTMLTextAreaElement>(".biny-chat-composer textarea"); assert.ok(textarea);
       await React.act(async () => {
@@ -360,7 +360,7 @@ test("导入配置的迟到回执不覆盖已经保存的会话标题", async t 
   assert.equal(h.refreshes[1]?.kind, 'catalog');
   await h.React.act(async () => h.refreshes[1]!.gate.resolve(savedSnapshot('rename')));
   await h.React.act(async () => h.refreshes[0]!.gate.resolve(workspace('a')));
-  assert.ok(h.document.querySelector('button.biny-sidebar-session-item[title="Renamed A"]'));
+  assert.ok(h.document.querySelector('button.biny-sidebar-session-item[data-session-title="Renamed A"]'));
 });
 
 function savedSnapshot(kind: Kind): DesktopWorkspaceSnapshot {
@@ -369,7 +369,7 @@ function savedSnapshot(kind: Kind): DesktopWorkspaceSnapshot {
   return withPage(value,`catalog:${kind}`);
 }
 function archived(h:Harness,id='second-a'):boolean {
-  const row=h.document.querySelector(`button.biny-sidebar-session-item[title="Conversation ${id}"]`); assert.ok(row);
+  const row=h.document.querySelector(`button.biny-sidebar-session-item[data-session-title="Conversation ${id}"]`); assert.ok(row);
   return Boolean(row.closest('.biny-sidebar-session-entry.is-archived'));
 }
 async function begin(h:Harness,kind:Kind):Promise<void> {
@@ -430,8 +430,8 @@ for(const kind of ['pin','rename'] as const)test(`ordinary ${kind} completion is
   assert.equal(h.refreshes[0]!.kind, 'catalog', 'Metadata never requests models or runtime workspace state');
   await h.React.act(async()=>h.refreshes[0]!.gate.resolve(savedSnapshot(kind)));
   await h.tick(1040); assert.equal(h.refreshes.length,1,'Self-publication stops refresh demand');
-  if(kind==='pin')assert.ok(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation session-a"]'));
-  else assert.ok(h.document.querySelector('button.biny-sidebar-session-item[title="Renamed A"]'));
+  if(kind==='pin')assert.ok(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation session-a"]'));
+  else assert.ok(h.document.querySelector('button.biny-sidebar-session-item[data-session-title="Renamed A"]'));
 });
 
 for(const kind of ['pin','rename'] as const)test(`${kind} write rejection does not trigger reconciliation`,async t=>{
@@ -454,8 +454,8 @@ for(const kind of ['pin','rename'] as const)test(`catalog accepted before ${kind
   const h=await fixture(t);await begin(h,kind);await acceptEventCatalog(h,withPage(workspace('a'),'catalog:before-write'));
   await h.React.act(async()=>h.metadata[0]!.gate.resolve(savedSnapshot(kind)));await h.tick(260);assert.equal(h.refreshes.length,2);
   await h.React.act(async()=>h.refreshes[1]!.gate.resolve(savedSnapshot(kind)));await h.tick(1040);assert.equal(h.refreshes.length,2);
-  if(kind==='pin')assert.ok(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation session-a"]'));
-  else assert.ok(h.document.querySelector('button.biny-sidebar-session-item[title="Renamed A"]'));
+  if(kind==='pin')assert.ok(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation session-a"]'));
+  else assert.ok(h.document.querySelector('button.biny-sidebar-session-item[data-session-title="Renamed A"]'));
 });
 test('rename saves once, stays locked while writing, and closes before read settlement',async t=>{
   const h=await fixture(t);await begin(h,'rename');
@@ -480,8 +480,8 @@ for(const kind of ['pin','rename'] as const)test(`${kind} completion after proje
   await h.removeEntry('a');await h.resolveRemoval(0,bootstrapFor(['b','c'],'b'));assert.ok(!h.projectIds().includes('Project a 项目操作'));
   h.api.openProject=async()=>workspace('a');await h.emit('onMenuAction','open-project');
   await h.React.act(async()=>h.metadata[0]!.gate.resolve(savedSnapshot(kind)));await h.tick(1040);assert.equal(h.refreshes.length,0);
-  assert.ok(h.hasSession('session-a'));assert.equal(Boolean(h.document.querySelector('button.biny-sidebar-session-item[title="Renamed A"]')),false);
-  assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation session-a"]')),false);
+  assert.ok(h.hasSession('session-a'));assert.equal(Boolean(h.document.querySelector('button.biny-sidebar-session-item[data-session-title="Renamed A"]')),false);
+  assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation session-a"]')),false);
 });
 for(const kind of ['pin','rename'] as const)test(`unmount before ${kind} completion prevents later read`,async t=>{
   const h=await fixture(t);await begin(h,kind);await h.unmount();await h.React.act(async()=>h.metadata[0]!.gate.resolve(savedSnapshot(kind)));await h.tick(1040);assert.equal(h.refreshes.length,0);
@@ -491,14 +491,14 @@ test('pin reconciliation remains source-qualified across newer project navigatio
   const before=[h.heading(),h.selectedTitle(),h.body(),h.draft(),h.projectName()];
   await h.React.act(async()=>h.metadata[0]!.gate.resolve(savedSnapshot('pin')));await h.tick(260);assert.equal(h.refreshes.length,1);assert.equal(h.refreshes[0]!.projectId,'a');
   await h.React.act(async()=>h.refreshes[0]!.gate.resolve(savedSnapshot('pin')));assert.deepEqual([h.heading(),h.selectedTitle(),h.body(),h.draft(),h.projectName()],before);
-  assert.ok(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation session-a"]'));
+  assert.ok(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation session-a"]'));
 });
 test('explicit pin writes to distinct rows coalesce reads without inventing extra writes',async t=>{
   const h=await fixture(t);await begin(h,'pin');await h.sessionMenu('second-a','置顶');assert.equal(h.metadata.length,2,'Two explicit, independent target writes');
   const both=withPage({...savedSnapshot('pin'),sessions:savedSnapshot('pin').sessions.map(x=>x.id==='second-a'?{...x,pinned:true,metadataRevision:'revision:second-a:pin'}:x)},'catalog:both-pinned');
   await h.React.act(async()=>{h.metadata[0]!.gate.resolve(savedSnapshot('pin'));h.metadata[1]!.gate.resolve(both);});
   await h.tick(260);assert.equal(h.refreshes.length,1);await h.React.act(async()=>h.refreshes[0]!.gate.resolve(both));await h.tick(1040);
-  assert.ok(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation second-a"]'));
+  assert.ok(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation second-a"]'));
   assert.equal(h.metadata.length,2);assert.equal(h.refreshes.length,1);
 });
 test('later confirmed unpin invalidates a running pin read without overlapping reads',async t=>{
@@ -508,7 +508,7 @@ test('later confirmed unpin invalidates a running pin read without overlapping r
   await h.React.act(async()=>h.metadata[1]!.gate.resolve(current));await h.tick(1040);assert.equal(h.refreshes.length,2,'One catalog-owned read remains in flight');
   await h.React.act(async()=>h.refreshes[0]!.gate.resolve(savedSnapshot('pin')));await h.tick(260);assert.equal(h.refreshes.length,3);
   await h.React.act(async()=>h.refreshes[2]!.gate.resolve(current));await h.tick(1040);assert.equal(h.refreshes.length,3);assert.equal(h.metadata.length,2);
-  assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation session-a"]')),false);
+  assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation session-a"]')),false);
 });
 
 for(const kind of ['pin','rename'] as const)test(`late ${kind} receipt reconciles and terminates without losing newer membership`,async t=>{
@@ -522,7 +522,7 @@ test('same-row repeated pin sends no implicit retry after real-contract CAS reje
   await h.React.act(async()=>{h.metadata[0]!.gate.resolve(savedSnapshot('pin'));h.metadata[1]!.gate.reject(new Error('Repeated stale pin CAS conflict'));});
   await h.tick(260);assert.equal(h.refreshes.length,1);await h.React.act(async()=>h.refreshes[0]!.gate.resolve(savedSnapshot('pin')));await h.tick(1040);
   assert.equal(h.metadata.length,2);assert.equal(h.refreshes.length,1);assert.match(h.text(),/Repeated stale pin CAS conflict/);
-  assert.ok(h.document.querySelector('section[aria-label="置顶"] button[title="Conversation session-a"]'));
+  assert.ok(h.document.querySelector('section[aria-label="置顶"] button[data-session-title="Conversation session-a"]'));
 });
 for(const latest of ['pin','rename'] as const)test(`coalesced archive and ${latest} failure names the latest saved operation`,async t=>{
   const h=await fixture(t);await h.sessionMenu('second-a','归档');const archived=withPage({...workspace('a'),sessions:workspace('a').sessions.map(x=>x.id==='second-a'?{...x,archived:true,metadataRevision:'revision:second-a:archived'}:x)},'catalog:archived');

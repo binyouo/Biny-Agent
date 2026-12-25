@@ -52,10 +52,13 @@ interface ClaudePendingAuthorization extends BasePendingAuthorization {
   provider: "claude-code";
 }
 
+/** 浏览器带回的结果：授权码，或者用户拒绝等失败原因。 */
+type CodexCallback = { code: string; state: string } | { failure: string };
+
 interface CodexPendingAuthorization extends BasePendingAuthorization {
   provider: "openai-codex";
-  callback: Promise<{ code: string; state: string } | undefined>;
-  resolveCallback(value: { code: string; state: string } | undefined): void;
+  callback: Promise<CodexCallback | undefined>;
+  resolveCallback(value: CodexCallback | undefined): void;
   server: Server;
 }
 
@@ -71,6 +74,10 @@ export class DesktopModelLoginService {
 
   async start(provider: DesktopModelLoginProvider): Promise<DesktopModelLoginStartResult> {
     this.pruneExpired();
+    // 同一服务商重新登录时，前一次授权作废并让出本地回调端口。
+    for (const [authRequestId, pending] of this.pending) {
+      if (pending.provider === provider) this.dispose(authRequestId);
+    }
     return provider === "claude-code" ? await this.startClaudeAuthorization() : await this.startCodexAuthorization();
   }
 
@@ -190,6 +197,7 @@ export class DesktopModelLoginService {
     try {
       const callback = await pending.callback;
       if (!callback) throw new Error("未收到浏览器授权回调，请重新登录。");
+      if ("failure" in callback) throw new Error(`登录没有完成：${callback.failure}`);
       if (!constantTimeEqual(callback.state, pending.state)) throw new Error("浏览器回调 state 校验失败，请重新登录。");
       const tokens = await this.exchangeCodexCode(callback.code, pending.verifier, pending.abort.signal);
       return { provider: "openai-codex", ...tokens };
@@ -333,13 +341,13 @@ function constantTimeEqual(left: string, right: string): boolean {
   return timingSafeEqual(leftBytes, rightBytes);
 }
 
-function deferredCallback(): { promise: Promise<{ code: string; state: string } | undefined>; resolve(value: { code: string; state: string } | undefined): void } {
-  let resolve!: (value: { code: string; state: string } | undefined) => void;
-  const promise = new Promise<{ code: string; state: string } | undefined>((settle) => { resolve = settle; });
+function deferredCallback(): { promise: Promise<CodexCallback | undefined>; resolve(value: CodexCallback | undefined): void } {
+  let resolve!: (value: CodexCallback | undefined) => void;
+  const promise = new Promise<CodexCallback | undefined>((settle) => { resolve = settle; });
   return { promise, resolve };
 }
 
-async function startCodexCallbackServer(expectedState: string, resolveCallback: (value: { code: string; state: string } | undefined) => void): Promise<Server> {
+async function startCodexCallbackServer(expectedState: string, resolveCallback: (value: CodexCallback) => void): Promise<Server> {
   return await new Promise<Server>((resolve, reject) => {
     const server = createServer((request, response) => {
       let callbackUrl: URL;
@@ -352,12 +360,19 @@ async function startCodexCallbackServer(expectedState: string, resolveCallback: 
       }
       const code = callbackUrl.searchParams.get("code");
       const state = callbackUrl.searchParams.get("state");
-      if (callbackUrl.pathname !== "/auth/callback" || !code || !state || !constantTimeEqual(state, expectedState)) {
+      const error = callbackUrl.searchParams.get("error");
+      if (callbackUrl.pathname !== "/auth/callback" || !(code || error) || !state || !constantTimeEqual(state, expectedState)) {
         response.writeHead(400, { "content-type": "text/html; charset=utf-8" });
         response.end("<p>授权回调无效，请返回 Biny 重新登录。</p>");
         return;
       }
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (!code) {
+        response.end("<p>登录没有完成，可以返回 Biny 重新登录。</p>");
+        resolveCallback({ failure: error === "access_denied" ? "授权已被拒绝或取消。"
+          : (callbackUrl.searchParams.get("error_description") ?? error!).replace(/\s+/gu, " ").trim().slice(0, 240) });
+        return;
+      }
       response.end("<p>登录成功，可以返回 Biny 完成连接。</p>");
       resolveCallback({ code, state });
     });

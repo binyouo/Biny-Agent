@@ -22,7 +22,10 @@ function fixture(t: TestContext, lifecycle?: { capture(): void; close(): void })
   let sessionId = "session-a";
   let infoError = false;
   let recordingError = false;
+  const saving: { gate?: Promise<void> } = {};
   const agent = {
+    saveQueuedMessage: async () => { await saving.gate; },
+    updateSavedQueuedMessage: async () => {},
     getInfo: () => {
       if (infoError) throw new Error("inert info failure");
       return { workspaceRoot: "/inert", sessionId, sessionFile: "/inert/session.jsonl",
@@ -41,7 +44,7 @@ function fixture(t: TestContext, lifecycle?: { capture(): void; close(): void })
       budget: { maxTokens: 100, usedTokens: 0, omitted: [], autoCompacted: false },
       memoryEnabled: false, memoryInjectedSummaries: [] }),
     recordError: (error: unknown) => { errors.push(error); if (recordingError) throw new Error("inert recorder failure"); }
-  } satisfies Pick<AgentSession, "getInfo" | "getPermissionMode" | "prompt" | "contextStatus" | "recordError">;
+  } satisfies Pick<AgentSession, "getInfo" | "getPermissionMode" | "prompt" | "contextStatus" | "recordError" | "saveQueuedMessage" | "updateSavedQueuedMessage">;
   const commands = {
     agent, refreshSkills: async () => {}, setSubagentParentRunId: () => {}, close: async () => { lifecycle?.close(); },
     captureRunResourceSnapshot: () => { lifecycle?.capture(); },
@@ -49,7 +52,7 @@ function fixture(t: TestContext, lifecycle?: { capture(): void; close(): void })
   } satisfies Pick<CommandRuntime, "refreshSkills" | "setSubagentParentRunId" | "close" | "setUserInputRun" | "captureRunResourceSnapshot"> & { agent: typeof agent };
   const runtime = new InteractiveAgentRuntime(commands as unknown as CommandRuntime);
   const hold = (input: string) => { const gate = deferred<void>(); gates.set(input, gate); return gate; };
-  return { runtime, calls, errors, userInputRuns, hold,
+  return { runtime, agent, calls, errors, userInputRuns, hold, saving,
     changeSession: () => { sessionId = "session-b"; },
     failInfo: () => { infoError = true; recordingError = true; },
     restoreInfo: () => { infoError = false; recordingError = false; } };
@@ -283,4 +286,80 @@ test("an old timer neither dispatches nor clears a newer queue owner", async (t)
   await waiting;
   assert.equal(idle, true);
   await f.runtime.close();
+});
+
+test("queued messages keep their own options and only merge when the options match", { timeout: 5_000 }, async t => {
+  const f = fixture(t);
+  const gate = f.hold("first");
+  const run = f.runtime.submitPrompt("first", [], undefined, undefined, { tools: ["PlanStatus"], skills: "none" }, undefined, true);
+  const read = { promptContext: "from the quick window", capabilitySelection: { tools: ["Read"], skills: "none" as const }, fastMode: false };
+  const queued = [];
+  for (const [input, options] of [["a", read], ["b", structuredClone(read)], ["c", {}]] as const) {
+    queued.push((await f.runtime.enqueue(input, [], undefined, options)).messageId);
+  }
+  const messages: { messageId: string; queuedMessageIds?: string[] }[] = [];
+  f.runtime.subscribe(({ event }) => { if (event?.type === "message.user" && "queuedMessageIds" in event) messages.push(event); });
+  gate.resolve();
+  await run.completion;
+  t.mock.timers.tick(100);
+  while (f.calls.length < 2 || f.runtime.getSnapshot().state.kind !== "idle") await nextTurn();
+  assert.deepEqual(f.calls.slice(1).map(({ input }) => input), ["a\n\nb"], "不同选项的消息留到下一轮");
+  assert.deepEqual(f.runtime.getSnapshot().queuedMessages?.map((message) => message.content), ["c"]);
+  t.mock.timers.tick(100);
+  await f.runtime.waitForIdle();
+  assert.deepEqual(f.calls.slice(1).map(({ input, options }) => [input, options?.promptContext, options?.capabilitySelection, options?.fastMode]), [
+    ["a\n\nb", read.promptContext, read.capabilitySelection, false],
+    ["c", undefined, { tools: ["Read"], skills: "none" }, false]
+  ], "没有指定选项的沿用上一轮");
+  assert.deepEqual(messages.map(({ messageId, queuedMessageIds }) => [messageId, queuedMessageIds]), [
+    [queued[0], queued.slice(0, 2)], [queued[2], queued.slice(2)]
+  ]);
+});
+
+test("goals and messages queued behind an unattended turn stay the user's own words", { timeout: 5_000 }, async t => {
+  const f = fixture(t);
+  const admitted: unknown[] = [], shown: unknown[] = [];
+  Object.assign(f.agent, { admitUserMessage: async (input: string, { source }: { source?: string }) => { admitted.push([input, source]); } });
+  f.runtime.subscribe(({ event }) => { if (event?.type === "message.user") shown.push([event.content, "source" in event ? event.source : undefined]); });
+  const gate = f.hold("scheduled");
+  const scheduled = f.runtime.submitPrompt("scheduled", [], { continuationSource: "automation:daily" });
+  await f.runtime.enqueue("mine");
+  gate.resolve();
+  await scheduled.completion;
+  t.mock.timers.tick(100);
+  await f.runtime.waitForIdle();
+  await f.runtime.submitPrompt("objective", [], { continuationSource: "goal:g1:start" }).completion;
+  const expected = [["scheduled", "auto"], ["mine", undefined], ["objective", undefined]];
+  assert.deepEqual([admitted, shown], [expected, expected]);
+  assert.deepEqual(f.calls.map(({ options }) => options?.source), ["auto", "auto", "auto"], "执行档位不变");
+});
+
+test("a queued message that cannot be saved is refused instead of kept only in memory", { timeout: 5_000 }, async t => {
+  const f = fixture(t);
+  const gate = f.hold("first");
+  const run = f.runtime.submitPrompt("first");
+  f.saving.gate = Promise.reject(new Error("disk full"));
+  await assert.rejects(f.runtime.enqueue("queued"), /disk full/u);
+  assert.equal(f.runtime.getSnapshot().queuedMessages?.length, 0);
+  gate.resolve();
+  await run.completion;
+  t.mock.timers.tick(100);
+  await f.runtime.waitForIdle();
+  assert.deepEqual(f.calls.map(({ input }) => input), ["first"]);
+});
+
+test("a message already handed to the next turn survives a late save failure", { timeout: 5_000 }, async t => {
+  const f = fixture(t);
+  const gate = f.hold("first");
+  const run = f.runtime.submitPrompt("first");
+  const save = deferred<void>();
+  f.saving.gate = save.promise;
+  const queued = f.runtime.enqueue("queued");
+  gate.resolve();
+  await run.completion;
+  t.mock.timers.tick(100);
+  await f.runtime.waitForIdle();
+  save.reject(new Error("too late"));
+  await queued;
+  assert.deepEqual(f.calls.map(({ input }) => input), ["first", "queued"]);
 });

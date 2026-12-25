@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 import { redactSecrets } from "../../utils/redaction.js";
 import { localIpcEndpoint, secureLocalIpcEndpoint } from "../../utils/localIpc.js";
 import { restrictWindowsPathAccess } from "../../utils/windowsSecurity.js";
@@ -193,7 +194,7 @@ export async function registerDesktopRuntimeHost(launch: { executable: string; a
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporary, JSON.stringify({ executable: launch.executable, appPath: launch.appPath }), { mode: 0o600 });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -355,7 +356,7 @@ export async function writeRegistration(registration: HostRegistration): Promise
     await handle.sync();
     await handle.close();
     handle = undefined;
-    await fs.rename(temporary, registration.registrationPath);
+    await moveIntoPlace(temporary, registration.registrationPath);
   } finally {
     await handle?.close().catch(() => undefined);
     await fs.rm(temporary, { force: true }).catch(() => undefined);

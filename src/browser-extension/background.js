@@ -11,6 +11,25 @@ let cleanup = Promise.resolve();
 const attached = new Set();
 const dialogs = new Set();
 const contexts = new Map();
+/** 刚操作过的标签。停下 30 秒后恢复原来的可见状态：太早恢复会让网页失去焦点，刚打开的菜单随之关闭。 */
+const operated = new Map();
+
+function markOperated(tabId) {
+  clearTimeout(operated.get(tabId));
+  operated.set(tabId, setTimeout(() => {
+    operated.delete(tabId);
+    if (attached.has(tabId)) void chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+  }, 30000));
+}
+
+/** Biny 更新后扩展目录里的文件已经换新，重新加载才会用上。从别的目录安装时版本不会变，所以同一版本只试一次。 */
+async function reloadIfOutdated(latest) {
+  if (!latest || latest === chrome.runtime.getManifest().version_name) return;
+  const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+  if (reloadedFor === latest) return;
+  await chrome.storage.local.set({ reloadedFor: latest });
+  chrome.runtime.reload();
+}
 
 function setStatus(text) {
   status = text;
@@ -36,14 +55,14 @@ async function connect() {
     if (current !== socket) return;
     let command;
     try { command = JSON.parse(data); } catch { current.close(); return; }
-    if (command.type === "ready") { retryDelay = 1000; setStatus("已连接"); return; }
+    if (command.type === "ready") { retryDelay = 1000; setStatus("已连接"); void reloadIfOutdated(command.extensionVersion); return; }
     if (command.type === "heartbeat") return;
     if (typeof command.id !== "string") { current.close(); return; }
     if (busy) { current.send(JSON.stringify({ id: command.id, ok: false, error: "浏览器忙，请等待上一项操作完成。" })); return; }
     busy = true;
     const mutation = !["tabs", "read", "screenshot", "wait"].includes(command.method);
     try {
-      const result = await performBrowserCommand(chrome, command, { attached, dialogs, contexts, connected: () => current === socket && current.readyState === WebSocket.OPEN });
+      const result = await performBrowserCommand(chrome, command, { attached, dialogs, contexts, operated: markOperated, connected: () => current === socket && current.readyState === WebSocket.OPEN });
       if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id: command.id, ok: true, result }));
     } catch (error) {
       if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id: command.id, ok: false, unknown: mutation, error: String(error.message || "浏览器操作失败").slice(0, 1000) }));

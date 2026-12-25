@@ -82,7 +82,7 @@ async function harness() {
     await mkdir(sourceDirectory, { recursive: true });
     for (const name of ["item-a", "item-b"]) {
       await writeFile(path.join(sourceDirectory, `${name}.jsonl`), `${JSON.stringify({
-        uuid: `${name}-user`, type: "user", message: { role: "user", content: `${name} fixture text` }
+        uuid: `${name}-user`, type: "user", message: { role: "user", content: name }
       })}\n`);
     }
     const initial = await service.preview("claude");

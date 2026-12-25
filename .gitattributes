@@ -1,3 +1,5 @@
+# Windows 上的 Git 默认会把换行改成 CRLF，打进安装包的脚本、提示词和测试夹具就和其他系统不一样了。
+* text=auto eol=lf
 /patches/** text eol=lf
 /THIRD_PARTY_NOTICES.txt text eol=lf
 

@@ -29,7 +29,7 @@ test("心跳记录不进入聊天分页、置顶与恢复选择，原始记录�
     const project = await projects.createEmptyProject(path.join(root, "workspace"));
     projectPath = project.path;
     const originals = new Map<string, string>();
-    for (const id of ["normal", "heartbeat-discussion", "heartbeat-00000000-0000-4000-8000-000000000002", ...Array.from({ length: 40 }, () => `heartbeat-${randomUUID()}`)]) {
+    for (const id of ["normal", "heartbeat-discussion", "heartbeat", "heartbeat-00000000-0000-4000-8000-000000000002", ...Array.from({ length: 40 }, () => `heartbeat-${randomUUID()}`)]) {
       const content = JSON.stringify({ type: "user_message", content: "HEARTBEAT.md discussion", time: "2026-11-10T00:00:00Z" }) + "\n";
       originals.set(await createSessionFile(project.path, id, Buffer.from(content)), content);
     }

@@ -18,6 +18,7 @@ try {
   const before = await stat(target);
   assert.equal((await archiveConversationMarkdown(root)).exported, 0);
   assert.equal((await stat(target)).mtimeMs, before.mtimeMs, "相同内容不重写");
+  await appendFile(path.join(sessions, "chat.jsonl"), JSON.stringify({ type: "user_message", auditOnly: true, content: "排队凭据", metadata: { queuedDelivery: "queue" } }) + "\n");
   const partial = line("完整后才导出");
   await appendFile(path.join(sessions, "chat.jsonl"), partial.slice(0, -2));
   await mirror.refresh();
@@ -25,6 +26,7 @@ try {
   await appendFile(path.join(sessions, "chat.jsonl"), partial.slice(-2));
   await Promise.all([mirror.refresh(), archiveConversationMarkdown(root)]);
   assert.match(await readFile(target, "utf8"), /完整后才导出/u);
+  assert.doesNotMatch(await readFile(target, "utf8"), /排队凭据/u, "正式消息会另外写入，凭据不导出");
   await writeFile(path.join(sessions, "broken.jsonl"), line("重试成功"));
   await mkdir(path.join(root, "threads", "broken.md"));
   const failed = await archiveConversationMarkdown(root);

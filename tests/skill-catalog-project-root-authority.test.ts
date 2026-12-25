@@ -105,7 +105,24 @@ test("intentional global links and canonical project-root aliases remain support
   });
 });
 
-test("rejected project ancestor root cannot authorize a global link to an otherwise unsupported directory", async (context) => {
+test("global symlinks follow user-managed targets and keep the link directory name", async (context) => {
+  await fixture(context, async ({ root, home, project }) => {
+    const target = await skill(path.join(root, "external-library"), "hash-directory");
+    await fs.writeFile(path.join(target, "SKILL.md"), "---\nname: linked-demo\ndescription: Inert synthetic fixture\n---\nSynthetic body only.\n");
+    const globalRoot = path.join(home, ".claude", "skills");
+    await fs.mkdir(globalRoot, { recursive: true });
+    await fs.symlink(target, path.join(globalRoot, "linked-demo"), "dir");
+    const snapshot = await scanSkillCatalog({ homeDir: home, projectRoots: [project] });
+    const entry = snapshot.skills.find((skill) => skill.name === "linked-demo");
+    assert.equal(entry?.absolutePath, target);
+    assert.deepEqual(snapshot.diagnostics.filter((diagnostic) => diagnostic.kind !== "duplicate_id"), []);
+    const runtime = await loadSkills({ workspaceRoot: project, projectPaths: [], globalRoot });
+    assert.equal(runtime.skills.find((skill) => skill.name === "linked-demo")?.filePath, path.join(target, "SKILL.md"));
+    assert.deepEqual(runtime.errors, []);
+  });
+});
+
+test("rejected project ancestor root never exposes project skills, while a user-managed global link stays independent", async (context) => {
   await fixture(context, async ({ root, home, project }) => {
     const external = path.join(root, "external");
     const outside = await skill(path.join(external, "skills"), "outside-demo");
@@ -113,19 +130,13 @@ test("rejected project ancestor root cannot authorize a global link to an otherw
     const globalRoot = path.join(home, ".claude", "skills");
     await fs.mkdir(globalRoot, { recursive: true });
     await fs.symlink(outside, path.join(globalRoot, "outside-demo"), "dir");
-    const opened: string[] = [];
-    const originalOpen = fs.open;
-    context.mock.method(fs, "open", async (...args: Parameters<typeof fs.open>) => {
-      const candidate = String(args[0]);
-      if (candidate.startsWith(`${external}${path.sep}`)) opened.push(path.relative(external, candidate));
-      return await originalOpen(...args);
-    });
     const snapshot = await scanSkillCatalog({ homeDir: home, projectRoots: [project] });
     assert.deepEqual({
-      opened,
-      outsidePresent: snapshot.inventory.some((entry) => entry.name === "outside-demo"),
-      globalLinkRejected: snapshot.diagnostics.some((entry) => entry.kind === "unsupported_symlink" && entry.path === path.join(globalRoot, "outside-demo"))
-    }, { opened: [], outsidePresent: false, globalLinkRejected: true });
+      projectRootRejected: snapshot.diagnostics.some((diagnostic) => diagnostic.kind === "unsupported_root" && diagnostic.path === path.join(project, ".agents", "skills")),
+      projectEntryPresent: snapshot.inventory.some((entry) => entry.name === "outside-demo" && entry.scope === "project"),
+      globalEntryPresent: snapshot.inventory.some((entry) => entry.name === "outside-demo" && entry.scope === "global"),
+      globalLinkRejected: snapshot.diagnostics.some((diagnostic) => diagnostic.kind === "unsupported_symlink" && diagnostic.path === path.join(globalRoot, "outside-demo"))
+    }, { projectRootRejected: true, projectEntryPresent: false, globalEntryPresent: true, globalLinkRejected: false });
   });
 });
 

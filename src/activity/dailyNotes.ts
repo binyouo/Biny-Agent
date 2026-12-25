@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 
 const dailyNoteQueues = new Map<string, Promise<void>>();
@@ -147,7 +148,7 @@ async function mutateDailyMemoryNote(
         await options.checkpoint?.();
         await writeFile(temporary, next, { encoding: "utf8", mode: 0o600 });
         await options.checkpoint?.();
-        await rename(temporary, target);
+        await moveIntoPlace(temporary, target);
       } catch (error) {
         await rm(temporary, { force: true }).catch(() => undefined);
         throw error;

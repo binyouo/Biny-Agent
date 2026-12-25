@@ -164,7 +164,7 @@ async function fixture(t: TestContext) {
     await React.act(async () => (target as HTMLElement).click());
   };
   const group = (id = "a"): Element => {
-    const target = document.querySelector(`.biny-project-row[title="/synthetic/${id}"]`)?.closest(".biny-project-group");
+    const target = document.querySelector(`.biny-project-row[data-project-path="/synthetic/${id}"]`)?.closest(".biny-project-group");
     assert.ok(Boolean(target), `Sidebar contains project ${id}`); return target!;
   };
   const button = (text: string, parent: ParentNode = document): HTMLButtonElement | undefined => [...parent.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent?.trim() === text);
@@ -208,8 +208,8 @@ async function fixture(t: TestContext) {
   };
   return { document, window, React, pages, refreshes, removals, opened, commitments, listeners,
     click, group, button, expand, load, settle, emit, menu, refresh, search, unmount,
-    rowTitles: (id = "a") => [...group(id).querySelectorAll('.biny-sidebar-session-item')].map(row => row.getAttribute("title")),
-    selectedTitles: () => [...document.querySelectorAll('.biny-sidebar-session-item[aria-current="page"]')].map(row => row.getAttribute("title")),
+    rowTitles: (id = "a") => [...group(id).querySelectorAll('.biny-sidebar-session-item')].map(row => row.getAttribute("data-session-title")),
+    selectedTitles: () => [...document.querySelectorAll('.biny-sidebar-session-item[aria-current="page"]')].map(row => row.getAttribute("data-session-title")),
     projectName: () => document.querySelector('button[title="选择项目"]')?.textContent,
     searchTitles: () => [...document.querySelectorAll('.command-palette-row strong')].map(row => row.textContent),
     text: () => document.body.textContent ?? ""
@@ -233,7 +233,7 @@ test("full App control: local expansion and pinned archived shortcut retain exac
   assert.equal(h.rowTitles().length, 33); assert.equal(new Set(h.rowTitles()).size, 33);
   assert.ok(h.rowTitles().includes("a history root-074")); assert.ok(!h.rowTitles().includes("a history root-032"));
   assert.equal(h.pages.length, 0, "Local expansion is not an implicit external history request");
-  await h.click(h.group().querySelector('.biny-sidebar-session-item[title="a history root-031"]'));
+  await h.click(h.group().querySelector('.biny-sidebar-session-item[data-session-title="a history root-031"]'));
   assert.deepEqual(h.opened, [{ projectId: "a", sessionId: "root-031" }]);
   assert.ok(h.selectedTitles().includes("a history root-031"));
   await h.search("a history root-031");
@@ -379,7 +379,7 @@ test("project removal prevents late root pages from reappearing in Sidebar or Cm
   const h = await fixture(t); await h.load(); await h.menu("a", "移除项目");
   assert.equal(h.removals[0]?.projectId, "a"); await h.React.act(async () => h.removals[0]!.gate.resolve(boot(["b"])));
   await h.settle(0, page("a", catalog("a").slice(32, 64), "obsolete-cursor"));
-  assert.equal(Boolean(h.document.querySelector('.biny-project-row[title="/synthetic/a"]')), false);
+  assert.equal(Boolean(h.document.querySelector('.biny-project-row[data-project-path="/synthetic/a"]')), false);
   assert.ok(!h.text().includes("a history root-045")); assert.equal(h.projectName(), "Project b");
   await h.search("a history root-045"); assert.deepEqual(h.searchTitles(), []);
 });
@@ -423,7 +423,7 @@ test("selected injected older root stays selected after snapshot refresh", async
 
 test("delivered catalog page enriches injected open-session rows with child navigation", async t => {
   const h = await fixture(t); await h.emit("onSessionHandoff", {projectId:"a", sessionId:"root-045"}); await h.expand();
-  const row = () => h.group().querySelector('[title="a history root-045"]')?.closest('.biny-sidebar-session-tree-row');
+  const row = () => h.group().querySelector('[data-session-title="a history root-045"]')?.closest('.biny-sidebar-session-tree-row');
   assert.equal(Boolean(row()?.querySelector('button[aria-label="展开子会话"]')), false);
   await h.load();
   const enriched = catalog("a").slice(32,64).map(item => item.id === "root-045" ? {...item, hasChildren: true} : item);
@@ -435,7 +435,7 @@ test("root restart discards old child pages and allows new expansion", async t =
   const h = await fixture(t);
   const rootRows = catalog("a").map(item => item.id === "root-003" ? {...item, hasChildren: true} : item);
   await h.refresh(workspace("a", rootRows)); await h.expand();
-  const rootRow = () => h.group().querySelector('[title="a history root-003"]')!.closest('.biny-sidebar-session-tree-row')!;
+  const rootRow = () => h.group().querySelector('[data-session-title="a history root-003"]')!.closest('.biny-sidebar-session-tree-row')!;
   await h.click(rootRow().querySelector('button[aria-label="展开子会话"]'));
   assert.equal(h.pages[0]!.options.parentSessionId, "root-003");
   const child = session("a",101,{id:"child-001",title:"Old child",parentSessionId:"root-003"});
@@ -457,11 +457,11 @@ test("root restart discards old child pages and allows new expansion", async t =
 test("unpin refresh removes a shortcut-only row from loaded history", async t => {
   const h = await fixture(t); await h.expand();
   const pinned = () => h.document.querySelector('section[aria-label="置顶"]');
-  assert.ok(pinned()?.querySelector('[title="a history root-074"]'));
+  assert.ok(pinned()?.querySelector('[data-session-title="a history root-074"]'));
   const fresh = catalog("a").map(row => row.id === "root-074" ? {...row,pinned:false,archived:false} : row);
   await h.refresh(workspace("a",fresh,"catalog-v2"));
-  assert.equal(Boolean(pinned()?.querySelector('[title="a history root-074"]')),false);
-  const row = h.group().querySelector('[title="a history root-074"]');
+  assert.equal(Boolean(pinned()?.querySelector('[data-session-title="a history root-074"]')),false);
+  const row = h.group().querySelector('[data-session-title="a history root-074"]');
   assert.equal(Boolean(row),false);
 });
 
@@ -491,7 +491,7 @@ test("root reset does not retire another project's equal-ID child expansion", as
   const h = await fixture(t);
   const rowsB = catalog("b").map(row => row.id === "root-003" ? {...row,hasChildren:true} : row);
   await h.refresh(workspace("b",rowsB)); await h.expand("b");
-  const rowB = () => h.group("b").querySelector('[title="b history root-003"]')!.closest('.biny-sidebar-session-tree-row')!;
+  const rowB = () => h.group("b").querySelector('[data-session-title="b history root-003"]')!.closest('.biny-sidebar-session-tree-row')!;
   await h.click(rowB().querySelector('button[aria-label="展开子会话"]'));
   assert.equal(h.pages[0]!.projectId,"b"); assert.equal(h.pages[0]!.options.parentSessionId,"root-003");
   await h.load("a"); await h.settle(1,{...page("a",[],undefined,"catalog-v2"),revisionChanged:true});
@@ -509,8 +509,8 @@ test("actually paged pin remains loaded after unpin and uses refreshed archive m
   await h.refresh(workspace("a",fresh,"catalog-v2"));
   assert.equal(h.rowTitles().length,75);
   for (const title of ["a history root-074","a history root-070"]) {
-  const row = h.group().querySelector(`[title="${title}"]`); assert.ok(row);
+  const row = h.group().querySelector(`[data-session-title="${title}"]`); assert.ok(row);
   assert.equal(row!.closest('.biny-sidebar-session-entry')!.classList.contains('is-archived'),false);
   }
-  assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] [title="a history root-074"]')),false);
+  assert.equal(Boolean(h.document.querySelector('section[aria-label="置顶"] [data-session-title="a history root-074"]')),false);
 });

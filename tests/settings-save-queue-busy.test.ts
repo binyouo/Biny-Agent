@@ -31,7 +31,7 @@ const extracted = [declaration("persistedSnapshots", source.statements), helper(
   declaration("saveModels"), effects[0]!.getText(source)].join("\n");
 const calls = new Set(["useRef", "Promise.resolve", "useCallback", "useEffect", "onNotify", "setSaveError", "setSaveState",
   "modelsSaveTailRef.current.then", "update", "Object.keys", "Object.keys(models).every", "window.biny.saveSettings",
-  "setSnapshot", "setDraft", "rebaseUneditedFields", "draftFromSnapshot", "current.models.oauthCredentialHandles.filter",
+  "setSnapshot", "followSnapshot", "setDraft", "rebaseDraft", "draftFromSnapshot", "current.models.oauthCredentialHandles.filter",
   "models.oauthCredentialHandles?.includes", "structuredClone", "onCommitted", "operation.then", "String",
   "isModelSelectionUpdate", "committedSettingsSnapshot", "setModelSelectionSaving", "writePersistedSnapshot",
   "store.map.clear", "bucket", "bucket(persistedSnapshots, owner).set"]);
@@ -79,7 +79,8 @@ function fixture(dirtyCount = 0) {
     setSaveError: (value?: string) => { state.error = value; },
     setSnapshot: () => {}, setDraft: () => {}, onCommitted: () => {},
     onNotify: (value: string) => { state.notifications.push(value); },
-    draftFromSnapshot: forbidden, rebaseUneditedFields: forbidden, structuredClone: forbidden,
+    draftFromSnapshot: forbidden, rebaseDraft: forbidden, structuredClone: forbidden,
+    followSnapshot: (next: Snapshot) => { base.current = next; },
     window: { biny: { saveSettings: (_project: string, input: { expectedConfigRevision: string }) => {
       const gate = deferred<Result>(); writes.push({ input, gate });
       if (closing) gate.resolve({ status: "committed", snapshot: base.current });

@@ -72,3 +72,16 @@ const retryFull = new ActivityCaptureEngine({now:()=>clock,
 await assert.rejects(retryFull.capture(fast,'visual_change'));
 clock+=1000;
 assert.ok(await retryFull.capture(fast,'visual_change'),'重试应完成此前未保存的完整截图');
+
+let nativeOnlyCalls = 0;
+const nativeOnly = new ActivityCaptureEngine({
+  now: () => clock,
+  native: async () => {
+    if (++nativeOnlyCalls === 1) throw new Error("native temporarily unavailable");
+    return Buffer.from("frame");
+  },
+  frame: async jpeg => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([0, 0, 0, 255]) })
+});
+await assert.rejects(nativeOnly.capture(fast, "heartbeat"), /temporarily unavailable/u);
+clock += 500;
+assert.ok(await nativeOnly.capture(fast, "heartbeat"), "没有桌面回退时，原生失败后仍可重试");

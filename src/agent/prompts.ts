@@ -1,3 +1,6 @@
+import os from "node:os";
+import path from "node:path";
+import { globalConfigDir } from "../config/paths.js";
 import { appendRuntimeContext, renderRuntimeContext } from "./context/runtimeContext.js";
 import { firstMeetingPrompt, greetingPersonalityPrompt, seasonalPrompt } from "./context/personaPrompt.js";
 import type { ResolvedChatPersonalization } from "../personalization/index.js";
@@ -373,12 +376,19 @@ export function refreshRuntimeSystemPrompt(systemPrompt: string | undefined): st
 
 let cachedStableRuntimePrompt: string | undefined;
 
+/** 技能要写进当前配置目录。重定向数据目录的环境若仍提示默认位置，会改到日常使用的技能。 */
+function globalSkillsDirectory(): string {
+  const directory = path.join(globalConfigDir(), "skills");
+  const fromHome = path.relative(os.homedir(), directory);
+  return fromHome.startsWith("..") || path.isAbsolute(fromHome) ? directory : `~/${fromHome.split(path.sep).join("/")}`;
+}
+
 function stableRuntimePrompt(): string {
   if (cachedStableRuntimePrompt !== undefined) return cachedStableRuntimePrompt;
   const guidelines = uniqueGuidelines([
     "For dependent or restart-durable work, use `biny plan draft|start|status|update`. Read `biny plan schema <draft|start|update> --json` for exact input fields. Draft only when execution has not been authorized; start only authorized work. Inspect status in the same run before every bounded update. A completed report is not deterministic verification.",
     "Before improvising a workflow, check <available_skills>. With shell access, use `biny skill list --query <keywords> --json` to find installed skills, `biny skill search <query> --json` to find installable skills, and `biny skill install <GitHub-tree-URL> --json` to install an exact matching result through normal shell permissions. Invoke Skill with its name before following the installed instructions.",
-    "When you repeatedly perform the same multi-step workflow, save it as a reusable Skill: write a SKILL.md (YAML frontmatter with a lowercase-hyphen name matching its directory and a one-sentence description) to ~/.config/biny/skills/<name>/SKILL.md for cross-project workflows, or the project's .agents/skills/<name>/SKILL.md for project-specific ones; it becomes available in the next turn",
+    `When you repeatedly perform the same multi-step workflow, save it as a reusable Skill: write a SKILL.md (YAML frontmatter with a lowercase-hyphen name matching its directory and a one-sentence description) to ${globalSkillsDirectory()}/<name>/SKILL.md for cross-project workflows, or the project's .agents/skills/<name>/SKILL.md for project-specific ones; it becomes available in the next turn`,
     "When a task matches an available skill, invoke Skill before following its workflow.",
     "Delegate only work that benefits from a separate specialist or independent execution; keep simple requests in the current run.",
     "Match the user's language; use Chinese when the user's language is unclear",

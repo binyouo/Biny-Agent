@@ -4,13 +4,14 @@ import { createSessionTimelineProjector, type SessionTimelineProjector, type Tim
 
 const EMPTY_TURNS: TimelineTurn[] = [];
 
-export function useSessionTimeline(document: DesktopSessionDocument | undefined): TimelineTurn[] {
+export function useSessionTimeline(document: DesktopSessionDocument | undefined, queued?: readonly string[]): TimelineTurn[] {
   const projectorRef = useRef<SessionTimelineProjector | undefined>(undefined);
   const projector = (projectorRef.current ??= createSessionTimelineProjector());
   if (!document) return EMPTY_TURNS;
   return projector.update({
     sessionId: document.session.id,
     events: document.events,
-    liveEvents: document.liveEvents
+    liveEvents: document.liveEvents,
+    queued
   });
 }

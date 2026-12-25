@@ -8,6 +8,8 @@ import { loadSkills } from "../src/extensions/skills.js";
 import { RuntimeHostResourceRegistry, RuntimeHostResourceScope } from "../src/runtime/host/resources.js";
 
 const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-runtime-resources-"));
+// 不读取本机主目录里安装的技能，其中有读不了的会把状态变成 degraded。
+process.env.HOME = path.join(workspaceRoot, "home");
 
 try {
   const duplicateSkill = "---\nname: duplicate-skill\ndescription: Duplicate test skill\n---\n";

@@ -15,7 +15,7 @@ import { globalConfigDir } from "../config/paths.js";
 import { createSkillId, createSkillRef, normalizeSkillName } from "./skillRef.js";
 import { builtinSkillRoot } from "./builtinSkills.js";
 import { isManagedSkillVersionPath } from "./skillVersions.js";
-import { isNotFound } from "../utils/fs.js";
+import { isNotFound, moveIntoPlace } from "../utils/fs.js";
 
 const maxMetadataBytes = 64 * 1024;
 const maxEditorBytes = 512 * 1024;
@@ -212,7 +212,7 @@ export async function writeSkillCatalogFile(entry: SkillCatalogEntry, relativePa
   const temporaryPath = `${filePath}.biny-tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
     await fs.writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode: stat.mode & 0o777 });
-    await fs.rename(temporaryPath, filePath);
+    await moveIntoPlace(temporaryPath, filePath);
   } finally {
     await fs.rm(temporaryPath, { force: true }).catch(() => undefined);
   }
@@ -361,6 +361,8 @@ async function scanSkillRoot(root: SkillRoot, allowedDirectories: readonly strin
       const absolutePath = await canonicalDirectory(path.join(root.directory, entry.name));
       if (
         entry.isSymbolicLink()
+        // 全局根目录由用户维护，显式链接可指向任意目录；项目根目录仍限定在已支持的 Skill 根内。
+        && root.scope !== "global"
         && !isManagedSkillVersionPath(await fs.realpath(root.directory), entry.name, absolutePath)
         && (!root.allowExternalSymlinks || !allowedDirectories.some((directory) => isPathInside(directory, absolutePath)))
       ) {
@@ -374,7 +376,7 @@ async function scanSkillRoot(root: SkillRoot, allowedDirectories: readonly strin
       }
       const mdPath = await findSkillMarkdown(absolutePath);
       if (!mdPath) continue;
-      items.push(await readDiscoveredSkill(root, absolutePath, mdPath));
+      items.push(await readDiscoveredSkill(root, absolutePath, mdPath, entry.name));
     } catch (error) {
       if (isNotFound(error)) continue;
       const skillPath = path.join(root.directory, entry.name);
@@ -393,7 +395,7 @@ function isPathInside(root: string, target: string): boolean {
   return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
 }
 
-async function readDiscoveredSkill(root: SkillRoot, absolutePath: string, mdPath: string): Promise<DiscoveredSkill> {
+async function readDiscoveredSkill(root: SkillRoot, absolutePath: string, mdPath: string, entryName: string): Promise<DiscoveredSkill> {
   const raw = await readMetadataFile(mdPath);
   let frontmatter: Record<string, unknown> = {};
   let description = "暂无描述";
@@ -411,12 +413,12 @@ async function readDiscoveredSkill(root: SkillRoot, absolutePath: string, mdPath
     description = firstDescriptionLine(raw) ?? description;
   }
   const nameValue = frontmatter.name;
-  const name = typeof nameValue === "string" && nameValue.trim() ? nameValue.trim() : path.basename(absolutePath);
+  const name = typeof nameValue === "string" && nameValue.trim() ? nameValue.trim() : entryName;
   if (parseError === undefined && path.basename(mdPath) === "SKILL.md") {
     if (typeof nameValue !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name) || name.length > 64) {
       parseError = `Skill name 无效：${String(nameValue ?? "")}。`;
-    } else if (path.basename(absolutePath) !== name) {
-      parseError = `Skill name ${name} 必须与目录名 ${path.basename(absolutePath)} 一致。`;
+    } else if (entryName !== name) {
+      parseError = `Skill name ${name} 必须与目录名 ${entryName} 一致。`;
     } else if (typeof frontmatter.description !== "string" || !frontmatter.description.trim()) {
       parseError = "SKILL.md frontmatter 必须包含 description。";
     } else if (frontmatter.description.trim().length > maxSkillDescriptionChars) {
@@ -428,7 +430,7 @@ async function readDiscoveredSkill(root: SkillRoot, absolutePath: string, mdPath
     absolutePath,
     mdPath,
     name,
-    description: truncate(description, 500),
+    description: truncate(description, maxSkillDescriptionChars),
     files: await listSkillFiles(absolutePath),
     frontmatter,
     parseError

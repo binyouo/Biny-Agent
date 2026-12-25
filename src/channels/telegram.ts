@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getSharedProxyAwareFetch } from "../network/proxyFetch.js";
 import { globalConfigDir, workspaceAgentDir } from "../config/paths.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 
 const telegramApiBase = "https://api.telegram.org";
@@ -189,7 +190,7 @@ export class TelegramChannelStore {
     const temporary = `${this.path}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporary, `${JSON.stringify(validated, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-      await fs.rename(temporary, this.path);
+      await moveIntoPlace(temporary, this.path);
       await fs.chmod(this.path, 0o600);
     } finally {
       await fs.rm(temporary, { force: true });

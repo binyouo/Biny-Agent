@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { withGlobalConfigWriteLock } from "../../config/versioned.js";
+import { moveIntoPlace } from "../../utils/fs.js";
 
 const markerName = ".reflection-dates";
 
@@ -34,7 +35,7 @@ export async function markReflectionDate(dateKey: string, configDir = globalConf
     const temporary = `${target}.${process.pid}.tmp`;
     try {
       await fs.writeFile(temporary, `${[...dates].sort().join("\n")}\n`, { encoding: "utf8", mode: 0o600 });
-      await fs.rename(temporary, target);
+      await moveIntoPlace(temporary, target);
     } finally {
       await fs.rm(temporary, { force: true });
     }

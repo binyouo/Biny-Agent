@@ -85,7 +85,8 @@ test("Plugin IPC gates project writes by their own initializing or busy Host and
       } : next(url, hookContext);
     } });
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ state, projects, agents: manager, skills,
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, state, projects, agents: manager, skills,
       settings: new DesktopSettingsTransaction(state, manager),
       applicationImports: { withRuntimeAdmission: async (execute: () => Promise<unknown>) => await execute() }
     } as unknown as Parameters<typeof registerDesktopIpc>[0]);

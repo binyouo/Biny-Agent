@@ -128,8 +128,8 @@ test("an ordinary small PNG keeps its exact shape", async () => {
 });
 
 test("plain text and generic sensitive details remain redacted", async () => {
-  const message = result([{ type: "text", text: "synthetic key skABCDEFGHIJKLMN" }]);
-  message.details = { apiKey: "fixture-value", ordinary: "skABCDEFGHIJKLMN" };
+  const message = result([{ type: "text", text: "synthetic key sk-ABCDEFGHIJKLMN" }]);
+  message.details = { apiKey: "fixture-value", ordinary: "sk-ABCDEFGHIJKLMN" };
   const { stored } = await persisted(message);
   assert.deepEqual(stored.content, [{ type: "text", text: "synthetic key [redacted]" }]);
   assert.deepEqual(stored.details, { apiKey: "[redacted]", ordinary: "[redacted]" });
@@ -150,7 +150,7 @@ for (const name of ["BrowserClipboardRead", "BrowserCDP", "ChromeRelayEval"]) {
 test("multiple binary parts survive without mutating the caller's text or image input", async () => {
   const first = image("sk");
   const second = image("pk");
-  const message = result([first, { type: "text", text: "skABCDEFGHIJKLMN" }, second]);
+  const message = result([first, { type: "text", text: "sk-ABCDEFGHIJKLMN" }, second]);
   const before = structuredClone(message);
   const { stored, replayed } = await persisted(message);
   assert.deepEqual(message, before);

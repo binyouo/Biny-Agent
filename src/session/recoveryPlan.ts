@@ -1,3 +1,4 @@
+import { isQueuedMessageReceipt } from "./queuedMessages.js";
 import { assertRetryWindow } from "./retryCommit.js";
 import { sameRuntimeHighWater, validateRuntimeEventRecord } from "./runtimeEvent.js";
 import { resolveRetryScope } from "./retryOrigin.js";
@@ -72,7 +73,7 @@ export function resolveContinuationPlan(
   if (!retry && turnId && latestInput?.runtime?.turnId && latestInput.runtime.turnId !== turnId) return { action: "finished" };
   if (!turnId) {
     const pausedIndex = lastPausedIndex(replay.events);
-    if (pausedIndex >= 0 && replay.events.slice(pausedIndex + 1).some((event) => event.type === "user_message")) {
+    if (pausedIndex >= 0 && replay.events.slice(pausedIndex + 1).some((event) => event.type === "user_message" && !isQueuedMessageReceipt(event))) {
       return { action: "finished" };
     }
   }
@@ -127,7 +128,8 @@ export function pausedTurnAvailable(turn: InterruptedTurn, replay: Pick<SessionR
   const pausedIndex = lastPausedIndex(replay.events, turnId);
   if (pausedIndex < 0) return false;
   if (executionAfterPause(replay.events, pausedIndex, turnId)) return false;
-  return !replay.events.slice(pausedIndex + 1).some((event) => event.type === "user_message"
+  // 暂停前后排队的消息只留下收件凭据，还没有开始新的一轮。
+  return !replay.events.slice(pausedIndex + 1).some((event) => event.type === "user_message" && !isQueuedMessageReceipt(event)
     || event.type === "turn_status" && (event.status === "completed" || event.status === "cancelled" && event.stopReason !== "paused")
       && (turnId === undefined || event.runtime?.turnId === undefined || event.runtime.turnId === turnId));
 }
@@ -234,6 +236,7 @@ export function witnessedPausedFollowupMarker(events: readonly SessionEvent[], t
     if (preceding?.type !== "turn_status" || !preceding.runtime?.turnId) throw new Error("Admitted followup has no preceding native pause.");
     owner = preceding.runtime.turnId;
     if (events.slice(boundary + 1).some(event => event.type !== "message_metadata" && event.type !== "model_request" && event.type !== "error"
+      && !isQueuedMessageReceipt(event)
       && !(event.type === "turn_status" && event.status === "failed" && event.runtime?.turnId === turn.turnId))) {
       throw new Error("Admitted paused followup already advanced beyond its initial boundary.");
     }
@@ -251,7 +254,7 @@ export function witnessedPausedFollowupMarker(events: readonly SessionEvent[], t
   if (!admitted && witness > pausedIndex) throw new Error("Paused checkpoint witness is newer than its pause.");
   if (terminal?.type !== "turn_status" || terminal.status !== "cancelled" || terminal.importSource !== undefined
     || !terminal.runtime?.runId) throw new Error("Paused followup has no native paused terminal.");
-  if (events.slice(pausedIndex + 1, boundary).some(event => event.type === "user_message" || event.type === "agent_message"
+  if (events.slice(pausedIndex + 1, boundary).some(event => event.type === "user_message" && !isQueuedMessageReceipt(event) || event.type === "agent_message"
     || event.type === "message_version_selected" || event.type === "turn_status" && (event.status === "completed"
       || event.status === "cancelled" && event.stopReason !== "paused"))) throw new Error("Paused followup has newer task or version intent.");
   let markerIndex = -1;
@@ -265,6 +268,6 @@ export function witnessedPausedFollowupMarker(events: readonly SessionEvent[], t
     throw new Error("Paused followup has no exact native control marker.");
   }
   if (events.slice(markerIndex + 1, pausedIndex).some(event => event.type !== "message_metadata"
-    && event.type !== "model_request" && event.type !== "error")) throw new Error("Pause marker chronology contains later execution.");
+    && event.type !== "model_request" && event.type !== "error" && !isQueuedMessageReceipt(event))) throw new Error("Pause marker chronology contains later execution.");
   return marker.content;
 }

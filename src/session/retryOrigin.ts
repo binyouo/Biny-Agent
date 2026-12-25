@@ -1,4 +1,5 @@
 import { activeSessionEventsForPath, activeSessionMessageIds, sessionMessageTree } from "./messageTree.js";
+import { isQueuedMessageRecord } from "./queuedMessages.js";
 import type { SessionEvent } from "./recorder.js";
 import { sameRuntimeHighWater, validateRuntimeEventRecord, validateRuntimeEventStream, type RuntimeHighWater } from "./runtimeEvent.js";
 
@@ -63,7 +64,8 @@ export function resolveRetryScope(
     if (execution < admission) throw new Error("Retry execution high-water predates its admission.");
   }
   const historical = events.slice(0, admission + 1);
-  if (historical.some(event => event.runtime?.turnId === origin.ownerTurnId || event.runtime?.runId === origin.initialRunId)) {
+  if (historical.some(event => !isQueuedMessageRecord(event)
+    && (event.runtime?.turnId === origin.ownerTurnId || event.runtime?.runId === origin.initialRunId))) {
     throw new Error("Retry admission must own a new execution identity.");
   }
   const nodes = sessionMessageTree(historical);
@@ -105,6 +107,21 @@ export function resolveRetryScope(
   const replies = new Set<string>();
   const selections = new Set<string>();
   const queued = new Map<string, { content: string; attachments: unknown; runId?: string; removed: boolean }>();
+  // 排队消息可能在重试之前就已保存，所以从头读凭据；runId 只记它插进本轮重试的那次运行。
+  const trackQueued = (event: SessionEvent): void => {
+    const owned = event.runtime?.turnId === origin.ownerTurnId;
+    if (event.type === "user_message" && event.messageId) {
+      if (owned && queued.get(event.messageId)?.runId) throw new Error("Retry queued admission identity was reused.");
+      queued.set(event.messageId, { content: event.content, attachments: event.attachments, runId: owned ? event.runtime?.runId : undefined, removed: false });
+    } else if (event.type === "message_metadata") {
+      const receipt = queued.get(event.messageId);
+      if (!receipt) return;
+      if (typeof event.metadata.queuedContent === "string") receipt.content = event.metadata.queuedContent;
+      if (event.metadata.queuedState === "removed") receipt.removed = true;
+      if (owned && event.metadata.queuedDelivery === "steer") receipt.runId = event.runtime?.runId;
+    }
+  };
+  for (const event of historical) if (isQueuedMessageRecord(event)) trackQueued(event);
   let status: RetryScope["status"] = "active";
   const ownedEvents: SessionEvent[] = [];
   const ownedCalls = new Set<string>();
@@ -112,17 +129,10 @@ export function resolveRetryScope(
   for (const event of events.slice(admission + 1)) {
     if (event.runtime?.runId === origin.initialRunId && event.runtime.turnId !== origin.ownerTurnId) throw new Error("Retry execution owner changed.");
     const owned = event.runtime?.turnId === origin.ownerTurnId;
-    if (owned && event.type === "user_message" && event.auditOnly && event.messageId
-      && (event.metadata?.queuedDelivery === "queue" || event.metadata?.queuedDelivery === "steer")) {
-      if (queued.has(event.messageId)) throw new Error("Retry queued admission identity was reused.");
-      queued.set(event.messageId, { content: event.content, attachments: event.attachments, runId: event.runtime?.runId, removed: false });
-    }
-    if (owned && event.type === "message_metadata") {
-      const receipt = queued.get(event.messageId);
-      if (receipt) {
-        if (typeof event.metadata.queuedContent === "string") receipt.content = event.metadata.queuedContent;
-        if (event.metadata.queuedState === "removed") receipt.removed = true;
-      }
+    if (owned && event.importSource !== undefined) throw new Error("Retry execution cannot be imported evidence.");
+    if (isQueuedMessageRecord(event)) {
+      trackQueued(event);
+      continue;
     }
     if (event.type === "user_message" && !event.auditOnly) {
       const receipt = event.messageId ? queued.get(event.messageId) : undefined;
@@ -145,7 +155,6 @@ export function resolveRetryScope(
         selectedFinal = final?.messageId === event.messageId;
       } else status = "superseded";
     }
-    if (owned && event.importSource !== undefined) throw new Error("Retry execution cannot be imported evidence.");
     if (owned && event.type === "agent_message" && status === "active") {
       if (!event.messageId || ids.has(event.messageId) || event.parentMessageId !== cursor) throw new Error("Retry canonical execution chain is inconsistent.");
       ids.add(event.messageId);

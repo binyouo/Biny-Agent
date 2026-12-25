@@ -1,3 +1,4 @@
+import type { NativeServicePort } from "./nativeServicePort.js";
 import { ipcMain, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { Appshots } from "../../../computer/appshots.js";
@@ -7,13 +8,15 @@ import { AppshotFeedback } from "./AppshotFeedback.js";
 import type { AgentConfigStore } from "../../../config/store.js";
 import type { DesktopProjectService } from "./DesktopProjectService.js";
 
-export async function createAppshotsService(store: AgentConfigStore, projects: DesktopProjectService, getWindow: () => BrowserWindow | undefined) {
+export async function createAppshotsService(store: AgentConfigStore, projects: DesktopProjectService, getWindow: () => BrowserWindow | undefined, native?: NativeServicePort) {
+  const ipc = native?.ipc ?? ipcMain;
   const driver = new NativeProcessDriver(() => undefined);
   const feedback = new AppshotFeedback();
   const deliveries = new Set<{ abort: AbortController; timer?: ReturnType<typeof setTimeout>; cancelWait?: () => void }>();
   let closed = false;
   const appshots = new Appshots(driver, store, (event, cue) => {
     if (cue?.type === "hotkey") feedback.sound();
+    if (native) { if (!closed) native.appshot(event); return; }
     const window = getWindow(); if (!window || window.isDestroyed()) return;
     if (event.type !== "starting") {
       if (window.isMinimized()) window.restore();
@@ -37,19 +40,25 @@ export async function createAppshotsService(store: AgentConfigStore, projects: D
       } catch (error) { console.error("Appshot delivery failed", error instanceof Error ? error.name : "Error"); }
       finally { if (job.timer) clearTimeout(job.timer); deliveries.delete(job); }
     })();
-  });
+  }, native ? ["com.biny.mygo-beta"] : []);
   const assertSender = (event: Electron.IpcMainInvokeEvent): void => {
+    if (!closed && native && event === native.event) return;
     const contents = getWindow()?.webContents;
     if (closed || !contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) throw new Error("Untrusted Appshots IPC sender");
   };
-  ipcMain.handle(appshotsIpc.state, event => { assertSender(event); return appshots.state(); });
-  ipcMain.handle(appshotsIpc.settings, (event, value: unknown) => { assertSender(event); return appshots.settings(appshotsSettingsPatchSchema.parse(value)); });
-  ipcMain.handle(appshotsIpc.prewarm, event => { assertSender(event); return appshots.prewarm(); });
-  ipcMain.handle(appshotsIpc.capture, async event => {
-    assertSender(event); const window = getWindow(); window?.hide();
+  ipc.handle(appshotsIpc.state, event => { assertSender(event); return appshots.state(); });
+  ipc.handle(appshotsIpc.settings, (event, value: unknown) => { assertSender(event); return appshots.settings(appshotsSettingsPatchSchema.parse(value)); });
+  ipc.handle(appshotsIpc.prewarm, event => { assertSender(event); return appshots.prewarm(); });
+  ipc.handle(appshotsIpc.capture, async event => {
+    assertSender(event);
+    if (native) {
+      await native.show(false);
+      try { return await appshots.capture(); } finally { await native.show(true); }
+    }
+    const window = getWindow(); window?.hide();
     try { return await appshots.capture(); } finally { if (window && !window.isDestroyed()) { window.show(); window.focus(); } }
   });
-  ipcMain.handle(appshotsIpc.attach, async (event, projectId: unknown, id: unknown) => {
+  ipc.handle(appshotsIpc.attach, async (event, projectId: unknown, id: unknown) => {
     assertSender(event); const project = projects.requireProject(z.string().min(1).parse(projectId));
     const capture = await appshots.take(z.string().uuid().parse(id));
     try {
@@ -72,7 +81,7 @@ export async function createAppshotsService(store: AgentConfigStore, projects: D
     for (const job of deliveries) { job.abort.abort(); if (job.timer) clearTimeout(job.timer); job.cancelWait?.(); }
     let feedbackError: unknown;
     try { feedback.close(); } catch (error) { feedbackError = error; }
-    for (const channel of Object.values(appshotsIpc)) if (channel !== appshotsIpc.event) ipcMain.removeHandler(channel);
+    for (const channel of Object.values(appshotsIpc)) if (channel !== appshotsIpc.event) ipc.removeHandler(channel);
     try { await appshots.close(); } catch (error) { if (feedbackError) throw new AggregateError([feedbackError, error], "Appshots cleanup failed"); throw error; }
     if (feedbackError) throw feedbackError;
   } };

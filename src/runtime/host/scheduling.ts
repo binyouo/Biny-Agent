@@ -93,8 +93,10 @@ export function createRuntimeHostBusinessComposition(
     canStartRun: options.canStartAutomationRun,
     prepareIsolatedRun: async (automation, sessionId, fire) => {
       const root = options.getCommands().persistenceRoot;
-      if (!await isPersonalWorkspace(root)) return undefined;
       const checkIn = automation.automationId === personalCheckInAutomationId;
+      // 主对话搬走或删除后，留在原项目里的主动问候没有归处，不能变成一条普通会话。桌面端会在主对话所在的项目里维护它。
+      if (checkIn && !await readPersonalMainPointer(root)) options.getCommands().automationStore.pause(automation.automationId);
+      if (!await isPersonalWorkspace(root)) return undefined;
       // 标记同时决定主对话迁走后的权限归属，失败时不能提交。
       await markBackgroundSession(root, sessionId, { kind: checkIn ? "check-in" : "routine", sourceId: automation.automationId, fireId: fire.fireId });
       const context = checkIn ? await personalCheckInContext(root, {

@@ -45,7 +45,8 @@ test("settings save refreshes appearance only for its own preferences or changed
   } });
   try {
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences },
       state, appearance,
       agents: { assertNoRunningTasks() {} },
       settings: { save: async (_project: string, input: DesktopSettingsSaveInput) => await save(input) },

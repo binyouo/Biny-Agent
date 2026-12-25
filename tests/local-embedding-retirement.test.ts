@@ -63,11 +63,11 @@ await test("retirement covers all batches of an admitted request", async () => {
     let closing: Promise<void> | undefined;
     const adapter = fakeExtractor(async () => { closing ??= manager.close(); });
     hooks.pipeline = async () => adapter.extractor;
-    const result = await runtime.embed({ texts: Array.from({ length: 65 }, (_, index) => `text ${index}`), inputType: "passage" });
+    const result = await runtime.embed({ texts: Array.from({ length: 9 }, (_, index) => `text ${index}`), inputType: "passage" });
     await closing;
     await nextTurn();
-    assert.equal(result.embeddings.length, 65);
-    assert.deepEqual(adapter.batchSizes, [32, 32, 1]);
+    assert.equal(result.embeddings.length, 9);
+    assert.deepEqual(adapter.batchSizes, [4, 4, 1]);
     assert.equal(adapter.disposals, 1);
     assert.equal(adapter.events.at(-1), "dispose");
   });
@@ -133,7 +133,7 @@ await test("cancellation while inference is running drains it and skips later ba
     const reason = new DOMException("fixture cancellation", "AbortError");
     const adapter = fakeExtractor(async () => { running.resolve(); await inference.promise; });
     hooks.pipeline = async () => adapter.extractor;
-    const embedding = runtime.embed({ texts: Array.from({ length: 33 }, (_, index) => `text ${index}`), inputType: "passage", signal: controller.signal });
+    const embedding = runtime.embed({ texts: Array.from({ length: 5 }, (_, index) => `text ${index}`), inputType: "passage", signal: controller.signal });
     const rejected = assert.rejects(embedding, (error) => error === reason);
     await running.promise;
     controller.abort(reason);
@@ -145,7 +145,7 @@ await test("cancellation while inference is running drains it and skips later ba
     await closing;
     await nextTurn();
     assert.equal(earlyDisposals, 0);
-    assert.deepEqual(adapter.batchSizes, [32]);
+    assert.deepEqual(adapter.batchSizes, [4]);
     assert.equal(adapter.disposals, 1);
   });
 });

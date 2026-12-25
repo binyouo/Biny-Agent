@@ -3,6 +3,7 @@ import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { loadSubagentDefinitions, type SubagentDefinition } from "../extensions/agents.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { assertTestStatePathIsolated, globalConfigDir } from "./paths.js";
 import { loadProjectSettings, type ProjectSettings } from "./projectSettings.js";
 import { stableJson } from "./versioned.js";
@@ -155,7 +156,7 @@ async function writeTrustFile(configRoot: string, value: TrustFile): Promise<voi
     } finally {
       await handle.close();
     }
-    await fs.rename(temporaryPath, target);
+    await moveIntoPlace(temporaryPath, target);
   } catch (error) {
     await fs.rm(temporaryPath, { force: true });
     throw error;

@@ -12,6 +12,8 @@ for (const alwaysInject of [false, true]) for (const executionMode of ["direct",
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-progressive-skill-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
   process.env.BINY_AGENT_DIR = path.join(root, "agent");
+  // 不读取本机主目录里安装的技能。
+  process.env.HOME = path.join(root, "home");
   let runtime: CommandRuntime | undefined;
   let phase: "activate" | "continue" | "explicit" | "manual" | "all" | "none" = "activate";
   let mainSteps = 0;

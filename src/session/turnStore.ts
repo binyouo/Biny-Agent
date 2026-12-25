@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { moveIntoPlace } from "../utils/fs.js";
 import { isRetryCommit, isRetryWindow, type RetryCommit, type RetryWindow } from "./retryCommit.js";
 import { isRetryOrigin, type RetryOrigin } from "./retryOrigin.js";
 import type { RuntimeHighWater } from "./runtimeEvent.js";
@@ -91,7 +92,7 @@ export class TurnStore {
         if (requiresFsync) await handle.sync();
         await handle.close();
         handle = undefined;
-        await fs.rename(temporary, target);
+        await moveIntoPlace(temporary, target);
         renamed = true;
         if (requiresFsync && process.platform !== "win32") {
           const directory = await fs.open(path.dirname(target), "r");

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
 import { getSharedProxyAwareFetch } from "../network/proxyFetch.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { maxSkillFileBytes, parseSkillDocument } from "./skillDocument.js";
 import { defaultManagedSkillRoot } from "./managedSkillSources.js";
 import { diagnoseSkill, type SkillDiagnosticReport } from "./skillDiagnostics.js";
@@ -429,7 +430,7 @@ async function writeRepositories(homeDir: string | undefined, repositories: Skil
   const temporary = `${filePath}.biny-tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
     await fs.writeFile(temporary, JSON.stringify({ repositories }, null, 2), { encoding: "utf8", flag: "wx", mode: 0o600 });
-    await fs.rename(temporary, filePath);
+    await moveIntoPlace(temporary, filePath);
   } finally {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
   }

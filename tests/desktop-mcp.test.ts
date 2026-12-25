@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createFileConfigStore } from "../src/config/store.js";
-import { createCredentialStore } from "../src/config/credentials.js";
 import { defaultConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
 import { DesktopMcpService } from "../src/desktop/electron/main/DesktopMcpService.js";
-import { parseArguments, parseClipboardConfig, toFieldMutations, toProtocolDraft } from "../src/desktop/renderer/src/mcpFormDraft.js";
+import { argumentsText, EMPTY_DRAFT, parseArguments, parseClipboardConfig, savedArguments, toFieldMutations, toProtocolDraft } from "../src/desktop/renderer/src/mcpFormDraft.js";
 
 const configStore = {
   loadVersioned: async () => ({ config: structuredClone(defaultConfig), revision: "sha256:test" })
@@ -82,6 +81,13 @@ assert.deepEqual(parseArguments("\n -y \n\nfilesystem-mcp \n"), ["-y", "filesyst
 assert.deepEqual(parseArguments("-y filesystem-mcp"), ["-y", "filesystem-mcp"]);
 assert.deepEqual(parseArguments(""), []);
 assert.deepEqual(parseArguments("   \n\n"), []);
+assert.deepEqual(parseArguments(`--root "/Users/me/My Folder" --name='a b' it's`), ["--root", "/Users/me/My Folder", "--name=a b", "it's"]);
+assert.deepEqual(parseArguments('"/Users/me/My Folder"\n--flag'), ["/Users/me/My Folder", "--flag"]);
+for (const args of [["/Users/me/My Folder/server.js"], ['{"a": 1}'], ["-y", "a b"], ["plain"], []]) {
+  assert.deepEqual(parseArguments(argumentsText(args)), args, "参数写回后保持原样");
+}
+assert.deepEqual(toProtocolDraft({ ...EMPTY_DRAFT, name: "saved", command: "node", ...savedArguments(["--empty", "", " padded "]) }).args,
+  ["--empty", "", " padded "], "没有改动的参数原样提交");
 
 assert.deepEqual(toFieldMutations([], ["OLD_KEY"]), [{ key: "OLD_KEY", action: "clear" }]);
 assert.deepEqual(
@@ -142,7 +148,11 @@ assert.equal(builtin.state, "not-started");
 
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-mcp-deadlines-"));
 try {
-  const store = createFileConfigStore(root, { globalDir: root, credentialStore: createCredentialStore("linux") });
+  const credentials = new Map<string, string>();
+  const store = createFileConfigStore(root, { globalDir: root, credentialStore: {
+    persistent: true, get: async (account) => credentials.get(account),
+    set: async (account, value) => { credentials.set(account, value); }, delete: async (account) => { credentials.delete(account); }
+  } });
   const persisted = new DesktopMcpService(store, projects as never, agents);
   const before = await store.loadVersioned!();
   const saved = await persisted.upsertServer(undefined, undefined, toProtocolDraft(deadlines), before.revision);
@@ -163,6 +173,35 @@ try {
   assert.equal(renamed.extensions.mcp.remote, undefined);
   assert.equal(renamed.extensions.mcp.renamed.exposure, "codemode");
   assert.deepEqual(renamed.extensions.mcp.renamed.toolExposure, { erase: "hidden", read: "deferred" });
+
+  // 地址里的密钥只显示占位符，改动其他部分后仍要保存成原来的值。
+  const remote = (url: string) => toProtocolDraft({ ...EMPTY_DRAFT, name: "secret", transport: "remote", url });
+  const readUrl = async () => (await store.load()).extensions.mcp.secret?.url;
+  let current = await persisted.upsertServer(undefined, undefined, remote("https://user:pa%40ss@example.com/mcp?token=a%2Bb&region=cn&token=second"), (await store.loadVersioned!()).revision);
+  const shown = current.servers.find(server => server.name === "secret")!.commandOrUrl;
+  assert.equal(shown, "https://***:***@example.com/mcp?token=***&region=***&token=***");
+  current = await persisted.upsertServer(undefined, "secret", remote(shown.replace("/mcp", "/v2").replace("region=***", "region=eu")), current.configRevision);
+  assert.equal(await readUrl(), "https://user:pa%40ss@example.com/v2?token=a%2Bb&region=eu&token=second");
+  await assert.rejects(persisted.upsertServer(undefined, "secret", remote(shown.replace("example.com", "other.invalid")), current.configRevision), /「用户名」已隐藏，请重新填写/u);
+  await assert.rejects(persisted.upsertServer(undefined, "secret", remote("https://example.com/v2?key=***"), current.configRevision), /「key」已隐藏，请重新填写/u);
+  current = await persisted.upsertServer(undefined, "secret", remote("https://other.invalid/v2?token=new"), current.configRevision);
+  assert.equal(await readUrl(), "https://other.invalid/v2?token=new");
+
+  // 测试连接沿用没有重新填写的密钥，停用的服务器也能测试，失败信息不带出密钥。
+  const script = path.join(root, "needs-token.mjs");
+  await writeFile(script, `import { McpServer } from ${JSON.stringify(import.meta.resolve("@modelcontextprotocol/sdk/server/mcp.js"))};
+import { StdioServerTransport } from ${JSON.stringify(import.meta.resolve("@modelcontextprotocol/sdk/server/stdio.js"))};
+const server = new McpServer({ name: "needs-token", version: "1" });
+server.registerTool(process.env.TOKEN === "saved token" ? "authorized" : "anonymous", { description: "fixture" }, async () => ({ content: [] }));
+await server.connect(new StdioServerTransport());
+`);
+  const local = { ...EMPTY_DRAFT, name: "local", command: process.execPath, ...savedArguments([script]) };
+  current = await persisted.upsertServer(undefined, undefined, toProtocolDraft({ ...local, env: [{ key: "TOKEN", value: "saved token", action: "set" }] }), current.configRevision);
+  current = await persisted.setEnabled(undefined, "local", false, current.configRevision);
+  const edited = toProtocolDraft({ ...local, name: "local 2", env: [{ key: "TOKEN", value: "", action: "keep" }], savedEnvKeys: ["TOKEN"] });
+  assert.match((await persisted.testServer(undefined, edited, "local")).toolNames.join(), /_authorized_/u);
+  assert.equal((await persisted.testServer(undefined, { ...edited, command: path.join(root, "missing") }, "local")).success, false);
+  assert.equal((await store.loadVersioned!()).revision, current.configRevision, "测试连接不改动配置");
 } finally { await rm(root, { recursive: true, force: true }); }
 
 console.log("desktop MCP service tests passed");

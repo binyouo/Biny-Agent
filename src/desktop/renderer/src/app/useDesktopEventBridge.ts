@@ -12,7 +12,7 @@ import type {
 import { createSessionEventBuffer } from "./sessionEventBuffer.js";
 import { appendLiveTimelineEvents, liveTimelineEvents } from "../sessionTimeline.js";
 import { createDesktopEventBatcher } from "./desktopEventBatcher.js";
-import { applyUpdatesToSidebarSessions, applyUpdatesToWorkspace, hasContextStatus } from "./desktopState.js";
+import { applyUpdatesToSidebarSessions, applyUpdatesToWorkspace, hasContextStatus, shouldRefreshPlan } from "./desktopState.js";
 import { invalidateToolOptimizationStats } from "../components/settings/toolOptimizationState.js";
 
 export interface RecipeNotice extends DesktopRecipeSuggestion {
@@ -214,10 +214,7 @@ export function useDesktopEventBridge({
         if (projectBatch.some(({ event, snapshot }) => {
           const sessionId = event?.sessionId ?? snapshot.info.sessionId;
           if (sessionId !== selectedSessionIdRef.current) return false;
-          return !event || isTerminalRunEvent(event)
-            || (event.type === "tool.completed" || event.type === "tool.failed")
-              && (event.tool === "TodoWrite" || event.tool === "PlanDraft" || event.tool === "PlanStart"
-                || event.tool === "PlanUpdate" || event.tool === "GoalUpdate");
+          return shouldRefreshPlan(event);
         })) {
           void onRuntimeProjectionChanged?.().catch(onError);
         }

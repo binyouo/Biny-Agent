@@ -63,9 +63,8 @@ export class ModelRuntime {
     return entries;
   }
 
-  async refreshActiveCredential(signal?: AbortSignal): Promise<ProviderConfig | undefined> {
-    const resolved = this.resolve(this.config.defaultModel);
-    return await this.providers.require(resolved.providerAlias).refreshCredential(signal);
+  async prepareActiveCredential(signal?: AbortSignal): Promise<ProviderConfig> {
+    return await this.providers.require(this.resolve(this.config.defaultModel).providerAlias).prepareCredential(signal);
   }
 
   catalogsSnapshot(): Array<[string, ModelCatalogEntry[]]> {

@@ -11,7 +11,7 @@ import { z } from "zod";
 const root = process.env.BINY_TOOL_METADATA_SOURCE_ROOT ?? process.cwd();
 const directCalls = new Set(["matchesWireArguments", "keys", "redactSensitiveValueInternal", "redactSecrets", "isSensitiveFieldName", "redactSensitiveValue", "isDeepStrictEqual", "redactToolCallForPersistence", "redactBrowserToolCall", "redactBrowserToolArguments"]);
 const methods: Readonly<Record<string, readonly string[]>> = {
-  JSON: ["parse", "stringify"], json: ["replace"], message: ["map", "every"], messages: ["map"], value: ["map", "replace", "slice", "includes"], normalized: ["endsWith"],
+  JSON: ["parse", "stringify"], json: ["replace"], message: ["map", "every"], messages: ["map"], value: ["map", "replace", "slice", "includes", "search", "endsWith"], normalized: ["endsWith"],
   ancestors: ["has", "add", "delete"], Array: ["isArray"],
   Object: ["entries", "fromEntries", "map"],
   beginPattern: ["exec"], endPattern: ["exec"], legacyQuotedPattern: ["exec"], completeQuotedPattern: ["exec"],
@@ -59,7 +59,7 @@ function select(relative: string, names: readonly string[]): string {
       ts.forEachChild(node, audit);
     }
     audit(declaration);
-    assert.equal(regexCount, name === "redactSecrets" ? 8 : name === "isSensitiveFieldName" || name === "matchesWireArguments" ? 1 : 0);
+    assert.equal(regexCount, name === "redactSecrets" ? 9 : name === "isSensitiveFieldName" || name === "matchesWireArguments" ? 1 : 0);
     return declaration.getText(source).replace(/^export\s+/u, "");
   }).join("\n");
 }

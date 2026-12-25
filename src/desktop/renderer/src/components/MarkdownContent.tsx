@@ -21,6 +21,7 @@ import { MarkdownWebLink } from "./MarkdownWebLink.js";
 import { InfographicBlock } from "./InfographicBlock.js";
 import { PatternBlock } from "./PatternBlock.js";
 import { MarkdownMedia } from "./MarkdownMedia.js";
+import { SessionContext } from "./SessionContext.js";
 import { createMarkdownBlockParser } from "../markdownBlocks.js";
 import type { PluggableList } from "unified";
 
@@ -188,13 +189,14 @@ function revealWords(node: React.ReactNode): React.ReactNode {
 
 function LocalReferenceLink({ href, projectId, children }: { href: string; projectId: string; children: React.ReactNode }): React.JSX.Element {
   const [valid, setValid] = useState<boolean>();
+  const sessionId = useContext(SessionContext);
   useEffect(() => {
     let active = true;
     setValid(undefined);
-    void window.biny.referenceResolve(projectId, href).then(() => { if (active) setValid(true); })
+    void window.biny.referenceResolve(projectId, href, sessionId).then(() => { if (active) setValid(true); })
       .catch(() => { if (active) setValid(false); });
     return () => { active = false; };
-  }, [href, projectId]);
+  }, [href, projectId, sessionId]);
   if (valid === false) return <span className="markdown-reference-invalid" title="引用已失效">{children}（已失效）</span>;
   return <a className="markdown-deeplink" href={href} onClick={(event) => { event.preventDefault(); openDeepLink(href); }}
     title={valid ? "打开本地引用" : "正在验证引用"}>{children}</a>;

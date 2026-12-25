@@ -127,30 +127,14 @@ export class ModelManager {
     const providerAlias = resolveModelConfig(this.config).providerAlias;
     const provider = this.config.providers[providerAlias];
     if (provider?.authMode === "oauth-bearer") {
-      const latest = await this.providerCredentials.read?.(providerAlias, provider, signal);
-      if (latest && (latest.apiKey !== provider.apiKey || latest.oauth?.refreshToken !== provider.oauth?.refreshToken
-        || latest.oauth?.expiresAt !== provider.oauth?.expiresAt)) {
+      const latest = await this.runtime.prepareActiveCredential(signal);
+      if (latest.apiKey !== provider.apiKey || latest.oauth?.refreshToken !== provider.oauth?.refreshToken
+        || latest.oauth?.expiresAt !== provider.oauth?.expiresAt) {
+        // 这里只换凭据；同时保存的其他配置留到下一次重新读取。
         const observedRevision = this.observedConfigRevision;
         await this.applyConfig({ ...this.config, providers: { ...this.config.providers, [providerAlias]: latest } });
         this.observedConfigRevision = observedRevision;
       }
-    }
-
-    const refreshed = await this.runtime.refreshActiveCredential(signal);
-    if (refreshed) {
-      const effective = await updateConfig(this.configStore, this.workspaceRoot, (persisted) => configSchema.parse({
-        ...persisted,
-        providers: {
-          ...persisted.providers,
-          [providerAlias]: refreshed
-        }
-      }));
-      const observedRevision = this.observedConfigRevision;
-      await this.applyConfig(reloadConfig ? effective : {
-        ...this.config,
-        providers: { ...this.config.providers, [providerAlias]: effective.providers[providerAlias]! }
-      });
-      if (!reloadConfig) this.observedConfigRevision = observedRevision;
     }
 
     this.runtime.validate();

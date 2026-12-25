@@ -1369,9 +1369,8 @@ function fakeCommandRuntime(options: FakeRuntimeOptions = {}): CommandRuntime {
     queueSteering: (_messageId: string, input: string) => {
       options.queued?.push(`steer:${input}`);
     },
-    queueMessage: (_messageId: string, input: string) => {
-      options.queued?.push(`queue:${input}`);
-    },
+    saveQueuedMessage: async () => undefined,
+    updateSavedQueuedMessage: async () => undefined,
     recordHostedUserMessage: (content: string) => {
       options.audit?.push(`user:${content}`);
     },

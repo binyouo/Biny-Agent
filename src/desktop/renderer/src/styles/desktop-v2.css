@@ -1,6 +1,6 @@
 :root {
   --desktop-titlebar-height: 74px;
-  --desktop-content-max: 880px;
+  --desktop-content-max: 1200px;
   --desktop-control-radius: var(--biny-radius-control);
   --desktop-motion-fast: 140ms;
 }

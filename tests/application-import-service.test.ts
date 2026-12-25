@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile, truncate, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile, truncate, readdir, utimes } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import { promisify } from "node:util";
@@ -13,6 +13,9 @@ import { projectSessionsDir } from "../src/config/paths.js";
 import { ApplicationImportService } from "../src/imports/service.js";
 import { readSessionEvents } from "../src/session/events.js";
 import { refreshSessionIndex } from "../src/session/catalog.js";
+import { SessionRecorder } from "../src/session/recorder.js";
+import { deleteSessionFile } from "../src/session/store.js";
+import { SessionLeaseStore } from "../src/runtime/SessionLease.js";
 import { applicationImportsCommand, registerApplicationImportCommands } from "../src/cli/commands/applicationImports.js";
 
 const claude = (content: string) => `${JSON.stringify({ uuid: "source-user", type: "user", message: { role: "user", content } })}\n`;
@@ -385,7 +388,7 @@ await test("bounded preview does not expose more than 256 local items", async ()
     await Promise.all(Array.from({ length: 257 }, (_, index) => f.source(`session-${String(index).padStart(3, "0")}`, claude("Text"))));
     const preview = await f.service.preview("claude");
     assert.equal(preview.items.length, 256);
-    assert.ok(preview.warnings.some((warning) => warning.includes("上限")));
+    assert.ok(preview.warnings.some((warning) => warning.includes("只列出最近更新")));
   } finally { await f.close(); }
 });
 
@@ -535,7 +538,7 @@ await test("changed source refuses stale preview then imports a new session with
   } finally { await f.close(); }
 });
 
-await test("sync after restart processes changed selected content only and keeps original sessions", async () => {
+await test("sync after restart processes changed selected content only", async () => {
   const f = await fixture();
   try {
     const selected = await f.source("selected", claude("One"));
@@ -548,9 +551,184 @@ await test("sync after restart processes changed selected content only and keeps
     const synced = await f.reopen().sync();
     assert.equal(synced.history[0]?.results.length, 1);
     assert.equal(synced.history[0]?.results[0]?.status, "imported");
-    assert.equal(synced.history[0]?.results[0]?.label.includes("selected"), true);
+    assert.equal(synced.history[0]?.results[0]?.label, "Two");
     const stable = await f.reopen().sync();
     assert.deepEqual(stable.history, synced.history, "unchanged content does not create a redundant history entry");
+  } finally { await f.close(); }
+});
+
+const claudeTurn = (index: number) => [
+  { uuid: `user-${String(index)}`, type: "user", message: { role: "user", content: `Question ${String(index)}` } },
+  { uuid: `assistant-${String(index)}`, parentUuid: `user-${String(index)}`, type: "assistant", message: { role: "assistant", content: [{ type: "text", text: `Answer ${String(index)}` }] } }
+];
+const codexTurn = (index: number) => [
+  { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `Question ${String(index)}` }] } },
+  { type: "response_item", payload: { type: "reasoning", summary: [{ type: "summary_text", text: `Reasoning ${String(index)}` }] } },
+  { type: "response_item", payload: { type: "function_call", name: "shell", call_id: `call-${String(index)}`, arguments: "{}" } },
+  { type: "response_item", payload: { type: "function_call_output", call_id: `call-${String(index)}`, output: "ok" } },
+  { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: `Answer ${String(index)}` }] } }
+];
+const jsonLines = (records: unknown[]) => `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
+const conversationFile = (turns: number) => {
+  const mapping: Record<string, unknown> = { root: { id: "root", parent: null, children: ["m0"], message: null } };
+  for (let index = 0; index < turns * 2; index++) {
+    mapping[`m${String(index)}`] = { id: `m${String(index)}`, parent: index ? `m${String(index - 1)}` : "root", children: index + 1 < turns * 2 ? [`m${String(index + 1)}`] : [],
+      message: { id: `message-${String(index)}`, author: { role: index % 2 ? "assistant" : "user" }, content: { content_type: "text", parts: [`${index % 2 ? "Answer" : "Question"} ${String(Math.floor(index / 2))}`] } } };
+  }
+  return JSON.stringify([{ id: "conversation", title: "Growing", current_node: `m${String(turns * 2 - 1)}`, mapping }]);
+};
+const sessionsIn = async (workspaceRoot: string) => (await readdir(projectSessionsDir(workspaceRoot))).filter((name) => name.endsWith(".jsonl"));
+const sessionEvents = async (workspaceRoot: string, sessionId: string) => await readSessionEvents(path.join(projectSessionsDir(workspaceRoot), `${sessionId}.jsonl`));
+const userTexts = async (workspaceRoot: string, sessionId: string) => (await sessionEvents(workspaceRoot, sessionId)).flatMap((event) => event.type === "user_message" ? [event.content] : []);
+
+for (const source of ["claude", "codex", "chatgpt"] as const) await test(`${source}: sync appends new turns to the session it imported before`, async () => {
+  const f = await fixture();
+  try {
+    const file = source === "claude" ? path.join(f.homeDir, ".claude", "projects", "fixture", "live.jsonl")
+      : source === "codex" ? path.join(f.homeDir, ".codex", "sessions", "2035", "06", "12", "rollout-live.jsonl") : path.join(f.root, "conversations.json");
+    await mkdir(path.dirname(file), { recursive: true });
+    const write = async (turns: number) => { await writeFile(file, source === "chatgpt" ? conversationFile(turns)
+      : jsonLines(Array.from({ length: turns }, (_, index) => source === "claude" ? claudeTurn(index) : codexTurn(index)).flat())); };
+    await write(1);
+    const preview = await f.service.preview(source, source === "chatgpt" ? file : undefined);
+    assert.equal(preview.items[0]?.label, source === "chatgpt" ? "Growing" : "Question 0");
+    const first = await f.service.run({ previewId: preview.id, itemIds: [preview.items[0]!.id], workspaceRoot: f.workspaceRoot });
+    const sessionId = first.results[0]!.sessionId!;
+    const initial = await sessionEvents(f.workspaceRoot, sessionId);
+    await f.service.setSyncEnabled(true);
+    for (const turns of [2, 3, 5]) {
+      await write(turns);
+      const { snapshot, effects } = await f.reopen().syncWithEffects();
+      assert.equal(snapshot.sync.lastError, undefined);
+      assert.deepEqual(effects.sessions, [{ workspaceRoot: f.workspaceRoot, sessionIds: [sessionId] }]);
+      assert.deepEqual(snapshot.history.map((entry) => entry.results.map((result) => result.sessionId)), [[sessionId]], "an update does not add another import");
+      assert.match(snapshot.history[0]!.results[0]!.detail ?? "", /新内容已接到/u);
+      assert.deepEqual(await sessionsIn(f.workspaceRoot), [`${sessionId}.jsonl`]);
+      assert.deepEqual(await userTexts(f.workspaceRoot, sessionId), Array.from({ length: turns }, (_, index) => `Question ${String(index)}`));
+    }
+    const events = await sessionEvents(f.workspaceRoot, sessionId);
+    assert.deepEqual(events.slice(0, initial.length), initial, "messages imported earlier keep their identity");
+    const linked = events.flatMap((event) => event.type === "user_message" || event.type === "agent_message" ? [event] : []);
+    assert.ok(linked.slice(1).every((event, index) => event.parentMessageId === linked[index]!.messageId), "new messages continue the same thread");
+    const state = JSON.parse(await readFile(path.join(f.stateRoot, "state.json"), "utf8")) as { receipts: unknown[] };
+    assert.equal(state.receipts.length, 1);
+  } finally { await f.close(); }
+});
+
+await test("sync leaves an imported session alone once the user continued or deleted it", async () => {
+  const f = await fixture();
+  try {
+    const file = await f.source("live", jsonLines(claudeTurn(0)));
+    const preview = await f.service.preview("claude");
+    const request = { previewId: preview.id, itemIds: [preview.items[0]!.id], workspaceRoot: f.workspaceRoot };
+    const original = (await f.service.run(request)).results[0]!.sessionId!;
+    await f.service.setSyncEnabled(true);
+    const recorder = new SessionRecorder(f.workspaceRoot, original);
+    recorder.record({ type: "user_message", content: "Continued in Biny" });
+    await recorder.close();
+
+    await writeFile(file, jsonLines([...claudeTurn(0), ...claudeTurn(1)]));
+    const copied = await f.service.syncWithEffects();
+    const copy = copied.snapshot.history[0]!.results[0]!.sessionId!;
+    assert.notEqual(copy, original);
+    assert.deepEqual(await userTexts(f.workspaceRoot, original), ["Question 0", "Continued in Biny"]);
+    await writeFile(file, jsonLines([...claudeTurn(0), ...claudeTurn(1), ...claudeTurn(2)]));
+    assert.deepEqual((await f.service.syncWithEffects()).effects.sessions, [{ workspaceRoot: f.workspaceRoot, sessionIds: [copy] }], "later changes go to the newer copy");
+    assert.deepEqual((await sessionsIn(f.workspaceRoot)).sort(), [`${original}.jsonl`, `${copy}.jsonl`].sort());
+
+    await deleteSessionFile(f.workspaceRoot, copy);
+    await writeFile(file, jsonLines([0, 1, 2, 3].flatMap(claudeTurn)));
+    const skipped = await f.service.syncWithEffects();
+    assert.deepEqual(skipped.effects.sessions, []);
+    assert.equal(skipped.snapshot.sync.lastError, undefined);
+    assert.match(skipped.snapshot.history[0]!.results[0]!.detail ?? "", /已在 Biny 中删除/u);
+    assert.deepEqual(await sessionsIn(f.workspaceRoot), [`${original}.jsonl`]);
+
+    const fresh = await f.service.preview("claude");
+    const again = { ...request, previewId: fresh.id };
+    const restored = (await f.service.run(again)).results[0]!;
+    assert.equal(restored.status, "imported");
+    await deleteSessionFile(f.workspaceRoot, restored.sessionId!);
+    assert.equal((await f.service.run(again)).results[0]!.status, "imported", "a deleted session can be imported again even if the source is unchanged");
+  } finally { await f.close(); }
+});
+
+await test("a session in use is updated after it is released", async () => {
+  const f = await fixture();
+  try {
+    const file = await f.source("live", jsonLines(claudeTurn(0)));
+    const preview = await f.service.preview("claude");
+    const sessionId = (await f.service.run({ previewId: preview.id, itemIds: [preview.items[0]!.id], workspaceRoot: f.workspaceRoot })).results[0]!.sessionId!;
+    await f.service.setSyncEnabled(true);
+    await writeFile(file, jsonLines([...claudeTurn(0), ...claudeTurn(1)]));
+    const leases = await SessionLeaseStore.open(f.workspaceRoot);
+    leases.acquire(sessionId);
+    try {
+      const waiting = await f.service.syncWithEffects();
+      assert.deepEqual([waiting.effects.sessions, waiting.snapshot.sync.lastError], [[], undefined]);
+      assert.deepEqual(await userTexts(f.workspaceRoot, sessionId), ["Question 0"]);
+    } finally { leases.close(); }
+    assert.deepEqual((await f.service.syncWithEffects()).effects.sessions, [{ workspaceRoot: f.workspaceRoot, sessionIds: [sessionId] }]);
+    assert.deepEqual(await userTexts(f.workspaceRoot, sessionId), ["Question 0", "Question 1"]);
+  } finally { await f.close(); }
+});
+
+await test("automatic checks wait for a quiet source, read only changes and report a broken source once", async () => {
+  const f = await fixture();
+  const originalOpen = fs.open;
+  try {
+    const file = await f.source("live", jsonLines(claudeTurn(0)));
+    const other = await f.source("other", jsonLines(claudeTurn(9)));
+    const quiet = async (...files: string[]) => { const time = new Date(Date.now() - 10 * 60_000); for (const target of files) await utimes(target, time, time); };
+    await quiet(file, other);
+    const preview = await f.service.preview("claude");
+    const history = await f.service.run({ previewId: preview.id, itemIds: preview.items.map((item) => item.id), workspaceRoot: f.workspaceRoot });
+    const sessionId = history.results.find((result) => result.label === "Question 0")!.sessionId!;
+    await f.service.setSyncEnabled(true);
+    const reads: string[] = [];
+    fs.open = async (...args: Parameters<typeof fs.open>) => {
+      if (String(args[0]).startsWith(f.homeDir)) reads.push(path.basename(String(args[0])));
+      return await originalOpen(...args);
+    };
+    assert.equal((await f.service.syncWithEffects(true)).effects.stateChanged, false);
+    assert.deepEqual(reads.splice(0).sort(), ["live.jsonl", "other.jsonl"], "the first check reads the whole selection");
+    await f.service.syncWithEffects(true);
+    assert.deepEqual(reads.splice(0), []);
+
+    await writeFile(file, jsonLines([...claudeTurn(0), ...claudeTurn(1)]));
+    const active = await f.service.syncWithEffects(true);
+    assert.deepEqual([active.effects.stateChanged, active.snapshot.sync.lastError, reads.splice(0)], [false, undefined, []], "a source still being written is left for a later check");
+    await quiet(file);
+    assert.deepEqual((await f.service.syncWithEffects(true)).effects.sessions, [{ workspaceRoot: f.workspaceRoot, sessionIds: [sessionId] }]);
+    assert.deepEqual(reads.splice(0), ["live.jsonl"]);
+
+    await writeFile(file, `${jsonLines([...claudeTurn(0), ...claudeTurn(1)])}{"type":`);
+    await quiet(file);
+    const broken = await f.service.syncWithEffects(true);
+    assert.match(broken.snapshot.sync.lastError ?? "", /未完成/u);
+    assert.match(broken.snapshot.history[0]!.results.find((result) => result.sessionId === sessionId)!.detail ?? "", /没有同步成功/u);
+    reads.length = 0;
+    const repeated = await f.service.syncWithEffects(true);
+    assert.deepEqual([repeated.effects.stateChanged, repeated.snapshot.sync.lastError, reads.splice(0)], [false, broken.snapshot.sync.lastError, []]);
+    assert.deepEqual(repeated.snapshot.history, broken.snapshot.history);
+    await writeFile(file, jsonLines([0, 1, 2].flatMap(claudeTurn)));
+    const repaired = await f.service.syncWithEffects();
+    assert.equal(repaired.snapshot.sync.lastError, undefined);
+    assert.deepEqual(await userTexts(f.workspaceRoot, sessionId), ["Question 0", "Question 1", "Question 2"]);
+  } finally { fs.open = originalOpen; await f.close(); }
+});
+
+await test("the preview lists the most recent sessions first", async () => {
+  const f = await fixture();
+  try {
+    for (const [index, name] of ["b-middle", "a-newest", "c-oldest"].entries()) {
+      const file = await f.source(name, jsonLines([{ type: "user", isMeta: true, message: { role: "user", content: "<command-name>/clear</command-name>" } }, { type: "user", message: { role: "user", content: [{ type: "text", text: `${name}\nsecond line` }] } }]));
+      const time = new Date(Date.UTC(2036, 0, 10 - [1, 0, 2][index]!));
+      await utimes(file, time, time);
+    }
+    const preview = await f.service.preview("claude");
+    assert.deepEqual(preview.items.map((item) => item.label), ["a-newest", "b-middle", "c-oldest"]);
+    assert.match(preview.items[0]!.detail, /^2036.*a-newest\.jsonl$/u);
   } finally { await f.close(); }
 });
 

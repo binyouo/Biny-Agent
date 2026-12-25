@@ -19,10 +19,26 @@ export function tuiWorktreeView(status: WorktreeStatusView): TuiWorktreeView {
       actions: []
     };
   }
+  if (status.problem === "unreadable") {
+    return {
+      label: "status unavailable",
+      detail: "Git cannot read this checkout right now. Biny did not change it.",
+      tone: "warning",
+      actions: []
+    };
+  }
   if (status.dirty) {
     return {
       label: "uncommitted changes",
       detail: "Kept. Commit or resolve the worktree manually before merging or cleaning.",
+      tone: "warning",
+      actions: []
+    };
+  }
+  if (status.problem === "off-branch") {
+    return {
+      label: "on another branch",
+      detail: "Switch the checkout back to its registered branch before merging or cleaning it.",
       tone: "warning",
       actions: []
     };
@@ -51,6 +67,14 @@ export function tuiWorktreeView(status: WorktreeStatusView): TuiWorktreeView {
       actions: []
     };
   }
+  if (status.unchanged) {
+    return {
+      label: "no commits yet",
+      detail: "Nothing to merge. Clean it up when you no longer need it.",
+      tone: "neutral",
+      actions: ["remove-branch"]
+    };
+  }
   if (status.mergedIntoBase) {
     return {
       label: "merged",
@@ -69,13 +93,13 @@ export function tuiWorktreeView(status: WorktreeStatusView): TuiWorktreeView {
 
 export function tuiWorktreeActionLabel(action: TuiWorktreeAction): string {
   if (action === "merge") return "merge and clean";
-  if (action === "remove-branch") return "clean merged worktree and branch";
+  if (action === "remove-branch") return "clean worktree and branch";
   return "remove worktree, keep branch";
 }
 
 export function tuiWorktreeActionDescription(action: TuiWorktreeAction): string {
   if (action === "merge") return "Merge into the project base, then remove the isolated environment.";
-  if (action === "remove-branch") return "Remove only the already-merged worktree and its branch.";
+  if (action === "remove-branch") return "Remove the worktree and its branch; nothing on it is left to merge.";
   return "Remove the clean worktree; keep its unmerged Git branch for manual recovery.";
 }
 

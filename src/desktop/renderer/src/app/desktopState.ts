@@ -12,6 +12,13 @@ import type {
   DesktopWorkspaceSnapshot
 } from "../../../protocol.js";
 
+export function shouldRefreshPlan(event: AgentHostEvent | undefined): boolean {
+  return !event || isTerminalRunEvent(event)
+    || (event.type === "tool.completed" || event.type === "tool.failed")
+      && (event.tool === "TodoWrite" || event.tool === "PlanDraft" || event.tool === "PlanStart"
+        || event.tool === "PlanUpdate" || event.tool === "GoalUpdate");
+}
+
 export function applyUpdatesToWorkspace(
   workspace: DesktopWorkspaceSnapshot,
   updates: DesktopAgentEventEnvelope[]

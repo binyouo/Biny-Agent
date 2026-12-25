@@ -36,6 +36,13 @@ function tailnetIPv4(address: string): boolean {
   return a === 100 && b! >= 64 && b! <= 127;
 }
 
+/** 直连允许的地址：私有 IPv4、Tailscale 网段与 .local 名称，与下面公布的候选地址范围一致。 */
+export function remoteDirectHost(hostname: string): boolean {
+  if (hostname.endsWith(".local")) return true;
+  const octets = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/u.exec(hostname);
+  return octets !== null && (privateIPv4(hostname) || tailnetIPv4(hostname));
+}
+
 /** 按当前网卡计算；每次调用重新读取，网络切换后自然得到新地址。 */
 export function remoteLanCandidates(port: number, interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(), host = hostname()): RemoteLanCandidates {
   const physical: Array<{ name: string; address: string }> = [];

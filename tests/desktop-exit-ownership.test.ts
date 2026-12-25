@@ -143,6 +143,17 @@ try {
   assert.notEqual(nextRun.runId, desktopRun.runId);
   assert.equal(nextRun.sessionId, desktopRun.sessionId, "回收后继续原会话，不另建或重放历史请求");
   manager.cancelAll();
+
+  // 后台没有回应时不能当作已经暂停；应用会留下来，之后还要能发起任务。
+  const asked: boolean[] = [];
+  const silent = { pauseOwnedRuns: async (exiting: boolean) => { asked.push(exiting); await new Promise(() => undefined); } };
+  const pause = async (running: boolean): Promise<void> => await DesktopAgentManager.prototype.pauseTasks.call({
+    runtimes: new Map([["p1", silent]]), runtimeEntries: () => [{ runtime: silent }],
+    isProjectRunning: () => running, projects: { requireProject: () => ({ name: "示例" }) }
+  } as unknown as DesktopAgentManager, true, 20);
+  await assert.rejects(pause(true), /“示例”的后台没有回应/u);
+  assert.deepEqual(asked, [true, false], "撤回退出标记");
+  await pause(false);
   console.log("desktop exit ownership tests passed");
 } finally {
   for (const release of releaseResponses) release();

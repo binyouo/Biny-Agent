@@ -69,7 +69,14 @@ try {
   manager = createManager();
   const original = await manager.sendPrompt(project.id, undefined, "preserve this unfinished task", []);
   await waitFor(() => providerReached);
-  await manager.pauseAllForExit();
+  await manager.pauseTasks(true);
+  await assert.rejects(manager.sendPrompt(project.id, undefined, "退出途中的新任务", []), /exiting/u);
+  // 应用留下来时（macOS 上只关了窗口）只暂停，之后照常接收新任务。
+  await manager.pauseTasks(false);
+  providerReached = false;
+  await manager.sendPrompt(project.id, undefined, "重新打开窗口后的任务", []);
+  await waitFor(() => providerReached);
+  await manager.pauseTasks(true);
   await manager.closeAll();
   const file = sessionFilePath(root, original.sessionId);
   const paused = await readSessionEvents(file);

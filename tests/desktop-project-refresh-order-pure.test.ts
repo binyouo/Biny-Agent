@@ -1,3 +1,4 @@
+import { shouldRefreshPlan } from "../src/desktop/renderer/src/app/desktopState.js";
 import { invalidateToolOptimizationStats } from "../src/desktop/renderer/src/components/settings/toolOptimizationState.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -33,7 +34,7 @@ const allowedCalls = new Set([
   "projectRefreshOrder.get", "projectRefreshOrder.set", "readSessionCatalog", "window.biny.openSession",
   "scheduleRefresh", "publishCatalog", "isCurrent", "setPendingRefresh", "onError",
   "sessionIds.add", "documentSessionIds.add", "documentSessionIds.has",
-  "setSidebarSessions", "applyUpdatesToSidebarSessions", "batch.filter", "batch.some", "invalidateToolOptimizationStats", "projectBatch.some", "isTerminalRunEvent",
+  "setSidebarSessions", "applyUpdatesToSidebarSessions", "batch.filter", "batch.some", "invalidateToolOptimizationStats", "projectBatch.some", "isTerminalRunEvent", "shouldRefreshPlan",
   "onRuntimeProjectionChanged", "setWorkspace", "applyUpdatesToWorkspace",
   "currentEvents.push", "pendingEvents.current.hold", "pendingEvents.current.take", "flushSelectedEvents",
   "currentEvents.unshift", "currentEvents.filter", "setRecipeNotices", "current.map", "recipeNotices.filter", "seen.has",
@@ -100,6 +101,7 @@ function fixture() {
     setDocument(value: Document) { documentRef.current = value; }, setWriterConflict(value: unknown) { conflicts.push(value); },
     setSidebarSessions: noop, setWorkspace: noop, setContextBudget: noop, setRecipeNotices: noop, setSkillExtraction: noop,
     onGenerationStarted: noop, onGenerationError: noop, onCompactionStarted: undefined, onCompactionFailed: undefined, onRuntimeProjectionChanged: undefined,
+    shouldRefreshPlan,
     isTerminalRunEvent: (event: Envelope["event"]) => event.type === "run.completed",
     liveTimelineEvents: () => [], hasContextStatus: () => false,
     pendingEvents: { current: createSessionEventBuffer<Envelope>() }, replaySelectedEvents: { current: undefined },

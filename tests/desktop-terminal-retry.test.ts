@@ -70,6 +70,7 @@ for (const sessionId of [undefined, "b"] as const) {
         assert.deepEqual(ready.value.document?.events, history);
         assert.equal(f.requests.filter(frame => frame.operation === "session.ensure").length, 1);
       }
+      updates = 0;
       const newIdle = observe(f.client.waitForIdle("a")); f.idle("a"); await flush();
       assert.deepEqual(newIdle(), { value: undefined }); assert.equal(updates, 1);
       assert.equal(f.requests.filter(frame => frame.operation === "run.submit" || frame.operation === "start-interrupted" || frame.operation === "cancel").length, 0);
@@ -136,6 +137,7 @@ async function residentDesktopFixture(t: TestContext) {
   };
   const state = {
     project: (id: string) => members.get(id),
+    activeProjectId: () => project.id,
     selectedSessionId: () => selected.sessionId,
     setSelectedSession: async (id: string, sessionId: string) => { requireProject(id); selected.sessionId = sessionId; }
   } as unknown as Args[0];
@@ -156,7 +158,7 @@ async function residentDesktopFixture(t: TestContext) {
   } as unknown as Args[2];
   const manager = new DesktopAgentManager(state, projects, config, () => { counts.updates++; });
   owned.manager = manager;
-  const unsubscribe = f.client.subscribeAllRuntimeEvents(() => { counts.updates++; });
+  const unsubscribe = manager["wireRuntimeEvents"](project.id, f.client);
   manager["runtimes"].set(project.id, {
     runtime: f.client,
     unsubscribe: () => { counts.unsubscribed++; unsubscribe(); }
@@ -176,6 +178,7 @@ for (const action of ["disposeProject", "closeAll"] as const) {
     const requestCount = f.requests.length;
     const socketCount = f.sockets.length;
     const dataRoots = f.counts.dataRoots;
+    f.manager["runtimeErrors"].clear();
     if (action === "disposeProject") {
       await f.manager.disposeProject(f.project.id);
       f.members.delete(f.project.id);

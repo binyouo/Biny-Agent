@@ -173,7 +173,7 @@ test("部分回复后失败：保留已收到的正文、真实思考和工具�
   assert.doesNotMatch(markup, /chat-meta-indicator|1 条记忆|1 个技能/u);
 });
 
-test("实时思考只显示最新一行，代码块等全文在落定并展开后才渲染", () => {
+test("实时思考直接展示完整 Markdown", () => {
   const reasoning = `先检查入口。\n\n\`\`\`ts\nconst answer = 42;\n\`\`\`\n${"继续分析。".repeat(140)}`;
   const turns = buildSessionTimeline([], [
     ...start,
@@ -181,9 +181,10 @@ test("实时思考只显示最新一行，代码块等全文在落定并展开�
   ]);
   assert.equal(turns[0]?.reasoning, reasoning);
   const markup = renderTurns(turns);
-  assert.match(markup, /chat-think-chip is-live/u);
+  assert.doesNotMatch(markup, /查看全部|chat-think-body" data-expanded/u);
   assert.match(markup, /继续分析。继续分析。/u);
-  assert.doesNotMatch(markup, /markdown-code-block|const answer = 42/u);
+  assert.match(markup, /markdown-code-block/u);
+  assert.match(markup, /先检查入口。/u);
 });
 
 test("仅有工具结果的失败不会补出思考或空助手操作栏", () => {
@@ -458,7 +459,7 @@ test("等待首个增量、思考增量、工具执行及工具间空档都有�
   assert.doesNotMatch(markup, /已思考/u);
   events.push({ ...base, type: "tool.started", toolCallId: "read", tool: "Read", args: { path: "package.json" } });
   markup = renderTurns(buildSessionTimeline([], events));
-  assert.match(markup, /探索中/u);
+  assert.match(markup, /执行中|探索中|使用中|进行中/u);
   assert.match(markup, /is-suppressed/u);
   events.push({ ...base, type: "tool.completed", toolCallId: "read", tool: "Read", result: { content: "{}" } });
   markup = renderTurns(buildSessionTimeline([], events));
@@ -517,7 +518,7 @@ test("正文流结束但轮次未结束时恢复等待反馈，下一次输出�
 
 test("messageId 对齐不受时间戳偏差影响：同一回合不渲染两遍", () => {
   const history: SessionEvent[] = [
-    { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z" },
+    { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z", runtime: { eventId: "e1", eventSeq: 1, runId: "run" } },
     { type: "tool_call", tool: "Write", args: { path: "harness/errors.py" }, toolCallId: "call-1", time: "2026-09-18T03:38:14.000Z", runtime: { eventId: "e2", eventSeq: 2, runId: "run" } }
   ];
   const live: AgentHostEvent[] = [
@@ -527,10 +528,10 @@ test("messageId 对齐不受时间戳偏差影响：同一回合不渲染两遍"
   const turns = buildSessionTimeline(history, live);
   assert.equal(turns.length, 1);
   assert.equal(turns[0]?.user, "构建一个harness agent");
-  assert.deepEqual(turns[0]?.tools.map((tool) => tool.id), ["call-2"], "落盘的工具调用由实时流接管，不重复出现");
+  assert.deepEqual(turns[0]?.tools.map((tool) => tool.id), ["call-1", "call-2"], "实时流缺少的工具调用由磁盘补上，不重复出现");
 });
 
-test("实时流丢失 message.user 锚点时按 runId 截断，用户气泡保留在历史段", () => {
+test("实时流丢失开头时按 runId 接上磁盘里的同一回合", () => {
   const history: SessionEvent[] = [
     { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z", runtime: { eventId: "e1", eventSeq: 1, runId: "run" } },
     { type: "tool_call", tool: "Write", args: { path: "harness/errors.py" }, toolCallId: "call-1", time: "2026-09-18T03:38:14.000Z", runtime: { eventId: "e2", eventSeq: 2, runId: "run" } }
@@ -540,9 +541,9 @@ test("实时流丢失 message.user 锚点时按 runId 截断，用户气泡保�
     { ...base, type: "tool.completed", toolCallId: "call-2", tool: "Write", result: { status: "succeeded" } }
   ];
   const turns = buildSessionTimeline(history, live);
-  assert.deepEqual(turns.flatMap((turn) => turn.tools.map((tool) => tool.id)), ["call-2"], "runId 对齐截断后工具调用不重复出现");
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0]?.tools.map((tool) => tool.id), ["call-1", "call-2"]);
   assert.equal(turns[0]?.user, "构建一个harness agent");
-  assert.equal(turns[1]?.user, "");
 });
 
 test("回合状态停在 idle 时由 runtime 活动 run 兜底，不渲染完成态操作栏", () => {

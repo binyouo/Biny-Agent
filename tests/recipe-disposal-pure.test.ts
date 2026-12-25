@@ -131,7 +131,7 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
     ({session});
   `;
   const harness = runInNewContext(`${selectedJs}\n${setup}`, {
-    Promise, AbortController, Set, Map, Date, Math, JSON, Error, AggregateError, path, fs, log, notices, stage,
+    Promise, AbortController, Set, Map, Date, Math, JSON, Error, AggregateError, path, fs, moveIntoPlace: fs.rename, log, notices, stage,
     events: options.qualifying === false ? [{ type: "user_message", content: "hello" }] : qualifyingEvents,
     randomUUID: () => `inert-${++nextId}`, redactSecrets: (text: string) => text,
     activityPending: options.activityPending ?? false, activity: activity.promise, callbackThrows: options.callbackThrows ?? false

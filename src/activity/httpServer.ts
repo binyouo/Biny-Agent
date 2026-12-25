@@ -5,7 +5,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { URL } from "node:url";
 import type { AgentModel } from "../agent/core/types.js";
 import { activitySettingsPatchSchema, type ActivitySettings, type ActivitySettingsPatch } from "./settings.js";
-import { ActivityStore, resolveActivityDirectory } from "./store.js";
+import { ActivityStore } from "./store.js";
 import { createActivityOperation } from "./operation.js";
 import { buildActivityDigest } from "./digest.js";
 import { analyzeActivitySession, buildActivityReport, formatActivityReportResult, resolveActivityReportRange, type ActivityAnalyzerDeps } from "./analyzer.js";
@@ -271,7 +271,6 @@ export async function handleActivityHttpRequest(
       if (method === "GET" && pathname === "/api/activity-recorder/snapshot-file") {
         const requested = searchParams.get("path");
         if (!requested) return badRequest("path required");
-        const root = await realpath(resolveActivityDirectory(settings.outputDirectory));
         let file: string;
         try {
           file = await realpath(path.resolve(requested));
@@ -279,10 +278,8 @@ export async function handleActivityHttpRequest(
           if ((error as NodeJS.ErrnoException).code === "ENOENT") return notFound("not found");
           throw error;
         }
-        const relative = path.relative(root, file);
-        if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-          return { status: 403, body: { error: "forbidden path" } };
-        }
+        // 截图目录可以是用户的普通文件夹，只提供记录里的截图，不按目录放行。
+        if (!await store.ownsSnapshotFile(file)) return { status: 403, body: { error: "forbidden path" } };
         try {
           return { status: 200, body: await readFile(file), contentType: "image/jpeg" };
         } catch (error) {

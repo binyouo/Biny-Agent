@@ -11,6 +11,7 @@ import path from "node:path";
 import { z } from "zod";
 import { isHeartbeatQuietOutput } from "../agent/context/quietReply.js";
 import { publicAssistantMessage } from "../session/publicMessage.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import { personalStateDir, readPersonalMainPointer } from "./personalMain.js";
 import { runtimeIsBusy } from "./agentEvents.js";
@@ -134,7 +135,7 @@ async function replaceNoticeFile(notice: PersonalNotice): Promise<void> {
   const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, `${JSON.stringify(notice)}\n`, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { RuntimeHostClient } from "../runtime/host/client.js";
-import type { InteractiveRuntimeSnapshot, PendingPermissionSnapshot } from "../runtime/agentEvents.js";
+import { queuedMessageIds, type InteractiveRuntimeSnapshot, type PendingPermissionSnapshot } from "../runtime/agentEvents.js";
 import { listSessionCatalog, querySessionCatalog, type SessionCatalogItem } from "../session/catalog.js";
 import { readSessionMessages } from "../session/inspection.js";
 import { redactSecrets, redactSensitiveValue } from "../utils/secrets.js";
@@ -385,7 +385,8 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         if (selected?.sessionId !== sessionId) uploads.clear();
         selected?.timeline.close();
         selected = { sessionId, workspaceRoot: attached.workspaceRoot, client: attached.client,
-          timeline: createRemoteSessionTimeline(attached.workspaceRoot, sessionId, turn => emit({ t: "turn", sessionId, turn })) };
+          timeline: createRemoteSessionTimeline(attached.workspaceRoot, sessionId, turn => emit({ t: "turn", sessionId, turn }),
+            () => { try { return queuedMessageIds(attached.client.getSnapshot(sessionId)); } catch { return []; } }) };
         return view(result.snapshot);
       }
       if (!selected || request.sessionId !== selected.sessionId) throw new Error("Session selection changed. Select the session again before continuing.");

@@ -5,7 +5,7 @@ import { globalConfigDir } from "../../config/paths.js";
 import type { AgentMessage } from "../core/types.js";
 import { messageText } from "../modelMessages.js";
 import { collectProjectContext } from "../../project/ProjectContext.js";
-import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
+import { resolveWorkspaceDirectory, resolveWorkspacePath, slashedPath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
 import { scanWorkspaceFiles } from "../../workspace/scanner.js";
 import type { LoadedInstruction, ProjectSnapshot, RecentWorkspaceActivity, RepoMapEntry, RepoMapRole, WorkspaceTurnData } from "./types.js";
 import { isNotFound } from "../../utils/fs.js";
@@ -91,7 +91,7 @@ export class WorkspaceContext {
   }
 
   observeToolResult(tool: string, args: unknown, result: unknown): void {
-    const paths = collectPaths(args, result);
+    const paths = collectPaths(args, result).map(slashedPath);
     for (const filePath of paths) addUnique(this.activePaths, filePath, 24);
     addUnique(this.recentSummaries, summarizeToolResult(tool, paths, result), 12);
     if (
@@ -148,7 +148,7 @@ export class WorkspaceContext {
   private async refreshRepoMap(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     if (!this.repoMapDirty) return;
-    const files = (await scanWorkspaceFiles(this.workspaceRoot, this.ignore, maxRepoFiles, signal)).sort((left, right) => left.localeCompare(right));
+    const files = (await scanWorkspaceFiles(this.workspaceRoot, this.ignore, maxRepoFiles, signal)).map(slashedPath).sort((left, right) => left.localeCompare(right));
     const nextCache = new Map<string, { fingerprint: string; entry: RepoMapEntry }>();
     const entries = await mapWithConcurrency(files, repoMapConcurrency, async (filePath) => {
       let fingerprint: string;
@@ -320,7 +320,7 @@ export function formatRepoMapCandidates(entries: RepoMapEntry[]): string {
 }
 
 export function extractPathReferences(value: string): string[] {
-  return [...new Set(value.match(/[A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|json|md|yml|yaml|css|html)(?![A-Za-z0-9_/\\-]|\.+[A-Za-z0-9_/\\-])/g) ?? [])].slice(0, 24);
+  return [...new Set(slashedPath(value).match(/(?:\b[A-Za-z]:(?=\/))?[A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|json|md|yml|yaml|css|html)(?![A-Za-z0-9_/\\-]|\.+[A-Za-z0-9_/\\-])/g) ?? [])].slice(0, 24);
 }
 
 async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
@@ -381,12 +381,11 @@ async function buildRepoMapEntry(workspaceRoot: string, ignore: string[], filePa
 }
 
 function classifyRepoRole(filePath: string): RepoMapRole {
-  const normalized = filePath.replace(/\\/g, "/");
-  const baseName = path.basename(normalized).toLowerCase();
-  if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(baseName) || normalized.includes("/tests/")) return "test";
+  const baseName = path.basename(filePath).toLowerCase();
+  if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(baseName) || filePath.includes("/tests/")) return "test";
   if (["index.ts", "index.tsx", "main.ts", "main.tsx", "cli.ts", "server.ts"].includes(baseName)) return "entry";
   if (["package.json", "tsconfig.json", "vite.config.ts", "next.config.js"].includes(baseName)) return "config";
-  if (normalized.startsWith("src/")) return "source";
+  if (filePath.startsWith("src/")) return "source";
   return "other";
 }
 

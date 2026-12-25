@@ -17,6 +17,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord, type SessionBackground } from "../session/catalog.js";
+import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import { pendingPermission, runtimeIsBusy, type AgentRuntimeUpdate } from "./agentEvents.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
@@ -69,7 +70,7 @@ export async function recordPersonalRoutineRun(run: PersonalRoutineRun): Promise
   const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, `${JSON.stringify(record)}\n`, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -168,7 +169,7 @@ async function writeRun(run: PersonalRun): Promise<void> {
   const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, `${JSON.stringify(runSchema.parse(run))}\n`, { mode: 0o600, flag: "wx" });
-    await fs.rename(temporary, target);
+    await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });
   }

@@ -7,11 +7,12 @@ import { SettingsCompaction } from "./SettingsCompaction.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import { useSettingsDraft } from "./SettingsDraftContext.js";
 
-const responseOptions: Array<{ key: keyof ChatResponseSettings; label: string; detail?: string }> = [
+const responseOptions: Array<{ key: Exclude<keyof ChatResponseSettings, "toolDetailExpansion">; label: string; detail?: string }> = [
   { key: "streaming", label: "启用流式响应" },
   { key: "showTokenUsage", label: "显示令牌使用情况", detail: "在回复菜单中查看。" },
   { key: "markdown", label: "启用 Markdown 渲染" },
   { key: "singleDollarMath", label: "渲染单美元符号数学公式", detail: "识别 $…$ 公式，可能将金额误判为公式。" },
+  { key: "showEditDiffPreview", label: "显示编辑差异预览" },
   { key: "collapseThinking", label: "默认折叠思考过程" },
   { key: "openLinksInBrowser", label: "在内置浏览器打开链接", detail: "Cmd/Ctrl + 点击可用系统浏览器打开。" }
 ];
@@ -28,6 +29,17 @@ export function SettingsChatPage(): React.JSX.Element {
       <section className="settings-preference-section">
         <h3>回复显示</h3>
         <div className="settings-row-group">
+          <label className="settings-row">
+            <span>执行时展开工具详情</span>
+            <select value={response.toolDetailExpansion} onChange={event => {
+              const value = event.target.value;
+              if (value === "auto" || value === "always" || value === "never") setChatParams({ ...draft.chatParams, response: { ...draft.chatParams.response, toolDetailExpansion: value } });
+            }}>
+              <option value="auto">自动（命令、编辑和写入）</option>
+              <option value="always">全部展开</option>
+              <option value="never">全部收起</option>
+            </select>
+          </label>
           {responseOptions.map(({ key, label, detail }) => <SettingsSwitch key={key} label={label} detail={detail}
             checked={response[key]} disabled={key === "singleDollarMath" && !response.markdown}
             onChange={(value) => setChatParams({ ...draft.chatParams, response: { ...draft.chatParams.response, [key]: value } })} />)}

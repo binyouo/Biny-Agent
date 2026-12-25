@@ -35,7 +35,7 @@ import { sessionFileFingerprint } from "../session/parseCache.js";
 import { SessionRecorder, type ReasoningBlock, type SessionEvent } from "../session/recorder.js";
 import { activeSessionEventsForPath, activeSessionMessageIds, replaySessionEvents, sessionMessageTree, type SessionMessageReference, type SessionReplay } from "../session/replay.js";
 import { tryReadSessionSnapshot, writeSessionSnapshot, snapshotToReplay, type SessionSnapshotData } from "../session/sessionSnapshot.js";
-import { runtimeEventsForRun, type RuntimeEventSink, type RuntimeHighWater } from "../session/runtimeEvent.js";
+import { runtimeEventsForRun, type RuntimeEventContext, type RuntimeEventSink, type RuntimeHighWater } from "../session/runtimeEvent.js";
 import { assertRetryWindow, type RetryCommit, type RetryWindow } from "../session/retryCommit.js";
 import { resolveRetryScope, type RetryOrigin } from "../session/retryOrigin.js";
 import { admissionRecoveryInputConflict, pausedTurnAvailable, pausedTurnMarker, resolveContinuationPlan } from "../session/recoveryPlan.js";
@@ -342,6 +342,8 @@ interface UserAdmissionOptions {
   replaceUserMessageId?: string;
   replacementUserMessageId?: string;
   source?: "heartbeat" | "auto";
+  /** 合并进这条消息一起发送的排队消息。 */
+  queuedMessageIds?: string[];
 }
 
 interface QueuedRunMessage {
@@ -406,6 +408,7 @@ export class AgentSession {
   private readonly unavailableLifeContext = new WeakMap<SessionRecorder, Set<string>>();
   private readonly lingeringExternalTools = new Map<Promise<unknown>, { tool: string; toolCallId: string }>();
   private pendingSkillExtraction: Promise<void> = Promise.resolve();
+  private pendingSkillExtractions = 0;
   private readonly pendingMemoryTasks = new Set<Promise<unknown>>();
   private readonly admittedUserMessages = new Map<string, { input: string; reference: SessionMessageReference; identity: UserAdmissionOptions }>();
   private readonly pendingUserAdmissions = new Map<string, { input: string; identity: UserAdmissionOptions; promise: Promise<void> }>();
@@ -558,7 +561,7 @@ export class AgentSession {
         return cached.model;
       }
       try {
-        const registry = new ProviderRegistry(config);
+        const registry = new ProviderRegistry(config, [], undefined, undefined, undefined, providerCredentials);
         const created = registry.createModelSettings(alias).model;
         const resolved = registry.forModel(alias).model;
         const usage = this.usageModelInfo(alias, config, created, resolved);
@@ -835,7 +838,8 @@ export class AgentSession {
     bundle.loadedSkills = extensions.loadedSkills;
     if (!input.includes("@[") || !input.includes("(biny://")) return bundle;
     const projectId = localReferenceProjectId(this.options.workspaceRoot);
-    const service = new LocalReferenceService({ projects: [{ id: projectId, path: this.options.workspaceRoot, name: this.options.workspaceRoot }] });
+    const service = new LocalReferenceService({ sessionRoot: () => this.persistenceRoot(),
+      projects: [{ id: projectId, path: this.options.workspaceRoot, name: this.options.workspaceRoot }] });
     return appendLocalReferenceContext(bundle, await localReferenceContext(input, service, projectId));
   }
 
@@ -883,8 +887,6 @@ export class AgentSession {
     activeMessageIds?: ReadonlySet<string>;
     onToolAccessSelection?: (selection: AgentCapabilitySelection["tools"]) => void;
   }): Promise<AgentCapabilitySelection | undefined> {
-    let toolAccessSelection = options.selection?.tools ?? this.activeConfig.chat.defaultToolSelection;
-    options.onToolAccessSelection?.(toolAccessSelection);
     let events = options.events;
     if (!events) {
       await this.recorder.flush();
@@ -895,18 +897,24 @@ export class AgentSession {
       const saved = resolvedCapabilitySelectionSchema.safeParse(metadata.capabilitySelection);
       if (saved.success && (options.selection === undefined || JSON.stringify(options.selection) === JSON.stringify(saved.data))) {
         const original = capabilitySelectionValueSchema.safeParse(metadata.toolAccessSelection);
-        toolAccessSelection = original.success ? original.data : metadata.automaticToolSelection === true ? "auto" : saved.data.tools;
-        options.onToolAccessSelection?.(toolAccessSelection);
+        options.onToolAccessSelection?.(original.success ? original.data : metadata.automaticToolSelection === true ? "auto" : saved.data.tools);
         return saved.data;
       }
     }
+    // 会话保存的工具选择随会话生效。编辑、目标续跑、继续中断的回合和手机发来的消息没有单独指定时按它执行。
+    const savedTools = options.selection ? undefined
+      : (await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId))?.toolSelection?.tools;
+    const requested = options.selection
+      ?? (savedTools === undefined ? undefined : { tools: savedTools, skills: this.activeConfig.chat.defaultSkillSelection });
+    const toolAccessSelection = requested?.tools ?? this.activeConfig.chat.defaultToolSelection;
+    options.onToolAccessSelection?.(toolAccessSelection);
     if (!this.options.selectCapabilities) {
       if (options.messageId) this.recorder.record({ type: "message_metadata", messageId: options.messageId, metadata: {
-        capabilitySelection: options.selection ?? { tools: toolAccessSelection, skills: this.activeConfig.chat.defaultSkillSelection },
+        capabilitySelection: requested ?? { tools: toolAccessSelection, skills: this.activeConfig.chat.defaultSkillSelection },
         toolAccessSelection,
         automaticToolSelection: toolAccessSelection === "auto"
       } });
-      return options.selection;
+      return requested;
     }
     const nodes = options.activeMessageIds && options.history ? [] : sessionMessageTree(events);
     const active = options.activeMessageIds ?? activeSessionMessageIds(events, nodes);
@@ -921,7 +929,7 @@ export class AgentSession {
     if (options.signal?.aborted) forwardAbort();
     try {
       const selected = await this.options.selectCapabilities({
-        input: options.input, config: this.activeConfig, selection: options.selection, signal: selectionController.signal,
+        input: options.input, config: this.activeConfig, selection: requested, signal: selectionController.signal,
         history, previousTools, previousSkills,
         requestContext: this.sideModelRequestContext(), onRequestMetrics: async (metrics) => {
           await this.recordModelRequest(metrics);
@@ -934,8 +942,8 @@ export class AgentSession {
         this.recorder.record({ type: "message_metadata", messageId: options.messageId, metadata: {
           capabilitySelection: selected,
           toolAccessSelection: selected.tools === "none" ? "none" : toolAccessSelection,
-          automaticToolSelection: (options.selection?.tools ?? this.activeConfig.chat.defaultToolSelection) === "auto",
-          automaticSkillSelection: (options.selection?.skills ?? this.activeConfig.chat.defaultSkillSelection) === "auto"
+          automaticToolSelection: toolAccessSelection === "auto",
+          automaticSkillSelection: (requested?.skills ?? this.activeConfig.chat.defaultSkillSelection) === "auto"
         } });
       }
       return selected;
@@ -1728,8 +1736,18 @@ export class AgentSession {
     }
   }
 
-  async queueSteering(messageId: string, input: string, attachments: AgentAttachment[] = []): Promise<void> {
-    await this.queueRunMessage(messageId, input, attachments, "steer");
+  /** saved 表示这条消息排队时已经落盘，这里只改投递方式。 */
+  async queueSteering(messageId: string, input: string, attachments: AgentAttachment[] = [], saved = false): Promise<void> {
+    await this.queueRunMessage(messageId, input, attachments, "steer", saved);
+  }
+
+  /** 排到本轮之后的消息先落盘，后台中途退出时仍能找回原文。 */
+  async saveQueuedMessage(messageId: string, input: string, attachments: AgentAttachment[], run: RuntimeEventContext): Promise<void> {
+    await this.recorder.recordAndFlush(queuedMessageReceipt(messageId, input, attachments, "queue"), run);
+  }
+
+  async updateSavedQueuedMessage(messageId: string, metadata: { queuedContent: string } | { queuedState: "removed" }): Promise<void> {
+    await this.recorder.recordAndFlush({ type: "message_metadata", messageId, metadata });
   }
 
   async queueMessage(messageId: string, input: string, attachments: AgentAttachment[] = []): Promise<void> {
@@ -1740,7 +1758,7 @@ export class AgentSession {
     this.assertNotQuarantined("user message admission");
     if (!input.trim() && !(options.attachments?.length)) throw new Error("Agent prompt cannot be empty.");
     const identity = structuredClone(options);
-    for (const key of ["attachments", "replaceUserMessageId", "replacementUserMessageId", "source"] as const) {
+    for (const key of ["attachments", "replaceUserMessageId", "replacementUserMessageId", "source", "queuedMessageIds"] as const) {
       if (identity[key] === undefined) delete identity[key];
     }
     const existing = this.admittedUserMessages.get(options.runId) ?? this.pendingUserAdmissions.get(options.runId);
@@ -1779,7 +1797,7 @@ export class AgentSession {
     this.recorder.setRuntimeContext({ runId: options.runId, turnId: options.turnId });
       const create = (selected?: SessionReplay): Extract<SessionEvent, { type: "user_message" }> => ({
         type: "user_message",
-        metadata: options.source === undefined ? undefined : { source: options.source },
+        metadata: options.source === undefined && !options.queuedMessageIds ? undefined : { source: options.source, queuedMessageIds: options.queuedMessageIds },
         content: input,
         attachments: sessionAttachments(options.attachments),
         messageId: replacement?.messageId ?? options.messageId,
@@ -1907,7 +1925,8 @@ export class AgentSession {
     messageId: string,
     input: string,
     attachments: AgentAttachment[],
-    delivery: "steer" | "queue"
+    delivery: "steer" | "queue",
+    saved = false
   ): Promise<void> {
     const queues = this.activeRunMessageQueues;
     if (!queues?.accepting) throw new Error("The active run is no longer accepting queued messages.");
@@ -1923,14 +1942,9 @@ export class AgentSession {
       attachments: clonedAttachments,
       message: queuedUserMessage(input, clonedAttachments),
       delivery,
-      persisted: this.recorder.recordAndFlush({
-        type: "user_message",
-        content: input,
-        attachments: sessionAttachments(clonedAttachments),
-        messageId,
-        auditOnly: true,
-        metadata: { queuedDelivery: delivery, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
-      })
+      persisted: this.recorder.recordAndFlush(saved
+        ? { type: "message_metadata", messageId, metadata: { queuedDelivery: delivery, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } }
+        : queuedMessageReceipt(messageId, input, clonedAttachments, delivery))
     };
     (delivery === "steer" ? queues.steering : queues.queued).push(item);
     await item.persisted;
@@ -1973,10 +1987,10 @@ export class AgentSession {
     const alias = this.currentModelManager()?.getInfo().modelAlias ?? turnConfig.defaultModel;
     const selected = turnConfig.models[alias];
     await this.recorder.flush();
-    if (runOptions.source === "auto") {
-      const background = (await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId))?.background;
-      if (background && background.kind !== "triage") runOptions = { ...runOptions, personalRun: true };
-    }
+    const catalog = await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId);
+    // 「快速」和工具选择一样随会话生效，没有单独指定时按会话保存的执行。
+    runOptions = { ...runOptions, fastMode: runOptions.fastMode ?? catalog?.fastMode };
+    if (runOptions.source === "auto" && catalog?.background && catalog.background.kind !== "triage") runOptions = { ...runOptions, personalRun: true };
     const executionEvents = await readSessionEvents(this.recorder.filePath);
     const acpProviders = executionEvents.flatMap((event) => (event.type === "message_metadata" || event.type === "user_message")
       && typeof event.metadata?.acpProvider === "string" ? [event.metadata.acpProvider] : []);
@@ -2469,7 +2483,8 @@ export class AgentSession {
         if (pending.length) {
           await Promise.allSettled(pending.map((item) => item.persisted));
           await this.recorder.flush();
-          for (const notice of undeliveredMessageNotices(await readSessionEvents(this.recorder.filePath))) {
+          const undelivered = new Set(pending.map((item) => item.messageId));
+          for (const notice of undeliveredMessageNotices(await readSessionEvents(this.recorder.filePath), (id) => undelivered.has(id))) {
             await this.recorder.recordAndFlush(notice);
           }
         }
@@ -3540,7 +3555,9 @@ export class AgentSession {
         }
         void this.enqueueRecipeSuggestions(runOptions).catch(() => undefined);
         const extractionRecorder = this.recorder;
-        this.pendingSkillExtraction = this.pendingSkillExtraction.then(() => this.enqueueSkillExtraction(runOptions, extractionRecorder)).catch(() => undefined);
+        this.pendingSkillExtractions += 1;
+        this.pendingSkillExtraction = this.pendingSkillExtraction.then(() => this.enqueueSkillExtraction(runOptions, extractionRecorder))
+          .catch(() => undefined).finally(() => { this.pendingSkillExtractions -= 1; });
         yield { type: "status", status: "completed" };
       } else if (outcome.status === "incomplete") {
         yield { type: "status", status: "incomplete" };
@@ -3629,7 +3646,8 @@ export class AgentSession {
     if (failures.length) throw new AggregateError(failures, "Session resource cleanup failed.");
   }
 
-  async resume(session: string | undefined): Promise<ResumedAgentSession> {
+  /** queuedMessageIds 是运行时还会发送的排队消息。 */
+  async resume(session: string | undefined, queuedMessageIds: readonly string[] = []): Promise<ResumedAgentSession> {
     const release = this.beginOperation("session resume");
     this.parentSessionCache.clear();
     this.recordedTerminals.clear();
@@ -3692,7 +3710,7 @@ export class AgentSession {
       for (const event of replay.recoveredToolResults) {
         await replacementRecorder.recordAndFlush(event, undefined, this.capabilityOutcomeResolver.redactionOptionsFor(event.result));
       }
-      for (const notice of undeliveredMessageNotices(resumeEvents)) await replacementRecorder.recordAndFlush(notice);
+      for (const notice of undeliveredMessageNotices(resumeEvents, (id) => !queuedMessageIds.includes(id))) await replacementRecorder.recordAndFlush(notice);
       this.options.permissionManager.resetSession();
       this.usageRecords = [...replay.usage];
       this.modelRequestRecords = replay.modelRequests.map((metrics) => ({
@@ -4485,8 +4503,9 @@ export class AgentSession {
     });
   }
 
-  hasPendingMemoryWork(): boolean {
-    return this.pendingMemoryTasks.size > 0;
+  /** 回合结束后仍在提取记忆或技能。关闭会话要等它们做完。 */
+  hasPendingExtraction(): boolean {
+    return this.pendingMemoryTasks.size > 0 || this.pendingSkillExtractions > 0;
   }
 
   async close(): Promise<void> {
@@ -4796,6 +4815,18 @@ function extractNotificationBlock(message: AgentAssistantMessage): string | unde
     if (visible !== part.text) part.text = visible.trimEnd();
   }
   return notification;
+}
+
+/** 收到追加消息的凭据，只供审计和恢复，不进入对话。 */
+function queuedMessageReceipt(messageId: string, input: string, attachments: AgentAttachment[], delivery: "steer" | "queue"): SessionEvent {
+  return {
+    type: "user_message",
+    content: input,
+    attachments: sessionAttachments(attachments),
+    messageId,
+    auditOnly: true,
+    metadata: { queuedDelivery: delivery, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+  };
 }
 
 function queuedUserMessage(input: string, attachments: AgentAttachment[]): AgentUserMessage {

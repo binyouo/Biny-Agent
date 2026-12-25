@@ -29,10 +29,10 @@ async function fixture(t: TestContext) {
   });
   await mkdir(workspace);
   await ensureAgentDirs(workspace);
-  const prepare = DatabaseSync.prototype.prepare;
-  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    if (sql === "PRAGMA journal_mode") databases.add(this);
-    return prepare.call(this, sql);
+  const exec = DatabaseSync.prototype.exec;
+  t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+    if (sql === "PRAGMA journal_mode = WAL") databases.add(this);
+    exec.call(this, sql);
   });
   return {
     workspace, agentRoot, index, databases,

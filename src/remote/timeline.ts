@@ -78,7 +78,8 @@ export interface RemoteSessionTimeline {
   close(): void;
 }
 
-export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: string, push: (turn: TimelineTurn) => void): RemoteSessionTimeline {
+export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: string, push: (turn: TimelineTurn) => void,
+  queued?: () => readonly string[]): RemoteSessionTimeline {
   const projector = createSessionTimelineProjector();
   let events: SessionEvent[] | undefined;
   let earlierCursor: string | undefined;
@@ -106,7 +107,7 @@ export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: st
     return current;
   };
   const project = (): RemoteTimelineTurn[] => {
-    const projected = projector.update({ sessionId, events: events ?? [], liveEvents });
+    const projected = projector.update({ sessionId, events: events ?? [], liveEvents, queued: queued?.() });
     // 前插历史会改变 history-N 序号，手机的 before 游标必须仍指向同一条消息。
     const turns = !paged ? projected : projected.map(turn => {
       const id = turn.userMessageId ?? turn.assistantMessageId;

@@ -615,7 +615,7 @@ export function ProviderSettings({
   }, [applyModelBatch, catalog, connection, group, manualModelId, onNotify]);
 
   const removeManualModel = useCallback(async (model: ModelChoice): Promise<void> => {
-    if (!window.confirm(`确定要删除手动模型「${model.displayName}」吗？`)) return;
+    if (!window.confirm(`确定要删除手动模型「${model.displayName}」吗？\n\n正在使用它的设置会改回默认选择。`)) return;
     const removed = await applyModelBatch([], [model.alias]);
     if (removed) onNotify(`已删除 ${model.displayName}`);
   }, [applyModelBatch, onNotify]);
@@ -639,10 +639,7 @@ export function ProviderSettings({
       supportsTools: options.tools,
       supportsThinking: options.reasoning,
       headers: options.headers,
-      protocol: format?.protocol ?? connection?.protocol ?? catalog?.protocol,
-      apiBackend: format?.apiBackend,
-      providerApiBackend: undefined,
-      modelProfile: undefined
+      apiBackend: format?.apiBackend
     });
     if (!input) return;
     const owner = testOwnerRef.current;
@@ -660,7 +657,7 @@ export function ProviderSettings({
       setTestingAlias(undefined);
       setTestResult(undefined);
     }
-  }, [catalog, choiceUpsertInput, connection, settingsDraft]);
+  }, [choiceUpsertInput, settingsDraft]);
 
   const deleteConnection = useCallback(async (): Promise<void> => {
     if (!group || savingRef.current || !settingsDraft.draft) return;
@@ -668,7 +665,7 @@ export function ProviderSettings({
       onNotify("至少需要保留一个模型连接");
       return;
     }
-    if (!window.confirm(`确定要删除服务商「${catalog?.label ?? group.provider}」吗？\n\n将删除此连接的模型与本地凭据引用，此操作无法撤销。`)) return;
+    if (!window.confirm(`确定要删除服务商「${catalog?.label ?? group.provider}」吗？\n\n将删除此连接的模型与本地凭据引用，正在使用这些模型的设置会改回默认选择。此操作无法撤销。`)) return;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -801,7 +798,7 @@ export function ProviderSettings({
   ): Promise<void> => {
     if (!entryCatalog.loginProvider) return;
     const generation = loginGenerationRef.current;
-    setLoginStage("submitted");
+    setLoginStage(request.method === "paste-code" ? "submitted" : "waiting");
     setLoginError(undefined);
     try {
       const result = await onCompleteLogin(entryCatalog.loginProvider, request.authRequestId,
@@ -813,16 +810,8 @@ export function ProviderSettings({
       const alias = providerAliasFor(entryCatalog, entryCatalog.baseUrl);
       settingsDraft.addOauthCredentialHandle(result.handle);
       try {
-        const saved = await settingsDraft.saveModels({
-          upserts: result.models.map((model, index) => ({
-            alias: modelAliasFor(alias, model.id), displayName: model.displayName,
-            providerAlias: alias, providerType: entryCatalog.value, protocol: entryCatalog.protocol,
-            model: model.id, baseUrl: entryCatalog.baseUrl || undefined,
-            requiresApiKey: entryCatalog.requiresApiKey, supportsTools: true,
-            supportsThinking: model.supportsThinking, makeDefault: index === 0 && !defaultModelAlias
-          })),
-          removeAliases: [], oauthCredentialHandles: [result.handle]
-        });
+        // 账号新返回的模型由后端补齐，已配置的模型和参数不受影响。
+        const saved = await settingsDraft.saveModels({ upserts: [], removeAliases: [], oauthCredentialHandles: [result.handle] });
         if (saved?.status !== "committed") throw new Error(saved?.message ?? "登录配置保存失败，请重新登录。");
       } finally { await settingsDraft.releaseCredential(result.handle); }
       if (generation !== loginGenerationRef.current) return;
@@ -838,7 +827,7 @@ export function ProviderSettings({
       if (!canRetryPaste) resetLogin(false);
       setLoginError(message);
     }
-  }, [defaultModelAlias, onCompleteLogin, onNotify, resetLogin, settingsDraft]);
+  }, [onCompleteLogin, onNotify, resetLogin, settingsDraft]);
 
   const startLogin = useCallback(async (entryCatalog: ProviderCatalogItem): Promise<void> => {
     if (!entryCatalog.loginProvider || loginActionRef.current) return;
@@ -958,7 +947,7 @@ export function ProviderSettings({
             <span className="skeleton-line skeleton-pulse" />
           </div>
         ) : (activeEntry.catalog?.connectionMode === "acp" || connection?.providerType === "acp") && catalog ? (
-          <AcpProviderPanel key={activeEntry.key} catalog={catalog} connection={connection} currentModel={group?.models[0]?.model}
+          <AcpProviderPanel key={activeEntry.key} catalog={catalog} connection={connection} currentAlias={group?.models[0]?.alias} currentModel={group?.models[0]?.model}
             onTest={onTest} onSave={async (input) => {
               if (!connection && connectionInfos.some((item) => item.providerAlias === input.providerAlias)) throw new Error("连接名称已存在，请使用其他名称。");
               const saved = await applyModelBatch([input]);
@@ -980,6 +969,7 @@ export function ProviderSettings({
             onAuthorizationCode={setAuthorizationCode}
             onStart={() => activeEntry.catalog && void startLogin(activeEntry.catalog)}
             onSubmit={() => activeEntry.catalog && void submitLogin(activeEntry.catalog)}
+            onCancel={() => resetLogin(true)}
             onRelogin={() => activeEntry.catalog && relogin(activeEntry.catalog)}
             onRefreshCatalog={() => group && void refreshCatalog(group.provider, { force: true })}
             onToggleModel={toggleModel}
@@ -1107,6 +1097,7 @@ function LoginProviderPanel({
   onAuthorizationCode,
   onStart,
   onSubmit,
+  onCancel,
   onRelogin,
   onRefreshCatalog,
   onToggleModel,
@@ -1137,6 +1128,7 @@ function LoginProviderPanel({
   onAuthorizationCode(value: string): void;
   onStart(): void;
   onSubmit(): void;
+  onCancel(): void;
   onRelogin(): void;
   onRefreshCatalog(): void;
   onToggleModel(model: CatalogModel, enabled: boolean): Promise<void>;
@@ -1217,7 +1209,14 @@ function LoginProviderPanel({
             {group && onDeleteConnection ? <button className="settings-action settings-danger-button" disabled={saving} onClick={onDeleteConnection} type="button">删除连接</button> : null}
           </div>
         ) : (
-          <p>{usesPasteCode ? "请在浏览器完成登录后粘贴授权码。" : stage === "submitted" ? "已收到浏览器回调，正在自动验证账号。" : "请在弹出的浏览器窗口完成登录，浏览器会自动返回此应用。"}</p>
+          <>
+            <p>{usesPasteCode ? "请在浏览器完成登录后粘贴授权码。" : "请在弹出的浏览器窗口完成登录，浏览器会自动返回此应用。"}</p>
+            {usesPasteCode ? null : (
+              <div className="login-code-actions">
+                <button className="settings-action settings-secondary-button" onClick={onCancel} type="button">取消登录</button>
+              </div>
+            )}
+          </>
         )}
         {waiting && usesPasteCode ? (
           <div className="login-code-panel">
@@ -1232,6 +1231,7 @@ function LoginProviderPanel({
             <div className="login-code-actions">
               <button className="settings-action settings-primary-button" disabled={!authorizationCode.trim() || stage === "submitted"} onClick={onSubmit} type="button">提交授权码</button>
               <button className="settings-action settings-secondary-button" onClick={onRelogin} type="button">重新开始登录</button>
+              <button className="settings-action settings-secondary-button" onClick={onCancel} type="button">取消登录</button>
             </div>
           </div>
         ) : null}
