@@ -276,3 +276,16 @@ test("a concurrent failure keeps its exit code and output, and starts no further
   const report = JSON.parse(readFileSync(path.join(root, "timings.json"), "utf8"));
   assert.deepEqual(report.results.map(({ file, exitCode }) => [file, exitCode]), [["a.test.ts", 7], ["b.test.ts", 0]]);
 });
+
+test("CPU-bound suites wait until every concurrent suite has finished", context => {
+  const root = fixture(context, {
+    "grep-literal-columns.test.ts": "const { existsSync } = require('node:fs'); if (!existsSync('a-done') || !existsSync('z-done')) process.exit(3)",
+    "a.test.ts": "setTimeout(() => require('node:fs').writeFileSync('a-done', ''), 300)",
+    "z.test.ts": "setTimeout(() => require('node:fs').writeFileSync('z-done', ''), 600)"
+  });
+  const result = run(root, "--standard", "--concurrency=3", "--report=timings.json");
+  assert.equal(result.status, 0, result.output);
+  const report = JSON.parse(readFileSync(path.join(root, "timings.json"), "utf8"));
+  assert.deepEqual(report.results.map(({ file }) => file).at(-1), "grep-literal-columns.test.ts");
+  assert.equal(report.results.length, 3);
+});

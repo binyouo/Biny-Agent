@@ -80,6 +80,8 @@ if (shard) {
     suites = groups[shard.index - 1]?.files ?? [];
   }
 }
+// 这些文件核对真实时间：ripgrep 要在产品的 10 秒超时内算完，Code Mode 按 100 毫秒级的期限计时。并行时留到最后单独运行，核对的内容不变。
+const EXCLUSIVE = new Set(["code-mode-timing.test.ts", "grep-literal-columns.test.ts"]);
 const CREDENTIAL_ENV = /(?:^|_)(?:API_)?(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/iu;
 function testEnv(agentDir) {
   const env = { ...process.env, BINY_AGENT_DIR: agentDir };
@@ -91,8 +93,10 @@ if (list) {
   console.log(JSON.stringify(suites));
 } else {
   const results = [];
-  const pending = [...suites.entries()];
   const parallel = (concurrency ?? 1) > 1;
+  const alone = ([, suite]) => parallel && EXCLUSIVE.has(suite);
+  const pending = [...suites.entries()].filter(entry => !alone(entry));
+  const exclusive = [...suites.entries()].filter(alone);
   let stopped = false;
   // 并行时先收集每个文件的输出，结束后整段打印，避免不同文件的日志交错。
   const runProcess = (args, env, output) => new Promise((resolve, reject) => {
@@ -146,16 +150,17 @@ if (list) {
     }
   };
   // 有文件失败后不再启动新的，已经在运行的照常结束并清理。
-  const worker = async () => {
-    while (!stopped && pending.length) {
-      const [index, suite] = pending.shift();
+  const worker = async queue => {
+    while (!stopped && queue.length) {
+      const [index, suite] = queue.shift();
       try { await runSuite(index, suite); }
       catch (error) { stopped = true; throw error; }
     }
   };
   try {
-    const failed = (await Promise.allSettled(Array.from({ length: concurrency ?? 1 }, worker))).find(result => result.status === "rejected");
+    const failed = (await Promise.allSettled(Array.from({ length: concurrency ?? 1 }, () => worker(pending)))).find(result => result.status === "rejected");
     if (failed) throw failed.reason;
+    await worker(exclusive);
   } finally {
     if (reportPath) {
       await writeFile(reportPath, JSON.stringify({
