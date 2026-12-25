@@ -29,8 +29,12 @@ runs:
           ${{ steps.go.outputs.modules }}
           ${{ steps.go.outputs.build }}
         key: mygo-go-v1-${{ inputs.lane }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/mygo-desktop/go.mod', 'native/mygo-desktop/go.sum') }}
+    # Windows 上 pnpm/action-setup 要用约 20 秒，直接用镜像自带的 npm 安装。
+    - if: inputs.node == 'true' && runner.os == 'Windows'
+      shell: bash
+      run: npm install --global pnpm@10.6.5
     - uses: pnpm/action-setup@v6
-      if: inputs.node == 'true'
+      if: inputs.node == 'true' && runner.os != 'Windows'
       with:
         version: 10.6.5
     - uses: actions/setup-node@v7

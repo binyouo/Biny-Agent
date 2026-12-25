@@ -475,9 +475,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.6.5
+      # Windows 上 pnpm/action-setup 要用约 20 秒，直接用镜像自带的 npm 安装。
+      - name: Install pnpm
+        run: npm install --global pnpm@10.6.5
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -501,10 +501,10 @@ jobs:
         with:
           path: ~/AppData/Local/electron-builder/Cache
           key: windows-electron-builder-v1-${{ hashFiles('pnpm-lock.yaml') }}
-      # PR 只核对安装程序，ZIP 由 main、定时和手动运行生成。
+      # PR 只核对安装程序，不压缩；ZIP 和压缩后的安装包由 main、定时和手动运行生成。
       - name: Package Windows application
         if: needs.plan.outputs.windows_package == 'true'
-        run: pnpm exec electron-builder --config config/electron-builder.yml --win nsis ${{ github.event_name != 'pull_request' && 'zip' || '' }} --x64 --publish never
+        run: pnpm exec electron-builder --config config/electron-builder.yml --win nsis ${{ github.event_name != 'pull_request' && 'zip' || '' }} --x64 ${{ github.event_name == 'pull_request' && '-c.compression=store' || '' }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           ELECTRON_BUILDER_COMPRESSION_LEVEL: "1"
