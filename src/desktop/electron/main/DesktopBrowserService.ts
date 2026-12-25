@@ -22,6 +22,7 @@ import { browserDialogAutoReplySchema } from "../../../browser/dialogSchema.js";
 import { browserClipboardReadSchema, browserClipboardWriteSchema, maxBrowserClipboardImageBytes, maxBrowserClipboardReadCharacters } from "../../../browser/clipboardSchema.js";
 import { browserCdpSchema } from "../../../browser/cdpSchema.js";
 import { browserReadSchema } from "../../../browser/readSchema.js";
+import { pageUnchanged, readPageMark, settlePage } from "./browserActionReceipt.js";
 import { loadUntilDomReady } from "./browserPageRead.js";
 import { googleWorkspaceExportFormats, googleWorkspaceExportUrl } from "../../../browser/googleWorkspaceExport.js";
 import { extractReadableHtml } from "../../../tools/web/html.js";
@@ -58,7 +59,7 @@ const browserActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.enum(["close", "select", "back", "forward", "reload", "stop", "float"]), tabId: z.string().min(1).max(240) }).strict()
 ]);
 
-interface EmbeddedTab { view: WebContentsView; state: DesktopBrowserTab; navigation: number; inspection: number; agentSessionId?: string; popup?: BrowserWindow; dialog?: PageDialog; dismissedDialog?: PageDialog; leave?: true | (() => void) }
+interface EmbeddedTab { view: WebContentsView; state: DesktopBrowserTab; navigation: number; inspection: number; agentSessionId?: string; popup?: BrowserWindow; dialog?: PageDialog; dismissedDialog?: PageDialog; acting?: { opened?: string }; leave?: true | (() => void) }
 /** 还没有回答的网页弹窗。 */
 interface PageDialog { type: string; message: string; answer(accept: boolean, text?: string): void }
 /** 在面板里看着一个标签的一方。 */
@@ -151,7 +152,9 @@ export class DesktopBrowserService {
   private readonly guardedPartitions = new Set<string>();
   private automationServer: net.Server | undefined;
   private automationCredentials: BrowserAutomationEndpoint | undefined;
-  private automationTail: Promise<void> = Promise.resolve();
+  /** 每个会话自己排队。没有会话的操作会动到共用的页面，要等所有会话停下，之后的操作也等它。 */
+  private readonly automationTails = new Map<string, Promise<void>>();
+  private automationBarrier: Promise<void> = Promise.resolve();
   private readonly dialogWatchers = new Map<number, BrowserDialogWatcher>();
   /** Agent 刚操作过的网页，停下一会儿后移除。 */
   private readonly operated = new Map<WebContents, NodeJS.Timeout>();
@@ -348,7 +351,7 @@ export class DesktopBrowserService {
     return this.browserAction(projectId, action);
   }
 
-  browserAction(projectId: string, action: DesktopBrowserAction, partition?: string): DesktopBrowserSnapshot {
+  browserAction(projectId: string, action: DesktopBrowserAction, partition?: string, background = false): DesktopBrowserSnapshot {
     const host = this.desktopWindow;
     if (!this.detachedState && (!host || host.isDestroyed())) throw new Error("浏览器主窗口不可用。");
     if ((action.type === "new" || action.type === "navigate") && action.url !== undefined && !isHttpUrl(action.url)) throw new Error("浏览器仅支持 HTTP 和 HTTPS 地址。");
@@ -361,7 +364,7 @@ export class DesktopBrowserService {
       const environment = this.requireBrowserEnvironment(environmentId);
       const targetPartition = partition ?? browserPartitionForEnvironment(environmentId);
       const managedEnvironmentPartition = targetPartition === browserPartitionForEnvironment(environmentId);
-      this.hideEmbeddedBrowser();
+      if (!background) this.hideEmbeddedBrowser();
       if (targetPartition === browserPartition) this.attachCookieListener();
       const view = new WebContentsView({ webPreferences: { partition: targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
       view.setBounds({ x: 0, y: 0, width: 1180, height: 820 });
@@ -373,7 +376,8 @@ export class DesktopBrowserService {
         environmentColor: managedEnvironmentPartition ? environment.color : "#f49bbc",
         loading: false, canGoBack: false, canGoForward: false
       } };
-      group.tabs.set(id, tab); group.activeId = id;
+      group.tabs.set(id, tab);
+      if (!background) group.activeId = id;
       const contents = view.webContents;
       this.automationContents = contents;
       const update = (): void => {
@@ -420,7 +424,9 @@ export class DesktopBrowserService {
       });
       contents.on("render-process-gone", () => { tab.state = { ...tab.state, error: "网页进程已退出，请重新加载。", loading: false }; this.emitBrowserState(projectId); });
       contents.setWindowOpenHandler(({ url }) => {
-        if (isHttpUrl(url) && (this.shownBrowser?.tabId === id || this.watched?.tab === tab)) {
+        // Agent 点了要开新标签的链接，就在它自己的标签里打开，不抢用户面前的标签，也能后退回来。
+        if (isHttpUrl(url) && tab.acting) tab.acting.opened ??= url;
+        else if (isHttpUrl(url) && (this.shownBrowser?.tabId === id || this.watched?.tab === tab)) {
           try { this.browserAction(projectId, { type: "new", url, environmentId }); }
           catch (error) { tab.state.error = String(error); this.emitBrowserState(projectId); }
         }
@@ -993,9 +999,12 @@ export class DesktopBrowserService {
         result = method === "desktop_command" && this.desktopCommand ? await this.desktopCommand(args)
           : method === "dialog" ? await this.controlDialog(args, controller.signal)
             : method === "dialog_auto" ? await this.controlDialogAutoReply(args, controller.signal)
-          : method.startsWith("computer_") && this.computerUse ? await this.computerUse(method, args, controller.signal) : await this.enqueueAutomation(() => {
+          : method.startsWith("computer_") && this.computerUse ? await this.computerUse(method, args, controller.signal) : await this.enqueueAutomation(this.automationOwner(args), () => {
           controller.signal.throwIfAborted();
-          return method === "web_read" ? this.readWebPage(args, controller.signal) : this.executeAutomation(method, args, controller.signal, contents => { previewTarget.contents = contents; });
+          if (method === "web_read") return this.readWebPage(args, controller.signal);
+          const { observe, ...actionArgs } = args;
+          const execute = () => this.executeAutomation(method, actionArgs, controller.signal, contents => { previewTarget.contents = contents; });
+          return observe === true ? this.observeAction(actionArgs, controller.signal, execute) : execute();
         });
         if (["navigate", "click", "fill", "press", "upload"].includes(method) && this.previewActivity && previewTarget.contents) {
           try {
@@ -1020,10 +1029,57 @@ export class DesktopBrowserService {
     }
   }
 
-  private enqueueAutomation<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
-    const run = this.automationTail.then(operation, operation);
-    this.automationTail = run.then(() => undefined, () => undefined);
+  private enqueueAutomation<TResult>(owner: string | undefined, operation: () => Promise<TResult>): Promise<TResult> {
+    const before = owner === undefined ? Promise.all([this.automationBarrier, ...this.automationTails.values()]) : this.automationTails.get(owner) ?? this.automationBarrier;
+    const run = before.then(operation);
+    const tail = run.then(() => undefined, () => undefined);
+    if (owner === undefined) {
+      this.automationBarrier = tail;
+      this.automationTails.clear();
+    } else {
+      this.automationTails.set(owner, tail);
+      void tail.then(() => { if (this.automationTails.get(owner) === tail) this.automationTails.delete(owner); });
+    }
     return run;
+  }
+
+  /** 会话有自己的标签时按会话排队，一个慢网页不会挡住别的会话。 */
+  private automationOwner(args: Record<string, unknown>): string | undefined {
+    const embedded = this.detachedState || (this.desktopWindow && !this.desktopWindow.isDestroyed());
+    return embedded && typeof args.projectId === "string" && typeof args.sessionId === "string" ? `${args.projectId}:${args.sessionId}` : undefined;
+  }
+
+  /** 做完操作后等网页停下，把有没有效果和操作后的页面一起交给 Agent。操作已经生效，后面读取失败不算操作失败。 */
+  private async observeAction(args: Record<string, unknown>, signal: AbortSignal, action: () => Promise<unknown>): Promise<unknown> {
+    const contents = await this.ensureAutomationContents(args);
+    const mark = () => readPageMark(expression => this.evaluate(expression, signal, contents));
+    const tab = this.tabOf(contents);
+    const before = tab?.dialog ? undefined : await mark();
+    const acting: { opened?: string } = {};
+    if (tab) tab.acting = acting;
+    try {
+      const result = asRecord(await action());
+      if (tab?.dialog || contents.isDestroyed()) return result;
+      try {
+        const page = { stopped: () => contents.isDestroyed() || tab?.dialog !== undefined, loading: () => contents.isLoading(), mark };
+        let after = await settlePage(page, signal);
+        if (acting.opened) {
+          this.leavePage(tab);
+          await loadUntilDomReady(contents, acting.opened, signal, () => this.evaluate("document.readyState", signal, contents));
+          after = await settlePage(page, signal);
+        }
+        if (page.stopped()) return { ...result, ...(contents.isDestroyed() ? {} : await this.pageState(contents)) };
+        const { url, title, ...observed } = await this.readDom(8_000, signal, contents, { compact: true });
+        return {
+          ...result, url, title,
+          ...(acting.opened ? { openedInSameTab: acting.opened } : pageUnchanged(before, after) ? { effect: "none" } : {}),
+          ...(after?.field === undefined ? {} : { focusedValue: after.field }),
+          ...observed
+        };
+      } catch (error) {
+        return { ...result, observationError: error instanceof Error ? error.message : String(error) };
+      }
+    } finally { if (tab?.acting === acting) tab.acting = undefined; }
   }
 
   private async readWebPage(args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
@@ -1234,8 +1290,10 @@ export class DesktopBrowserService {
           ? [...(this.embeddedProjects.get(projectId)?.tabs.values() ?? [])].find(candidate => candidate.agentSessionId === sessionId && candidate.state.environmentId === environment.id)
           : active?.state.environmentId === environment.id ? active : undefined;
         if (!tab) {
-          const snapshot = this.browserAction(projectId, { type: "new", environmentId: environment.id });
-          tab = this.embeddedProjects.get(projectId)?.tabs.get(snapshot.activeId ?? "");
+          // 用户正在看自己的网页时，在后面开标签，不把它换掉。
+          const background = args.show !== true && sessionId !== undefined && active !== undefined && !active.agentSessionId && active.state.url !== "" && this.showing(projectId);
+          this.browserAction(projectId, { type: "new", environmentId: environment.id }, undefined, background);
+          tab = [...this.embeddedProjects.get(projectId)!.tabs.values()].at(-1);
         }
         if (!tab || tab.view.webContents.isDestroyed()) throw new Error("浏览器标签不可用。");
         if (sessionId) {
@@ -1243,6 +1301,12 @@ export class DesktopBrowserService {
             if (previous.agentSessionId === sessionId) previous.agentSessionId = undefined;
           }
           tab.agentSessionId = sessionId;
+        }
+        const group = this.embeddedProjects.get(projectId)!;
+        if (args.show === true && group.activeId !== tab.state.id) {
+          this.hideEmbeddedBrowser();
+          group.activeId = tab.state.id;
+          this.emitBrowserState(projectId);
         }
         contents = tab.view.webContents;
         this.automationContents = contents;
