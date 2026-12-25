@@ -1,225 +1,235 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm, stat, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import sharp from "sharp";
 import { WebSocket } from "ws";
 import { BrowserRelay } from "../src/browser/BrowserRelay.js";
 import { requestBrowserRelay } from "../src/browser/relayClient.js";
-import sharp from "sharp";
+import { connectExtension, extensionOrigin, until, withRelay, type Call } from "./helpers/fakeExtension.js";
 
-const origin = `chrome-extension://${"a".repeat(32)}`;
-async function connect(relay: BrowserRelay): Promise<WebSocket> {
-  const socket = new WebSocket(relay.pairingUrl(), { origin });
-  await once(socket, "open");
-  const ready = once(socket, "message");
-  socket.send(JSON.stringify({ type: "hello", version: 2, browserName: "Chrome test" }));
-  await ready;
-  return socket;
-}
-async function fixture(run: (relay: BrowserRelay, file: string) => Promise<void>): Promise<void> {
-  const root = await mkdtemp(path.join(os.tmpdir(), "biny-relay-"));
+const page = (text = "Page", tabId = 7) => ({ ok: true, text, tabId, url: "https://example.com/", title: "Page" });
+
+test("only the extension with the current token gets in, and the credentials file is private", async () => withRelay(async (relay, file) => {
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const port = new URL(relay.pairingUrl()).port;
+  const token = new URL(relay.pairingUrl()).searchParams.get("token")!;
+  assert.equal((await fetch(`http://127.0.0.1:${port}/command`, { method: "POST", body: "{}" })).status, 403);
+  const fromPage = await fetch(`http://127.0.0.1:${port}/command`, { method: "POST", headers: { authorization: `Bearer ${token}`, origin: "https://example.com" }, body: JSON.stringify({ method: "status", args: {} }) });
+  assert.equal(fromPage.status, 403, "a web page is refused even with the token");
+  for (const [url, origin] of [[relay.pairingUrl(), "https://example.com"], [relay.pairingUrl().replace(token, "b".repeat(64)), extensionOrigin]]) {
+    const [failure] = await once(new WebSocket(url!, { origin }), "error");
+    assert.match(String(failure), /403/);
+  }
+  const old = relay.pairingUrl();
+  await relay.connect(true);
+  assert.notEqual(relay.pairingUrl(), old);
+  const [failure] = await once(new WebSocket(old, { origin: extensionOrigin }), "error");
+  assert.match(String(failure), /403/);
+}));
+
+test("status says why no browser is there, and errors tell the user what to do", async () => withRelay(async (relay, file) => {
+  assert.deepEqual(await requestBrowserRelay("status", {}, { file }), { running: true, connected: false, browsers: [], state: "not_installed" });
+  await assert.rejects(requestBrowserRelay("tabs", {}, { file }), /EXTENSION_NOT_INSTALLED/);
+
+  relay.extensionVersion = "2.0.0 (0123abcd)";
+  const old = await connectExtension(relay, undefined, { version: 2 });
+  assert.deepEqual(old.ready, { type: "ready", extensionVersion: "2.0.0 (0123abcd)" }, "an old extension learns there is a newer one, so it can reload itself");
+  assert.equal(relay.status().state, "outdated");
+  await assert.rejects(relay.request("read", {}), /EXTENSION_OUTDATED/);
+  assert.equal(old.calls.length, 0);
+  old.socket.terminate();
+  await until(() => relay.status().state !== "outdated");
+
+  const fake = await connectExtension(relay);
+  assert.equal(relay.status().state, "ready");
+  fake.socket.terminate();
+  await until(() => relay.status().state === "away");
+  await assert.rejects(relay.request("read", {}), /EXTENSION_AWAY/);
+
+  await relay.disconnect();
+  assert.equal(relay.status().state, "off");
+  await assert.rejects(relay.request("read", {}), /已被用户断开/);
+}));
+
+test("credentials reach the extension folder when they change, and leave it once the user disconnects", async () => {
+  const written: Array<{ port: number; token: string } | undefined> = [];
+  await withRelay(async (relay, file) => {
+    const token = () => new URL(relay.pairingUrl()).searchParams.get("token");
+    assert.equal(written.at(-1)?.token, token());
+    await relay.connect(true);
+    assert.equal(written.at(-1)?.token, token());
+    await relay.disconnect();
+    assert.equal(written.at(-1), undefined);
+    const again = new BrowserRelay(file, { onCredentials: async (value) => { written.push(value); } });
+    await relay.close();
+    try {
+      await again.start();
+      assert.equal(again.status().state, "off", "a restart does not undo the user's choice");
+      assert.equal(written.at(-1), undefined);
+      await again.connect();
+      assert.ok(written.at(-1));
+    } finally { await again.close(); }
+  }, { onCredentials: async (value) => { written.push(value); } });
+});
+
+test("another port is used when the saved one is taken", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-relay-port-"));
   const file = path.join(root, "relay.json");
+  const other = createServer();
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const taken = (other.address() as { port: number }).port;
+  await writeFile(file, JSON.stringify({ port: taken, token: "c".repeat(64), seen: true }));
   const relay = new BrowserRelay(file);
-  try { await relay.start(); await run(relay, file); }
-  finally { await relay.close(); await rm(root, { recursive: true, force: true }); }
-}
+  try {
+    await relay.start();
+    assert.notEqual(new URL(relay.pairingUrl()).port, String(taken));
+    assert.equal((JSON.parse(await readFile(file, "utf8")) as { token: string }).token, "c".repeat(64));
+  } finally { await relay.close(); other.close(); await rm(root, { recursive: true, force: true }); }
+});
 
-test("the extension learns which version Biny has on disk when it connects", async () => fixture(async (relay) => {
-  relay.extensionVersion = "1.1.0 (0123abcd)";
-  const socket = new WebSocket(relay.pairingUrl(), { origin });
-  await once(socket, "open");
-  const ready = once(socket, "message");
-  socket.send(JSON.stringify({ type: "hello", version: 2, browserName: "Chrome test" }));
-  assert.deepEqual(JSON.parse(String((await ready)[0])), { type: "ready", extensionVersion: "1.1.0 (0123abcd)" });
+test("a browser keeps its ID when it reconnects, and an operation started in between waits for it", async () => withRelay(async (relay) => {
+  const first = await connectExtension(relay);
+  first.socket.terminate();
+  await until(() => !relay.status().connected);
+  const reading = relay.request("read", { browserId: first.instance, tabId: 7 });
+  await connectExtension(relay, () => page("Back"), { instance: first.instance });
+  assert.equal((await reading as { text: string }).text, "Back");
+  const again = await connectExtension(relay, () => page("Newest"), { instance: first.instance });
+  assert.deepEqual(relay.status().browsers.map((item) => item.browserId), [first.instance], "the new connection replaces the old one");
+  assert.equal((await relay.request("read", {}) as { text: string }).text, "Newest");
+  assert.equal(again.calls.length, 1);
+}, { returnMs: 2000 }));
+
+test("several browsers: identical tab numbers are never guessed, and a session stays with its browser", async () => withRelay(async (relay) => {
+  const a = await connectExtension(relay, () => page("A"));
+  const b = await connectExtension(relay, () => page("B"));
+  await assert.rejects(relay.request("read", { tabId: 7 }, undefined, "chat"), /browserId/);
+  assert.equal((await relay.request("read", { browserId: a.instance, tabId: 7 }, undefined, "chat") as { text: string }).text, "A");
+  assert.equal((await relay.request("read", {}, undefined, "chat") as { text: string }).text, "A");
+  assert.equal((await relay.request("read", { browserId: b.instance, tabId: 7 }, undefined, "other") as { text: string }).text, "B");
+  await assert.rejects(relay.request("read", { browserId: randomUUID() }), /没有连接/);
 }));
 
-test("multiple profiles route identical tab IDs independently and isolate pending requests", async () => fixture(async (relay, file) => {
-  const first = await connect(relay);
-  const second = await connect(relay);
-  const status = await requestBrowserRelay("status", {}, { file }) as { browsers: Array<{ browserId: string }> };
-  assert.equal(status.browsers.length, 2);
-  const [a, b] = status.browsers;
-  const dispatched = once(first, "message");
-  const waiting = relay.request("read", { browserId: a.browserId, tabId: 7 });
-  const rejected = assert.rejects(waiting, { code: "unavailable" });
-  await dispatched;
-  second.on("message", (raw) => {
-    const command = JSON.parse(raw.toString());
-    second.send(JSON.stringify({ id: command.id, ok: true, result: { url: "https://example.org/", title: "Profile B", text: "B", interactive: [] } }));
-  });
-  assert.equal((await relay.request("read", { browserId: b.browserId, tabId: 7 }) as { text: string }).text, "B");
-  first.terminate();
-  await rejected;
-  assert.equal((await relay.request("read", { browserId: b.browserId, tabId: 7 }) as { text: string }).text, "B");
-  await assert.rejects(relay.request("read", { browserId: a.browserId, tabId: 7 }), /连接已变化/);
+test("operations run side by side, and cancelling one leaves the others and the connection alone", async () => withRelay(async (relay) => {
+  const waiting = new Map<string, Call>();
+  const fake = await connectExtension(relay, (call) => { waiting.set(call.params.session!, call); return undefined; });
+  const controller = new AbortController();
+  const slow = assert.rejects(relay.request("click", { ref: "e1" }, controller.signal, "slow"), { code: "unknown" });
+  const other = relay.request("read", {}, undefined, "other");
+  await until(() => waiting.size === 2);
+  controller.abort();
+  await slow;
+  await until(() => fake.cancelled.length === 1);
+  assert.equal(fake.cancelled[0], waiting.get("slow")!.id);
+  fake.socket.send(JSON.stringify({ id: waiting.get("other")!.id, ok: true, result: page("Still here") }));
+  assert.equal((await other as { text: string }).text, "Still here");
+  assert.equal(relay.status().connected, true);
 }));
 
-test("file tools save binary output, refuse overwrite and deny uploads before dispatch", async () => fixture(async (relay, file) => {
+test("an extension that never answers is given up: a read is unavailable, an action is unknown", async () => withRelay(async (relay) => {
+  const fake = await connectExtension(relay);
+  await assert.rejects(relay.request("read", {}), { code: "unavailable" });
+  await assert.rejects(relay.request("click", { ref: "e1" }), { code: "unknown" });
+  await until(() => fake.cancelled.length === 2);
+}, { timeoutMs: 100 }));
+
+test("an action whose answer was lost or makes no sense is unknown and never sent again", async () => withRelay(async (relay, file) => {
+  for (const method of ["click", "evaluate"] as const) {
+    const lost = await connectExtension(relay, (_call, socket) => { socket.terminate(); return undefined; });
+    await assert.rejects(requestBrowserRelay(method, method === "click" ? { ref: "e1" } : { code: "document.title = 'x'" }, { file }), { code: "unknown" });
+    const back = await connectExtension(relay, () => ({ malformed: true }), { instance: lost.instance });
+    assert.equal(lost.calls.length, 1);
+    assert.equal(back.calls.length, 0);
+    await assert.rejects(relay.request("click", { ref: "e1" }), { code: "unknown" });
+    back.socket.terminate();
+    await until(() => !relay.status().connected);
+  }
+}));
+
+test("a refusal from the page is an ordinary failure with its explanation; an unsure one is unknown", async () => withRelay(async (relay, file) => {
+  let answer: unknown = { ok: false, code: "STALE_REF", text: "STALE_REF: read the page again" };
+  await connectExtension(relay, () => answer);
+  await assert.rejects(requestBrowserRelay("click", { ref: "e1" }, { file }), { code: "invalid", message: "STALE_REF: read the page again" });
+  answer = { ok: false, code: "OUTCOME_UNKNOWN", text: "stopped halfway" };
+  await assert.rejects(requestBrowserRelay("click", { ref: "e1" }, { file }), { code: "unknown" });
+}));
+
+test("operations become the extension's own actions, with the session they belong to", async () => withRelay(async (relay) => {
+  const fake = await connectExtension(relay, () => page());
+  const sent = async (method: Parameters<BrowserRelay["request"]>[0], args: object) => {
+    await relay.request(method, args, undefined, "chat");
+    const { session, tool, args: given } = fake.calls.at(-1)!.params;
+    assert.equal(session, "chat");
+    return [tool, given];
+  };
+  assert.deepEqual(await sent("open", { url: "https://example.com/" }), ["tabs", { action: "new", url: "https://example.com/" }]);
+  assert.deepEqual(await sent("select", { tabId: 3 }), ["tabs", { action: "select", tab: 3 }]);
+  assert.deepEqual(await sent("read", { interactive: true }), ["snapshot", { interactive: true, maxChars: 40_000 }]);
+  assert.deepEqual(await sent("read", { mode: "text" }), ["text", { maxChars: 40_000 }]);
+  assert.deepEqual(await sent("back", { tabId: 3 }), ["navigate", { tab: 3, go: "back" }]);
+  assert.deepEqual(await sent("fill", { ref: "e1", value: "hi", submit: true }), ["type", { ref: "e1", text: "hi", clear: true, submit: true }]);
+  assert.deepEqual(await sent("fill", { ref: "e1", value: "hi", append: true }), ["type", { ref: "e1", text: "hi", clear: false }]);
+  assert.deepEqual(await sent("choose", { ref: "e1", values: ["Blue"] }), ["select", { ref: "e1", values: ["Blue"] }]);
+  assert.deepEqual(await sent("wait", { selector: "#done", timeoutSeconds: 5 }), ["wait", { selector: "#done", timeoutSeconds: 5, timeout: 5 }]);
+}));
+
+test("tabs keep their owner; addresses with a password in them are left out", async () => withRelay(async (relay, file) => {
+  const tab = { id: 7, windowId: 2, url: "https://example.com/", title: "Existing", active: true, owner: "user" };
+  const fake = await connectExtension(relay, () => [tab, { ...tab, id: 8, url: "https://me:secret@example.com/" }]);
+  assert.deepEqual(await requestBrowserRelay("tabs", {}, { file }), { browsers: [{ browserId: fake.instance, browserName: "Chrome test", tabs: [tab] }] });
+}));
+
+test("only completed actions tell the preview which tab they were in, and a failing preview changes nothing", async () => withRelay(async (relay) => {
+  const fake = await connectExtension(relay, ({ params }) => params.tool === "screenshot" ? { ...page(), mimeType: "image/png", data: "iVBORw0KGgo=" } : page("Done", 11));
+  const activity: unknown[] = [];
+  relay.attachActivity((target) => { activity.push(target); throw new Error("preview unavailable"); });
+  await relay.request("read", {});
+  await relay.request("screenshot", {});
+  await relay.request("wait", { seconds: 1 });
+  assert.deepEqual(activity, []);
+  assert.deepEqual(await relay.request("open", { url: "https://example.org/" }, undefined, "chat"), { browserId: fake.instance, browserName: "Chrome test", tabId: 11, text: "Done" });
+  assert.deepEqual(activity, [{ browserId: fake.instance, tabId: 11, sessionId: "chat", browserName: "Chrome test" }]);
+  await relay.request("close", {});
+  assert.equal(activity.length, 1, "a closed tab has nothing to preview");
+}));
+
+test("file tools save binary output, refuse overwrite and deny uploads before dispatch", async () => withRelay(async (relay, file) => {
   const { createBrowserRelayTools } = await import("../src/tools/browserRelay.js");
   const root = path.dirname(file);
-  const socket = await connect(relay);
-  const dispatched: Array<{ method: string; args: { files?: Array<{ data: string }> } }> = [];
-  let screenshotData = "iVBORw0KGgo=";
-  socket.on("message", (raw) => {
-    const command = JSON.parse(raw.toString()); dispatched.push(command);
-    socket.send(JSON.stringify({ id: command.id, ok: true, result: command.method === "upload" ? { success: true, url: "https://example.com/" } : { mimeType: "image/png", data: screenshotData } }));
-  });
+  let picture = "iVBORw0KGgo=";
+  const fake = await connectExtension(relay, ({ params }) => params.tool === "upload" ? page("Uploaded") : { ...page(), mimeType: "image/png", data: picture });
   const tools = createBrowserRelayTools(file, { workspaceRoot: root, ignore: [] });
-  const target = { browserId: relay.status().browsers[0]!.browserId, tabId: 1 };
-  const run = async (name: string, args: object, deniedPaths: string[] = []) => {
+  const run = async (name: string, args: object, context: { deniedPaths?: string[]; onImage?: (image: { data: string }) => boolean } = {}) => {
     const tool = tools.find((item) => item.name === name)!;
-    const execution = await tool.resolveExecution(tool.schema.parse({ ...target, ...args }));
+    const execution = await tool.resolveExecution(tool.schema.parse(args));
     assert.ok(!("isError" in execution));
-    return execution.execute({ toolCallId: "file", operationId: "file", deniedPaths });
+    return await execution.execute({ toolCallId: "file", operationId: "file", ...context }) as Record<string, unknown>;
   };
   await run("ChromeRelayScreenshot", { path: "screen.png" });
   assert.equal((await readFile(path.join(root, "screen.png"))).toString("hex"), "89504e470d0a1a0a");
   await assert.rejects(run("ChromeRelayScreenshot", { path: "screen.png" }), /changed|exist/i);
   await writeFile(path.join(root, "private.txt"), "secret");
-  const before = dispatched.length;
-  await assert.rejects(run("ChromeRelayUpload", { selector: "input", paths: ["private.txt"] }, ["private.txt"]), /禁止/);
-  await assert.rejects(run("ChromeRelayUpload", { selector: "input", paths: ["../outside"] }), /escapes/);
-  assert.equal(dispatched.length, before);
+  const before = fake.calls.length;
+  await assert.rejects(run("ChromeRelayUpload", { ref: "e1", paths: ["private.txt"] }, { deniedPaths: ["private.txt"] }), /禁止/);
+  await assert.rejects(run("ChromeRelayUpload", { ref: "e1", paths: ["../outside"] }), /escapes/);
+  await assert.rejects(run("ChromeRelayScreenshot", {}), /保存路径/, "a picture nobody can see is not taken");
+  assert.equal(fake.calls.length, before);
   await writeFile(path.join(root, "document.txt"), "public");
-  await run("ChromeRelayUpload", { selector: "input", paths: ["document.txt"] });
-  assert.equal(dispatched.at(-1)?.args.files?.[0]?.data, Buffer.from("public").toString("base64"));
-  screenshotData = (await sharp({ create: { width: 20, height: 10, channels: 3, background: "#123456" } }).png().toBuffer()).toString("base64");
-  const screenshot = tools.find(item => item.name === "ChromeRelayScreenshot")!;
-  const execution = await screenshot.resolveExecution(screenshot.schema.parse(target));
-  assert.ok(!("isError" in execution));
-  let returnedImage: string | undefined;
-  const result = await execution.execute({ toolCallId: "observation", operationId: "observation", onImage: image => { returnedImage = image.data; return true; } }) as { imageReturned: boolean; path?: string };
+  await run("ChromeRelayUpload", { ref: "e1", paths: ["document.txt"] });
+  assert.equal((fake.calls.at(-1)!.params.args!.files as Array<{ data: string }>)[0]!.data, Buffer.from("public").toString("base64"));
+  picture = (await sharp({ create: { width: 20, height: 10, channels: 3, background: "#123456" } }).png().toBuffer()).toString("base64");
+  let seen: string | undefined;
+  const result = await run("ChromeRelayScreenshot", {}, { onImage: (image) => { seen = image.data; return true; } });
   assert.equal(result.imageReturned, true);
-  assert.equal(result.path, undefined);
-  assert.equal((await sharp(Buffer.from(returnedImage!, "base64")).metadata()).width, 20);
-  const beforeMissingPath = dispatched.length;
-  await assert.rejects(execution.execute({ toolCallId: "no-image-channel", operationId: "no-image-channel" }), /保存路径/);
-  assert.equal(dispatched.length, beforeMissingPath);
+  assert.equal((await sharp(Buffer.from(seen!, "base64")).metadata()).width, 20);
 }));
 
-test("Relay authenticates, lists existing tabs and invalidates targets after reconnect", async () => fixture(async (relay, file) => {
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
-  assert.deepEqual(await requestBrowserRelay("status", {}, { file }), { running: true, connected: false, browsers: [] });
-  await assert.rejects(requestBrowserRelay("tabs", {}, { file }), /未连接/);
-  const url = new URL(relay.pairingUrl());
-  const denied = await fetch(`http://127.0.0.1:${url.port}/command`, { method: "POST", body: "{}" });
-  assert.equal(denied.status, 403);
-  const pageOrigin = new WebSocket(relay.pairingUrl(), { origin: "https://example.com" });
-  const [failure] = await once(pageOrigin, "error");
-  assert.match(String(failure), /403/);
-  const socket = await connect(relay);
-  socket.on("message", (raw) => {
-    const request = JSON.parse(raw.toString());
-    socket.send(JSON.stringify({ id: request.id, ok: true, result: request.method === "tabs"
-      ? [{ id: 7, windowId: 2, url: "https://example.com/", title: "Existing tab", active: true }]
-      : { url: "https://example.com/", title: "Existing tab", text: "Hello", interactive: [] } }));
-  });
-  const { browsers: [tabs] } = await requestBrowserRelay("tabs", {}, { file }) as { browsers: Array<{ browserId: string; tabs: Array<{ id: number }> }> };
-  assert.equal(tabs.tabs[0].id, 7);
-  const read = await requestBrowserRelay("read", { browserId: tabs.browserId, tabId: 7 }, { file }) as { text: string };
-  assert.equal(read.text, "Hello");
-  const oldPairing = relay.pairingUrl();
-  await relay.disconnect();
-  assert.notEqual(relay.pairingUrl(), oldPairing);
-  await connect(relay);
-  await assert.rejects(requestBrowserRelay("read", { browserId: tabs.browserId, tabId: 7 }, { file }), /连接已变化/);
-}));
-
-test("Relay returns page evaluation values and reports the evaluated tab", async () => fixture(async (relay) => {
-  const socket = await connect(relay);
-  const browserId = relay.status().browsers[0]!.browserId;
-  const activity: Array<{ browserId: string; tabId: number; sessionId?: string; browserName: string }> = [];
-  relay.attachActivity((target) => activity.push(target));
-  let value: unknown;
-  socket.on("message", (raw) => {
-    const command = JSON.parse(raw.toString()) as { id: string; method: string };
-    socket.send(JSON.stringify({ id: command.id, ok: true, result: value }));
-  });
-  for (value of [{ title: "Page value" }, null, false, 0, "", [1, "text"]]) {
-    activity.length = 0;
-    const result = await relay.request("evaluate", {
-      browserId, tabId: 7, code: "document.title"
-    }, undefined, "agent-session");
-    assert.deepEqual(result, value);
-    assert.deepEqual(activity, [{ browserId, tabId: 7, sessionId: "agent-session", browserName: "Chrome test" }]);
-  }
-}));
-
-test("read, screenshot and wait do not start a mutation preview", async () => fixture(async (relay) => {
-  const socket = await connect(relay);
-  const target = { browserId: relay.status().browsers[0]!.browserId, tabId: 7 };
-  const activity: unknown[] = [];
-  relay.attachActivity((event) => activity.push(event));
-  socket.on("message", (raw) => {
-    const command = JSON.parse(raw.toString()) as { id: string; method: string };
-    const result = command.method === "read"
-      ? { url: "https://example.com/", title: "Page", text: "Text", interactive: [] }
-      : command.method === "screenshot"
-        ? { mimeType: "image/png", data: "iVBORw0KGgo=" }
-        : { success: true, url: "https://example.com/" };
-    socket.send(JSON.stringify({ id: command.id, ok: true, result }));
-  });
-  await relay.request("read", target);
-  await relay.request("screenshot", target);
-  await relay.request("wait", { ...target, state: "load" });
-  assert.deepEqual(activity, []);
-}));
-
-test("opening a tab reports its new target to preview without losing the result on notification failure", async () => fixture(async (relay) => {
-  const socket = await connect(relay);
-  const browserId = relay.status().browsers[0]!.browserId;
-  const activity: Array<{ browserId: string; tabId: number; sessionId?: string; browserName: string }> = [];
-  relay.attachActivity((target) => { activity.push(target); throw new Error("preview unavailable"); });
-  socket.on("message", (raw) => {
-    const command = JSON.parse(raw.toString()) as { id: string; method: string };
-    socket.send(JSON.stringify({ id: command.id, ok: true, result: { success: true, tabId: 11, windowId: 3, url: "https://example.org/" } }));
-  });
-  const result = await relay.request("open", { browserId, url: "https://example.org/" }, undefined, "agent-session");
-  assert.deepEqual(result, { success: true, tabId: 11, windowId: 3, url: "https://example.org/" });
-  assert.deepEqual(activity, [{ browserId, tabId: 11, sessionId: "agent-session", browserName: "Chrome test" }]);
-}));
-
-test("dispatched page evaluation disconnect is unknown and never replayed", async () => fixture(async (relay, file) => {
-  const socket = await connect(relay);
-  let calls = 0;
-  socket.on("message", () => { calls++; socket.terminate(); });
-  await assert.rejects(requestBrowserRelay("evaluate", {
-    browserId: relay.status().browsers[0]?.browserId, tabId: 7, code: "document.title = 'changed'"
-  }, { file }), { code: "unknown" });
-  await connect(relay);
-  assert.equal(calls, 1);
-}));
-
-test("dispatched mutation disconnect is unknown and never replayed", async () => fixture(async (relay, file) => {
-  const socket = await connect(relay);
-  let calls = 0;
-  socket.on("message", () => { calls++; socket.terminate(); });
-  await assert.rejects(requestBrowserRelay("click", { browserId: relay.status().browsers[0]?.browserId, tabId: 7, selector: "#send" }, { file }), { code: "unknown" });
-  await connect(relay);
-  assert.equal(calls, 1);
-}));
-
-test("malformed successful mutation result remains unknown", async () => fixture(async (relay, file) => {
-  const socket = await connect(relay);
-  socket.on("message", (raw) => socket.send(JSON.stringify({ id: JSON.parse(raw.toString()).id, ok: true, result: { malformed: true } })));
-  await assert.rejects(requestBrowserRelay("click", { browserId: relay.status().browsers[0]?.browserId, tabId: 7, selector: "#send" }, { file }), { code: "unknown" });
-}));
-
-test("cancellation ends the connection and rejects concurrent requests", async () => fixture(async (relay) => {
-  const socket = await connect(relay);
-  const dispatched = once(socket, "message");
-  const controller = new AbortController();
-  const result = relay.request("read", { browserId: relay.status().browsers[0]?.browserId, tabId: 7 }, controller.signal);
-  const rejection = assert.rejects(result, { code: "unavailable" });
-  await dispatched;
-  await assert.rejects(relay.request("tabs", {}), { code: "busy" });
-  controller.abort();
-  await rejection;
-}));
-
-test("public tool execution persists results, unknown outcomes and permission denial", async () => fixture(async (relay, file) => {
+test("public tool execution persists results, unknown outcomes and permission denial", async () => withRelay(async (relay, file) => {
   const { ToolExecutionCoordinator } = await import("../src/agent/toolExecutionCoordinator.js");
   const { defaultConfig } = await import("../src/config/schema.js");
   const { PermissionManager } = await import("../src/permission/PermissionManager.js");
@@ -238,16 +248,9 @@ test("public tool execution persists results, unknown outcomes and permission de
     const registry = new ToolRegistry();
     for (const tool of createBrowserRelayTools(file)) registry.register(tool);
     const coordinator = new ToolExecutionCoordinator({ workspaceRoot: root, config, recorder, toolRegistry: registry }, new PermissionManager(config.permission), () => undefined);
-    const socket = await connect(relay);
-    let dispatched = 0;
-    socket.on("message", (raw) => {
-      dispatched++;
-      const command = JSON.parse(raw.toString());
-      if (command.method === "tabs") socket.send(JSON.stringify({ id: command.id, ok: true, result: [] }));
-      else socket.terminate();
-    });
+    const fake = await connectExtension(relay, ({ method }, socket) => { if (method === "tabs.list") return []; socket.terminate(); return undefined; });
     await coordinator.createAgentTools().find((tool) => tool.name === "ChromeRelayListTabs")!.execute("list", {});
-    await coordinator.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("click", { browserId: relay.status().browsers[0]?.browserId, tabId: 1, selector: "#send" });
+    await coordinator.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("click", { tabId: 1, ref: "e1" });
     await coordinator.waitForIdle();
     await recorder.flush();
     const events = await readSessionEvents(recorder.filePath);
@@ -256,44 +259,9 @@ test("public tool execution persists results, unknown outcomes and permission de
     assert.ok(events.some((event) => event.type === "tool_result" && event.toolCallId === "click" && event.executionStatus === "unknown"));
     config.permission.mode = "read-only";
     const denied = new ToolExecutionCoordinator({ workspaceRoot: root, config, recorder, toolRegistry: registry }, new PermissionManager(config.permission), () => undefined);
-    await denied.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("denied", { browserId: "00000000-0000-4000-8000-000000000000", tabId: 1, selector: "#send" });
+    await denied.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("denied", { tabId: 1, ref: "e1" });
     await denied.waitForIdle(); await recorder.flush();
-    assert.equal(dispatched, 2);
+    assert.equal(fake.calls.length, 2);
     assert.ok((await readSessionEvents(recorder.filePath)).some((event) => event.type === "tool_result" && event.toolCallId === "denied" && event.executionStatus === "failed"));
   } finally { await recorder?.close(); await rm(root, { recursive: true, force: true }); }
-}));
-
-test("completed relay actions notify their preview target without changing a dispatched result on notification failure", async () => fixture(async (relay, file) => {
-  const socket = await connect(relay); const events: unknown[] = [];
-  socket.on("message", raw => { const command = JSON.parse(raw.toString()); socket.send(JSON.stringify({ id: command.id, ok: true, result: { success: true, url: "https://example.org/" } })); });
-  const target = { browserId: relay.status().browsers[0]!.browserId, tabId: 7 };
-  relay.attachActivity(value => { events.push(value); throw new Error("preview capacity exceeded"); });
-  const tools = (await import("../src/tools/browserRelay.js")).createBrowserRelayTools(file);
-  const tool = tools.find(item => item.name === "ChromeRelayClick")!;
-  const execution = await tool.resolveExecution(tool.schema.parse({ ...target, selector: "button" }));
-  assert.ok(!("isError" in execution));
-  const result = await execution.execute({ toolCallId: "relay", operationId: "relay", sessionId: "linked-session" });
-  assert.equal((result as { success: boolean }).success, true);
-  assert.deepEqual(events, [{ ...target, browserName: "Chrome test", sessionId: "linked-session" }]);
-}));
-
-test("an input waits for an in-flight preview frame without being rejected or repeated", async () => fixture(async relay => {
-  const socket = await connect(relay), target = { browserId: relay.status().browsers[0]!.browserId, tabId: 7 };
-  const received = once(socket, "message");
-  const frame = relay.request("screenshot", target, undefined, undefined, true);
-  const command = JSON.parse((await received)[0].toString());
-  const next = once(socket, "message");
-  const input = relay.request("click", { ...target, selector: "button" });
-  const result = input.then(value => ({ value }), error => ({ error }));
-  socket.send(JSON.stringify({ id: command.id, ok: true, result: { mimeType: "image/png", data: "eA==" } }));
-  await frame;
-  const timeout = setTimeout(() => socket.terminate(), 1000);
-  try {
-    const completed = await Promise.race([next.then(([raw]) => {
-      const action = JSON.parse(raw.toString()); assert.equal(action.method, "click");
-      socket.send(JSON.stringify({ id: action.id, ok: true, result: { success: true, url: "https://example.org/" } }));
-      return result;
-    }), result]);
-    assert.equal("error" in completed, false, JSON.stringify(completed));
-  } finally { clearTimeout(timeout); }
 }));

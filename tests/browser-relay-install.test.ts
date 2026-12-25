@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -41,4 +41,28 @@ test("装过扩展时启动后换成随包的文件，版本随内容变化，�
   await writeFile(path.join(target, "manifest.json"), JSON.stringify({ ...manifest, version_name: undefined }));
   assert.equal(await assets.refreshBrowserExtension(target), current);
   assert.equal(await readFile(path.join(target, "background.js"), "utf8"), await readFile(new URL("../src/browser-extension/background.js", import.meta.url), "utf8"));
+});
+
+test("安装时换掉旧版文件，凭据只在装过扩展后写入，断开后删除", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-extension-"));
+  context.after(async () => { await rm(root, { recursive: true, force: true }); });
+  const target = path.join(root, "browser-extension");
+  const credentials = { port: 4321, token: "a".repeat(64) };
+  await assets.writeExtensionCredentials(credentials, target);
+  assert.deepEqual(await readdir(root), [], "没有装过扩展时不留下凭据");
+
+  await mkdir(target);
+  for (const file of ["commands.js", "options.html", "page.js"]) await writeFile(path.join(target, file), "old");
+  await assets.prepareBrowserExtension(target);
+  const files = await readdir(target);
+  assert.ok(files.includes("agent.js") && files.includes("popup.html"));
+  assert.ok(!files.some((file) => ["commands.js", "options.html", "page.js", "page.d.ts"].includes(file)));
+
+  await assets.writeExtensionCredentials(credentials, target);
+  assert.deepEqual(JSON.parse(await readFile(path.join(target, "config.json"), "utf8")), credentials);
+  assert.equal((await stat(path.join(target, "config.json"))).mode & 0o777, 0o600);
+  await assets.prepareBrowserExtension(target);
+  assert.deepEqual(JSON.parse(await readFile(path.join(target, "config.json"), "utf8")), credentials, "更新扩展不丢凭据");
+  await assets.writeExtensionCredentials(undefined, target);
+  assert.ok(!(await readdir(target)).includes("config.json"));
 });

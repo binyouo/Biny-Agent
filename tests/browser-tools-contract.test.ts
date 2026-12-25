@@ -96,9 +96,9 @@ test("built-in browser wait and file tools preserve project/session identity and
 
     assert.deepEqual(requests.map(request => request.method), ["wait", "back", "forward", "reload", "close", "scroll", "select_option", "set_checked", "viewport", "evaluate", "cdp_agent", "dialog", "dialog", "upload", "download", "download_media", "export", "export_gsuite", "locator_read", "locator_action", "dom_snapshot", "dom_action", "cua", "dialog_auto", "dialog_auto", "clipboard", "clipboard", "clipboard", "float", "float", "list_profiles", "profile_history"]);
     assert.deepEqual(requests[0]!.args, { selector: "label=Email", state: "visible", timeoutMs: 8000, projectId: "project-a", sessionId: "agent-session" });
-    assert.deepEqual(requests[5]!.args, { x: 0, y: 600, projectId: "project-a", sessionId: "agent-session" });
-    assert.deepEqual(requests[6]!.args, { selector: "#country", values: ["ca"], projectId: "project-a", sessionId: "agent-session" });
-    assert.deepEqual(requests[7]!.args, { selector: "#accept", checked: true, projectId: "project-a", sessionId: "agent-session" });
+    assert.deepEqual(requests[5]!.args, { x: 0, y: 600, observe: true, projectId: "project-a", sessionId: "agent-session" });
+    assert.deepEqual(requests[6]!.args, { selector: "#country", values: ["ca"], observe: true, projectId: "project-a", sessionId: "agent-session" });
+    assert.deepEqual(requests[7]!.args, { selector: "#accept", checked: true, observe: true, projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[11]!.args, { action: "get", projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[13]!.args, {
       selector: "input[type=file]", files: [{ name: "upload.txt", mimeType: "text/plain", data: Buffer.from("upload body").toString("base64") }], projectId: "project-a", sessionId: "agent-session"
@@ -108,10 +108,10 @@ test("built-in browser wait and file tools preserve project/session identity and
     assert.deepEqual(requests[16]!.args, { format: "pdf", projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[17]!.args, { format: "docx", projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[18]!.args, { steps: [{ m: "getByRole", role: "button", name: "Save" }], action: { m: "count" }, projectId: "project-a", sessionId: "agent-session" });
-    assert.deepEqual(requests[19]!.args, { steps: [{ m: "getByRole", role: "button", name: "Save" }, { m: "nth", index: 1 }], action: { m: "click" }, projectId: "project-a", sessionId: "agent-session" });
+    assert.deepEqual(requests[19]!.args, { steps: [{ m: "getByRole", role: "button", name: "Save" }, { m: "nth", index: 1 }], action: { m: "click" }, observe: true, projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[20]!.args, { projectId: "project-a", sessionId: "agent-session" });
-    assert.deepEqual(requests[21]!.args, { snapshotId: "00000000-0000-4000-8000-000000000001", ref: "e1", action: { m: "click" }, projectId: "project-a", sessionId: "agent-session" });
-    assert.deepEqual(requests[22]!.args, { action: { action: "click", x: 320, y: 210 }, projectId: "project-a", sessionId: "agent-session" });
+    assert.deepEqual(requests[21]!.args, { snapshotId: "00000000-0000-4000-8000-000000000001", ref: "e1", action: { m: "click" }, observe: true, projectId: "project-a", sessionId: "agent-session" });
+    assert.deepEqual(requests[22]!.args, { action: { action: "click", x: 320, y: 210 }, observe: true, projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[23]!.args, { action: "arm", behavior: "accept", text: "sensitive prompt response", projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[24]!.args, { action: "stop", projectId: "project-a", sessionId: "agent-session" });
     assert.deepEqual(requests[10]!.args, { method: "Page.getLayoutMetrics", params: {}, projectId: "project-a", sessionId: "agent-session" });

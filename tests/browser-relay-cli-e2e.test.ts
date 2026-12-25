@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { WebSocket } from "ws";
 import { BrowserRelay } from "../src/browser/BrowserRelay.js";
+import { connectExtension } from "./helpers/fakeExtension.js";
 
 const exec = promisify(execFile);
 test("built CLI reports status, reads connected tabs and installs credential-free assets", async () => {
@@ -17,26 +16,30 @@ test("built CLI reports status, reads connected tabs and installs credential-fre
   try {
     assert.deepEqual(await run("status"), { running: false, connected: false, browsers: [] });
     await relay.start();
-    const socket = new WebSocket(relay.pairingUrl(), { origin: `chrome-extension://${"a".repeat(32)}` });
-    await once(socket, "open"); const ready = once(socket, "message");
-    socket.send(JSON.stringify({ type: "hello", version: 2, browserName: "Chrome CLI" })); await ready;
-    socket.on("message", (raw) => {
-      const command = JSON.parse(raw.toString());
-      const result = command.method === "tabs" ? [{ id: 4, windowId: 1, url: "https://example.com/", title: "Page", active: true }]
-        : command.method === "open" ? { success: true, tabId: 8, windowId: 1, url: command.args.url }
-          : command.method === "back" || command.method === "forward" ? { success: true, url: "https://example.com/" }
-            : command.method === "screenshot" ? { mimeType: "image/png", data: "iVBORw0KGgo=" }
-              : command.method === "evaluate" ? "Evaluated title" : { url: "https://example.com/", title: "Page", text: "Hello CLI", interactive: [] };
-      socket.send(JSON.stringify({ id: command.id, ok: true, result }));
-    });
+    const fake = await connectExtension(relay, ({ method, params }) => {
+      if (method === "tabs.list") return [{ id: 4, windowId: 1, url: "https://example.com/", title: "Page", active: true, owner: "user" }];
+      const answer = { ok: true, text: `${params.tool} ${JSON.stringify(params.args)}`, tabId: 8, url: "https://example.com/", title: "Page" };
+      return params.tool === "screenshot" ? { ...answer, mimeType: "image/png", data: "iVBORw0KGgo=" } : answer;
+    }, { name: "Chrome CLI" });
     const { browsers: [tabs] } = await run("tabs");
     assert.equal(tabs.tabs[0].id, 4);
-    assert.equal((await run("read", tabs.browserId, "4")).text, "Hello CLI");
-    assert.deepEqual(await run("open", tabs.browserId, "https://example.org/"), { success: true, tabId: 8, windowId: 1, url: "https://example.org/" });
-    assert.deepEqual(await run("back", tabs.browserId, "8"), { success: true, url: "https://example.com/" });
-    assert.deepEqual(await run("forward", tabs.browserId, "8"), { success: true, url: "https://example.com/" });
-    assert.equal(await run("act", "evaluate", "--args", JSON.stringify({ browserId: tabs.browserId, tabId: 4, code: "document.title" })), "Evaluated title");
-    const screenshot = await run("act", "screenshot", "--args", JSON.stringify({ browserId: tabs.browserId, tabId: 4, path: "screen.png" }));
+    assert.deepEqual(await run("read", "--tab", "t4", "--interactive"), { browserId: fake.instance, browserName: "Chrome CLI", tabId: 8, text: 'snapshot {"tab":4,"interactive":true,"maxChars":40000}' });
+    for (const [args, tool, given] of [
+      [["open", "https://example.org/"], "tabs", { action: "new", url: "https://example.org/" }],
+      [["back"], "navigate", { go: "back" }],
+      [["click", "e12", "--double"], "click", { ref: "e12", double: true }],
+      [["type", "e3", "hello", "--submit"], "type", { ref: "e3", text: "hello", clear: true, submit: true }],
+      [["select", "e5", "Blue", "Green"], "select", { ref: "e5", values: ["Blue", "Green"] }],
+      [["eval", "document.title", "--browser", fake.instance], "evaluate", { script: "document.title" }],
+      [["dialog", "dismiss"], "dialog", { accept: false }]
+    ] as const) {
+      await run(...args);
+      const { params } = fake.calls.at(-1)!;
+      assert.deepEqual([params.session, params.tool, params.args], ["cli", tool, given]);
+    }
+    assert.equal((await exec(process.execPath, [path.resolve("dist/cli/index.js"), "browser", "read"], { cwd: root, env: { ...process.env, BINY_AGENT_DIR: root, BINY_AGENT_SESSION_ID: "chat-1" } })).stdout.trim(), 'snapshot {"maxChars":40000}', "without --json only the page text");
+    assert.equal(fake.calls.at(-1)!.params.session, "chat-1", "a command run in a conversation shares that conversation's tab");
+    const screenshot = await run("screenshot", "screen.png");
     assert.equal(screenshot.bytes, 8);
     assert.equal((await readFile(path.join(root, "screen.png"))).toString("hex"), "89504e470d0a1a0a");
     const setup = await run("setup");
@@ -44,7 +47,7 @@ test("built CLI reports status, reads connected tabs and installs credential-fre
     const manifest = JSON.parse(await readFile(path.join(setup.extensionPath, "manifest.json"), "utf8"));
     assert.equal(manifest.manifest_version, 3);
     assert.ok(!JSON.stringify(setup).includes(new URL(relay.pairingUrl()).searchParams.get("token")!));
-    assert.match(setup.instructions, /chrome:\/\/extensions\/.*开发者模式.*加载已解压.*保存并连接/);
+    assert.match(setup.instructions, /chrome:\/\/extensions\/.*开发者模式.*加载已解压.*自己连接/);
     const cliHelp = await exec(process.execPath, [path.resolve("dist/cli/index.js"), "browser", "setup", "--help"], { env: { ...process.env, BINY_AGENT_DIR: root }, timeout: 10000 });
     assert.match(cliHelp.stdout, /--open/);
     const opener = path.join(root, "chrome-open-fake.mjs");
@@ -75,7 +78,7 @@ syncBuiltinESMExports();\n`);
 test("CLI JSON failures have a code and do not expose raw validation details", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-relay-cli-error-"));
   try {
-    for (const [args, expected] of [[['tabs'], 'unavailable'], [['read', 'bad-id', '1'], 'invalid']] as const) {
+    for (const [args, expected] of [[['tabs'], 'unavailable'], [['read', '--browser', 'bad-id'], 'invalid']] as const) {
       let failure: { code?: number; stdout?: string; stderr?: string } | undefined;
       try { await exec(process.execPath, ["--no-warnings", path.resolve("dist/cli/index.js"), "browser", ...args, "--json"], { env: { ...process.env, BINY_AGENT_DIR: root }, timeout: 10000 }); }
       catch (error) { failure = error as typeof failure; }

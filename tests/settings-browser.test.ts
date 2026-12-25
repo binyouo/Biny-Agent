@@ -100,7 +100,7 @@ test("未配对时安装、配对与检查连接直接可用，不显示静态�
       assert.equal(h.button(label).closest("details"), null, "首次安装操作直接展示");
     }
     assert.match(document.body.textContent ?? "", /开发者模式.*加载已解压的扩展程序/s);
-    assert.match(document.body.textContent ?? "", /保存并连接/);
+    assert.match(document.body.textContent ?? "", /扩展会自己连接/);
     assert.doesNotMatch(document.body.textContent ?? "", /内置浏览器|已附加标签页|暂无标签/);
   } finally { await h.close(); }
 });
