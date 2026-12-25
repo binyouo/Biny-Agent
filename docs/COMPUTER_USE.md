@@ -26,7 +26,7 @@ Computer Use 用于在 macOS 上对原生桌面应用进行观察与受控操作
 
 守护进程的操作引擎直接采用 [Alma](https://github.com/yetone/alma) 的 Computer Use 源码，放在 `native/computer-use/alma/`，只改了产品名称、存储路径和少量接入点。上一层目录是 Biny 自己的部分：`BinyHost.swift` 接住 Biny 独有的命令（取消输入、应用身份、手机远程控制、窗口附件），其余命令都交给引擎。
 
-`src/computer/almaProtocol.ts` 在 Biny 的字段和引擎的协议之间换算，`src/computer/windowMirrors.ts` 管理桌面端预览用的窗口镜像。引擎里还有几处 Biny 自己的修正：输入只投给指定窗口、控件引用核对所属应用和窗口、后台按键投递、观察不还原最小化窗口、焦点保护不撤销用户的切换；判断规则放在 `InputTargeting.swift`。更新引擎时替换 `alma/` 里的文件，保留带 `BinyHost` 和 `InputTargeting` 的接入行及上述修正，再核对这两个文件。
+`src/computer/almaProtocol.ts` 在 Biny 的字段和引擎的协议之间换算，`src/computer/windowMirrors.ts` 管理桌面端预览用的窗口镜像。引擎里还有几处 Biny 自己的修正：输入只投给指定窗口、控件引用核对所属应用和窗口、后台按键投递、观察不还原最小化窗口、焦点保护不撤销用户的切换；判断规则放在 `InputTargeting.swift`。引擎自带的禁止操作名单已移除，能否操作某个应用只看应用审批。更新引擎时替换 `alma/` 里的文件，保留带 `BinyHost` 和 `InputTargeting` 的接入行及上述修正，再核对这两个文件。
 
 ## 开启与 macOS 系统权限
 

@@ -194,7 +194,6 @@ enum BinyHost {
               let x = number(args["x"]), let y = number(args["y"]), let direction = args["direction"] as? String else {
             throw CUError.invalidArg("scroll_at requires pid, x, y and direction")
         }
-        try ForbiddenTargets.check(pid: pid)
         guard AXBridge.isTrusted(prompt: false) else { throw CUError.axDenied() }
         let actions = ["up": "AXScrollUpByPage", "down": "AXScrollDownByPage", "left": "AXScrollLeftByPage", "right": "AXScrollRightByPage"]
         guard let action = actions[direction] else { throw CUError.invalidArg("direction must be up|down|left|right") }
@@ -240,7 +239,6 @@ enum BinyHost {
         guard AXBridge.isTrusted(prompt: false) else { throw CUError.axDenied() }
         guard let entry = store.resolve(ref) else { throw CUError.elementNotFound(ref) }
         guard !entry.invalidated else { throw CUError.refStale(ref) }
-        try ForbiddenTargets.check(pid: entry.pid)
         let error: AXError
         var result: [String: Any] = ["ref": ref]
         switch command {

@@ -2018,7 +2018,7 @@ test("后台输入兼容不接受 delivery 字段的原生服务，并取得动�
 
 for (const [action, code, refused] of [
   ["click", "ref_stale: Element e1 is no longer valid", true],
-  ["click", "forbidden_target: this app cannot be controlled", true],
+  ["click", "window_unavailable: the window is not on screen", true],
   ["click", "ax_failure: AX error cannotComplete while pressing", false],
   ["click", "event creation failed after the pointer was pressed", false],
   ["press_key", "ax_failure: AX error cannotComplete while pressing the menu item", false],
@@ -2186,7 +2186,7 @@ for (const action of ["set_value", "select_text", "type_text"] as const) for (co
   assert.ok((await f.invoke("ComputerObserve", target)).capture_id);
 });
 
-for (const [action, code] of [["click", "action_unsupported"], ["click", "ref_stale"], ["click", "element_not_found"], ["perform_secondary_action", "action_unsupported"], ["set_value", "action_unsupported"], ["select_text", "element_not_found"], ["type_text", "ax_not_granted"], ["type_text", "type_text delivered no text"], ["press_key", "forbidden_target"], ["press_key", "app_not_found"], ["scroll", "action_unsupported"], ["scroll", "ref_stale"], ["scroll", "invalid_arg"]] as const) test(`明确不支持的原生动作报告未执行: ${action}, ${code}`, { timeout: 8_000 }, async t => {
+for (const [action, code] of [["click", "action_unsupported"], ["click", "ref_stale"], ["click", "element_not_found"], ["perform_secondary_action", "action_unsupported"], ["set_value", "action_unsupported"], ["select_text", "element_not_found"], ["type_text", "ax_not_granted"], ["type_text", "type_text delivered no text"], ["press_key", "window_unavailable"], ["press_key", "app_not_found"], ["scroll", "action_unsupported"], ["scroll", "ref_stale"], ["scroll", "invalid_arg"]] as const) test(`明确不支持的原生动作报告未执行: ${action}, ${code}`, { timeout: 8_000 }, async t => {
   const f = await fixture(t, undefined, { nativeError: code });
   const observed = await f.invoke("ComputerObserve", target);
   const result = await f.invoke("ComputerAction", { ...target, action, elementToken: "e1", captureId: observed.capture_id,

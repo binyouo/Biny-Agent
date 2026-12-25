@@ -13,7 +13,7 @@ const records = (value: unknown): Record<string, unknown>[] => Array.isArray(val
 const finite = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /** 这些错误在投递前就返回，可以确定没有任何输入发出。其余错误按结果未知处理。 */
-const notDispatched = new Set(["invalid_arg", "ax_not_granted", "sc_not_granted", "app_not_found", "element_not_found", "ref_stale", "action_unsupported", "forbidden_target", "window_unavailable", "ref_target_mismatch"]);
+const notDispatched = new Set(["invalid_arg", "ax_not_granted", "sc_not_granted", "app_not_found", "element_not_found", "ref_stale", "action_unsupported", "window_unavailable", "ref_target_mismatch"]);
 
 export function nativeFailure(error: { code?: string; message?: string; hint?: string | null } | undefined): { message: string; inputNotDispatched?: boolean } {
   const code = error?.code, text = error?.message;

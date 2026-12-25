@@ -285,29 +285,8 @@ final class Daemon {
             "type", "type_text", "press", "press_key",
             "scroll", "set_value",
         ]
-        // Layer-1 cmds that target a bundle directly — include in the
-        // forbidden-target gate too, so an agent can't route around AX
-        // blocks by using `intent` to LSOpen a URL into System Settings.
-        let layer1Cmds: Set<String> = ["intent", "open_url"]
         if actionCmds.contains(req.cmd) {
             primeLensTargetWindow(pid: resolveActionPid(req))
-        }
-
-        // Forbidden-target guard: refuse to drive privacy UI, login
-        // prompts, Dock/LaunchPad, etc. `force_forbidden: true` in
-        // args is the explicit opt-out. Runs BEFORE any handler so
-        // there's no partial-state risk.
-        let forceForbidden = req.args.bool("force_forbidden") ?? false
-        if actionCmds.contains(req.cmd) {
-            try ForbiddenTargets.check(
-                pid: resolveActionPid(req),
-                allowOverride: forceForbidden
-            )
-        } else if layer1Cmds.contains(req.cmd) {
-            try ForbiddenTargets.check(
-                bundleId: req.args.str("bundle"),
-                allowOverride: forceForbidden
-            )
         }
 
         if let ref = req.args.str("ref"), let entry = store.resolve(ref) {
