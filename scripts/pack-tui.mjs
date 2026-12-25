@@ -28,7 +28,7 @@ try {
   const manifest = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'));
   manifest.bundleDependencies = ['@earendil-works/pi-tui'];
   await writeFile(path.join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  for (const item of ['dist', 'benchmarks', 'README.md', 'THIRD_PARTY_NOTICES.txt']) {
+  for (const item of ['dist', 'benchmarks', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.txt']) {
     await cp(path.join(project, item), path.join(stage, item), { recursive: true });
   }
   const tuiRoot = await packageRoot(require.resolve('@earendil-works/pi-tui'), '@earendil-works/pi-tui');
@@ -48,6 +48,8 @@ try {
   const names = new Set(result.files.map(file => file.path));
   for (const required of [
     'dist/cli/index.js',
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.txt',
     'node_modules/@earendil-works/pi-tui/dist/components/editor.js',
     'node_modules/@earendil-works/pi-tui/native/darwin/prebuilds/darwin-arm64/darwin-modifiers.node',
     'node_modules/@earendil-works/pi-tui/native/win32/prebuilds/win32-x64/win32-console-mode.node',

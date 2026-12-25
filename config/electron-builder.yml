@@ -23,6 +23,8 @@ files:
 extraResources:
   - from: out/rtk/${arch}
     to: rtk
+  - from: LICENSE
+    to: LICENSE
   - from: THIRD_PARTY_NOTICES.txt
     to: THIRD_PARTY_NOTICES.txt
     filter:
