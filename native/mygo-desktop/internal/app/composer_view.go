@@ -42,7 +42,7 @@ func (s *Store) composerArea(hero func() bool) {
 			if hero() {
 				return 546 * kit.Scale()
 			}
-			return contentWidth
+			return kit.ReadingWidth()
 		})).Children(func() {
 			s.chatNotices()
 			s.pendingApprovalsBanner()

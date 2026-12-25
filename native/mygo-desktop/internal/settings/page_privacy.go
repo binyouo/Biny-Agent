@@ -400,7 +400,7 @@ func (c *Center) maskTrial() {
 									out = append(out, ui.Span{Text: shown(token), Style: st.Of(st.TextColor(tone), st.Background(back))})
 								}
 								return out
-							}).Selectable().PreserveSpaces().Label(title).Style(st.Width(st.Fill), kit.Grow, st.MinHeight(px(64)), st.Padding(10), st.Radius(8), st.Background(kit.Code), st.Font(kit.MonoFont), kit.Font(11.5), st.LineHeight(1.6))
+							}).Selectable().PreserveSpaces().Label(title).Style(st.Width(st.Fill), kit.Grow, st.MinHeight(px(64)), st.Padding(10), st.Radius(8), st.Background(kit.Code), kit.Mono, kit.Font(11.5), st.LineHeight(1.6))
 						})
 					}
 					side("原文", func(t maskToken) string { return t.Original }, kit.Red, kit.RedBg)

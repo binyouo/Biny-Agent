@@ -4,10 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-	"strconv"
 	"strings"
-	"sync"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,171 +13,14 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-var (
-	curatedFontFamilies = []option{
-		{"system", "系统默认"},
-		{"PingFang SC", "苹方"},
-		{"Hiragino Sans GB", "冬青黑体"},
-		{"Noto Sans SC", "思源黑体"},
-		{"Songti SC", "宋体"},
-		{"Kaiti SC", "楷体"},
-		{"Yuanti SC", "圆体"},
-	}
-	windowsFontFamilies = []option{
-		{"system", "系统默认"},
-		{"Microsoft YaHei UI", "微软雅黑"},
-		{"Noto Sans SC", "思源黑体"},
-		{"SimSun", "宋体"},
-		{"KaiTi", "楷体"},
-	}
-	fontFamiliesOnce sync.Once
-	cachedFontList   []option
-)
-
-// availableFontFamilies 把常用中文字体放在最前，再补充系统已安装的界面字体。
-func availableFontFamilies() []option {
-	fontFamiliesOnce.Do(func() {
-		curated := curatedFontFamilies
-		if !kit.Mac {
-			curated = windowsFontFamilies
-		}
-		out := slices.Clone(curated)
-		seen := make(map[string]bool, len(out))
-		for _, item := range out {
-			seen[strings.ToLower(item.value)] = true
-		}
-		for _, fam := range ui.FontFamilies() {
-			name := strings.TrimSpace(fam.Name)
-			if name == "" || strings.HasPrefix(name, ".") || fam.Monospaced {
-				continue
-			}
-			key := strings.ToLower(name)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			out = append(out, option{value: name, label: name})
-		}
-		cachedFontList = out
-	})
-	return cachedFontList
-}
-
 func (c *Center) general() {
-	d := c.draft
-	ui.Show(func() bool { return d.snapshot.Get() == nil && d.loadError.Get() != "" }, func() {
-		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
-			ui.Text(d.loadError.Get).Role(ui.RoleAlert).Selectable().Style(kit.Grow)
-			button("重新加载", secondary, d.retry).Label("重新加载设置")
-		})
-	})
-	c.appearance()
+	c.loadNotice()
+	c.system()
 	c.toolModel()
 	c.visionModel()
 	c.codingAgent()
 	c.systemPermissions()
 	c.quickChat()
-}
-
-func (c *Center) appearance() {
-	d := c.draft
-	locked := func() bool { return d.locked() }
-	font := func() desk.FontPreference { return d.appearance().Font }
-	section("外观", func() {
-		rows(func() {
-			row("主题", "", func() {
-				segmented("外观", []option{{"system", "跟随系统"}, {"light", "浅色"}, {"dark", "深色"}}, func() string { return d.appearance().Theme }, func(value string) {
-					d.setAppearance(func(a *desk.Appearance) { a.Theme = value })
-				}, locked)
-			})
-		})
-	})
-	section("字体与阅读", func() {
-		rows(func() {
-			row("界面字体", "未覆盖的字符自动回退至系统字体，代码使用 Ioskeley Mono。", func() {
-				choose("界面字体", func() []option {
-					all := availableFontFamilies()
-					current := font().Family
-					for _, item := range all {
-						if item.value == current {
-							return all
-						}
-					}
-					return append(append([]option(nil), all...), option{current, current})
-				}, func() string { return font().Family }, func(value string) {
-					d.setAppearance(func(a *desk.Appearance) { a.Font.Family = value })
-				}, locked).Style(st.Width(220))
-			})
-			row("字体大小", "调整基准字号，界面控件与对话正文同步缩放。", func() {
-				size := func(value float32) { d.setAppearance(func(a *desk.Appearance) { a.Font.Size = value }) }
-				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(6)).Children(func() {
-					stepBtn := func(label string, delta float32, disabled func() bool) {
-						ui.ButtonBase().Label(label).Disabled(disabled).FocusRing(false).OnClick(func() {
-							size(kit.ClampFont(ui.Untrack(font).Size + delta))
-						}).Style(
-							st.Size(px(28)), st.Radius(7), st.Align(st.Center), st.Justify(st.Center),
-							st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Surface), st.TextColor(kit.Secondary),
-							kit.Font(kit.SizeBody), st.FontWeight(st.Medium),
-							st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), st.Pressed(st.Scale(0.95)),
-							st.Disabled(st.Opacity(0.45)), focusOutline, colors(fast),
-						).Children(func() {
-							ui.Text(func() string {
-								if delta < 0 {
-									return "−"
-								}
-								return "+"
-							})
-						})
-					}
-					stepBtn("缩小字号", -1, func() bool { return locked() || font().Size <= kit.MinFontSize })
-					box, field, text := numberText("字体大小", "", func() (float64, bool) { return float64(font().Size), true }, func(value float64, ok bool) {
-						if ok && whole(value) && within(value, kit.MinFontSize, kit.MaxFontSize) {
-							size(float32(value))
-						}
-					}, kit.MinFontSize, kit.MaxFontSize, 1, false)
-					commit := func() {
-						typed, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 32)
-						if err != nil {
-							typed = float64(ui.Untrack(font).Size)
-						}
-						next := kit.ClampFont(float32(typed))
-						text.Set(formatNumber(float64(next)))
-						size(next)
-					}
-					field.OnSubmit(commit).OnFocus(func(in bool) {
-						if !in {
-							commit()
-						}
-					}).Style(st.PaddingLeft(0), st.TextAlign(st.Center))
-					box.Disabled(locked).Style(st.Width(56))
-					stepBtn("放大字号", 1, func() bool { return locked() || font().Size >= kit.MaxFontSize })
-					ui.Text("px").Style(faint)
-				})
-			})
-			ui.Row().Label("字体预览").Role(ui.RoleGroup).Style(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(px(20)), pad(14, 20)).Children(func() {
-				rule()
-				uiStack := func() string { return kit.UIStack(font().Family) }
-				prose := st.Of(st.LineHeight(1.62), st.FontSize(func() float32 { return kit.ProseSize(font().Size) }), st.Font(uiStack))
-				bodySample := st.Of(st.LineHeight(1.5), st.FontSize(func() float32 { return kit.BodySize(font().Size) }), st.Font(uiStack))
-				codeSample := st.Of(kit.Mono, st.LineHeight(1.5), st.FontSize(func() float32 { return kit.ProseSize(font().Size) * 0.90 }))
-				ui.Column().Style(kit.Grow, st.Gap(6)).Children(func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("正文 %.1fpx · 界面 %.0fpx · 代码 Ioskeley Mono", kit.ProseSize(font().Size), kit.BodySize(font().Size))
-					}).Style(kit.Font(kit.SizeCaption), kit.Tabular, st.TextColor(kit.Tertiary))
-					ui.Text("这是一段对话正文预览，用于检查字号、行高与中英文混排的阅读效果。").Style(prose)
-					ui.Text("The quick brown fox jumps over the lazy dog. 0123456789").Style(bodySample, kit.Tabular, st.TextColor(kit.Secondary))
-					ui.Row().Style(st.AlignSelf(st.Start), st.Padding(3, 8), st.Radius(6), st.Background(kit.InlineCodeBg)).Children(func() {
-						ui.Text(`const font = "Ioskeley Mono"; // 0123456789`).Style(codeSample, st.TextColor(kit.Text))
-					})
-				})
-				button("恢复默认", quiet, func() {
-					d.setAppearance(func(a *desk.Appearance) { a.Font = desk.FontPreference{Family: "system", Size: kit.DefaultFontSize} })
-				}).Label("恢复默认字体").Disabled(func() bool {
-					return locked() || font() == desk.FontPreference{Family: "system", Size: kit.DefaultFontSize}
-				})
-			})
-		})
-	})
 }
 
 // configured 是快照里的模型，不含通过 ACP 连接的外部代理。
@@ -344,8 +184,8 @@ func (t *modelTest) run(configuration doc) {
 
 func (t *modelTest) button(label string, disabled func() bool, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).Disabled(func() bool { return t.running.Get() || disabled() }).Busy(t.running).OnClick(run).Style(
-		buttonStyle(secondary), st.Padding(0), st.Width(px(32)), st.Height(px(32)), st.Radius(999)).Children(func() {
-		ui.Show(t.running.Get, func() { spinner(16) }, func() { kit.Icon("flask", 16) })
+		buttonStyle(secondary), st.Padding(0), st.Width(atLeast(27)), st.Height(atLeast(27)), st.Radius(999)).Children(func() {
+		ui.Show(t.running.Get, func() { spinner(buttonIcon) }, func() { kit.Icon("flask", buttonIcon) })
 	})
 }
 
@@ -368,7 +208,7 @@ func (t *modelTest) result() {
 				return kit.Red
 			}))
 			ui.Show(func() bool { return !yes(t.last.Get(), "ok") && str(t.last.Get(), "message") != "" }, func() {
-				ui.Text(func() string { return str(t.last.Get(), "message") }).Selectable().Style(text, st.Font(kit.MonoFont), st.TextColor(kit.Red))
+				ui.Text(func() string { return str(t.last.Get(), "message") }).Selectable().Style(text, kit.Mono, st.TextColor(kit.Red))
 			})
 		})
 	})
@@ -651,4 +491,58 @@ func (c *Center) quickChat() {
 		})
 	})
 	ui.Show(work.busy, func() { ui.Text("正在保存…").Role(ui.RoleStatus).Style(caption) })
+}
+
+// loadNotice 是快照读取失败时页面顶部的说明，用在快照没到也显示的页面上。
+func (c *Center) loadNotice() {
+	d := c.draft
+	ui.Show(func() bool { return d.snapshot.Get() == nil && d.loadError.Get() != "" }, func() {
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
+			ui.Text(d.loadError.Get).Role(ui.RoleAlert).Selectable().Style(kit.Grow)
+			button("重新加载", secondary, d.retry).Label("重新加载设置")
+		})
+	})
+}
+
+// system 是启动与通知，都只属于这台电脑，改了立即生效。
+func (c *Center) system() {
+	notifyOff := ui.NewSignal(c.Prefs.Bool(desk.PrefNotificationsOff))
+	sound := ui.NewSignal(c.Prefs.Bool(desk.PrefNotificationSound))
+	section("启动与通知", func() {
+		rows(func() {
+			c.openAtLogin()
+			switchRow("系统通知", "任务完成、等你批准或出错时提醒你。Biny 在前台时不打扰。", func() bool { return !notifyOff.Get() }, func(on bool) {
+				notifyOff.Set(!on)
+				c.Prefs.SetBool(desk.PrefNotificationsOff, !on)
+			}, nil)
+			switchRow("通知提示音", "通知同时播放系统提示音。", sound.Get, func(on bool) {
+				sound.Set(on)
+				c.Prefs.SetBool(desk.PrefNotificationSound, on)
+			}, notifyOff.Get)
+		})
+	})
+}
+
+// openAtLogin 读的是系统登录项的实际状态，用户在系统设置里改过也能对上。写入失败时开关回到原位并说明原因。
+func (c *Center) openAtLogin() {
+	get, set := c.hooks.OpenAtLogin, c.hooks.SetOpenAtLogin
+	if get == nil || set == nil {
+		return
+	}
+	on, failed := ui.NewSignal(get()), ui.NewSignal("")
+	detail := func() string {
+		if failed.Get() != "" {
+			return failed.Get()
+		}
+		return "登录电脑后自动打开 Biny，后台任务和定时任务按时运行。"
+	}
+	switchRow("登录时打开", detail, on.Get, func(next bool) {
+		failed.Set("")
+		if err := set(next); err != nil {
+			failed.Set("没能修改登录项：" + err.Error())
+			on.Set(get())
+			return
+		}
+		on.Set(next)
+	}, nil)
 }

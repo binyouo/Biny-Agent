@@ -27,8 +27,11 @@ type Platform struct {
 	RevealPath   func(string)
 	// Quit 走一遍正常的退出流程，有任务在运行时会先询问。
 	Quit func()
-	// Notify 在窗口不在前台时发一条系统通知，点按后执行 open。
-	Notify func(title, body string, open func())
+	// Notify 在窗口不在前台时发一条系统通知，sound 为真时带系统提示音，点按后执行 open。
+	Notify func(title, body string, sound bool, open func())
+	// OpenAtLogin 读取和设置登录时打开，没有这项能力时为空。
+	OpenAtLogin    func() bool
+	SetOpenAtLogin func(bool) error
 	// ActivityState 更新菜单栏里 Computer History 的状态，没有菜单栏图标时为空。
 	ActivityState func(state string)
 	// Speak 用系统语音朗读文本，并返回停止函数。

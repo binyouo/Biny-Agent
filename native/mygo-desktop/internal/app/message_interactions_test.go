@@ -336,3 +336,45 @@ func TestRunStatusPreservesOrbAndFollowing(t *testing.T) {
 		t.Fatalf("status orb/following not preserved: %+v", rows[0].data.Peek())
 	}
 }
+
+// 一轮的总用时是一条分隔线：先思考或调用工具、再以正文收尾时画在收尾正文之前，只有正文时画在末尾；
+// 只有 LLM 用时的旧记录不画分隔线。
+func TestWorkedForSeparatesWorkFromAnswer(t *testing.T) {
+	r := newRig(t, 900, 1000)
+	r.ready(demoSessions()...)
+	r.open("s1", 1,
+		RowData{Key: "a/user", Kind: "user", Turn: "a", MessageID: "a", Text: "hi", Time: "2026-12-20T06:51:00Z"},
+		RowData{Key: "a/act", Kind: "activity", Turn: "a", Items: []ActivityItem{{ID: "r1", Type: "reasoning", Verb: "思考", Object: "先打个招呼。", Status: "success", Duration: "不足 0.1 秒", Revision: "1"}}},
+		RowData{Key: "a/text", Kind: "assistant", Turn: "a", Text: "hey, what's up?", Done: true},
+		RowData{Key: "a/actions", Kind: "actions", Turn: "a", MessageID: "a1", Time: "2026-12-20T06:51:03Z", Duration: "Worked for 2.7s", CanRetry: true},
+		RowData{Key: "b/user", Kind: "user", Turn: "b", MessageID: "b", Text: "再说一次"},
+		RowData{Key: "b/text", Kind: "assistant", Turn: "b", Text: "好的。", Done: true},
+		RowData{Key: "b/actions", Kind: "actions", Turn: "b", MessageID: "b1", Duration: "Worked for 1s"},
+		RowData{Key: "c/user", Kind: "user", Turn: "c", MessageID: "c", Text: "旧记录"},
+		RowData{Key: "c/text", Kind: "assistant", Turn: "c", Text: "旧回复。", Done: true},
+		RowData{Key: "c/actions", Kind: "actions", Turn: "c", MessageID: "c1", Duration: "LLM 1.2s"},
+	)
+	r.settle()
+
+	worked, ok := r.Find("Worked for 2.7s")
+	answer, found := r.Find("hey, what's up?")
+	if !ok || !found || worked.Y+worked.H > answer.Y {
+		t.Fatalf("先思考再回答时，用时应在回答之前：worked=%+v answer=%+v", worked, answer)
+	}
+	second, ok := r.Find("Worked for 1s")
+	reply, found := r.Find("好的。")
+	if !ok || !found || second.Y < reply.Y+reply.H {
+		t.Fatalf("只有正文时，用时应在正文之后：worked=%+v reply=%+v", second, reply)
+	}
+	r.wantNo("LLM 1.2s")
+
+	r.MoveTo(ui.Point{X: answer.X + answer.W/2, Y: answer.Y + answer.H/2})
+	r.Advance(300 * time.Millisecond)
+	r.shot("chat-reply-hover")
+	bubble, _ := r.Find("hi")
+	r.MoveTo(ui.Point{X: bubble.X + bubble.W/2, Y: bubble.Y + bubble.H/2})
+	r.Advance(300 * time.Millisecond)
+	r.shot("chat-user-hover")
+	r.SetDark(true)
+	r.shot("chat-user-hover-dark")
+}

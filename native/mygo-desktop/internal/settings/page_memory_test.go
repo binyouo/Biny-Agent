@@ -80,9 +80,18 @@ func TestMemoryPolicy(t *testing.T) {
 	}
 	r.click("自动总结对话")
 	r.enter("触发时间", "25:00")
-	for _, days := range []string{"0", "3651", "1.5"} {
-		r.enter("临时记忆 TTL（天）", days)
-		r.want("请检查填写的数值范围（记忆）")
+	// 超出范围时先说明不能保存，回车后收回到范围内接着自动保存。
+	for _, c := range []struct {
+		typed string
+		want  float64
+	}{{"0", 1}, {"3651", maxMemoryDays}, {"1.5", 2}} {
+		r.enter("临时记忆 TTL（天）", c.typed)
+		r.want("「记忆」里有填写需要修改，改好后会自动保存。")
+		r.press(ui.KeyEnter)
+		r.wantNo("「记忆」里有填写需要修改")
+		if got := num(r.c.draft.edits.Peek(), "memory", "temporaryTtl"); got != c.want {
+			t.Errorf("输入 %s 后应收回到 %v，实际 %v", c.typed, c.want, got)
+		}
 	}
 	r.enter("临时记忆 TTL（天）", "60")
 	r.want("03:00")
@@ -148,7 +157,7 @@ func TestMemoryEmbedding(t *testing.T) {
 	r.click("All MiniLM L6 v2")
 	r.want("切换嵌入模型？")
 	r.click("确认切换")
-	r.want("模型选择还在草稿中，请先保存设置。")
+	r.want("模型选择保存后才能重建。")
 	if got := str(r.saved(), "memory", "embeddingModel", "model"); got != "all-MiniLM-L6-v2" {
 		t.Errorf("没有切换嵌入模型：%v", got)
 	}
