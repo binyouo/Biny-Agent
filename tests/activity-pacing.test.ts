@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { AppleScriptHelper, AppleScriptTimeoutError, parseFrontWindow, type FrontWindow } from "../src/activity/alma/browserAppleScript.js";
+import { AppleScriptHelper, AppleScriptTimeoutError, parseFrontWindowTitle } from "../src/activity/alma/browserAppleScript.js";
 import { capturePace, DEEP_IDLE_MS, NO_POWER_LIMITS, parsePmset, type PowerState } from "../src/activity/alma/recorderPolicy.js";
 import { defaultActivitySettings } from "../src/activity/settings.js";
 import { defaultConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
-import { ActivityRecorderService, frontWindowVisit } from "../src/desktop/electron/main/ActivityRecorderService.js";
+import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
 
 async function until(predicate: () => boolean, label: string): Promise<void> {
   for (const deadline = Date.now() + 5_000; !predicate();) {
@@ -21,11 +21,11 @@ async function until(predicate: () => boolean, label: string): Promise<void> {
 const wait = async (): Promise<void> => await new Promise<void>((resolve) => setTimeout(resolve, 80));
 
 interface Recorder {
-  timer(ms: number): void; advance(ms: number): void; show(picture: number): void; front(next: FrontWindow | null): void;
+  timer(ms: number): void; advance(ms: number): void; show(picture: number): void; front(title: string | undefined): void;
   captures(): number; error(): string | undefined; rows(sql: string): Array<Record<string, unknown>>;
 }
 
-async function recorder(options: { power?: PowerState; idleMs?: number; bundleId?: string; settings?: object; ocrText?: string }, run: (context: Recorder) => Promise<void>): Promise<void> {
+async function recorder(options: { power?: PowerState; idleMs?: number; bundleId?: string; settings?: object; ocrText?: string; readBrowser?: () => Promise<string> }, run: (context: Recorder) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-pacing-"));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}
@@ -44,13 +44,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   let picture = 0;
   let captures = 0;
   let clock = Date.now();
-  let front: FrontWindow | null = null;
+  let front: string | undefined;
   const service = new ActivityRecorderService({
     agentDir: root, inputMonitorPath, configStore: { load: async () => ({ ...defaultConfig, activity: settings }) } as AgentConfigStore,
     now: () => clock,
     captureDesktopScreen: async () => { captures++; return Buffer.from("jpeg"); },
     encodeFrame: async (jpeg) => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([picture, picture, picture, 255]) }),
-    readBrowser: async () => "", readFrontWindow: async () => front, readPower: async () => options.power ?? NO_POWER_LIMITS,
+    readBrowser: options.readBrowser ?? (async () => ""), readFrontWindowTitle: async () => front, readPower: async () => options.power ?? NO_POWER_LIMITS,
     captureTimers: { setInterval: ((callback: () => void, ms: number) => { intervals.set(ms, callback); return { unref() {} }; }) as unknown as typeof setInterval, clearInterval: () => undefined }
   });
   let database: DatabaseSync | undefined;
@@ -121,32 +121,39 @@ test("an unchanged picture is recognized once and every sampled-out picture even
   });
 });
 
-test("titles of other apps and unscriptable browsers come from the front window", async () => {
+test("titles of other apps come from the front window", async () => {
   await recorder({}, async ({ timer, front, rows }) => {
-    const poll = async (next: FrontWindow | null): Promise<void> => { front(next); timer(defaultActivitySettings.browserPollIntervalMs); await wait(); };
-    const recorded = (kind: string): Array<Record<string, unknown>> => rows(`SELECT data FROM activity_events WHERE kind = '${kind}' ORDER BY rowid`).map((row) => JSON.parse(String(row.data)) as Record<string, unknown>);
-    await poll({ windowTitle: "plan.md", browser: false, url: "", title: "" });
-    await poll({ windowTitle: "plan.md", browser: false, url: "", title: "" });
-    await until(() => recorded("window_title").length === 1, "窗口标题应当记录一次");
-    assert.equal(recorded("window_title")[0]!.title, "plan.md");
-    assert.equal(recorded("window_title")[0]!.source, "window");
-    assert.equal(recorded("browser_visit").length, 0);
-    await poll({ windowTitle: "Docs — Firefox", browser: true, url: "https://example.test/docs", title: "Docs" });
-    await until(() => recorded("browser_visit").length === 1, "其他浏览器的网址应当记录");
-    await poll({ windowTitle: "Bank — Private Browsing", browser: true, url: "https://bank.test/", title: "Bank" });
-    await poll(null);
-    assert.equal(recorded("browser_visit").length, 1, "无痕窗口不记录");
-    assert.equal(recorded("window_title").length, 2);
+    const poll = async (next: string | undefined): Promise<void> => { front(next); timer(defaultActivitySettings.browserPollIntervalMs); await wait(); };
+    const titles = (): Array<Record<string, unknown>> => rows("SELECT data FROM activity_events WHERE kind = 'window_title' ORDER BY rowid").map((row) => JSON.parse(String(row.data)) as Record<string, unknown>);
+    await poll("plan.md");
+    await poll("plan.md");
+    await until(() => titles().length === 1, "窗口标题应当记录一次");
+    assert.deepEqual([titles()[0]!.title, titles()[0]!.source], ["plan.md", "window"]);
+    await poll(undefined);
+    assert.equal(titles().length, 1);
+    assert.equal(rows("SELECT id FROM activity_events WHERE kind = 'browser_visit'").length, 0);
   });
 });
 
-test("front window replies are checked before use", () => {
-  assert.equal(frontWindowVisit(null), undefined);
-  assert.equal(frontWindowVisit({ windowTitle: "Mozilla Firefox 隐私浏览", browser: true, url: "https://a.test/", title: "" }), undefined);
-  assert.deepEqual(frontWindowVisit({ windowTitle: "关于无痕模式的笔记", browser: false, url: "", title: "" }), { title: "关于无痕模式的笔记" }, "只对浏览器判断无痕标题");
-  assert.equal(parseFrontWindow("not json", "a"), null);
-  assert.equal(parseFrontWindow(JSON.stringify({ bundleId: "b", windowTitle: "x" }), "a"), null, "前台应用已经换了");
-  assert.equal(parseFrontWindow(JSON.stringify({ bundleId: "a", url: "file:///private" }), "a")?.url, "");
+test("a browser that cannot be asked about private mode is not read another way", async () => {
+  await recorder({ bundleId: "com.google.Chrome", readBrowser: async () => { throw new Error("Not authorized to send Apple events (-1743)"); } }, async ({ timer, front, rows }) => {
+    for (const title of ["Bank (Inkognito)", "Bank — Private"]) {
+      front(title);
+      timer(defaultActivitySettings.browserPollIntervalMs);
+      await wait();
+    }
+    assert.equal(rows("SELECT id FROM activity_events WHERE kind IN ('window_title', 'browser_visit')").length, 0);
+    assert.equal(rows("SELECT id FROM activity_snapshots").length, 0);
+  });
+});
+
+test("front window titles are used only for apps known not to be browsers", () => {
+  const parse = (reply: object): string | undefined => parseFrontWindowTitle(JSON.stringify(reply), "a");
+  assert.equal(parse({ bundleId: "a", browser: false, windowTitle: " 关于无痕模式的  笔记 " }), "关于无痕模式的 笔记");
+  assert.equal(parse({ bundleId: "a", windowTitle: "Bank — Private Browsing" }), undefined, "还不知道是不是浏览器");
+  assert.equal(parse({ bundleId: "a", browser: true, windowTitle: "Bank" }), undefined);
+  assert.equal(parse({ bundleId: "b", browser: false, windowTitle: "x" }), undefined, "前台应用已经换了");
+  assert.equal(parseFrontWindowTitle("not json", "a"), undefined);
 });
 
 test("custom and built-in redaction run before text is stored", async () => {

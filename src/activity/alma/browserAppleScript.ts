@@ -3,7 +3,7 @@
 
 // Reading the frontmost browser's tab URL + title over AppleScript (macOS).
 
-/** 最前面是无痕窗口时脚本只返回这个标记，不读网址和标题。 */
+/** 最前面是无痕窗口，或浏览器没有说明窗口类型时，脚本只返回这个标记，不读网址和标题。 */
 export const PRIVATE_WINDOW_MARK = 'private window';
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -15,13 +15,16 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 const CHROMIUM_SCRIPT = (bundleId: string): string => `
 tell application id "${bundleId}"
     if it is running then
+        if (count of windows) is 0 then return ""
+        set maybePrivate to true
         try
-            if mode of front window is "incognito" then return "${PRIVATE_WINDOW_MARK}"
+            set maybePrivate to (mode of front window is not "normal")
         on error
             try
-                if incognito of front window then return "${PRIVATE_WINDOW_MARK}"
+                set maybePrivate to (incognito of front window)
             end try
         end try
+        if maybePrivate then return "${PRIVATE_WINDOW_MARK}"
         try
             set activeTab to active tab of front window
             set tabUrl to URL of activeTab
@@ -117,39 +120,25 @@ export function helperEnv(): NodeJS.ProcessEnv {
 }
 
 /**
- * How long Alma waits for one Accessibility read of the front window. The
- * helper gives a read 1.5s in all (0.5s a call), so a read still unanswered
- * at 3s means the helper itself is stuck.
+ * How long to wait for one Accessibility read of the front window. The helper
+ * gives each call 0.5s, so a read still unanswered at 3s means the helper
+ * itself is stuck.
  */
 export const FRONT_WINDOW_TIMEOUT_MS = 3_000;
 
-export interface FrontWindow {
-    windowTitle: string;
-    /** The app opens https links. */
-    browser: boolean;
-    /** The http(s) page a browser shows, '' when it could not be read. */
-    url: string;
-    /** That page's title, '' when unknown. */
-    title: string;
-}
-
-/** The helper's `ax:` reply, or null when it is about another app (focus moved) or unreadable. */
-export function parseFrontWindow(out: string, bundleId: string): FrontWindow | null {
-    let raw: Record<string, unknown>;
+/**
+ * The title in the helper's `ax:` reply. 浏览器和还不能确认身份的应用一律不返回标题：
+ * 标题里的无痕字样随语言和浏览器变化，不能用来排除无痕窗口。
+ */
+export function parseFrontWindowTitle(out: string, bundleId: string): string | undefined {
+    let raw: Record<string, unknown> | null;
     try {
         raw = JSON.parse(out);
     } catch {
-        return null;
+        return undefined;
     }
-    if (!raw || typeof raw !== 'object' || raw.bundleId !== bundleId) return null;
-    const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
-    const url = str(raw.url);
-    return {
-        windowTitle: str(raw.windowTitle),
-        browser: raw.browser === true,
-        url: /^https?:\/\//i.test(url) ? url : '',
-        title: str(raw.title),
-    };
+    if (raw?.bundleId !== bundleId || raw.browser !== false || typeof raw.windowTitle !== 'string') return undefined;
+    return raw.windowTitle.replace(/\s+/g, ' ').trim() || undefined;
 }
 
 interface PendingScript {
@@ -172,9 +161,9 @@ export class AppleScriptHelper {
         return this.send(Buffer.from(script, 'utf-8').toString('base64'), timeoutMs);
     }
 
-    /** The front window over Accessibility, when `bundleId` is still the frontmost app. */
-    async frontWindow(bundleId: string, timeoutMs: number): Promise<FrontWindow | null> {
-        return parseFrontWindow(await this.send(`ax:${bundleId}`, timeoutMs), bundleId);
+    /** The front window's title over Accessibility, when `bundleId` is still the frontmost app and not a browser. */
+    async frontWindowTitle(bundleId: string, timeoutMs: number): Promise<string | undefined> {
+        return parseFrontWindowTitle(await this.send(`ax:${bundleId}`, timeoutMs), bundleId);
     }
 
     // 截图前的无痕检查和定时读取会同时发生。忙时直接报错会让无痕检查失效，所以排队。

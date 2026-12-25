@@ -34,7 +34,7 @@ import { precomputeActivityEmbeddings } from "../../../activity/semanticSearch.j
 import { writeDailyActivityNote } from "../../../activity/dailyNotes.js";
 import {
   AppleScriptHelper, AppleScriptTimeoutError, BROWSER_POLL_TIMEOUT_MS, FRONT_WINDOW_TIMEOUT_MS, PRIVATE_WINDOW_MARK,
-  getBrowserAppleScript, helperEnv, reportsPrivateWindows, runAppleScript, type FrontWindow
+  getBrowserAppleScript, helperEnv, reportsPrivateWindows, runAppleScript
 } from "../../../activity/alma/browserAppleScript.js";
 import { invalidCustomRules, redactPII } from "../../../activity/alma/piiRedactor.js";
 import { capturePace, DEEP_IDLE_MS, NO_POWER_LIMITS, parsePmset, type CapturePace, type PowerState } from "../../../activity/alma/recorderPolicy.js";
@@ -128,7 +128,7 @@ export interface ActivityRecorderServiceOptions {
   readFrontmostBundle?: () => Promise<string | undefined>;
   hasScreenRecordingPermission?: () => Promise<boolean>;
   readBrowser?: (script:string) => Promise<string>;
-  readFrontWindow?: (bundleId: string) => Promise<FrontWindow | null>;
+  readFrontWindowTitle?: (bundleId: string) => Promise<string | undefined>;
   readPower?: () => Promise<PowerState>;
   encodeFrame?: (bytes: Buffer, quality: number) => Promise<ActivityFrame>;
   recompressSnapshot?: import("../../../activity/store.js").ActivitySnapshotCompressor;
@@ -161,7 +161,7 @@ export class ActivityRecorderService {
   private readonly hasScreenRecordingPermission: () => Promise<boolean>;
   private readonly independentCaptureAvailable: boolean;
   private readonly readBrowser: (script:string) => Promise<string>;
-  private readonly readFrontWindow: ((bundleId: string) => Promise<FrontWindow | null>) | undefined;
+  private readonly readFrontWindowTitle: ((bundleId: string) => Promise<string | undefined>) | undefined;
   private readonly readPower: () => Promise<PowerState>;
   private readonly browserHelper?: AppleScriptHelper;
   private power: PowerState = NO_POWER_LIMITS;
@@ -258,8 +258,8 @@ export class ActivityRecorderService {
     this.readBrowser = options.readBrowser ?? (async script => browserHelper
       ? await browserHelper.run(script, BROWSER_POLL_TIMEOUT_MS)
       : await runAppleScript(script, BROWSER_POLL_TIMEOUT_MS));
-    this.readFrontWindow = options.readFrontWindow
-      ?? (browserHelper && (async bundleId => await browserHelper.frontWindow(bundleId, FRONT_WINDOW_TIMEOUT_MS)));
+    this.readFrontWindowTitle = options.readFrontWindowTitle
+      ?? (browserHelper && (async bundleId => await browserHelper.frontWindowTitle(bundleId, FRONT_WINDOW_TIMEOUT_MS)));
     this.readPower = options.readPower ?? readMacPower;
     this.configStore = options.configStore;
     this.agentDir = options.agentDir ?? globalAgentDir();
@@ -1175,14 +1175,15 @@ export class ActivityRecorderService {
     return bundleId;
   }
 
-  /** 无痕窗口和排除的应用一样不截图。没有授权或浏览器不提供窗口类型时无从判断，按普通窗口记录。 */
+  /** 无痕窗口和排除的应用一样不截图。浏览器能报告窗口类型却没有给出答案（未授权、超时、出错）时，按无痕窗口处理。 */
   private async showsPrivateWindow(bundleId: string | undefined, epoch: number): Promise<boolean> {
-    if (!bundleId || this.browserPollDisabled.has(bundleId) || !reportsPrivateWindows(bundleId)) return false;
+    if (!bundleId || !reportsPrivateWindows(bundleId)) return false;
+    if (this.browserPollDisabled.has(bundleId)) return true;
     try {
       return (await this.readBrowser(getBrowserAppleScript(bundleId)!)).trim() === PRIVATE_WINDOW_MARK;
     } catch (error) {
       if (epoch === this.captureEpoch) this.recordBrowserFailure(bundleId, error);
-      return false;
+      return true;
     }
   }
 
@@ -1197,9 +1198,9 @@ export class ActivityRecorderService {
     if (!this.settings?.enabled || !this.captureTimers.length || !this.sessionId || this.screenLocked || !this.foregroundBundle) return;
     const bundleId = this.foregroundBundle;
     if (this.settings?.sensitiveApplications.includes(bundleId)) return;
-    if (this.browserPollRequest) return;
-    const script = this.browserPollDisabled.has(bundleId) ? null : getBrowserAppleScript(bundleId);
-    if (!script && !this.readFrontWindow) return;
+    if (this.browserPollRequest || this.browserPollDisabled.has(bundleId)) return;
+    const script = getBrowserAppleScript(bundleId);
+    if (!script && !this.readFrontWindowTitle) return;
     const epoch = this.captureEpoch;
     const sessionId = this.sessionId;
     const application = this.currentApplication ?? bundleId;
@@ -1213,10 +1214,9 @@ export class ActivityRecorderService {
         this.browserPollFailures.delete(bundleId);
         visit = parseActivityBrowserOutput(stdout);
       } else {
-        // 其他应用，以及 AppleScript 读不到或被拒绝的浏览器，改用辅助功能读取。
-        const front = await this.readFrontWindow!(bundleId).catch(() => null);
+        const title = await this.readFrontWindowTitle!(bundleId).catch(() => undefined);
         if (epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
-        visit = frontWindowVisit(front);
+        visit = title ? { title } : undefined;
       }
       if (!visit) return;
       const { url, title } = visit;
@@ -1628,15 +1628,6 @@ async function requestStandalonePermission(inputMonitorPath: string, permission:
       finish(new Error(`申请${name}权限失败（${detail}）。`));
     });
   });
-}
-
-/** 辅助功能不提供无痕标记，只能从浏览器窗口标题判断。 */
-const privateTitle = /incognito|inprivate|private browsing|private window|无痕|無痕|隐私浏览|隱私瀏覽|私密浏览|私密瀏覽|シークレット|プライベート/iu;
-
-export function frontWindowVisit(front: FrontWindow | null): { url?: string; title: string } | undefined {
-  if (!front || (front.browser && privateTitle.test(front.windowTitle))) return undefined;
-  if (front.browser && front.url) return { url: front.url, title: front.title || front.windowTitle };
-  return front.windowTitle ? { title: front.windowTitle } : undefined;
 }
 
 export function parseActivityBrowserOutput(output: string): {url:string;title:string} | undefined {
