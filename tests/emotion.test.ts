@@ -551,6 +551,9 @@ async function testCompanionDisabled(): Promise<void> {
       for (const block of [/EMOTION SYSTEM/u, /FATIGUE SYSTEM|FATIGUE & SLEEP STATE/u, /PERSONALITY EVOLUTION/u]) {
         assert.equal(block.test(request), companionEnabled, `${String(block)} companionEnabled=${String(companionEnabled)}`);
       }
+      const counted = await fs.readFile(path.join(workspaceRoot, "agent", "fatigue.json"), "utf8")
+        .then(text => (JSON.parse(text) as { messageCount: number }).messageCount, () => 0);
+      assert.equal(counted, companionEnabled ? 1 : 0, "关闭拟人陪伴后不累计疲劳");
     } finally {
       await agent.close();
       if (previousAgentDir === undefined) delete process.env[BINY_AGENT_DIR_ENV];
