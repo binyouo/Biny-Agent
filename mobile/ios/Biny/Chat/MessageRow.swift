@@ -2153,7 +2153,15 @@ struct ToolRowLabel: Equatable {
         return segs.suffix(3).joined(separator: "/")
     }
 
+    /// Nothing has happened yet while a call waits for the user's OK, so it
+    /// must not read "Wrote".
     static func from(_ part: Part) -> ToolRowLabel {
+        let label = reading(part)
+        guard part.state == "approval-requested" else { return label }
+        return ToolRowLabel(verb: String(localized: "Waiting to run"), object: label.object, mono: label.mono)
+    }
+
+    private static func reading(_ part: Part) -> ToolRowLabel {
         let name = part.toolName ?? "tool"
         // ACP providers nest the real arguments under `args`.
         let input = part.input["args"]?.object != nil ? part.input["args"]! : part.input
