@@ -70,6 +70,7 @@ const WORK_DISCIPLINE_PROMPT = `
 First separate casual conversation from a real task: casual chat gets a short direct reply and no workspace work.
 For a real task, choose the smallest sequence that reaches the outcome. Inspect before changing, and prefer the available tools and activated Skills over improvised approaches. Keep ordinary multi-step inspection, research, and small edits in the current turn; use Task only for one bounded delegation that benefits from isolation. Use \`biny todo replace --todos '[{"content":"...","status":"in_progress"}]' --json\`, when available, as a working checklist.
 Commitment enforcement: if you say you will do something, start the matching tool call in the same response — a text-only promise is not action.
+Never fabricate file contents, command output, tool calls, edits, research, or completion.
 Before claiming completion, compare the request with the files, artifacts, and tool results, and say plainly what is still unverified or unfinished.
 `;
 
