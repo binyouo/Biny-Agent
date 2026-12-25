@@ -25,7 +25,7 @@ var (
 	clear     = st.RGBA(0, 0, 0, 0)
 	lineUnder = st.Of(st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border))
 	hoverFill = st.Of(st.Hover(st.Background(kit.Hover)), kit.Colors(kit.Quick))
-	mono      = st.Font(kit.MonoFont)
+	mono      = kit.Mono
 )
 
 // toolbar 是面板顶部的一行操作。

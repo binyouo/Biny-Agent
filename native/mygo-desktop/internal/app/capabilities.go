@@ -166,7 +166,7 @@ func (m *capabilityMenu) head() {
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(12, 14, 10, 14), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border), section(0)).Children(func() {
 		ui.Show(func() bool { return !m.skillsTab.Get() }, func() {
 			ui.Row().Style(st.Gap(6)).Children(func() {
-				roundPill("自动", m.selectAuto, ghostPill, st.When(auto, st.Background(kit.SwitchOn), st.TextColor(kit.OnBrand), st.Hover(st.Background(kit.SwitchOnHover)))).Checked(auto)
+				roundPill("自动", m.selectAuto, ghostPill, st.When(auto, st.Background(kit.SwitchOn), st.TextColor(kit.OnPrimary), st.Hover(st.Background(kit.SwitchOnHover)))).Checked(auto)
 				roundPill("全选", m.selectAll, solidPill)
 				roundPill("全不选", m.selectNone, ghostPill)
 			})
@@ -314,7 +314,7 @@ func (m *capabilityMenu) row(entry menuEntry) {
 		st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Justify(st.Start), st.Gap(10), st.Padding(7, 8), st.Radius(8), st.TextColor(kit.Text), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
 	).Children(func() {
 		ui.Row().Style(
-			st.Size(15), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1.5), st.BorderColor(kit.Tertiary), st.Radius(4), st.TextColor(kit.OnBrand), kit.Colors(kit.Quick),
+			st.Size(15), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1.5), st.BorderColor(kit.Tertiary), st.Radius(4), st.TextColor(kit.OnPrimary), kit.Colors(kit.Quick),
 			st.When(checked, st.BorderColor(kit.SwitchOn), st.Background(kit.SwitchOn)),
 		).Children(func() { ui.Show(checked, func() { kit.Icon("check", 11) }) })
 		ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {

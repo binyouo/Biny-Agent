@@ -11,10 +11,9 @@ import (
 func TestStorageLimitAllowsOtherSettingsToSave(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	fields(r.snapshot, "activity")["maxStorageMb"] = 100.0
-	r.open("通用")
+	r.open("外观")
 	r.click("深色")
-	r.click("保存")
-	if str(r.last("saveSettings")[1], "themePreference") != "dark" {
+	if str(r.saved(), "themePreference") != "dark" {
 		t.Fatal("100 MB 存储上限阻止了主题保存")
 	}
 	for value, want := range map[float64]bool{99: false, 100: true, 100.5: false, 255: true, 256: true, 200000: true, 200001: false} {
@@ -212,7 +211,7 @@ func TestComputerHistoryReanalyze(t *testing.T) {
 
 // 从访达拖入的应用按路径找到标识；认不出的说明原因，不改动列表。
 func TestComputerHistoryDropApplication(t *testing.T) {
-	r := newRig(t, 1240, 820)
+	r := newRig(t, 1240, 1000)
 	fields(r.snapshot, "activity")["enabled"] = true
 	r.backend.set("activityApplications", []activityApplication{{BundleID: "com.example.secret", Name: "Secret App", Path: "/Applications/Secret.app"}})
 	r.backend.set("activityUpdateSettings", doc{"activity": fields(r.snapshot, "activity"), "configRevision": "v2"})
@@ -231,7 +230,9 @@ func TestComputerHistoryDropApplication(t *testing.T) {
 	}
 	r.want("没有识别出「notes.txt」，请点「添加应用」从列表里选择。")
 	add, _ = r.control("添加应用", clickRoles...)
-	r.DropFiles(ui.Point{X: add.Bounds.X + 2, Y: add.Bounds.Y + 2}, "/Applications/Secret.app/")
+	if !r.DropFiles(ui.Point{X: add.Bounds.X + 2, Y: add.Bounds.Y + 2}, "/Applications/Secret.app/") {
+		t.Fatal("应用列表应接受拖放")
+	}
 	r.settle()
 	apps := activityStringList(fields(r.last("activityUpdateSettings")[0]), "sensitiveApplications")
 	if apps[len(apps)-1] != "com.example.secret" {

@@ -17,7 +17,6 @@ var (
 	tiny      = st.Of(kit.Font(kit.SizeCaption), st.LineHeight(1.45), st.TextColor(kit.Tertiary))
 	hint      = st.Of(kit.Font(kit.SizeCaption), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 	warnHint  = st.Of(st.Align(st.Center), st.Gap(5), st.TextColor(kit.Amber), kit.Font(kit.SizeCaption))
-	fieldFont = kit.Font(kit.SizeBody)
 	panelCard = st.Of(st.Width(st.Fill), st.NoShrink(true), st.Padding(16), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border))
 )
 
@@ -240,17 +239,17 @@ func (p *providers) testButton() {
 		ui.DynamicOn(func() look { s := p.state(); return look{s.running, s.result != nil, yes(s.result, "ok")} }, func(l look) {
 			switch {
 			case l.running:
-				spinner(16)
+				spinner(buttonIcon)
 			case l.ok:
-				kit.Icon("circle-check", 16).Style(st.TextColor(kit.Green))
+				kit.Icon("circle-check", buttonIcon).Style(st.TextColor(kit.Green))
 			case l.done:
-				kit.Icon("circle-close", 16).Style(st.TextColor(kit.Red))
+				kit.Icon("circle-close", buttonIcon).Style(st.TextColor(kit.Red))
 			default:
-				kit.Icon("flask", 16)
+				kit.Icon("flask", buttonIcon)
 			}
 		})
 		ui.Text("测试").Style(buttonText)
-		ui.Show(many, func() { kit.Icon("chevron", 16).Style(st.TextColor(kit.Tertiary)) })
+		ui.Show(many, func() { kit.Icon("chevron", 12).Style(st.Opacity(0.7)) })
 	})
 	kit.Popover(trigger, open, "选择要测试的模型", 264, ui.Placement{Offset: 4, Align: st.End}, func(panel ui.Element) {
 		panel.Style(body, st.Padding(0))
@@ -343,7 +342,7 @@ func secretField(label string, text *ui.Signal[string], placeholder func() strin
 		if setup != nil {
 			setup(field)
 		}
-		field.Label(label).FocusRing(false).Disabled(func() bool { return disabled() || loading.Get() }).Style(fieldBase, fieldFont, kit.Grow, st.PlaceholderColor(kit.Tertiary), st.Focused(fieldRing))
+		field.Label(label).FocusRing(false).Disabled(func() bool { return disabled() || loading.Get() }).Style(fieldBase, kit.Grow, st.PlaceholderColor(hintColor), st.Focused(fieldRing))
 		name := func() string {
 			if shown.Get() {
 				return "隐藏密钥"
@@ -491,7 +490,7 @@ func (p *providers) addressField(edit *connectionEditor, custom func() bool) {
 		if !in {
 			edit.url.commit(nil)
 		}
-	}).Style(fieldFont)
+	})
 	doubtful := func() bool {
 		address := strings.TrimSpace(edit.url.text.Get())
 		return versionless(address) && address != p.current().baseURL()

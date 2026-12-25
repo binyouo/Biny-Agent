@@ -62,6 +62,8 @@ func (s *Store) newSettings() *settings.Center {
 			}
 		},
 		QuickChatChanged: func(body json.RawMessage) { s.client.Emit("quickChatSettings", body) },
+		OpenAtLogin:      s.platform.OpenAtLogin,
+		SetOpenAtLogin:   s.platform.SetOpenAtLogin,
 		Committed:        s.settingsCommitted,
 	})
 }
