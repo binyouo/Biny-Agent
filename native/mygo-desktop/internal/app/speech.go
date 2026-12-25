@@ -69,12 +69,8 @@ func (v *timelineView) speakButton(row *Row) {
 	ui.Show(func() bool { return strings.TrimSpace(s.turnText(row.data.Peek().Turn)) != "" }, func() {
 		ui.ButtonBase().Label(label).Tooltip(label).Checked(speaking).FocusRing(false).OnClick(func() {
 			s.toggleSpeech(row.Key, s.turnText(row.data.Peek().Turn))
-		}).Style(
-			st.Size(28), st.NoShrink(true), st.Radius(8), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Tertiary),
-			st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), st.Pressed(st.Scale(0.94)),
-			st.When(speaking, st.TextColor(kit.Accent), st.Background(kit.AccentSoft)), kit.FocusRing, kit.Interactive(kit.Quick),
-		).Children(func() {
-			ui.Show(speaking, func() { kit.Icon("volume-off", 15) }, func() { kit.Icon("volume", 15) })
+		}).Style(msgTool, st.When(speaking, st.TextColor(kit.Accent), st.Background(kit.AccentSoft))).Children(func() {
+			ui.Show(speaking, func() { kit.Icon("volume-off", msgToolIcon) }, func() { kit.Icon("volume", msgToolIcon) })
 		})
 	})
 }

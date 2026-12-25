@@ -46,14 +46,14 @@ func (p *providers) createDialog() {
 			alert(failed.Get)
 			ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(12)).Children(func() {
 				labeled("名称", nil, func() {
-					input("名称", "例如 我的中转站", name).OnSubmit(submit).AutoFocus().Disabled(busy).Style(fieldFont)
+					input("名称", "例如 我的中转站", name).OnSubmit(submit).AutoFocus().Disabled(busy)
 				})
 				labeled("图标", nil, func() {
 					iconPicker(icon.Get, icon.Set, busy.Get)
 					ui.Text("为该服务商选择品牌图标。").Style(hint)
 				})
 				labeled("服务地址", nil, func() {
-					input("服务地址", "https://api.example.com/v1", address).OnSubmit(submit).Disabled(busy).Style(fieldFont)
+					input("服务地址", "https://api.example.com/v1", address).OnSubmit(submit).Disabled(busy)
 					ui.Show(func() bool { return !blank(address.Get()) && !validURL(address.Get()) }, func() {
 						ui.Row().Style(warnHint).Children(func() {
 							kit.Icon("info", 12)

@@ -313,7 +313,7 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, ope
 	}).Children(func() {
 		ui.ButtonBase().Label(func() string { return project.Get().Name }).Expanded(open).FocusRing(false).
 			OnClick(func() { d.openProjects.Toggle(id) }).Style(
-			kit.Grow, st.Height(32), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
+			kit.Grow, st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
 			st.GroupHover(st.PaddingRight(58)), st.GroupFocusWithin(st.PaddingRight(58)), st.When(menu, st.PaddingRight(58)), lit, kit.FocusRing,
 		).Children(func() {
 			ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
@@ -493,7 +493,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 				return
 			}
 			s.OpenSession(ref)
-		}).Style(kit.Grow, st.MinHeight(31), st.Padding(4, 8), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
+		}).Style(kit.Grow, st.MinHeight(func() float32 { return kit.Dense(31) }), st.Padding(func() st.Edges { return st.Pad(kit.Dense(4), 8) }), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
 			// 悬停不换底色，只让右侧操作出现并在标题上扫过亮带；选中行保留圆角底。
 			st.When(deletable, st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50))),
 			st.When(selected, st.Background(kit.SelectedTint)), hoverFade,

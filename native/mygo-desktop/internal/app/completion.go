@@ -318,7 +318,7 @@ func (p *completion) slashList() {
 			kit.Icon(item.Icon, 14).Style(st.TextColor(tone))
 			ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
 				ui.Row().Style(st.Width(st.Fill), st.Align(st.Baseline), st.Gap(7)).Children(func() {
-					ui.Text(item.Text).Style(st.SingleLine(true), st.MinWidth(0), st.Font(kit.MonoFont), kit.Font(13), st.FixedLineHeight(17))
+					ui.Text(item.Text).Style(st.SingleLine(true), st.MinWidth(0), kit.Mono, kit.Font(13), st.FixedLineHeight(17))
 					if item.Hint != "" {
 						ui.Text(item.Hint).Style(st.SingleLine(true), st.MinWidth(0), st.Italic(true), kit.Font(11), st.FixedLineHeight(15), st.TextColor(kit.Tertiary))
 					}
@@ -354,7 +354,7 @@ func (p *completion) referenceList() {
 		p.option(index, item.name(), func() {
 			detail := item.detail()
 			kit.Icon(info.Icon, 16).Style(st.TextColor(kit.Secondary))
-			ui.Text(item.name()).Tooltip(item.Label).Style(st.Grow(1), st.MinWidth(0), st.SingleLine(true), st.Font(kit.MonoFont), kit.Font(13), st.FixedLineHeight(22))
+			ui.Text(item.name()).Tooltip(item.Label).Style(st.Grow(1), st.MinWidth(0), st.SingleLine(true), kit.Mono, kit.Font(13), st.FixedLineHeight(22))
 			ui.Text(detail).Tooltip(detail).Style(st.MaxWidth(st.Percent(48)), st.SingleLine(true), st.TextColor(kit.Secondary), kit.Font(12))
 		})
 	}

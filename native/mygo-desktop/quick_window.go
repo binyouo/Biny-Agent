@@ -8,22 +8,35 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/app"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const (
-	// macOS 是 ⌘⇧Space，Windows 是 Ctrl+Shift+Space。
-	quickChatShortcut = "CmdOrCtrl+Shift+Space"
-	quickChatGap      = 50
-)
+const quickChatGap = 50
 
-// registerQuickChat 注册全局快捷键。只有共享模式注册：隔离档案常与正式版同时运行，两边会抢同一个组合键。
+// registerQuickChat 注册全局快捷键，改键后再调用一次换成新组合。只有共享模式注册：隔离档案常与正式版同时运行，两边会抢同一个组合键。
+// 被其他应用占用时把原因交给设置页显示。
 func (d *desktop) registerQuickChat(shared bool) {
 	if !shared {
 		return
 	}
-	if err := mygo.GlobalShortcut.Register(quickChatShortcut, d.toggleQuickChat); err != nil {
-		log.Printf("快速对话快捷键不可用：%v", err)
+	next := kit.Accelerator("quick-chat")
+	if next == d.quickKey {
+		return
 	}
+	if d.quickKey != "" {
+		mygo.GlobalShortcut.Unregister(d.quickKey)
+		d.quickKey = ""
+	}
+	kit.GlobalKeyError.Set("")
+	if next == "" {
+		return
+	}
+	if err := mygo.GlobalShortcut.Register(next, d.toggleQuickChat); err != nil {
+		log.Printf("快速对话快捷键不可用：%v", err)
+		kit.GlobalKeyError.Set("这个组合可能已被其他应用占用，换一个试试。")
+		return
+	}
+	d.quickKey = next
 }
 
 func (d *desktop) quickOpen() bool {

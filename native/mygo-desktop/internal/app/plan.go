@@ -677,14 +677,14 @@ func (s *Store) planBar(plan Plan, busy bool) {
 					ui.Text(approval.Reason).Style(kit.Font(11), st.TextColor(kit.Secondary))
 				}
 				if approval.Command != "" {
-					ui.Text(approval.Command).Selectable().Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), st.Width(st.Fill))
+					ui.Text(approval.Command).Selectable().Style(kit.Font(11), kit.Mono, st.TextColor(kit.Tertiary), st.Width(st.Fill))
 				}
 				if approval.Cwd != "" {
 					ui.Text("工作目录："+approval.Cwd).Selectable().Style(kit.Font(11), st.TextColor(kit.Secondary), st.Width(st.Fill))
 				}
 				cli := fmt.Sprintf("biny task approve %s --approval-id %s", approval.TaskRunID, approval.ApprovalID)
 				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
-					ui.Text(cli).Selectable().Style(kit.Font(10), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), kit.Grow, st.SingleLine(true))
+					ui.Text(cli).Selectable().Style(kit.Font(10), kit.Mono, st.TextColor(kit.Tertiary), kit.Grow, st.SingleLine(true))
 					ui.ButtonBase().Label("复制 CLI 命令").FocusRing(false).OnClick(func() { ui.Current().WriteClipboard(cli) }).Style(
 						st.Height(20), st.Padding(0, 6), st.Radius(5), kit.Font(10), st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
 					).Children(func() { ui.Text("复制 CLI 命令") })

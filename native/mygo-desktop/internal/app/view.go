@@ -106,29 +106,30 @@ func (s *Store) ModalOpen() bool {
 	return d.date.Peek().URI != "" || d.sources.Peek().URI != "" || d.rename.Peek().Kind != "" || d.newProject.Peek() || d.project.Peek() || s.projects.open.Peek() || s.runtime.open.Peek() || s.delivery.open.Peek() || s.capture.open.Peek()
 }
 
+// shortcuts 登记主窗口的快捷键，组合键可以在设置的「快捷键」页修改。
 func (s *Store) shortcuts() {
-	bind := func(mods ui.Modifiers, key ui.Key, run func()) {
-		kit.Bind(mods, key, func() {
+	bind := func(id string, run func()) {
+		kit.BindAction(id, func() {
 			if !ui.Current().ShortcutRepeated() && !s.ModalOpen() {
 				run()
 			}
 		})
 	}
-	bind(ui.Cmd, ui.KeyN, s.NewTopLevelTask)
-	bind(ui.Cmd, ui.KeyO, s.OpenProject)
-	bind(ui.Cmd, ui.KeyK, s.OpenSearch)
-	bind(ui.Cmd, ui.KeyL, s.FocusInput)
-	bind(ui.Cmd, ui.KeyB, s.ToggleSidebar)
-	bind(ui.Cmd|ui.Alt, ui.KeyB, s.ToggleInspector)
-	bind(ui.Cmd, ui.KeyComma, func() { s.OpenSettings("") })
-	bind(ui.Cmd, ui.KeyPeriod, s.Stop)
+	bind("new-task", s.NewTopLevelTask)
+	bind("open-project", s.OpenProject)
+	bind("search", s.OpenSearch)
+	bind("focus-input", s.FocusInput)
+	bind("toggle-sidebar", s.ToggleSidebar)
+	bind("toggle-inspector", s.ToggleInspector)
+	bind("settings", func() { s.OpenSettings("") })
+	bind("stop", s.Stop)
 	s.zoomShortcuts()
 }
 
 func (s *Store) zoomShortcuts() {
-	kit.Bind(ui.Cmd, ui.KeyEqual, func() { s.setFontSize(kit.FontSize.Peek() + 1) })
-	kit.Bind(ui.Cmd, ui.KeyMinus, func() { s.setFontSize(kit.FontSize.Peek() - 1) })
-	kit.Bind(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
+	kit.BindAction("zoom-in", func() { s.setFontSize(kit.FontSize.Peek() + 1) })
+	kit.BindAction("zoom-out", func() { s.setFontSize(kit.FontSize.Peek() - 1) })
+	kit.BindAction("zoom-reset", func() { s.setFontSize(kit.DefaultFontSize) })
 }
 
 // current 是目录里正在显示的会话。
