@@ -2973,6 +2973,7 @@ export class AgentSession {
     let softLimitWarningInjected = completedStepsBeforeRun >= runBudget.softStepLimit;
     let contextRecoveryAttempts = 0;
     let imageRecoveryAttempts = 0;
+    this.imageRejections.startRun();
     let runContextCompacted = false;
     const applyRunContextCompaction = async (
       context: AgentContext,
@@ -3073,7 +3074,6 @@ export class AgentSession {
         },
         maxSteps: runBudget.hardStepLimit - completedStepsBeforeRun,
         persistStep: async ({ requestId, message, toolResults, context }) => {
-          if (!sentImages && message.stopReason !== "error" && message.stopReason !== "aborted") this.imageRejections.requestSucceeded(imageModelKey());
           const promptShape = requestId !== undefined && foregroundRequest?.requestId === requestId
             ? foregroundRequest.promptShape : undefined;
           const finalMessage = !message.content.some((part) => part.type === "toolCall");

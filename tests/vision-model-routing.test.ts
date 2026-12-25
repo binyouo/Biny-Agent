@@ -8,6 +8,7 @@ import { AgentSession } from "../src/agent/AgentSession.js";
 import type { AgentMessage, ModelStreamEvent } from "../src/agent/core/types.js";
 import { attachmentRoot, readAttachment, saveAttachment } from "../src/attachments/store.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
+import { ImageRejectionMemory } from "../src/agent/context/visionProjection.js";
 import { ProviderRegistry } from "../src/llm/ProviderRuntime.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import { SessionRecorder } from "../src/session/recorder.js";
@@ -141,6 +142,39 @@ test("错误没有提到图片时，去掉图片仍失败就恢复发送图片",
     await run.agent.runTask("Again", { attachments: [run.attachment] });
     assert.equal(run.imageCounts[2], 1, "图片不是失败原因，不能让模型一直看不到图片");
   } finally { await run.close(); }
+});
+
+test("单张图片不合格只影响当前一轮，之后的图片照常发送", async () => {
+  const tooLarge = new APICallError({ message: "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum", url: "https://model.invalid", requestBodyValues: {}, statusCode: 400 });
+  const run = await rejectionRun(tooLarge);
+  try {
+    const first = await run.agent.runTask("Describe", { attachments: [run.attachment] });
+    assert.equal(first.status, "completed", first.error);
+    assert.deepEqual(run.imageCounts, [1, 0]);
+    await run.agent.runTask("Try this one", { attachments: [run.attachment] });
+    assert.ok(run.imageCounts[2]! > 0, "模型能看图，下一轮要重新发送图片");
+  } finally { await run.close(); }
+});
+
+test("只有明确表示模型不支持图片的错误才在整个会话里记住", () => {
+  const remembered = (error: string, status?: number): boolean => {
+    const memory = new ImageRejectionMemory();
+    memory.requestFailed("m", true, error, status);
+    memory.startRun();
+    return memory.has("m");
+  };
+  for (const error of [
+    "This model does not support image input", "The model doesn't support images.", "Image input is not supported for this model",
+    "Invalid content type. image_url is only supported by certain models.", "unknown variant `image_url`, expected `text`",
+    "At most 0 image(s) may be provided in one request.", "glm-text is not a multimodal model", "Vision is not enabled for this model",
+    "该模型不支持图片输入", "当前模型暂不支持视觉理解", "图像输入不支持"
+  ]) assert.equal(remembered(error, 400), true, error);
+  for (const error of [
+    "image exceeds 5 MB maximum", "Could not process image", "Too many images in request", "Unsupported image format", "image/heic is not supported",
+    "This model does not support images larger than 8000 pixels", "The model does not support more than 20 images", "不支持的图片格式", "模型不支持超过 10MB 的图片",
+    "The requested capacity is not provisioned", "API revision is not supported", "invalid parameter"
+  ]) assert.equal(remembered(error, 400), false, error);
+  assert.equal(remembered("This model does not support image input", 429), false);
 });
 
 test("无关错误不触发去图重试", async () => {

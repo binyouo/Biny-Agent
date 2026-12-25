@@ -101,35 +101,40 @@ export function messagesContainImages(messages: readonly AgentMessage[]): boolea
   return messages.some((message) => message.role !== "assistant" && typeof message.content !== "string" && message.content.some((part) => part.type === "image"));
 }
 
-/** 智谱的纯文本接口拒绝图片时只回 1210，不提图片。 */
-const imageRejectionPattern = /\b1210\b|image|vision|multi-?modal|content\.?type|图片|图像|视觉/iu;
+/** 提到大小、格式或数量的，是这张图片不合格，不是模型看不了图片。 */
+const imageLimitPattern = /\b(?:size|formats?|larger|exceed\w*|dimensions?|pixels?|resolution|too|more than|maximum|mime|media type|image type)\b|格式|大小|尺寸|分辨率|像素|数量|超过|超出|过大|过多/iu;
+const imageUnsupportedPattern = new RegExp([
+  String.raw`(?:\bnot|n't)\s+(?:\w+\s+)?(?:support|accept)(?:s|ed|ing)?\s+(?:\w+\s+)?(?:images?|image_url|vision|multi-?modal)\b(?!/)`,
+  String.raw`\b(?:images?|image_url|vision|multi-?modal)(?:\s+(?:inputs?|content|modality|understanding|is|are)){0,3}\s+(?:not|\w+n't)\s+(?:\w+\s+)?(?:supported|accepted|allowed|available|enabled)\b`,
+  String.raw`\b(?:images?|image_url)\b.{0,20}\bonly supported (?:by|on|for|with)\b.{0,20}\bmodels?\b`,
+  String.raw`unknown variant\W+image`,
+  String.raw`\bat most 0 image`,
+  String.raw`\bnot an? (?:multi-?modal|vision)\b`,
+  "不(?:支持|接受)(?:传入|上传|输入|处理|识别|理解)?(?:图片|图像|视觉|多模态)",
+  "(?:图片|图像|视觉|多模态)(?:输入|理解|内容)?(?:功能|能力)?(?:暂)?不(?:受)?支持"
+].join("|"), "iu");
 const malformedRequestStatuses = new Set([400, 413, 415, 422]);
 
 /**
- * 记住本次会话中拒绝过图片的模型，避免历史里的图片让之后每一轮都失败。
- * 只有状态码、没有提到图片的拒绝只算怀疑：去掉图片后仍然失败，说明原因不在图片，恢复发送。
+ * 记住本次会话中不支持图片的模型，避免历史里的图片让之后每一轮都失败。
+ * 其他可能由图片引起的拒绝（图片太大、只回“参数错误”）只在当前一轮去掉图片，下一轮恢复发送。
  */
 export class ImageRejectionMemory {
-  private readonly rejecting = new Set<string>();
-  private readonly suspected = new Set<string>();
+  private readonly unsupported = new Set<string>();
+  private readonly withheldThisRun = new Set<string>();
 
-  has(model: string): boolean { return this.rejecting.has(model); }
+  startRun(): void { this.withheldThisRun.clear(); }
+
+  has(model: string): boolean { return this.unsupported.has(model) || this.withheldThisRun.has(model); }
 
   /** 返回 true 表示应去掉图片重试一次。 */
   requestFailed(model: string, sentImages: boolean, error: string, status?: number): boolean {
     const malformed = status !== undefined && malformedRequestStatuses.has(status);
-    if (!sentImages) {
-      if (malformed && this.suspected.delete(model)) this.rejecting.delete(model);
-      return false;
-    }
     // 限流、鉴权和服务端错误的文字里也可能带有 image，不能当成拒绝图片。
-    if (this.rejecting.has(model) || (status !== undefined && !malformed)) return false;
-    const proven = imageRejectionPattern.test(error);
-    if (!proven && !malformed) return false;
-    this.rejecting.add(model);
-    if (!proven) this.suspected.add(model);
+    if (!sentImages || this.has(model) || (status !== undefined && !malformed)) return false;
+    if (imageUnsupportedPattern.test(error) && !imageLimitPattern.test(error)) this.unsupported.add(model);
+    else if (malformed || /\bimage|图片|图像/iu.test(error)) this.withheldThisRun.add(model);
+    else return false;
     return true;
   }
-
-  requestSucceeded(model: string): void { this.suspected.delete(model); }
 }
