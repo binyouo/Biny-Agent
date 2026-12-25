@@ -243,7 +243,7 @@ func TestProviderLifecycle(t *testing.T) {
 }
 
 func TestProviderEnable(t *testing.T) {
-	r := newRig(t, 1240, 820)
+	r := newRig(t, 1240, 1200)
 	r.open("模型")
 	r.click("Moonshot")
 	r.want("启用 Moonshot", "获取密钥")
@@ -400,6 +400,23 @@ func TestACPProvider(t *testing.T) {
 	if str(upsert, "providerType") != "acp" || str(upsert, "model") != "opus" || !same(at(upsert, "acp", "args"), []any{"--stdio"}) || has(upsert, "acp", "modeId") {
 		t.Errorf("外部 Agent 的配置不对：%v", upsert)
 	}
+}
+
+// 预设带好启动参数，没有 npm 包的只显示登录命令。
+func TestACPPresets(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.click("Gemini CLI（ACP）")
+	r.want("gemini", "npm install -g @google/gemini-cli", "连接时会自动下载并启动")
+	r.shot("models-acp-gemini")
+	r.backend.set("testModelConfiguration", doc{"ok": true, "acp": doc{"models": []any{}, "modes": []any{}}})
+	r.click("连接并保存")
+	if upsert := list(r.models(), "upserts")[0]; str(upsert, "acp", "command") != "gemini" || !same(at(upsert, "acp", "args"), []any{"--acp"}) {
+		t.Errorf("预设的启动命令不对：%v", upsert)
+	}
+	r.click("Antigravity CLI（ACP）")
+	r.want("agy acp --login", "先按安装说明装好")
+	r.wantNo("复制安装命令")
 }
 
 // 已有连接换模型时改的是原来那个模型，不会多出一个。

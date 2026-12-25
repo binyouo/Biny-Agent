@@ -697,7 +697,7 @@ func committed(base, result doc) doc {
 	if selection := fields(result, "modelSelection"); selection != nil && result["snapshot"] == nil {
 		// 没有选择的模型在回执里是省略的，先去掉原来的值，否则改回自动选择后仍显示旧模型。
 		models := maps.Clone(fields(base, "models"))
-		for _, key := range []string{"toolModel", "visionModel", "resolvedToolModel"} {
+		for _, key := range []string{"toolModel", "toolModelThinking", "visionModel", "resolvedToolModel"} {
 			delete(models, key)
 		}
 		return put(merge(base, selection), merge(models, selection["models"]), "models")
@@ -714,7 +714,7 @@ func selectionOnly(models doc) bool {
 			if len(list(value)) > 0 {
 				return false
 			}
-		case "toolModel", "visionModel", "visionModelEnabled":
+		case "toolModel", "toolModelThinking", "visionModel", "visionModelEnabled":
 			chosen = true
 		default:
 			return false

@@ -14,6 +14,11 @@ export function stringify(value: unknown): string {
   }
 }
 
+export function providerErrorStatus(error: unknown): number | undefined {
+  const apiError = RetryError.isInstance(error) ? error.lastError : error;
+  return APICallError.isInstance(apiError) ? apiError.statusCode : undefined;
+}
+
 export function errorMessage(error: unknown): string {
   const apiError = RetryError.isInstance(error) ? error.lastError : error;
   if (APICallError.isInstance(apiError) && !apiError.message.trim()) {

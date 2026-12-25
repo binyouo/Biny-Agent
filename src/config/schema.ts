@@ -580,6 +580,8 @@ const canonicalConfigSchema = z.object({
   needsEmbeddingRebuild: z.boolean().default(false),
   defaultModel: z.string().min(1),
   toolModel: z.string().trim().min(1).max(240).optional(),
+  /** 后台任务使用工具模型时的思考强度；未设置等同 least。 */
+  toolModelThinking: z.enum(["least", "medium", "high", "model"]).optional(),
   visionModel: z.string().trim().min(1).max(240).optional(),
   visionModelEnabled: z.boolean().optional(),
   providers: z.record(z.string(), providerConfigSchema),

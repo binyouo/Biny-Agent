@@ -1,5 +1,5 @@
 import { anthropicVersionedBaseUrl, mergeProviderHeaders, normalizeBaseUrl, providerAuthHeaders } from "../ai/providerRules.js";
-import type { AgentModel } from "../agent/core/types.js";
+import type { AgentModel, ToolModelThinking } from "../agent/core/types.js";
 import type { AgentConfig, ModelAliasConfig } from "../config/schema.js";
 import type { AgentConfigStore } from "../config/store.js";
 import { createHash } from "node:crypto";
@@ -20,6 +20,11 @@ const toolModelPreferences: Record<string, readonly string[]> = {
   plugin: []
 };
 const transportHeaders = new Set(["user-agent", "accept", "accept-encoding", "content-type", "connection", "cache-control", "pragma", "openai-beta"]);
+
+/** 复制一份带强度的模型：同一个对象也可能正用于聊天，不能直接改。 */
+export function withToolModelThinking(model: AgentModel, thinking: ToolModelThinking | undefined): AgentModel {
+  return { ...model, auxiliaryThinking: thinking ?? "least" };
+}
 
 export type MemoryModelField = "memoryModel" | "rewriteModel" | "extractModel";
 
@@ -65,7 +70,7 @@ export function resolveToolModelCandidates(config: AgentConfig, credentials?: Pr
         oauthRefreshToken: provider.config.authMode === "oauth-bearer" ? provider.config.oauth?.refreshToken : undefined,
         headers: [...headers].filter(([name]) => !transportHeaders.has(name)).sort(([left], [right]) => left.localeCompare(right))
       })).digest("hex");
-      return [{ model: provider.createModelSettings(config, model).model, failureDomain }];
+      return [{ model: withToolModelThinking(provider.createModelSettings(config, model).model, config.toolModelThinking), failureDomain }];
     } catch {
       return [];
     }
@@ -77,6 +82,11 @@ export function resolveMemoryModelAlias(config: AgentConfig, field: MemoryModelF
     ...config,
     toolModel: config.context.memory[field] ?? config.context.memory.memoryModel ?? config.toolModel
   });
+}
+
+/** 没有单独指定记忆模型时用的就是工具模型，思考强度也跟着它。 */
+export function memoryUsesToolModel(config: AgentConfig, field: MemoryModelField = "memoryModel"): boolean {
+  return config.context.memory[field] === undefined && config.context.memory.memoryModel === undefined;
 }
 
 export function resolveToolModelAlias(config: AgentConfig): string | undefined {
@@ -98,10 +108,11 @@ function toolModelAliases(config: AgentConfig): string[] {
   const providerAliases = Object.keys(config.providers).sort((left, right) => typeIndex(left) - typeIndex(right));
   const dynamic = providerAliases.flatMap((providerAlias) => {
     const type = config.providers[providerAlias]?.type ?? "custom";
-    if (type === "acp") return [];
     const provider = providers.get(providerAlias);
+    // 第三方地址不一定提供官方的小模型，只用用户在这个连接里添加过的型号。
+    if (type === "acp" || !provider || !usesOfficialEndpoint(provider)) return [];
     return (toolModelPreferences[type] ?? [])
-      .filter((modelId) => provider?.isConfigured({ provider: providerAlias, model: modelId }) ?? false)
+      .filter((modelId) => provider.isConfigured({ provider: providerAlias, model: modelId }))
       .map((modelId) => `${providerAlias}/${modelId}`);
   });
   const dynamicSet = new Set(dynamic);
@@ -127,6 +138,16 @@ function toolModelAliases(config: AgentConfig): string[] {
   return [...dynamic, ...configured.map((candidate) => candidate.alias)];
 }
 
+function usesOfficialEndpoint(provider: ProviderRuntime): boolean {
+  const { baseUrl } = provider.config;
+  if (!baseUrl) return true;
+  try {
+    return new URL(baseUrl).host === new URL(provider.definition.baseUrl ?? "").host;
+  } catch {
+    return false;
+  }
+}
+
 /** 读取配置并解析工具模型。 */
 export async function loadToolModel(store: AgentConfigStore, workspaceRoot?: string): Promise<AgentModel | undefined> {
   return resolveToolModel(await store.load(workspaceRoot), createProviderCredentialPersistence(store, workspaceRoot));
@@ -139,7 +160,7 @@ export function resolveToolModel(config: AgentConfig, credentials: ProviderCrede
   try {
     const registry = new ProviderRegistry(config, [], undefined, undefined, undefined, credentials);
     const resolved = resolveToolModelReference(registry, config, ref);
-    return resolved ? resolved.provider.createModelSettings(config, resolved.model).model : undefined;
+    return resolved ? withToolModelThinking(resolved.provider.createModelSettings(config, resolved.model).model, config.toolModelThinking) : undefined;
   } catch {
     return undefined;
   }

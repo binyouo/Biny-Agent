@@ -46,7 +46,7 @@ function variable(source: ts.SourceFile, name: string) {
 }
 const constructor = one(cls(session, "AgentSession").members.filter(ts.isConstructorDeclaration), "session constructor");
 const statements = constructor.body!.statements;
-const variables = ["getModel", "currentModel", "onUsage", "onModelRequest", "providerCredentials", "auxiliaryModel", "memoryModel"];
+const variables = ["getModel", "tuned", "currentToolModel", "onUsage", "onModelRequest", "providerCredentials", "auxiliaryModel", "memoryModel"];
 const wiring = statements.filter(statement => ts.isVariableStatement(statement)
   ? statement.declarationList.declarations.some(declaration => variables.includes(declaration.name.getText(session)))
   : ts.isExpressionStatement(statement) && ts.isBinaryExpression(statement.expression)
@@ -99,7 +99,7 @@ const declarations: Array<{ source: ts.SourceFile; node: ts.Node }> = [
   { source: memory, node: memoryConstructor },
   ...memoryMethods.map(name => ({ source: memory, node: method(memory, "LocalMemory", name) })),
   { source: memory, node: fn(memory, "formatMemoryExtractionMessages") },
-  ...["resolveMemoryModelAlias", "resolveToolModelAlias", "resolveToolModelReference", "toolModelAliases"].map(name => ({ source: selection, node: fn(selection, name) })),
+  ...["memoryUsesToolModel", "withToolModelThinking", "usesOfficialEndpoint", "resolveMemoryModelAlias", "resolveToolModelAlias", "resolveToolModelReference", "toolModelAliases"].map(name => ({ source: selection, node: fn(selection, name) })),
   { source: selection, node: variable(selection, "toolModelPreferences") },
   ...["resolve", "isAvailable"].map(name => ({ source: registry, node: method(registry, "ModelRegistry", name) })),
   ...["createModelSettings", "forModel", "require"].map(name => ({ source: providers, node: method(providers, "ProviderRegistry", name) })),
@@ -126,7 +126,7 @@ const allowedCalls = new Set([
   "Math.min", "Array.from", "backfillDailyChatDiaryEntries", "readDailyMemoryNote", "readDailyMemorySection", "nativeJsonMessages", "truncateForPrompt",
   "renderDeterministicDailySummary", "upsertDailyMemorySection", "this.compactionOptions.getUsageModelInfo", "this.compactionOptions.getUsageModelInfo?.",
   "toolModelAliases", "redactSecrets", "options.modelManager?.getModel", "options.modelManager?.getInfo", "this.recordModelUsage", "this.recordModelRequest",
-  "createProviderCredentialPersistence", "getModel", "currentModel", "createModelForConfig", "auxiliaryModel",
+  "createProviderCredentialPersistence", "getModel", "tuned", "currentToolModel", "withToolModelThinking", "memoryUsesToolModel", "usesOfficialEndpoint", "provider.isConfigured", "createModelForConfig", "auxiliaryModel",
   "resolveToolModelAlias", "resolveMemoryModelAlias", "resolveToolModelReference", "registry.get", "ref.indexOf", "resolved.provider.createModelSettings",
   "providers.get", "provider?.isConfigured", "providerAliases.flatMap", "Object.keys(config.providers).sort", "dynamicSet.has", "configured.sort", "typeIndex",
   "this.memoryModelFor", "this.indexMemoryEntry", "this.removeMemoryEmbeddingEntries",
@@ -153,7 +153,7 @@ const allowedCalls = new Set([
   "options.onRequestMetrics", "randomUUID", "new Date(startedAtMs).toISOString", "Math.max", "Date.now", "String",
   "response.trim", "text.match", "parse", "operations.push", "text.includes", "usage.push", "isRuntimeContext"
 ]);
-const allowedNew = new Set(["Error", "LocalMemory", "MemoryStorage", "Date", "Set", "Map", "WeakMap", "ModelRegistry", "ProviderRegistry", "ModelRuntime"]);
+const allowedNew = new Set(["Error", "LocalMemory", "MemoryStorage", "Date", "Set", "Map", "WeakMap", "ModelRegistry", "ProviderRegistry", "ModelRuntime", "URL"]);
 const unexpectedCalls = new Set<string>();
 for (const { source, node } of declarations) {
   const audit = (current: ts.Node): void => {
@@ -267,6 +267,7 @@ function fixture(options: { alias?: string; sameId?: boolean; unpriced?: boolean
       selected();
       return { model: model.model === candidate.models.chat!.model && model.provider === candidate.models.chat!.provider && !options.catalogPrice ? chat : auxiliary, contextWindow: 8_192 };
     },
+    config: candidate.providers[id] ?? {}, definition: {},
     id
   });
   const bindings = runInNewContext(code, {
@@ -442,7 +443,7 @@ test("cached summary selection restores its own identity after a shared adapter 
 
 test("managerless injected fallback remains usable without a configured default", async () => {
   const f = fixture({ noManager: true, emptyConfig: true });
-  assert.equal(f.agent.toolModel(), f.chat, "the tool model selection must remain usable");
+  assert.deepEqual({ ...f.agent.toolModel() }, { ...f.chat, auxiliaryThinking: "least" }, "the tool model selection must remain usable");
   assert.equal(f.called.length, 0);
   await f.extract(); assertBill(f, "chat-provider/chat-wire", undefined);
 });

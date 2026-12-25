@@ -44,6 +44,7 @@ type CatalogItem struct {
 	Badge          string         `json:"badge,omitempty"`
 	Mode           string         `json:"connectionMode"`
 	ACPCommand     string         `json:"acpCommand,omitempty"`
+	ACPArgs        []string       `json:"acpArgs,omitempty"`
 	ACPSetup       *ACPSetup      `json:"acpSetup,omitempty"`
 	LoginProvider  string         `json:"loginProvider,omitempty"`
 	BaseURL        string         `json:"baseUrl"`
@@ -58,9 +59,11 @@ type CatalogItem struct {
 
 // ACPSetup 是本地外部 Agent 的安装和登录命令。
 type ACPSetup struct {
-	InstallCommand string `json:"installCommand"`
+	InstallCommand string `json:"installCommand,omitempty"`
 	LoginCommand   string `json:"loginCommand"`
 	DocsURL        string `json:"docsUrl"`
+	// Npx 表示没有安装时会用 npx 启动，不必先安装。
+	Npx bool `json:"npx,omitempty"`
 }
 
 // APIFormat 是自定义连接可选的接口格式。

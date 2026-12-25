@@ -1,3 +1,5 @@
+import type { ToolModelThinking } from "../agent/core/types.js";
+import type { ToolModelTestResult } from "../llm/toolModelTest.js";
 import type { RemoteAccessStatus } from "../remote/access.js";
 import type { MaskRecord, MaskRecordSummary, MaskingOverview } from "../privacy/record.js";
 import type { MaskSegment } from "../privacy/engine.js";
@@ -152,6 +154,7 @@ export const desktopIpc = {
   setPermissionMode: "desktop:permission:mode",
   switchModel: "desktop:model:switch",
   testModelConfiguration: "desktop:model:test-configuration",
+  testToolModel: "desktop:model:test-tool-model",
   readModelApiKey: "desktop:model:read-api-key",
   fetchModelCatalog: "desktop:model:fetch-catalog",
   startModelLogin: "desktop:model:login:start",
@@ -1298,6 +1301,7 @@ export interface DesktopSettingsModelsSnapshot {
   embeddingModels: DesktopEmbeddingModelDescriptor[];
   defaultModel: string;
   toolModel?: string;
+  toolModelThinking?: ToolModelThinking;
   visionModel?: string;
   visionModelEnabled?: boolean;
   resolvedToolModel?: string;
@@ -1364,6 +1368,7 @@ export interface DesktopSettingsModelsInput {
   upserts: DesktopModelConfigurationInput[];
   removeAliases: string[];
   toolModel?: { alias?: string };
+  toolModelThinking?: ToolModelThinking;
   visionModel?: { alias?: string };
   visionModelEnabled?: boolean;
   defaultModel?: {
@@ -1432,7 +1437,7 @@ export interface DesktopSettingsModelSelectionReceipt {
   hasRunningTasks: boolean;
   preferenceRevision: number;
   configRevision: string;
-  models: Pick<DesktopSettingsModelsSnapshot, "toolModel" | "visionModel" | "visionModelEnabled" | "resolvedToolModel">;
+  models: Pick<DesktopSettingsModelsSnapshot, "toolModel" | "toolModelThinking" | "visionModel" | "visionModelEnabled" | "resolvedToolModel">;
 }
 
 export type DesktopSettingsPreferencesReceipt = Pick<DesktopSettingsSnapshot,
@@ -1894,6 +1899,8 @@ export interface DesktopApi {
   setPermissionMode(projectId: string, mode: PermissionMode): Promise<DesktopPermissionReceipt>;
   switchModel(projectId: string, alias: string, thinking: ThinkingSelection): Promise<ModelRuntimeInfo>;
   testModelConfiguration(projectId: string, configuration: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult>;
+  /** 测试当前实际使用的工具模型，包括自动选择的。 */
+  testToolModel(projectId: string): Promise<ToolModelTestResult>;
   readModelApiKey(projectId: string, providerAlias: string): Promise<string | undefined>;
   fetchModelCatalog(projectId: string, providerAlias: string, force?: boolean): Promise<DesktopModelCatalogResult>;
   startModelLogin(projectId: string, provider: DesktopModelLoginProvider): Promise<DesktopModelLoginStartResult>;

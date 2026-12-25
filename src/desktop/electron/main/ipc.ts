@@ -716,6 +716,10 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.agents.testModelConfiguration(idSchema.parse(projectId), modelConfigurationSchema.parse(configuration));
   });
 
+  handleRecoveryGated(desktopIpc.testToolModel, async (_event, projectId: unknown) => {
+    return await context.agents.testToolModel(idSchema.parse(projectId));
+  });
+
   handleRecoveryGated(desktopIpc.readModelApiKey, async (_event, projectId: unknown, providerAlias: unknown) => {
     return await context.agents.readModelApiKey(idSchema.parse(projectId), idSchema.parse(providerAlias));
   });

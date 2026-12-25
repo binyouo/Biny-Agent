@@ -1,7 +1,7 @@
 import { deferredDiscoveryTools, reviewedToolDigests, discoveryProtocol } from "./core/deferredToolSearch.js";
 import { isRuntimeContext, appendRuntimeContext } from "./context/runtimeContext.js";
 import { declaredTools, supportsNativeToolSearch } from "./core/nativeToolSearch.js";
-import { createVisionProjection } from "./context/visionProjection.js";
+import { createVisionProjection, ImageRejectionMemory, imageWithholding, messagesContainImages } from "./context/visionProjection.js";
 import { boundComputerFrames } from "../computer/modelFrames.js";
 import { SelfieAlbum, selfiePrompt } from "./context/selfie.js";
 import { TravelStorage, travelPrompt } from "./context/travel.js";
@@ -140,7 +140,7 @@ import { defaultModelContextWindow } from "../ai/capabilities.js";
 import { modelCapabilities, modelContextBudget } from "../ai/capabilities.js";
 import { createProviderCredentialPersistence } from "../llm/modelFactory.js";
 import { resolveEditingMode } from "../tools/file/editingMode.js";
-import { resolveMemoryModelAlias, resolveToolModelAlias, resolveToolModelReference, type MemoryModelField } from "../llm/toolModel.js";
+import { memoryUsesToolModel, resolveMemoryModelAlias, resolveToolModelAlias, resolveToolModelReference, withToolModelThinking, type MemoryModelField } from "../llm/toolModel.js";
 import { generateSessionTitle } from "../session/title.js";
 import type { ModelSettings } from "../llm/modelFactory.js";
 import { isModelContextOverflowError } from "../llm/modelErrors.js";
@@ -393,6 +393,8 @@ export class AgentSession {
   private readonly memoryRetriever: SemanticMemoryRetriever;
   private readonly memoryEmbeddingService: AgentMemoryClient;
   private usageRecords: SessionUsage[] = [];
+  private readonly imageRejections = new ImageRejectionMemory();
+  private readonly imageDescriptions = new Map<string, string>();
   private readonly auxiliaryUsageModels = new WeakMap<AgentModel, Readonly<UsageModelInfo>>();
   private sessionGoalRequest?: SessionGoalExpectation & { runId: string; generation: number };
   private runSessionGoalId?: string;
@@ -440,9 +442,12 @@ export class AgentSession {
       if (!model) throw new Error("Agent model is not configured.");
       return model;
     };
-    const currentModel = (): AgentModel | undefined => {
-      const model = this.currentModel();
-      if (model?.provider === "acp") return undefined;
+    const tuned = (model: AgentModel, toolModel: boolean): AgentModel =>
+      toolModel ? withToolModelThinking(model, this.activeConfig.toolModelThinking) : model;
+    const currentToolModel = (): AgentModel | undefined => {
+      const current = this.currentModel();
+      if (current?.provider === "acp") return undefined;
+      const model = current && tuned(current, true);
       if (model) this.auxiliaryUsageModels.set(model, this.usageModelInfo(undefined, this.options.config, model));
       return model;
     };
@@ -453,34 +458,34 @@ export class AgentSession {
       await this.recordModelRequest(metrics);
     };
     const providerCredentials = options.configStore ? createProviderCredentialPersistence(options.configStore, options.workspaceRoot) : undefined;
-    const auxiliaryModel = (alias: string | undefined): AgentModel | undefined => {
+    const auxiliaryModel = (alias: string | undefined, thinking = false): AgentModel | undefined => {
       if (!alias) return undefined;
       const activeAlias = this.currentModelManager()?.getInfo().modelAlias ?? this.activeConfig.defaultModel;
       if (alias === activeAlias) {
-        const model = getModel();
+        const model = tuned(getModel(), thinking);
         this.auxiliaryUsageModels.set(model, this.usageModelInfo(undefined, this.options.config, model));
         return model;
       }
       const registry = new ProviderRegistry(this.activeConfig, [], undefined, undefined, undefined, providerCredentials);
       const resolved = resolveToolModelReference(registry, this.activeConfig, alias);
       if (!resolved) throw new Error(`Unknown model alias: ${alias}`);
-      const model = resolved.provider.createModelSettings(this.activeConfig, resolved.model).model;
+      const model = tuned(resolved.provider.createModelSettings(this.activeConfig, resolved.model).model, thinking);
       this.auxiliaryUsageModels.set(model, this.usageModelInfo(alias, this.activeConfig, model, resolved.model));
       return model;
     };
     this.toolModel = () => {
       const alias = resolveToolModelAlias(this.activeConfig);
-      if (alias) return auxiliaryModel(alias);
-      return this.activeConfig.toolModel === undefined ? currentModel() : undefined;
+      if (alias) return auxiliaryModel(alias, true);
+      return this.activeConfig.toolModel === undefined ? currentToolModel() : undefined;
     };
     const memoryModel = (field: MemoryModelField): AgentModel => {
       const alias = resolveMemoryModelAlias(this.activeConfig, field);
       const model = alias
-        ? auxiliaryModel(alias)
+        ? auxiliaryModel(alias, memoryUsesToolModel(this.activeConfig, field))
         : this.activeConfig.context.memory[field] === undefined
           && this.activeConfig.context.memory.memoryModel === undefined
           && this.activeConfig.toolModel === undefined
-          ? currentModel()
+          ? currentToolModel()
           : undefined;
       if (!model) throw new Error("没有可用的记忆工具模型，请在设置中配置工具模型。");
       return model;
@@ -2967,6 +2972,7 @@ export class AgentSession {
     let hardStepLimitReached = false;
     let softLimitWarningInjected = completedStepsBeforeRun >= runBudget.softStepLimit;
     let contextRecoveryAttempts = 0;
+    let imageRecoveryAttempts = 0;
     let runContextCompacted = false;
     const applyRunContextCompaction = async (
       context: AgentContext,
@@ -2994,19 +3000,27 @@ export class AgentSession {
       await refreshEmotion(current);
     };
     const visionAlias = this.activeConfig.visionModelEnabled === false ? undefined : this.activeConfig.visionModel;
-    const projectVision = visionAlias ? createVisionProjection({
-      getModel: () => {
-        const registry = new ProviderRegistry(this.activeConfig, [], undefined, undefined, undefined,
-          this.options.configStore ? createProviderCredentialPersistence(this.options.configStore, this.options.workspaceRoot) : undefined);
-        const resolved = registry.forModel(visionAlias);
-        const capabilities = this.currentModelManager()?.listModels().find(model => model.alias === visionAlias)?.capabilities ?? modelCapabilities(resolved.model);
-        if (resolved.provider.config.type === "acp" || capabilities.vision !== true) throw new Error("配置的视觉模型不支持图片输入。");
-        return registry.createModelSettings(visionAlias).model;
-      }, signal: abortSignal,
-      onRequestMetrics: async metrics => { await this.recordModelRequest(metrics); },
-      requestContext: () => ({ ...modelRequestContext(completedStepsBeforeRun + observedSteps), operation: "vision" }),
-      onUsage: usage => { this.recordModelUsage(usage, "vision", visionAlias); }
-    }) : undefined;
+    const projectVision = createVisionProjection({
+      modelId: () => activeModelSettings.model.modelId,
+      descriptions: this.imageDescriptions,
+      signal: abortSignal,
+      vision: visionAlias ? {
+        alias: visionAlias,
+        getModel: () => {
+          const registry = new ProviderRegistry(this.activeConfig, [], undefined, undefined, undefined,
+            this.options.configStore ? createProviderCredentialPersistence(this.options.configStore, this.options.workspaceRoot) : undefined);
+          const resolved = registry.forModel(visionAlias);
+          const capabilities = this.currentModelManager()?.listModels().find(model => model.alias === visionAlias)?.capabilities ?? modelCapabilities(resolved.model);
+          if (resolved.provider.config.type === "acp" || capabilities.vision !== true) throw new Error("配置的视觉模型不支持图片输入。");
+          return registry.createModelSettings(visionAlias).model;
+        },
+        onRequestMetrics: async metrics => { await this.recordModelRequest(metrics); },
+        requestContext: () => ({ ...modelRequestContext(completedStepsBeforeRun + observedSteps), operation: "vision" }),
+        onUsage: usage => { this.recordModelUsage(usage, "vision", visionAlias); }
+      } : undefined
+    });
+    const imageModelKey = (): string => `${activeModelSettings.model.providerAlias ?? activeModelSettings.model.provider}/${activeModelSettings.model.modelId}`;
+    let sentImages = false;
     const projectForModelRequest = async (contextMessages: AgentMessage[]): Promise<AgentMessage[]> => {
       const projectedMessages = await projectStableToolResultsForModel(contextMessages, {
         maxRetainedBytes: this.activeConfig.context.maxTurnToolResultBytes,
@@ -3025,7 +3039,9 @@ export class AgentSession {
         const view = pruned[index];
         if (original.role === "toolResult" && view?.role === "toolResult") original.requestSnapshot = { content: view.content, details: view.details };
       }
-      return projectVision && activeModelSettings.model.supportsVision !== true ? await projectVision(pruned) : pruned;
+      const visible = await projectVision(pruned, imageWithholding(activeModelSettings.model.supportsVision, this.imageRejections.has(imageModelKey()), visionAlias !== undefined));
+      sentImages = messagesContainImages(visible);
+      return visible;
     };
 
     recordPerfPhase("turn.loopPre", loopPerfStartedAt, { runId: runOptions.runId }, this.options.workspaceRoot);
@@ -3057,6 +3073,7 @@ export class AgentSession {
         },
         maxSteps: runBudget.hardStepLimit - completedStepsBeforeRun,
         persistStep: async ({ requestId, message, toolResults, context }) => {
+          if (!sentImages && message.stopReason !== "error" && message.stopReason !== "aborted") this.imageRejections.requestSucceeded(imageModelKey());
           const promptShape = requestId !== undefined && foregroundRequest?.requestId === requestId
             ? foregroundRequest.promptShape : undefined;
           const finalMessage = !message.content.some((part) => part.type === "toolCall");
@@ -3190,8 +3207,13 @@ export class AgentSession {
             }
           };
         },
-        recoverFromModelError: async (error, context, signal) => {
-          if (!isModelContextOverflowError(error) || contextRecoveryAttempts >= 2) return undefined;
+        recoverFromModelError: async (error, context, signal, status) => {
+          if (!isModelContextOverflowError(error)) {
+            if (!this.imageRejections.requestFailed(imageModelKey(), sentImages, error, status)) return undefined;
+            imageRecoveryAttempts += 1;
+            return { reason: "image_rejected", attempt: imageRecoveryAttempts, compactedMessages: 0 };
+          }
+          if ( contextRecoveryAttempts >= 2) return undefined;
           emitUpdate({ type: "preparation.updated", stage: "compacting" });
           const compacted = await this.contextMemory.compactRunContext(context.messages, signal).finally(() => {
             emitUpdate({ type: "preparation.updated", stage: "ready" });
@@ -3325,7 +3347,7 @@ export class AgentSession {
           } else if (event.type === "model_retry") {
             yield {
               type: "context.retrying",
-              reason: "context_overflow",
+              reason: event.reason === "image_rejected" ? "image_rejected" : "context_overflow",
               attempt: event.attempt,
               compactedMessages: event.compactedMessages
             };
@@ -3872,10 +3894,6 @@ export class AgentSession {
     if (!manager && !model) throw new Error(`当前模型配置不存在：${modelAlias}`);
     const capabilities = manager?.getCapabilities()
       ?? modelCapabilities(new ProviderRegistry(this.options.config).forModel(modelAlias).model);
-    const image = attachments.find((attachment) => attachment.mimeType.startsWith("image/"));
-    if (image && capabilities.vision === false && (!this.activeConfig.visionModel || this.activeConfig.visionModelEnabled === false)) {
-      throw new Error(`当前模型 ${modelAlias} 未启用图片输入。请在设置中开启并选择视觉模型，或切换到支持图片的模型。`);
-    }
     const audio = attachments.find((attachment) => attachment.mimeType.startsWith("audio/"));
     if (audio && !capabilities.audio) {
       throw new Error(`当前模型 ${modelAlias} 未声明 audio 能力，无法发送音频附件。请切换到支持音频的模型，或在模型配置中明确启用 capabilities.audio。`);

@@ -242,10 +242,22 @@ Desktop「设置 → 模型服务商」支持通过 Agent Client Protocol（ACP�
 
 ### 快速接入步骤
 
-1. **安装适配器**：
-   * Claude Code：`npm install -g @agentclientprotocol/claude-agent-acp` 并执行 `claude-agent-acp --cli auth login`
-   * Codex：`npm install -g @agentclientprotocol/codex-acp` 并执行 `codex-acp cli login`
-2. **连接与测试**：在 Desktop 服务商面板选择对应预设，点击「连接并保存」。Biny 会启动临时探测会话验证连通性。
+1. **选择预设并登录**：在「设置 → 模型供应商」选择一个预设，按面板给出的命令在终端登录一次。
+
+   | 预设 | 启动命令 | 没有安装时 |
+   | --- | --- | --- |
+   | Claude Code | `claude-agent-acp` | 用 npx 启动 |
+   | Codex | `codex-acp` | 用 npx 启动 |
+   | Gemini CLI | `gemini --acp` | 用 npx 启动 |
+   | Antigravity CLI | `agy acp` | 需先安装 |
+   | Cursor | `cursor-agent acp` | 需先安装 |
+   | Pi | `pi-acp` | 用 npx 启动适配器，`pi` 需先安装 |
+   | Command Code | `commandcode acp` | 用 npx 启动 |
+   | DeepSeek Harness | `dsh --profile acp` | 用 npx 启动 |
+
+2. **连接与测试**：点击「连接并保存」。Biny 会启动临时探测会话验证连通性。
+
+只写命令名时，Biny 先在 PATH 里找，再找 `~/.local/bin`、`/opt/homebrew/bin` 等常见安装目录。都没有时，上表能用 npx 的命令会执行 `npx -y <包名>@latest`，缓存放在 Biny 数据目录的 `npm-cache`，首次启动时限放宽到 3 分钟。其他命令不会自动下载。Antigravity 编辑器自带的同名 `agy` 脚本会被跳过。
 
 ### 配置范例与参数
 
@@ -269,15 +281,32 @@ Desktop「设置 → 模型服务商」支持通过 Agent Client Protocol（ACP�
 }
 ```
 
-* `command` / `args`：启动命令绝对路径与参数数组（不经 Shell 解析）。
+* `command` / `args`：命令名或绝对路径，以及参数数组（不经 Shell 解析）。预设命令的参数留空时使用上表的参数。
 * `env`：映射至子进程的环境变量（默认仅透传 PATH、HOME 等必要系统变量）。
 * `timeoutMs`：连接握手超时（默认 30 秒）；`promptTimeoutMs` 为单轮执行超时（默认 30 分钟）。
 * `allowMemory`：是否允许向外部 Agent 共享检索到的 Biny 记忆背景（默认 `false`）。
 * `mcpServers`：指定转交的已启用 MCP 服务白名单（仅在完全访问模式下允许）。
 * **会话绑定**：外部会话关联保存在 `.acp.json` 中，切换命令或账号时需新建聊天。
 
-## 独立视觉模型
+## 工具模型、视觉模型与 Coding Agent
 
-在「设置 → 通用」中可配置独立的视觉辅助模型（`visionModel` 与 `visionModelEnabled`）：
-- **能力补充**：当主模型未声明图片输入能力时，图片附件与工具返回的截图先交由独立的视觉模型进行描述转述，再将结构化描述提交给主模型；主模型自身支持图片时直接接收原图。
-- **Coding Agent 后端选择**：支持在「自动模式」（本地已安装 Claude Code 时优先，否则使用内置 Agent）、「内置 Agent」与「ACP Agent」之间切换，统一受会话权限体系管控。
+「设置 → 通用 → 模型」集中了三项选择和 ACP 连接的入口。
+
+**工具模型**（`toolModel`）用于标题、记忆、活动总结等后台任务。
+
+- 不指定时自动选择官方服务的小模型。连接使用第三方地址时，只从这个连接里已添加的型号中选。
+- `toolModelThinking` 是后台任务的思考强度：`least`（默认，能关就关）、`medium`、`high`、`model`（型号自己的默认值）。单独指定的记忆模型不受它影响。
+- 换模型或强度后会用一次真实的选工具请求测试。超过 2 秒提示偏慢，超过 5 秒提示不适合，每百万 token 输入高于 $0.8 或输出高于 $4 提示偏贵。
+
+**视觉模型**（`visionModel`、`visionModelEnabled`）只为看不到图片的主模型描述图片。
+
+- 主模型明确不支持图片时，图片先转成文字。能力未知时照常发送用户的图片，工具截图交给视觉模型。
+- 主模型拒绝图片时，去掉图片重试一次，并在本次会话里记住。错误没有提到图片、去掉后仍然失败时，恢复发送图片。
+- 没有开启视觉模型或识别失败时，告诉主模型有一张看不到的图片和保存位置，不中断对话。
+
+**Coding Agent**（`extensions.subagent.runtime`）接手会改动工作区的子任务，只读任务始终由内置 Agent 执行。
+
+- 自动与内置都是 Biny 内置 Agent，自动使用当前对话的模型。要用 Claude Code 或 ACP Agent，需要直接选择。
+- 外部 Agent 要求完全访问，且不能执行沙箱、网络限制、步数、费用和目标预算；除 Claude Code 外，也不接受设置了拒绝路径的项目。不满足条件、程序缺失或连接已停用时，在启动前改用内置 Agent，结果末尾写明原因。
+- 外部任务启动后失败不会重做。
+- Agent 定义自己指定的 `runtime` 或模型优先，无法使用时直接报错。

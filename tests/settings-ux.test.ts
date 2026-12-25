@@ -1337,7 +1337,7 @@ test("Coding Agent 仅解释所选后端，并按连接保存选择", async () =
     assert.equal(select.value, "auto");
     assert.deepEqual([...select.options].map(option => option.textContent), ["自动", "Claude Code", "内置 Agent", "Claude ACP", "Codex CLI", "Gemini CLI", "Offline ACP"]);
     assert.equal(select.querySelector<HTMLOptionElement>('option[value="acp:offline"]')?.disabled, true, "已配置但停用的 Provider 不可选择");
-    assert.match(document.querySelector(".settings-subagent-help")?.textContent ?? "", /优先使用本机 Claude Code/u);
+    assert.match(document.querySelector(".settings-subagent-help")?.textContent ?? "", /使用内置 Agent/u);
     assert.equal(document.querySelectorAll(".settings-subagent-help p").length, 1, "只解释当前选择，其他后端的说明随选择切换");
     assert.match(document.querySelector("#subagent")?.textContent ?? "", /已配置 4 个 ACP 连接/u);
     const selectValue = Object.getOwnPropertyDescriptor(h.dom.window.HTMLSelectElement.prototype, "value")!.set!;

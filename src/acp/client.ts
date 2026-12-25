@@ -14,8 +14,12 @@ function loadAcpSdk(): Promise<AcpSdk> {
 }
 import { killWindowsProgram, spawnProgram } from "../utils/programs.js";
 import { redactSecrets } from "../utils/secrets.js";
+import { resolveAcpLaunch } from "./launch.js";
 import type { AcpConfig, AgentConfig } from "../config/schema.js";
 import { moveIntoPlace } from "../utils/fs.js";
+
+/** npx 第一次启动要先下载适配器。 */
+const npxStartupTimeoutMs = 180_000;
 
 export interface AcpSessionInfo {
   sessionId: string;
@@ -102,10 +106,12 @@ export class AcpClient {
     if (stored && stored.fingerprint !== fingerprint) throw new Error("ACP 连接配置已变化，请新建会话，避免将旧会话关联到其他 Agent。");
     this.outputBytes = 0;
 
+    // 会话关联按配置里的命令和原始环境计算，换了安装位置也能继续旧会话。
+    const plan = resolveAcpLaunch(launch, env);
     const { client, ndJsonStream, PROTOCOL_VERSION, RequestError } = await loadAcpSdk();
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawnProgram(launch.command, launch.args, { cwd, env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
+      child = spawnProgram(plan.command, plan.args, { cwd, env: plan.env, stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
     } catch (error) {
       throw launchFailure(error);
     }
@@ -166,14 +172,15 @@ export class AcpClient {
       }
       connection.close(failure);
     });
-    const startupSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(this.options.timeoutMs ?? 30_000)]);
+    const startupSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(plan.viaNpx ? Math.max(this.options.timeoutMs ?? 0, npxStartupTimeoutMs) : this.options.timeoutMs ?? 30_000)]);
     const stop = (): void => connection.close(startupSignal.reason);
     startupSignal.addEventListener("abort", stop, { once: true });
     try {
       const initialized = await connection.agent.request("initialize", { protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {} });
       if (initialized.protocolVersion !== PROTOCOL_VERSION) throw new Error(`ACP 协议版本不支持：${initialized.protocolVersion}`);
-      if (launch.authMethodId) await connection.agent.request("authenticate", { methodId: launch.authMethodId });
+      const methodId = launch.authMethodId ?? initialized.authMethods?.find((method) => method.id === plan.authMethodId)?.id;
+      if (methodId) await connection.agent.request("authenticate", { methodId });
       if (mcpServers.some((server) => "type" in server && server.type === "http") && !initialized.agentCapabilities?.mcpCapabilities?.http) {
         throw new Error("该 ACP Agent 不支持 HTTP MCP 服务。");
       }
