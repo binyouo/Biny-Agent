@@ -2195,9 +2195,6 @@ struct ThreadsView: View {
         if app.threadsLoaded, !searching, archivedCount > 0 {
             footerEntry(PersonalRoute.archived, title: "Archived", systemImage: "archivebox", count: archivedCount, hint: nil)
         }
-        if app.threadsLoaded, !searching {
-            trashEntry
-        }
     }
 
     // MARK: GTD
@@ -2821,11 +2818,6 @@ extension ThreadsView {
     fileprivate func sessionsEntry(count: Int) -> some View {
         footerEntry(PersonalRoute.sessions, title: "Background sessions", systemImage: "clock.arrow.circlepath", count: count,
                     hint: "Chats Biny started for background tasks")
-    }
-
-    /// Under everything: deleted chats, kept on the Mac for 30 days.
-    fileprivate var trashEntry: some View {
-        footerEntry(PersonalRoute.trash, title: "Recently Deleted", systemImage: "trash", count: nil, hint: nil)
     }
 
     /// A quiet row at the foot of the list that opens a page of its own.

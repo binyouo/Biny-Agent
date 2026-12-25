@@ -12,12 +12,14 @@ export function registerRemoteCommands(program: Command, workspaceRoot: string, 
       const [
         { connectOrSpawnRuntimeHost, connectRuntimeHost },
         { createRemotePeerApi },
+        { systemHostName },
         { generateConnectCode },
         { runRemoteTunnel },
         { updateSessionCatalogMetadata }
       ] = await Promise.all([
         import("../../runtime/RuntimeHost.js"),
         import("../../remote/api.js"),
+        import("../../remote/access.js"),
         import("../../remote/crypto.js"),
         import("../../remote/tunnel.js"),
         import("../../session/catalog.js")
@@ -48,7 +50,7 @@ export function registerRemoteCommands(program: Command, workspaceRoot: string, 
             resident: () => ["workspace"],
             pinSession: async (_projectId, sessionId, pinned) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { pinned }); },
             renameSession: async (_projectId, sessionId, title) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { title }); }
-          }, emit),
+          }, emit, { identify: () => ({ hostName: systemHostName() }) }),
           onStatus(status) {
             if (status === "connected" && !announced) {
               announced = true;

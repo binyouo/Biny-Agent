@@ -208,9 +208,6 @@ struct SettingsView: View {
                     } label: {
                         Label("Add a Device", systemImage: "plus")
                     }
-                    if app.pairings.count > 1 {
-                        UpdateAllDevicesRow()
-                    }
                 } header: {
                     Text(app.pairings.count > 1 ? "Your Devices" : "Your Device")
                 } footer: {

@@ -322,6 +322,22 @@ test("high-risk approvals need the typed yes, and are answered once", async t =>
   assert.equal((await answer({ action: "deny" })).status, 404);
 });
 
+test("a call that waits for approval is shown in the chat before the computer records it", async t => {
+  const { client, control, sessionId } = await fixture(t);
+  await client.request("GET", "/api/health");
+  const socket = client.socket("/ws/threads");
+  await until(() => socket.open, "not open");
+  await client.request("GET", `/api/threads/${sessionId}?tail=20`);
+  control.state = { kind: "runs", activeRun: { runId: "r1" } };
+  control.publish({ type: "message.user", messageId: "u9", content: "write a file" });
+  const request = { toolCallId: "c1", tool: "Write", title: "Write a file", details: "", canRemember: true, actionType: "edit", riskLevel: "medium" };
+  control.state = { ...control.state, pendingPermission: { sessionId, runId: "r1", requestId: "q1", toolCallId: "c1", request } };
+  control.publish({ type: "permission.requested", requestId: "q1", toolCallId: "c1", request });
+  const added = () => socket.messages.findLast(item => (item.type === "message_added" || item.type === "message_sync") && item.data.id === "a:u9")?.data;
+  await until(() => added() !== undefined, "the waiting call is not in the chat");
+  assert.deepEqual(added().message.parts.map((part: any) => [part.type, part.toolCallId, part.state]), [["tool-Write", "c1", "input-available"]]);
+});
+
 test("questions reach the phone and are answered by position", async t => {
   const { client, control, sessionId } = await fixture(t);
   await client.request("GET", "/api/health");

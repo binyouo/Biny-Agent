@@ -82,6 +82,23 @@ export function turnRows(threadId: string, turn: RemoteTimelineTurn): MobileRowS
   return rows;
 }
 
+/** 在这一轮的回复末尾补上还没有记录的工具调用；已经有了就原样返回。 */
+export function withPendingTool(threadId: string, rows: MobileRowSource[], turn: RemoteTimelineTurn, call: { id: string; tool: string; input: Record<string, unknown> }): MobileRowSource[] {
+  if (rows.some(({ row }) => row.message.parts.some(part => part.toolCallId === call.id))) return rows;
+  const part: MobilePart = { type: `tool-${call.tool}`, toolCallId: call.id, state: "input-available", input: call.input };
+  const last = rows.at(-1);
+  if (last?.row.message.role === "assistant") {
+    const { row } = last;
+    return [...rows.slice(0, -1), { ...last, row: { ...row, message: { ...row.message, parts: [...row.message.parts, part] } } }];
+  }
+  const segments = rows.filter(({ row }) => row.message.role === "assistant").length;
+  const base = `a:${turn.userMessageId ?? turn.assistantMessageId ?? turn.id}`;
+  const id = segments === 0 ? base : `${base}:${String(segments)}`;
+  const createdAt = new Date((last ? Date.parse(last.row.createdAt) : Date.now()) + 1).toISOString();
+  return [...rows, { row: { id, threadId, createdAt, message: { id, role: "assistant", parts: [part] }, metadata: clean({ model: turn.model?.alias }) }, turnId: turn.id,
+    transient: turn.userMessageId === undefined && turn.assistantMessageId === undefined || undefined }];
+}
+
 function stepPart(step: Exclude<TimelineStep, { kind: "user" }>, live: boolean): MobilePart | undefined {
   if (step.kind === "assistant") return step.content ? { type: "text", text: step.content, state: live && !step.completed ? "streaming" : "done" } : undefined;
   if (step.kind === "reasoning") {

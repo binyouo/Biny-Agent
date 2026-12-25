@@ -18,7 +18,7 @@ import type { MessageReaction } from "../../session/reactions.js";
 import { redactSecrets, redactSensitiveValue } from "../../utils/secrets.js";
 import { listed, sendRemoteMessage, sessionItem, type RemoteHostProvider, type RemoteWorkspace } from "../api.js";
 import { createRemoteSessionTimeline, fitRemoteValue, type RemoteSessionTimeline, type RemoteTimelineTurn } from "../timeline.js";
-import { clean, mobileReactions, rowDeltas, sameRow, stableRequestId, turnRows, userRow, type MobileAttachment, type MobileRow, type MobileRowSource } from "./rows.js";
+import { clean, mobileReactions, rowDeltas, sameRow, stableRequestId, turnRows, userRow, withPendingTool, type MobileAttachment, type MobileRow, type MobileRowSource } from "./rows.js";
 
 export type MobileJson = Record<string, unknown>;
 /** 带 HTTP 状态的失败，路由层原样转给手机。 */
@@ -44,7 +44,9 @@ export interface MobileGenerate {
 interface Attached { workspaceRoot: string; client: RuntimeHostClient }
 interface Located { workspace: RemoteWorkspace; item?: SessionCatalogItem; hidden: boolean }
 interface Entry { source: MobileRowSource; seq: number }
-interface OpenThread { timeline: RemoteSessionTimeline; rows: Map<string, Entry>; transient: Set<string>; queued: Set<string>; live: boolean }
+interface OpenThread { timeline: RemoteSessionTimeline; rows: Map<string, Entry>; transient: Set<string>; queued: Set<string>; live: boolean   /** 最近一轮，授权出现或消失时重画它。 */
+  last?: RemoteTimelineTurn;
+}
 
 const listLimit = 300;
 const catalogTtlMs = 1500;
@@ -288,6 +290,11 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
   const drop = (threadId: string, state: OpenThread, id: string): void => {
     if (state.rows.delete(id)) event("message_deleted", { id, threadId });
   };
+  /** 手机把授权卡片画在对应的工具调用下面；电脑要到放行后才记下这次调用，等待期间先补上。 */
+  const withApproval = (threadId: string, rows: MobileRowSource[], turn: RemoteTimelineTurn): MobileRowSource[] => {
+    const pending = [...approvals.values()].find(entry => entry.request.sessionId === threadId)?.request;
+    return pending ? withPendingTool(threadId, rows, turn, { id: pending.toolCallId, tool: pending.request.tool, input: clean({ command: pending.request.command }) }) : rows;
+  };
   const pushTurn = (threadId: string, state: OpenThread, turn: RemoteTimelineTurn): void => {
     if (closed || open.get(threadId) !== state) return;
     if (reloadAfterRun.delete(threadId)) {
@@ -295,7 +302,8 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
       state.rows.clear();
       event("thread_messages_reloaded", { threadId });
     }
-    const rows = turnRows(threadId, turn);
+    state.last = turn;
+    const rows = withApproval(threadId, turnRows(threadId, turn), turn);
     const ids = new Set(rows.map(source => source.row.id));
     for (const id of [...state.transient]) if (!ids.has(id)) { state.transient.delete(id); drop(threadId, state, id); }
     for (const id of turn.queuedMessageIds ?? []) if (!ids.has(id) && state.queued.delete(id)) drop(threadId, state, id);
@@ -354,7 +362,13 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
       if (options.before !== undefined) throw new MobileError(409, "Earlier messages changed. Reload the chat.");
       throw error;
     });
-    const sources = read.turns.flatMap(turn => turnRows(sessionId, turn as RemoteTimelineTurn));
+    const sources = read.turns.flatMap((item, index) => {
+      const turn = item as RemoteTimelineTurn;
+      const rows = turnRows(sessionId, turn);
+      if (options.before !== undefined || index < read.turns.length - 1) return rows;
+      state.last = turn;
+      return withApproval(sessionId, rows, turn);
+    });
     if (options.before === undefined) for (const source of queueRows(sessionId, snapshot)) {
       if (!sources.some(item => item.row.id === source.row.id)) { state.queued.add(source.row.id); sources.push(source); }
     }
@@ -410,12 +424,16 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
 
   const syncApproval = (projectId: string, sessionId: string, snapshot: InteractiveRuntimeSnapshot): void => {
     const pending = snapshot.state.kind === "runs" ? snapshot.state.pendingPermission : undefined;
+    const state = open.get(sessionId);
+    const redraw = (): void => { if (state?.live && state.last) pushTurn(sessionId, state, state.last); };
     for (const [id, entry] of [...approvals]) if (entry.request.sessionId === sessionId && id !== pending?.requestId) {
       approvals.delete(id);
       emit("approvals", { type: "resolved", decision: { requestId: id } });
+      if (!pending) redraw();
     }
     if (!pending || approvals.has(pending.requestId)) return;
     approvals.set(pending.requestId, { projectId, request: pending });
+    redraw();
     emit("approvals", { type: "show", request: approvalJson(pending) });
   };
 
