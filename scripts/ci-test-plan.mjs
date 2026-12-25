@@ -398,7 +398,7 @@ async function main() {
     const lanes = { static: !docsOnly, standard: plan.standard.length > 0, e2e: plan.e2e.length > 0, build: plan.build, renderer: plan.renderer, mygo: plan.mygo, windows: plan.windows };
     appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(lanes).map(([key, value]) => `${key}=${value}\n`).join(""));
     // 每片同时运行 4 个文件，分片少一些，给同时进行的其他 PR 留出 runner。
-    const maxShards = plan.standard.length >= 1000 ? 6 : plan.standard.length >= 400 ? 4 : 2;
+    const maxShards = plan.standard.length >= 1000 ? 8 : plan.standard.length >= 400 ? 4 : 2;
     const shards = Array.from({ length: Math.max(1, Math.min(maxShards, plan.standard.length)) }, (_, index) => index + 1);
     appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(shards)}\n`);
     appendFileSync(process.env.GITHUB_OUTPUT, `windows_package=${plan.windowsPackage}\n`);

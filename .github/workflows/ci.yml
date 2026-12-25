@@ -136,7 +136,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
-      max-parallel: 6
+      max-parallel: 8
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
@@ -414,6 +414,12 @@ jobs:
         with:
           lane: race
           node: "false"
+      # runner 没有自带这两种字体，缺字体时文字画不出来，涉及画面的断言会失真。
+      - name: Install CJK font
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fontconfig fonts-dejavu-core fonts-wqy-zenhei
       - name: Test shared packages with race detection
         working-directory: native/mygo-desktop
         run: go test -mod=readonly -race -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
@@ -522,13 +528,13 @@ jobs:
       - uses: ./.github/actions/setup-mygo
         with:
           lane: windows-package
-      # PR 用快速压缩，安装、启动和卸载照常核对；main、定时和手动运行仍用发布时的 LZMA。
-      - name: Use fast installer compression
+      # PR 的安装包不压缩，安装、启动和卸载照常核对；main、定时和手动运行仍用发布时的 LZMA。
+      - name: Skip installer compression
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nsis"
-          echo 'SetCompressor /FINAL zlib' > "$RUNNER_TEMP/nsis/nsisconf.nsh"
+          echo 'SetCompress off' > "$RUNNER_TEMP/nsis/nsisconf.nsh"
           echo "NSISCONFDIR=$RUNNER_TEMP\\nsis" >> "$GITHUB_ENV"
       - name: Build MyGo installer
         run: node scripts/build-mygo-beta.mjs --installer

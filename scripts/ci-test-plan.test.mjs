@@ -608,7 +608,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(workflow.concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(workflow.concurrency.group, "ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}");
   assert.equal(workflow.on.pull_request, null, "required Validate must still be reported on documentation PRs");
-  assert.equal(workflow.jobs.test.strategy["max-parallel"], 6);
+  assert.equal(workflow.jobs.test.strategy["max-parallel"], 8);
   assert.equal(workflow.jobs.plan.outputs.shards, "${{ steps.plan.outputs.shards }}");
   assert.equal(workflow.jobs.test.strategy.matrix.shard, "${{ fromJSON(needs.plan.outputs.shards) }}");
   assert.ok(workflow.jobs.test.steps.some(step => step.run?.includes("--shard=${{ matrix.shard }}/${{ strategy.job-total }} --concurrency=4")));
@@ -647,7 +647,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const setup = workflow.jobs.mygo_windows;
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
-  assert.equal(setup.steps.find(step => step.run?.includes("SetCompressor")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
+  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress off")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
   const everyday = workflow.jobs.mygo_windows_runtime.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
   assert.equal(everyday.if, afterBuild);
   assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);
@@ -809,7 +809,7 @@ test("documentation Validate accepts only explicit skipped lanes and a successfu
   assert.throws(() => checkResults({ ...plan, documentationOnly: false }, needs), /static/);
 });
 
-test("thousand-file plans use six shards and keep each selected test exactly once", t => {
+test("thousand-file plans use eight shards and keep each selected test exactly once", t => {
   const { root: temporaryRoot, head } = history(t);
   const root = realpathSync(temporaryRoot);
   mkdirSync(path.join(root, "scripts"));
@@ -823,10 +823,10 @@ test("thousand-file plans use six shards and keep each selected test exactly onc
     cwd: root, env: { ...process.env, GITHUB_OUTPUT: output }, stdio: "pipe", timeout: 15000
   });
   const shards = JSON.parse(readFileSync(output, "utf8").split("\n").find(line => line.startsWith("shards=")).slice(7));
-  assert.deepEqual(shards, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8]);
   const plan = JSON.parse(readFileSync(path.join(root, ".ci/plan.json"), "utf8"));
   const selected = shards.flatMap(shard => JSON.parse(execFileSync(process.execPath, [
-    path.join(root, "scripts/run-tests.mjs"), "--standard", "--plan=.ci/plan.json", `--shard=${shard}/6`, "--list"
+    path.join(root, "scripts/run-tests.mjs"), "--standard", "--plan=.ci/plan.json", `--shard=${shard}/8`, "--list"
   ], { cwd: root, encoding: "utf8", timeout: 15000 })));
   assert.deepEqual(selected.sort(), plan.standard);
   assert.equal(new Set(selected).size, selected.length);
