@@ -195,6 +195,7 @@ async function buildRuntime() {
   if (existsSync(rtk)) cpSync(rtk, path.join(runtime, "out/rtk", process.arch), { recursive: true });
   const { name, version, type, license } = manifest(root);
   writeFileSync(path.join(runtime, "package.json"), `${JSON.stringify({ name, version, type, license, private: true }, null, 2)}\n`);
+  cpSync(path.join(root, "LICENSE"), path.join(runtime, "LICENSE"));
   cpSync(path.join(root, "THIRD_PARTY_NOTICES.txt"), path.join(runtime, "THIRD_PARTY_NOTICES.txt"));
   cpSync(path.join(root, "src/browser-extension"), path.join(runtime, "dist/browser-extension"), { recursive: true });
   const shared = path.join(runtime, "shared");

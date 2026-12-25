@@ -134,4 +134,4 @@ TUI 与 CLI 发布同一份 npm 包：桌面构建生成 `tui-npm` 工作流产�
 
 问题报告尽量提供版本、系统、复现步骤、预期与实际结果及脱敏日志。不要公开模型密钥、MCP 令牌、配对地址或私有对话。
 
-权限与执行边界见 [工具与权限](docs/PERMISSIONS.md)。第三方版权与许可证见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
+权限与执行边界见 [工具与权限](docs/PERMISSIONS.md)。本项目采用 [MIT 许可证](LICENSE)，提交的贡献同样按 MIT 授权。第三方版权与许可证见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
