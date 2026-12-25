@@ -181,8 +181,6 @@ export function createRemoteMobilePeer(provider: RemoteHostProvider, session: Re
       if (path === "/__biny_lan__") return json(session?.lan?.() ?? null);
       if (path === "/api/thread-labels") return json([]);
       if (path === "/api/lead/all") return json({ leads: [] });
-      if (path === "/api/bots") return json({ bots: [] });
-      if (path === "/api/rooms") return json({ rooms: [] });
       if (path === "/api/handoff/tool-approvals") return json(host.approvals());
       if (path === "/api/handoff/user-questions") return json(host.questions());
       const image = cachedImage.exec(path);

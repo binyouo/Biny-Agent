@@ -9,17 +9,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
-    @AppStorage(PhoneUse.key) private var phoneUse: PhoneUse = .computer
-    /// What the phone shows of the computer on screen (ThreadsView.shown).
-    private var shownNow: PhoneUse {
-        if phoneUse != .computer || app.settingsKnown, let s = phoneUse.shown(app.settings, herdrAvailable: app.agents?.available) { return s }
-        return Stored.string(MacScope.active(PhoneUse.shownKey)).flatMap(PhoneUse.init(rawValue:)) ?? .both
-    }
-    @AppStorage(GamesHint.offKey) private var gamesHintOff = false
-    @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
-    @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
-    @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
-    @AppStorage(TerminalTextSize.defaultsKey) private var terminalTextSize = Double(TerminalTextSize.standard)
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.biny.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     @AppStorage(VoiceOut.phoneFirstKey) private var voiceOutPhoneFirst = false
@@ -266,39 +255,18 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Picker("Use", selection: $phoneUse) {
-                        ForEach(PhoneUse.allCases, id: \.self) { Text($0.label).tag($0) }
+                    Picker("Open at Launch", selection: Binding(
+                        get: { launchPage == .herdr ? .home : launchPage },
+                        set: { launchPage = $0 }
+                    )) {
+                        Text("Biny").tag(LaunchPage.home)
+                        Text("Chats").tag(LaunchPage.chats)
                     }
-                    .accessibilityIdentifier("settings.phoneUse")
-                    // herdr only opens on herdr; Biny only can't open on it
-                    // (Discord: royce).
-                    if shownNow != .herdr {
-                        Picker("Open at Launch", selection: Binding(
-                            get: { shownNow == .biny && launchPage == .herdr ? .home : launchPage },
-                            set: { launchPage = $0 }
-                        )) {
-                            Text("Biny").tag(LaunchPage.home)
-                            Text("Chats").tag(LaunchPage.chats)
-                            if shownNow == .both { Text("herdr").tag(LaunchPage.herdr) }
-                        }
-                    }
-                    Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))
-                        .toggleStyle(.binySwitch)
-                        .accessibilityIdentifier("settings.gamesHint")
-                } footer: {
-                    if shownNow == .both { Text("herdr opens on the agent you had open last.") }
                 }
                 if app.pairing != nil {
                     // The computer's providers and models, as its Settings →
                     // Providers; it used to be a count under About (X: @iamforu_).
                     Section {
-                        NavigationLink {
-                            FeaturesSettings()
-                        } label: {
-                            let hidden = Feature.hiddenCount(app.settings.hiddenFeatures)
-                            LabeledContent("Features to Show", value: hidden == 0 ? String(localized: "All") : String(localized: "\(hidden) hidden"))
-                        }
-                        .accessibilityIdentifier("settings.features")
                         NavigationLink {
                             ProvidersSettings()
                         } label: {
@@ -317,22 +285,6 @@ struct SettingsView: View {
                         if app.projectThreadSort == .manual {
                             Text("Keep the order you dragged chats into on your computer. Synced with desktop.")
                         }
-                    }
-                    Section {
-                        Toggle("Fold a Lead's Chats Under It", isOn: Binding(
-                            get: { app.foldLeadThreads },
-                            set: { Haptics.selection(); app.setFoldLeadThreads($0) }
-                        ))
-                        .toggleStyle(.binySwitch)
-                        .accessibilityIdentifier("settings.foldLeadThreads")
-                        Toggle("Show Lead child chats in Unread", isOn: Binding(
-                            get: { app.showLeadChildrenInUnread },
-                            set: { Haptics.selection(); app.setShowLeadChildrenInUnread($0) }
-                        ))
-                        .toggleStyle(.binySwitch)
-                        .accessibilityIdentifier("settings.showLeadChildrenInUnread")
-                    } footer: {
-                        Text("By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.")
                     }
                 }
                 Section("Appearance") {
@@ -383,31 +335,6 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink {
-                        TerminalFontPicker()
-                    } label: {
-                        LabeledContent("Font", value: (TerminalFont(rawValue: terminalFontRaw) ?? .jetbrains).title)
-                    }
-                    // A pinch on a terminal sets it too.
-                    Stepper(value: Binding(get: { Double(TerminalTextSize.clamped(CGFloat(terminalTextSize)).rounded()) },
-                                           set: { terminalTextSize = $0 }),
-                            in: Double(TerminalTextSize.range.lowerBound)...Double(TerminalTextSize.range.upperBound)) {
-                        LabeledContent("Text Size", value: "\(Int(TerminalTextSize.clamped(CGFloat(terminalTextSize)).rounded())) pt")
-                    }
-                    .accessibilityIdentifier("settings.terminalTextSize")
-                    NavigationLink {
-                        TerminalSchemePicker()
-                    } label: {
-                        LabeledContent("Color scheme", value: TerminalScheme.title(of: .init(rawValue: terminalSchemeRaw)))
-                    }
-                    Toggle("Line input", isOn: $terminalLineInput)
-                        .toggleStyle(.binySwitch)
-                } header: {
-                    Text("Terminal")
-                } footer: {
-                    Text("Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.")
-                }
-                Section {
-                    NavigationLink {
                         VoiceInputSettings()
                     } label: {
                         LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .biny).title)
@@ -429,7 +356,6 @@ struct SettingsView: View {
                                 .toggleStyle(.binySwitch)
                         }
                         NavigationLink("Quick Phrases") { QuickPhrasesEditor() }
-                        NavigationLink("Skills") { SkillsSettings() }
                         Toggle(isOn: $screenNaturalScroll) {
                             Text("Natural scrolling")
                             Text("Remote screen in mouse mode")
@@ -457,12 +383,6 @@ struct SettingsView: View {
                             }
                             .accessibilityIdentifier("settings.fitPhoneSize")
                         }
-                        // Non-urgent ones wait and arrive as one summary.
-                        Picker("Notification frequency", selection: $notifyBatch) {
-                            ForEach(NotifyPrefs.batches, id: \.self) { Text(NotifyPrefs.batchTitle($0)).tag($0) }
-                        }
-                        .disabled(notifyLevel == .off)
-                        .accessibilityIdentifier("settings.notifyBatch")
                         // The Mac's own setting (Agents/HerdrSleepSetting.swift).
                         if let agents = app.agents { AgentSleepRow(agents: agents) }
                         Picker("Connection route", selection: $routePreference) {

@@ -835,4 +835,3 @@ struct FolderListing: Sendable, Equatable {
         drives = json["drives"]?.bool ?? false
     }
 }
-
