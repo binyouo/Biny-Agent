@@ -82,10 +82,14 @@ export function turnRows(threadId: string, turn: RemoteTimelineTurn): MobileRowS
   return rows;
 }
 
-/** 在这一轮的回复末尾补上还没有记录的工具调用；已经有了就原样返回。 */
+/** 把等待授权的调用标出来，手机据此在它下面显示授权卡片；电脑还没记下这次调用时补在这一轮的回复末尾。 */
 export function withPendingTool(threadId: string, rows: MobileRowSource[], turn: RemoteTimelineTurn, call: { id: string; tool: string; input: Record<string, unknown> }): MobileRowSource[] {
-  if (rows.some(({ row }) => row.message.parts.some(part => part.toolCallId === call.id))) return rows;
-  const part: MobilePart = { type: `tool-${call.tool}`, toolCallId: call.id, state: "input-available", input: call.input };
+  const state = "approval-requested";
+  if (rows.some(({ row }) => row.message.parts.some(part => part.toolCallId === call.id))) {
+    return rows.map(source => ({ ...source, row: { ...source.row, message: { ...source.row.message,
+      parts: source.row.message.parts.map(part => part.toolCallId === call.id && part.state === "input-available" ? { ...part, state } : part) } } }));
+  }
+  const part: MobilePart = { type: `tool-${call.tool}`, toolCallId: call.id, state, input: call.input };
   const last = rows.at(-1);
   if (last?.row.message.role === "assistant") {
     const { row } = last;
@@ -164,7 +168,7 @@ export function rowDeltas(previous: MobileRow, next: MobileRow): Array<Record<st
       continue;
     }
     if (JSON.stringify(left) === JSON.stringify(right)) continue;
-    if (JSON.stringify(left.input) !== JSON.stringify(right.input)) return undefined;
+    if (JSON.stringify(left.input) !== JSON.stringify(right.input) || !String(right.state).startsWith("output-")) return undefined;
     deltas.push(clean({ type: "tool_output_set", partIndex: index, toolCallId: right.toolCallId, state: right.state, output: right.output, errorText: right.errorText }));
   }
   for (let index = before.length; index < after.length; index++) deltas.push({ type: "part_add", partIndex: index, part: after[index] });

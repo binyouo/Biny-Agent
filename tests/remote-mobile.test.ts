@@ -335,7 +335,10 @@ test("a call that waits for approval is shown in the chat before the computer re
   control.publish({ type: "permission.requested", requestId: "q1", toolCallId: "c1", request });
   const added = () => socket.messages.findLast(item => (item.type === "message_added" || item.type === "message_sync") && item.data.id === "a:u9")?.data;
   await until(() => added() !== undefined, "the waiting call is not in the chat");
-  assert.deepEqual(added().message.parts.map((part: any) => [part.type, part.toolCallId, part.state]), [["tool-Write", "c1", "input-available"]]);
+  assert.deepEqual(added().message.parts.map((part: any) => [part.type, part.toolCallId, part.state]), [["tool-Write", "c1", "approval-requested"]]);
+  control.state = { kind: "runs", activeRun: { runId: "r1" } };
+  control.publish({ type: "tool.started", toolCallId: "c1", tool: "Write", args: { path: "a.txt" } });
+  await until(() => added()?.message.parts[0]?.state === "input-available", "the answered call still asks");
 });
 
 test("questions reach the phone and are answered by position", async t => {
