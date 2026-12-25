@@ -26,7 +26,8 @@ export const relaySchemas = {
   back: relayTargetSchema,
   forward: relayTargetSchema,
   reload: relayTargetSchema,
-  click: relayTargetSchema.extend({ ref, button: z.enum(["left", "right", "middle"]).optional(), double: z.boolean().optional(), modifiers: z.array(z.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional() }),
+  /** element 是元素显示的名称。编号看不出点的是什么，审批靠它识别付款一类的按钮。 */
+  click: relayTargetSchema.extend({ ref, element: z.string().max(300).optional(), button: z.enum(["left", "right", "middle"]).optional(), double: z.boolean().optional(), modifiers: z.array(z.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional() }),
   hover: relayTargetSchema.extend({ ref }),
   fill: relayTargetSchema.extend({ ref, value: z.string().max(50000), append: z.boolean().optional(), submit: z.boolean().optional() }),
   press: relayTargetSchema.extend({ key: z.string().trim().min(1).max(60), ref: ref.optional() }),

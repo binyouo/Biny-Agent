@@ -11,7 +11,7 @@ const source = buildSync({
 }).outputFiles[0]!.text;
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-function extension(options: { config?: { port: number; token: string }; stored?: Record<string, unknown>; brand?: string } = {}) {
+function extension(options: { config?: { port: number; token: string }; stored?: Record<string, unknown>; brand?: string; evaluate?: () => Promise<unknown> } = {}) {
   const calls: string[] = [];
   const stored: Record<string, unknown> = { ...options.stored };
   const timers = new Map<number, () => void>();
@@ -36,7 +36,8 @@ function extension(options: { config?: { port: number; token: string }; stored?:
   const event = { addListener() {}, removeListener() {} };
   const tabs = [
     { id: 1, windowId: 1, url: "https://example.com/", title: "Mine", active: true, groupId: -1 },
-    { id: 2, windowId: 1, url: "chrome://settings/", title: "Settings", active: false, groupId: -1 }
+    { id: 2, windowId: 1, url: "chrome://settings/", title: "Settings", active: false, groupId: -1 },
+    ...(options.evaluate ? [{ id: 3, windowId: 1, url: "https://example.com/agent", title: "Agent", active: false, groupId: 7 }] : [])
   ];
   const chrome = {
     action: { setBadgeText: async () => undefined, setBadgeBackgroundColor: async () => undefined },
@@ -45,9 +46,9 @@ function extension(options: { config?: { port: number; token: string }; stored?:
       query: async () => tabs, onRemoved: event, onCreated: event, onUpdated: event,
       get: async (id: number) => { const tab = tabs.find((item) => item.id === id); if (!tab) throw new Error("No tab"); return tab; }
     },
-    tabGroups: { query: async () => [], get: async () => { throw new Error("No group"); } },
+    tabGroups: { query: async () => [], get: async (id: number) => { if (id !== 7) throw new Error("No group"); return { id, title: "Biny" }; } },
     windows: { getLastFocused: async () => ({ id: 1, focused: true }) },
-    debugger: { attach: async () => { calls.push("attach"); }, detach: async () => undefined, sendCommand: async () => ({}), onEvent: event, onDetach: event },
+    debugger: { attach: async () => { calls.push("attach"); }, detach: async () => undefined, sendCommand: async (_target: unknown, method: string) => method === "Runtime.evaluate" && options.evaluate ? await options.evaluate() : {}, onEvent: event, onDetach: event },
     alarms: { create() {}, onAlarm: event },
     runtime: {
       getManifest: () => ({ version: "2.0.0", version_name: "2.0.0 (00000000)" }), getURL: (file: string) => `chrome-extension://x/${file}`,
@@ -125,4 +126,17 @@ test("only web pages are listed, and the browser's own pages are refused without
   const missing = await ask("agent.call", { session: "chat", tool: "click", args: { ref: "e1" } }) as { result: { ok: boolean; code: string } };
   assert.equal(missing.result.code, "NO_TAB");
   assert.deepEqual(it.calls, []);
+});
+
+test("a script whose page went away has an unknown outcome; one that threw has a known one", async () => {
+  const evaluated = async (evaluate: () => Promise<unknown>): Promise<string> => {
+    const it = extension({ config: { port: 4321, token: "a".repeat(64) }, evaluate });
+    await settle();
+    const socket = it.sockets[0]!;
+    socket.open();
+    await socket.receive({ id: "eval", method: "agent.call", params: { session: "chat", tool: "evaluate", args: { tab: 3, script: "send()" } } });
+    return (socket.sent.find((item) => item.id === "eval") as { result: { code: string } }).result.code;
+  };
+  assert.equal(await evaluated(async () => { throw new Error("Inspected target navigated or closed"); }), "OUTCOME_UNKNOWN");
+  assert.equal(await evaluated(async () => ({ result: {}, exceptionDetails: { text: "Uncaught" } })), "SCRIPT_ERROR");
 });

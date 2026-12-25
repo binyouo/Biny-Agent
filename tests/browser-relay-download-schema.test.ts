@@ -27,7 +27,7 @@ for (const [label, parameters] of projections) {
   for (const [name, extra] of [
     ["ChromeRelayRead", {}],
     ["ChromeRelayNavigate", { url: "https://example.com/" }],
-    ["ChromeRelayClick", { ref: "e1" }],
+    ["ChromeRelayClick", { ref: "e1", element: "Save" }],
     ["ChromeRelayType", { ref: "e1", value: "text" }],
     ["ChromeRelayPress", { key: "Enter" }],
     ["ChromeRelaySelectOption", { ref: "e1", values: ["Blue"] }],

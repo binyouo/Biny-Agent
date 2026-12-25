@@ -158,6 +158,8 @@ Parts of Biny are copied, ported or adapted from this project, including:
 - skills in src/bundled-skills
 - the iOS app in mobile/ios
 - the Computer Use engine in native/computer-use/alma
+- the browser extension in src/browser-extension, src/browser/BrowserRelay.ts and
+  scripts/browser-extension-smoke.ts
 - the vision, tool model, coding agent and ACP code in
   src/agent/context/visionProjection.ts, src/llm/toolModel.ts,
   src/llm/toolModelTest.ts, src/llm/nativeJson.ts,

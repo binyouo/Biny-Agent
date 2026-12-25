@@ -517,6 +517,7 @@ async function call(t, el, fn, args = []) {
 // setFiles puts files, sent over as base64, in a file field: Chrome lets an
 // extension name files on disk only once the user has allowed it that
 async function setFiles(t, el, files) {
+  t.sentInput = true;
   const why = await call(t, el, `function(files) {
     if (this.disabled) return "is disabled";
     if (files.length > 1 && !this.multiple) return "takes one file";
@@ -574,12 +575,16 @@ function withScheme(u) {
   return "https://" + u;
 }
 
-// bounded gives up on a script that doesn't end
+// bounded gives up on a script that doesn't end. One whose page went away
+// under it had started: what it did isn't known.
 async function bounded(p) {
   let timer;
   const late = new Promise((_, no) => { timer = setTimeout(() => no(fault("OUTCOME_UNKNOWN", "the script was still running after 30s")), 30000); });
   p.catch(() => {});
-  try { return await Promise.race([p, late]); } finally { clearTimeout(timer); }
+  try { return await Promise.race([p, late]); } catch (e) {
+    if (e.code) throw e;
+    throw fault("OUTCOME_UNKNOWN", `the page changed while the script was running (${String(e.message || e).slice(0, 200)})`);
+  } finally { clearTimeout(timer); }
 }
 
 const TOOLS = {
@@ -761,6 +766,7 @@ const TOOLS = {
     const t = await ready(session, args, by);
     const el = await find(t, args.ref);
     return act(t, `Chose ${values.map((v) => JSON.stringify(v)).join(", ")} in ${el.ref}.`, async () => {
+      t.sentInput = true;
       const why = await call(t, el, `function(values) {
         const s = this.tagName === "SELECT" ? this : this.querySelector && this.querySelector("select");
         if (!s) return "is not a native list: click it, then click the option in the snapshot";

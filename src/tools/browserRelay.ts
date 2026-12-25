@@ -30,7 +30,7 @@ const definitions: Definition[] = [
   { method: "forward", name: "ChromeRelayForward", description: "Go forward one page in your tab. Returns the page." },
   { method: "reload", name: "ChromeRelayReload", description: "Reload your tab. Returns the page." },
   { method: "click", name: "ChromeRelayClick", description: "Click an element. Returns what happened and the page after it, including a new tab the click opened. NO_EFFECT means nothing visibly changed.",
-    properties: { ref, button: { type: "string", enum: ["left", "right", "middle"] }, double: flag("Double click."), modifiers: { type: "array", items: { type: "string", enum: ["Alt", "Control", "Meta", "Shift"] }, maxItems: 4 } }, required: ["ref"] },
+    properties: { ref, element: text("The element's name as the page shows it, such as Buy now. Used to decide on approval.", 300), button: { type: "string", enum: ["left", "right", "middle"] }, double: flag("Double click."), modifiers: { type: "array", items: { type: "string", enum: ["Alt", "Control", "Meta", "Shift"] }, maxItems: 4 } }, required: ["ref", "element"] },
   { method: "hover", name: "ChromeRelayHover", description: "Move the mouse over an element, for menus and tooltips that open on hover. Returns the page.", properties: { ref }, required: ["ref"] },
   { method: "fill", name: "ChromeRelayType", description: "Type into a field, replacing what is there. Returns the page, where the field shows its actual value. Entering data can send it to the website.",
     properties: { ref, value: { type: "string", maxLength: 50000 }, append: flag("Keep the existing text and type after it."), submit: flag("Press Enter after typing.") }, required: ["ref", "value"] },

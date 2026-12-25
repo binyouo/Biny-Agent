@@ -250,7 +250,7 @@ test("public tool execution persists results, unknown outcomes and permission de
     const coordinator = new ToolExecutionCoordinator({ workspaceRoot: root, config, recorder, toolRegistry: registry }, new PermissionManager(config.permission), () => undefined);
     const fake = await connectExtension(relay, ({ method }, socket) => { if (method === "tabs.list") return []; socket.terminate(); return undefined; });
     await coordinator.createAgentTools().find((tool) => tool.name === "ChromeRelayListTabs")!.execute("list", {});
-    await coordinator.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("click", { tabId: 1, ref: "e1" });
+    await coordinator.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("click", { tabId: 1, ref: "e1", element: "Save" });
     await coordinator.waitForIdle();
     await recorder.flush();
     const events = await readSessionEvents(recorder.filePath);
@@ -259,7 +259,7 @@ test("public tool execution persists results, unknown outcomes and permission de
     assert.ok(events.some((event) => event.type === "tool_result" && event.toolCallId === "click" && event.executionStatus === "unknown"));
     config.permission.mode = "read-only";
     const denied = new ToolExecutionCoordinator({ workspaceRoot: root, config, recorder, toolRegistry: registry }, new PermissionManager(config.permission), () => undefined);
-    await denied.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("denied", { tabId: 1, ref: "e1" });
+    await denied.createAgentTools().find((tool) => tool.name === "ChromeRelayClick")!.execute("denied", { tabId: 1, ref: "e1", element: "Save" });
     await denied.waitForIdle(); await recorder.flush();
     assert.equal(fake.calls.length, 2);
     assert.ok((await readSessionEvents(recorder.filePath)).some((event) => event.type === "tool_result" && event.toolCallId === "denied" && event.executionStatus === "failed"));
