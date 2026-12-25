@@ -282,7 +282,7 @@ test("tool and vision saves return confirmed selections without loading unrelate
     assert.equal(result.snapshot, undefined, "a local model choice does not need a complete settings snapshot");
     assert.ok(result.status === "committed" && result.modelSelection);
     assert.equal(result.modelSelection.configRevision, await h.manager.settingsConfigRevision(h.project.id));
-    assert.deepEqual(result.modelSelection.models, { toolModel: "tool", visionModel: undefined, visionModelEnabled: false, resolvedToolModel: "tool" });
+    assert.deepEqual(result.modelSelection.models, { toolModel: "tool", toolModelThinking: undefined, visionModel: undefined, visionModelEnabled: false, resolvedToolModel: "tool" });
     assert.equal(snapshotRead.mock.callCount(), 0);
     assert.equal(readMany.mock.callCount(), 0);
 
@@ -291,7 +291,7 @@ test("tool and vision saves return confirmed selections without loading unrelate
       models: { upserts: [], removeAliases: [], visionModel: { alias: "vision" } }
     });
     assert.ok(vision.status === "committed" && vision.modelSelection);
-    assert.deepEqual(vision.modelSelection.models, { toolModel: "tool", visionModel: "vision", visionModelEnabled: true, resolvedToolModel: "tool" });
+    assert.deepEqual(vision.modelSelection.models, { toolModel: "tool", toolModelThinking: undefined, visionModel: "vision", visionModelEnabled: true, resolvedToolModel: "tool" });
     assert.equal(snapshotRead.mock.callCount(), 0);
     assert.equal(readMany.mock.callCount(), 1, "only the target vision Provider requires catalog validation");
 

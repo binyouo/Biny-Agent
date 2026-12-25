@@ -73,4 +73,8 @@ CLI 帮助：`pnpm dev -- --help`。
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境、构建、验证与文档维护。
 - [工具与权限](docs/PERMISSIONS.md) — 文件、命令、扩展和桌面控制的安全边界。
 - [Issues](https://github.com/binyouo/Biny-Agent/issues) — 问题反馈与功能请求。
-- [第三方声明](THIRD_PARTY_NOTICES.txt) — 第三方依赖的版权与许可证说明。
+- [第三方声明](THIRD_PARTY_NOTICES.txt) — 第三方代码、字体和图片的版权与许可证说明。
+
+## 许可证
+
+Biny 以 [MIT 许可证](LICENSE) 开源。仓库中的第三方代码、字体和图片仍按各自的许可证使用，见[第三方声明](THIRD_PARTY_NOTICES.txt)。

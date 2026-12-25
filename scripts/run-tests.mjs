@@ -11,6 +11,7 @@ let shard;
 let reportPath;
 let planPath;
 let list = false;
+let concurrency;
 for (const arg of process.argv.slice(2)) {
   if (arg === "--standard" || arg === "--e2e") {
     if (mode) throw new Error("Choose either --standard or --e2e once.");
@@ -30,6 +31,10 @@ for (const arg of process.argv.slice(2)) {
   } else if (arg.startsWith("--report=")) {
     if (reportPath || !arg.slice(9)) throw new Error("Use one --report=path with a nonempty path.");
     reportPath = path.resolve(arg.slice(9));
+  } else if (arg.startsWith("--concurrency=")) {
+    const value = Number(/^--concurrency=([1-9]\d?)$/u.exec(arg)?.[1]);
+    if (concurrency || !value) throw new Error("Use one --concurrency=count between 1 and 99.");
+    concurrency = value;
   } else if (arg === "--list") {
     list = true;
   } else if (arg.startsWith("--")) {
@@ -75,6 +80,8 @@ if (shard) {
     suites = groups[shard.index - 1]?.files ?? [];
   }
 }
+// 这些文件核对真实时间：ripgrep 要在产品的 10 秒超时内算完，Code Mode 按 100 毫秒级的期限计时。并行时留到最后单独运行，核对的内容不变。
+const EXCLUSIVE = new Set(["code-mode-timing.test.ts", "grep-literal-columns.test.ts"]);
 const CREDENTIAL_ENV = /(?:^|_)(?:API_)?(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/iu;
 function testEnv(agentDir) {
   const env = { ...process.env, BINY_AGENT_DIR: agentDir };
@@ -86,48 +93,74 @@ if (list) {
   console.log(JSON.stringify(suites));
 } else {
   const results = [];
-  try {
-    for (const [index, suite] of suites.entries()) {
-      const agentDir = await mkdtemp(path.join(os.tmpdir(), "biny-test-suite-"));
-      console.log(`[${index + 1}/${suites.length}] ${suite}`);
-      const started = performance.now();
-      let testMs = 0;
-      let code = 1;
+  const parallel = (concurrency ?? 1) > 1;
+  const alone = ([, suite]) => parallel && EXCLUSIVE.has(suite);
+  const pending = [...suites.entries()].filter(entry => !alone(entry));
+  const exclusive = [...suites.entries()].filter(alone);
+  let stopped = false;
+  // 并行时先收集每个文件的输出，结束后整段打印，避免不同文件的日志交错。
+  const runProcess = (args, env, output) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], {
+      cwd: root, env, stdio: parallel ? ["ignore", "pipe", "pipe"] : "inherit"
+    });
+    child.stdout?.on("data", chunk => output.push(chunk));
+    child.stderr?.on("data", chunk => output.push(chunk));
+    child.once("error", reject);
+    // 测试可能留下仍持有输出管道的后台进程，因此等 exit 而不是 close，再留出时间读完已写入的内容。
+    child.once("exit", (code, signal) => {
+      const finish = () => { child.stdout?.destroy(); child.stderr?.destroy(); resolve(code ?? (signal ? 1 : 0)); };
+      if (!parallel) return finish();
+      const timer = setTimeout(finish, 1_000);
+      child.once("close", () => { clearTimeout(timer); finish(); });
+    });
+  });
+  const cleanOwners = async (agentDir, output) => {
+    const code = await runProcess([path.join(root, "tests/helpers/memoryOwnerCleanup.ts"), agentDir],
+      { ...process.env, BINY_AGENT_DIR: agentDir }, output);
+    if (code !== 0) throw new Error("Test memory owner cleanup failed.");
+  };
+  const runSuite = async (index, suite) => {
+    const agentDir = await mkdtemp(path.join(os.tmpdir(), "biny-test-suite-"));
+    const title = `[${index + 1}/${suites.length}] ${suite}`;
+    const output = [];
+    if (!parallel) console.log(title);
+    const started = performance.now();
+    let testMs = 0;
+    let code = 1;
+    try {
+      code = await runProcess([path.join("tests", suite)], testEnv(agentDir), output);
+      testMs = performance.now() - started;
+      if (code !== 0) {
+        process.exitCode ||= code;
+        stopped = true;
+      }
+    } finally {
+      const cleanupStarted = performance.now();
+      let cleanupFailed = true;
       try {
-        code = await new Promise((resolve, reject) => {
-          const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), path.join("tests", suite)], {
-            cwd: root,
-            env: testEnv(agentDir),
-            stdio: "inherit"
-          });
-          child.once("error", reject);
-          child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
-        });
-        testMs = performance.now() - started;
-        if (code !== 0) {
-          process.exitCode = code;
-          break;
-        }
+        await cleanOwners(agentDir, output);
+        await rm(agentDir, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 10 : 0 });
+        cleanupFailed = false;
       } finally {
-        const cleanupStarted = performance.now();
-        let cleanupFailed = true;
-        try {
-          await new Promise((resolve, reject) => {
-            const cleanup = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), path.join(root, "tests/helpers/memoryOwnerCleanup.ts"), agentDir], {
-              cwd: root, env: { ...process.env, BINY_AGENT_DIR: agentDir }, stdio: "inherit"
-            });
-            cleanup.once("error", reject);
-            cleanup.once("exit", code => code === 0 ? resolve() : reject(new Error("Test memory owner cleanup failed.")));
-          });
-          await rm(agentDir, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 10 : 0 });
-          cleanupFailed = false;
-        } finally {
-          const cleanupMs = performance.now() - cleanupStarted;
-          results.push({ file: suite, testMs, cleanupMs, durationMs: performance.now() - started,
-            exitCode: cleanupFailed ? (code || 1) : code });
-        }
+        const cleanupMs = performance.now() - cleanupStarted;
+        results.push({ file: suite, testMs, cleanupMs, durationMs: performance.now() - started,
+          exitCode: cleanupFailed ? (code || 1) : code });
+        if (parallel) process.stdout.write(Buffer.concat([Buffer.from(`${title}\n`), ...output]));
       }
     }
+  };
+  // 有文件失败后不再启动新的，已经在运行的照常结束并清理。
+  const worker = async queue => {
+    while (!stopped && queue.length) {
+      const [index, suite] = queue.shift();
+      try { await runSuite(index, suite); }
+      catch (error) { stopped = true; throw error; }
+    }
+  };
+  try {
+    const failed = (await Promise.allSettled(Array.from({ length: concurrency ?? 1 }, () => worker(pending)))).find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+    await worker(exclusive);
   } finally {
     if (reportPath) {
       await writeFile(reportPath, JSON.stringify({

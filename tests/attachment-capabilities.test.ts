@@ -30,8 +30,7 @@ for (const vision of [undefined, true, false]) {
     const session: AgentSession = Object.create(AgentSession.prototype);
     Object.defineProperty(session, "options", { value: { config, modelManager: manager } });
     Object.defineProperty(session, "activeConfig", { value: config });
-    if (vision === false) assert.throws(() => session.assertAttachmentsSupported([image]), /图片/u);
-    else assert.doesNotThrow(() => session.assertAttachmentsSupported([image]));
+    assert.doesNotThrow(() => session.assertAttachmentsSupported([image]), "不支持图片的模型由识图投影处理，不中断对话");
   });
 }
 
@@ -50,11 +49,7 @@ for (const managed of [false, true]) {
         modelManager: managed ? new ModelManager(process.cwd(), config) : undefined
       } });
       Object.defineProperty(session, "activeConfig", { value: config });
-      if (vision === false) {
-        assert.throws(() => session.assertAttachmentsSupported([image]), /图片/u);
-      } else {
-        assert.doesNotThrow(() => session.assertAttachmentsSupported([image]));
-      }
+      assert.doesNotThrow(() => session.assertAttachmentsSupported([image]));
       assert.throws(() => session.assertAttachmentsSupported([{ ...image, mimeType: "audio/wav" }]), /audio/u);
     });
   }

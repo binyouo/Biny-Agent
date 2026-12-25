@@ -10,6 +10,7 @@ test("辅助应用构建产物声明并包含可读取的应用图标，原生�
   try {
     for (const name of ["scripts", "build", "bin"]) await mkdir(path.join(directory, name));
     await copyFile("scripts/build-activity-sidecar.mjs", path.join(directory, "scripts/build-activity-sidecar.mjs"));
+    await mkdir(path.join(directory, "native/computer-use/alma"), { recursive: true });
     await copyFile("build/icon.icns", path.join(directory, "build/icon.icns"));
     await writeFile(path.join(directory, "bin/xcrun"), `#!/bin/sh
 while [ "$#" -gt 0 ]; do

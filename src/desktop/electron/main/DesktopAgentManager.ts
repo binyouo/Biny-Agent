@@ -19,7 +19,9 @@ import type {
 } from "../../../agent/context/memoryTypes.js";
 import { MemoryStorage } from "../../../agent/context/memoryStorage.js";
 import { AgentMemoryClient } from "../../../runtime/memory/client.js";
-import { resolveToolModelAlias } from "../../../llm/toolModel.js";
+import { ProviderRegistry } from "../../../llm/ProviderRuntime.js";
+import { resolveToolModelAlias, resolveToolModelReference, withToolModelThinking } from "../../../llm/toolModel.js";
+import { testToolModel, type ToolModelTestResult } from "../../../llm/toolModelTest.js";
 import { DesktopActivitySummary } from "./DesktopActivitySummary.js";
 import { IdentityStorage } from "../../../agent/context/identityStorage.js";
 import { randomUUID } from "node:crypto";
@@ -1465,6 +1467,9 @@ export class DesktopAgentManager {
         if (alias) validateModelConfiguration(next, alias);
         next = configSchema.parse({ ...next, toolModel: alias });
       }
+      if (input.models.toolModelThinking !== undefined) {
+        next = configSchema.parse({ ...next, toolModelThinking: input.models.toolModelThinking });
+      }
       if (input.models.defaultModel !== undefined || next.defaultModel !== current.config.defaultModel) {
         validateModelConfiguration(next, next.defaultModel);
       }
@@ -2070,6 +2075,21 @@ export class DesktopAgentManager {
       finally { await client?.close(); }
     }
     return await this.testCandidate(project.path, candidate, input.alias);
+  }
+
+  async testToolModel(projectId: string): Promise<ToolModelTestResult> {
+    const project = this.projects.requireProject(projectId);
+    const config = await this.loadProjectConfig(projectId);
+    const alias = resolveToolModelAlias(config);
+    const credentials = createProviderCredentialPersistence(this.configStore, project.path);
+    const resolved = alias ? resolveToolModelReference(new ProviderRegistry(config, [], undefined, undefined, this.fetcher, credentials), config, alias) : undefined;
+    if (!alias || !resolved) return { ok: false, model: "", message: "没有可用的工具模型。" };
+    try {
+      const { model } = resolved.provider.createModelSettings(config, resolved.model);
+      return await testToolModel(withToolModelThinking(model, config.toolModelThinking), resolved.model.pricing);
+    } catch (error) {
+      return { ok: false, model: resolved.model.model, message: formatModelConnectionError(error) };
+    }
   }
 
   async readModelApiKey(projectId: string, providerAlias: string): Promise<string | undefined> {
@@ -3309,9 +3329,9 @@ function describeSettingsNonModelConfigSnapshot(
     rtkEnabled: config.agent.rtkEnabled,
     toolExecutionMode: config.agent.toolExecutionMode,
     externalSubagentBlockers: [
-      ...(config.sandbox.mode !== "off" || !config.sandbox.allowNetwork ? ["当前沙箱或网络限制不支持外部子代理。"] : []),
+      ...(config.sandbox.mode !== "off" || !config.sandbox.allowNetwork ? ["当前的沙箱或网络限制不支持外部 Agent。"] : []),
       ...(config.extensions.subagent.maxSteps !== undefined || config.extensions.subagent.maxCostUsd !== undefined
-        ? ["请先在配置文件中移除子代理步数或费用上限，或使用 Biny 内置运行方式。"] : [])
+        ? ["外部 Agent 无法遵守配置文件里的子代理步数或费用上限。"] : [])
     ],
     subagent: { enabled: config.extensions.subagent.enabled, runtime: config.extensions.subagent.runtime ?? "builtin", model: config.extensions.subagent.model,
       providerAlias: config.extensions.subagent.runtime === "acp"
@@ -3343,6 +3363,7 @@ function describeSettingsModels(config: AgentConfig, catalogs: readonly [string,
     embeddingModels: describeEmbeddingModels(config, catalogs),
     defaultModel: config.defaultModel,
     toolModel: config.toolModel,
+    toolModelThinking: config.toolModelThinking,
     visionModel: config.visionModel,
     visionModelEnabled: config.visionModelEnabled ?? Boolean(config.visionModel),
     resolvedToolModel: resolveToolModelAlias(config),
@@ -3678,6 +3699,6 @@ function withModelReferences(config: AgentConfig, resolve: (alias: string) => st
 
 function isModelSelectionChange(before: AgentConfig, after: AgentConfig): boolean {
   return configDocumentRevision({ ...after, defaultModel: before.defaultModel, thinking: before.thinking,
-    toolModel: before.toolModel, visionModel: before.visionModel, visionModelEnabled: before.visionModelEnabled })
+    toolModel: before.toolModel, toolModelThinking: before.toolModelThinking, visionModel: before.visionModel, visionModelEnabled: before.visionModelEnabled })
     === configDocumentRevision(before);
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -193,6 +194,13 @@ func (r *rig) settle() {
 			}
 		}
 	}
+}
+
+// request 等到第 index 次请求发出再返回它。机器忙时回调送达可能晚于 settle 等待的时间。
+func (r *rig) request(op string, index int) *call {
+	r.t.Helper()
+	r.until(fmt.Sprintf("第 %d 次 %s 请求", index+1, op), func() bool { return index < len(r.backend.named(op)) })
+	return r.backend.named(op)[index]
 }
 
 func (r *rig) event(value any) {

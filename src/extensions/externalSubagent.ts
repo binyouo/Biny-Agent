@@ -26,7 +26,8 @@ export async function prepareExternalSubagent(
     throw new Error("External subagents cannot enforce Biny step, cost or session goal budgets.");
   }
   if (execution?.resume) throw new Error("External worker recovery is unsupported; the task was not replayed.");
-  const model = definition?.model ?? settings.model;
+  // 设置里的模型只属于设置里选择的 Agent。
+  const model = definition?.model ?? (settings.runtime === runtime ? settings.model : undefined);
   const useCliDefault = runtime === "claude-code";
   const selected = model ? config.models[model] : undefined;
   const providerAlias = selected?.provider ?? (runtime === "acp" ? settings.providerAlias : undefined);

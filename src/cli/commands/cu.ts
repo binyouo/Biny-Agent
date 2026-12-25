@@ -189,18 +189,16 @@ command.action(async (value: string, options: { window?: string; out?: string; s
   for (const verb of ["type_text", "press_key"] as const) {
     const command = cu.command(verb).description(verb === "type_text" ? "Type text into the target app" : "Press a key or chord (xdotool syntax: cmd+s)")
       .argument(verb === "type_text" ? "<text>" : "<combo>").option("--pid <n>", "target pid").option("--json", "print JSON").option("--no-cursor", "hide the action indicator for this one action");
-    if (verb === "press_key") {
-      command.option("--global", "deliver through the global HID stream to whatever is focused (needed for system-level shortcuts); default posts to the target process");
-    } else {
+    if (verb === "type_text") {
       command.option("--input-method <method>", "auto | physical | unicode | ax (default: auto)")
         .option("--input_method <method>", "alias of --input-method")
         .option("--bundle <id>", "target application bundle id")
         .option("--ref <ref>", "element reference for ax input");
     }
-    command.action((value: string, options: { pid?: string; bundle?: string; json?: boolean; global?: boolean; inputMethod?: string; input_method?: string; ref?: string }) => withDriver(async driver => {
+    command.action((value: string, options: { pid?: string; bundle?: string; json?: boolean; inputMethod?: string; input_method?: string; ref?: string }) => withDriver(async driver => {
       const args = verb === "type_text"
         ? { text: value, input_method: options.inputMethod ?? options.input_method ?? "auto", bundle: options.bundle, ref: options.ref, ...withPid(options) }
-        : { key: value, ...withPid(options), ...(options.global ? { global: true } : {}) };
+        : { key: value, ...withPid(options) };
       print((await driver.daemonCommand(verb, { ...args, ...withCursorFlag(options) })).data, options.json);
     }));
   }
@@ -214,12 +212,12 @@ command.action(async (value: string, options: { window?: string; out?: string; s
     .argument("[refOrDirection]", "element ref (e12) or direction: up | down | left | right")
     .argument("[direction]", "up | down | left | right — required when a ref is given")
     .option("--pid <n>", "target pid")
-    .option("--pages <n>", "pages computed from the scroll area (default: 1 when using a ref)")
-    .option("--amount <n>", "line notches instead of pages; --pages takes precedence (default: 1 without a ref)")
+    .option("--pages <n>", "whole pages to scroll (default: 1)")
+    .option("--amount <n>", "alias of --pages, kept for existing scripts")
     .option("--no-cursor", "hide the action indicator for this one action")
     .option("--json", "print JSON")
     .action((refOrDirection: string, direction: string | undefined, options: { pid?: string; pages?: string; amount?: string; json?: boolean }) => withDriver(async driver => {
-      const looksLikeRef = /^e\d+$/.test(refOrDirection);
+      const looksLikeRef = /^[ev]\d+$/.test(refOrDirection);
       const dir = looksLikeRef ? direction : refOrDirection;
       if (!dir) throw new Error("scroll 需要方向：cu scroll <ref> <up|down|left|right> 或 cu scroll <direction> --pid N");
       const args: Record<string, unknown> = {
@@ -227,8 +225,7 @@ command.action(async (value: string, options: { window?: string; out?: string; s
         ...withPid(options),
         ...(looksLikeRef ? { ref: refOrDirection } : {})
       };
-      if (options.pages !== undefined || (looksLikeRef && options.amount === undefined)) args.pages = Number(options.pages ?? 1);
-      else args.amount = Number(options.amount ?? 1);
+      args.pages = Number(options.pages ?? options.amount ?? 1);
       print((await driver.daemonCommand("scroll", { ...args, ...withCursorFlag(options) })).data, options.json);
     }));
 

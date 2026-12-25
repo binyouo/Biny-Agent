@@ -186,8 +186,12 @@ func (p *providers) acpPanel() {
 	if e.item.ID == "custom" && e.group == nil {
 		alias = e.item.Alias
 	}
+	defaultArgs := "[]"
+	if len(e.item.ACPArgs) > 0 {
+		defaultArgs = compact(e.item.ACPArgs, "[]")
+	}
 	form := acpForm{
-		alias: ui.NewSignal(alias), command: text("command", e.item.ACPCommand), args: ui.NewSignal(compact(saved["args"], "[]")), env: ui.NewSignal(compact(saved["env"], "{}")),
+		alias: ui.NewSignal(alias), command: text("command", e.item.ACPCommand), args: ui.NewSignal(compact(saved["args"], defaultArgs)), env: ui.NewSignal(compact(saved["env"], "{}")),
 		auth: text("authMethodId", ""), mcp: ui.NewSignal(strings.Join(texts(saved, "mcpServers"), "\n")), model: ui.NewSignal(model), mode: text("modeId", ""), memory: ui.NewSignal(yes(saved, "allowMemory")),
 	}
 	busy, message, failed, found := ui.NewSignal(false), ui.NewSignal(""), ui.NewSignal(false), ui.NewSignalFunc[doc](nil, nil)
@@ -289,13 +293,22 @@ func (p *providers) acpPanel() {
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(16)).Children(func() {
 		setup := e.item.ACPSetup
 		untouched := func() bool {
-			return setup != nil && form.command.Get() == e.item.ACPCommand && form.args.Get() == "[]" && form.env.Get() == "{}"
+			return setup != nil && form.command.Get() == e.item.ACPCommand && form.args.Get() == defaultArgs && form.env.Get() == "{}"
 		}
 		ui.Show(untouched, func() {
 			ui.Text("已在本机登录？直接连接，无需填写 API Key。").Style(about)
 			group("首次使用：安装与登录", func() {
-				ui.Text("在终端依次执行，登录完成后回到这里连接。安装需要 Node.js 和 npm。").Style(about)
+				hint := "在终端依次执行，登录完成后回到这里连接。安装需要 Node.js 和 npm。"
+				if setup.Npx {
+					hint += "已经登录过可以跳过安装，连接时会自动下载并启动。"
+				} else if setup.InstallCommand == "" {
+					hint = "先按安装说明装好，再在终端登录，完成后回到这里连接。"
+				}
+				ui.Text(hint).Style(about)
 				for _, step := range []option{{setup.InstallCommand, "复制安装命令"}, {setup.LoginCommand, "复制登录命令"}} {
+					if step.value == "" {
+						continue
+					}
 					commandBar(step.value, step.label, func() {
 						ui.Current().WriteClipboard(step.value)
 						say("已复制，请在终端粘贴并执行。", false)

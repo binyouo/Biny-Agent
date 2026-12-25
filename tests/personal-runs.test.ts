@@ -198,7 +198,7 @@ test("runs left unfinished by a previous Host are reported as interrupted, only 
   const { runs } = service(root, []);
   runs.start();
   t.after(() => runs.stop());
-  for (let index = 0; index < 100 && (await record("bg-aaaaaaaaaaaa"))?.status === "waiting"; index += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let index = 0; index < 100 && (await listPersonalNotices()).length === 0; index += 1) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal((await record("bg-aaaaaaaaaaaa"))?.status, "failed");
   assert.equal((await record("bg-bbbbbbbbbbbb"))?.status, "waiting", "another project's Host owns that one");
   assert.match((await listPersonalNotices())[0]?.content ?? "", /做到一半 Biny 重启了/u);

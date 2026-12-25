@@ -53,7 +53,7 @@ async function fixture(t: TestContext, requestTimeoutMs = 10_000) {
   };
   const reply = (request: Awaited<ReturnType<typeof dispatch>>, ok = true) => {
     internal.onData(request.host, Buffer.from(JSON.stringify({ id: request.id, ok,
-      data: {}, error: { code: "controlled_error", inputNotDispatched: true } }) + "\n"));
+      data: {}, error: { code: "ref_stale", message: "controlled_error" } }) + "\n"));
   };
   return { driver, hosts, tick, dispatch, reply, idleCallbacks };
 }
@@ -98,7 +98,7 @@ for (const settlement of ["error", "abort", "timeout"] as const) {
     if (settlement === "abort") controller.abort();
     if (settlement === "timeout") f.tick(20);
     const result = await request.completion;
-    if (settlement === "error") assert.equal(result.value?.errorCode, "controlled_error");
+    if (settlement === "error") assert.equal(result.value?.errorCode, "ref_stale: controlled_error");
     else assert.ok(result.error);
     if (settlement !== "timeout") f.tick(1);
     assert.equal(request.host.destroyed, false);
