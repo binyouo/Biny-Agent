@@ -35,6 +35,8 @@ export interface HeartbeatSchedulerOptions {
   run: (prompt: string, signal: AbortSignal) => void | Promise<void>;
   enabled?: boolean;
   schedule?: HeartbeatSchedule;
+  /** 「拟人陪伴」是否打开，每次心跳前读取；缺省视为打开。 */
+  companion?: () => Promise<boolean>;
   configDir?: string;
   now?: () => Date;
   timers?: {
@@ -139,6 +141,7 @@ export class HeartbeatScheduler {
   private readonly schedule: HeartbeatSchedule;
   private readonly enabled: boolean;
   private readonly run: HeartbeatSchedulerOptions["run"];
+  private readonly companion: () => Promise<boolean>;
   private readonly fileStore: HeartbeatFileStore;
   private readonly now: () => Date;
   private readonly timers: NonNullable<HeartbeatSchedulerOptions["timers"]>;
@@ -155,6 +158,7 @@ export class HeartbeatScheduler {
     this.schedule = options.schedule ?? defaultHeartbeatSchedule;
     this.enabled = options.enabled ?? false;
     this.run = options.run;
+    this.companion = options.companion ?? (async () => true);
     this.fileStore = new HeartbeatFileStore(options.configDir);
     this.now = options.now ?? (() => new Date());
     this.timers = options.timers ?? defaultTimers;
@@ -200,18 +204,19 @@ export class HeartbeatScheduler {
       const now = this.now();
       const content = await this.fileStore.read();
       const diaryHints = await this.diaryHint(now);
-      const travel = await new TravelStorage(path.dirname(this.fileStore.path)).read();
       const configDir = path.dirname(this.fileStore.path);
+      const companion = await this.companion();
+      const travel = companion ? travelHeartbeatPrompt(await new TravelStorage(configDir).read(), now) : undefined;
       const lastBaseEmotionRefreshAt = await readBaseEmotionRefreshAt(configDir);
-      const refreshBaseEmotion = lastBaseEmotionRefreshAt === undefined
-        || now.getTime() - lastBaseEmotionRefreshAt >= baseEmotionRefreshIntervalMs;
+      const refreshBaseEmotion = companion && (lastBaseEmotionRefreshAt === undefined
+        || now.getTime() - lastBaseEmotionRefreshAt >= baseEmotionRefreshIntervalMs);
       this.abort.signal.throwIfAborted();
       const promptParts = [
         content ? `HEARTBEAT.md (the user's checklist):\n${content}` : undefined,
         "This is a quiet background check. If nothing needs the user's personal attention, reply HEARTBEAT_OK.",
-        refreshBaseEmotion ? "BASE EMOTION REFRESH: Reflect on your overall mood and energy since the last update. Check `biny emotion` and use `biny emotion set-base <mood> <energy> <valence> \"<reason>\"` if your state has meaningfully changed." : undefined,
+        refreshBaseEmotion ? "BASE EMOTION REFRESH: It's been a while since your last base emotion update. Check your current state with `biny emotion status`, reflect on how you're feeling right now overall, and update with `biny emotion set-base <mood> <energy> <valence> \"<reason>\"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?" : undefined,
         ...diaryHints.map(hint => hint.text),
-        travelHeartbeatPrompt(travel, now)
+        travel
       ].filter((value): value is string => Boolean(value));
       const prompt = promptParts.join("\n\n");
       await this.run(prompt, this.abort.signal);

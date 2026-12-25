@@ -3,6 +3,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";
 import { DesktopAgentManager } from "../src/desktop/electron/main/DesktopAgentManager.js";
+import type { InteractiveRuntimeSnapshot } from "../src/runtime/agentEvents.js";
 import { flush, observe, terminalFixture, until } from "./fixtures/runtime-host-terminal.js";
 
 for (const sessionId of [undefined, "b"] as const) {
@@ -301,4 +302,14 @@ test("Desktop interrupted-run consumer projects terminal recovery failure before
   assert.equal(f.requests.filter(frame => frame.operation === "start-interrupted").length, 1, "retry must not restart the interrupted turn again");
   assert.equal(f.requests.filter(frame => frame.operation === "run.submit" || frame.operation === "cancel").length, 0);
   await f.unchanged();
+});
+
+test("Desktop retry opens a session whose first message is accepted but not saved yet", async t => {
+  const f = await residentDesktopFixture(t);
+  t.mock.method(f.manager["projects"], "openSession", async (_project: unknown, id: string, runtime: InteractiveRuntimeSnapshot[]) => {
+    if (!runtime.some(({ state }) => state.kind === "runs" && state.activeRun.sessionId === id)) throw new Error(`Session not found: ${id}`);
+    return { session: { id, metadataRevision: "fixture-revision" }, events: [] };
+  });
+  const { document } = await f.manager.retryRuntime(f.project.id, "a");
+  assert.equal(document?.session.id, "a");
 });

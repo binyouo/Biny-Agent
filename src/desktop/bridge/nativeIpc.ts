@@ -6,6 +6,7 @@ import { desktopIpc } from "../protocol.js";
 export const bridgeDesktopIpc = {
   ...desktopIpc,
   remotePairingQRCode: "mygo:remote:pairing-qr",
+  personalPresence: "mygo:personal:presence", personalPresenceSeen: "mygo:personal:presence-seen",
   computerStatus: computerIpc.status, computerEnable: computerIpc.enable, computerControl: computerIpc.control,
   computerPreview: computerIpc.preview, computerLogging: computerIpc.logging, computerStrict: computerIpc.strict,
   computerApprove: computerIpc.approve, computerRevoke: computerIpc.revoke, computerDiagnostics: computerIpc.diagnostics,
@@ -15,4 +16,4 @@ export const bridgeDesktopIpc = {
   browserScreenshot: "desktop:browser:screenshot",
   browserLiveShow: "mygo:browser:live-show", browserLiveNext: "mygo:browser:live-next", browserLiveInput: "mygo:browser:live-input"
 } as const;
-export type NativeNotification = "computerNavigate" | "appshotsEvent" | "remoteClientWindow";
+export type NativeNotification = "computerNavigate" | "appshotsEvent" | "remoteClientWindow" | "personalPresenceChanged";

@@ -21,6 +21,7 @@ func (s *Store) View() {
 	c := ui.Current()
 	s.mountTheme()
 	s.mountPersonal()
+	s.mountPresence()
 	s.shortcuts()
 	layout := &s.side.layout
 	layout.mount()

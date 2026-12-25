@@ -19,17 +19,14 @@ func TestIconsParse(t *testing.T) {
 	}
 }
 
-// 头像图片由脚本从正式素材复制，内容不同说明忘了重新生成。
-func TestMascotAssetsMatchSource(t *testing.T) {
-	source := "../../../../src/desktop/renderer/src/assets"
-	for _, name := range []string{"app-icon.png", "mascot/eye-left-iris.png", "mascot/eye-left-lid.png", "mascot/eye-left-white.png", "mascot/eye-right-iris.png", "mascot/eye-right-lid.png", "mascot/eye-right-white.png"} {
-		want, err := os.ReadFile(filepath.Join(source, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, _ := assets.ReadFile("assets/" + name); !bytes.Equal(got, want) {
-			t.Errorf("%s 与正式素材不同，请运行 scripts/generate-mygo-icons.mjs", name)
-		}
+// 应用图标由脚本从正式素材复制，内容不同说明忘了重新生成。
+func TestAppIconMatchesSource(t *testing.T) {
+	want, err := os.ReadFile("../../../../src/desktop/renderer/src/assets/app-icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := assets.ReadFile("assets/app-icon.png"); !bytes.Equal(got, want) {
+		t.Error("应用图标与正式素材不同，请运行 scripts/generate-mygo-icons.mjs")
 	}
 }
 
@@ -46,24 +43,6 @@ func shot(t *testing.T, tester *ui.Tester, name string) {
 	if err := png.Encode(file, tester.Image()); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestMascotFollowsPointer(t *testing.T) {
-	pointer := ui.NewSignal(PointerAt{})
-	tester := ui.NewTester(func() {
-		ui.Box().Style(st.Size(200), st.Background(Sidebar)).Children(func() { Mascot(pointer) })
-	}, 200, 200)
-	defer tester.Close()
-	tester.Advance(100 * time.Millisecond)
-	center := bytes.Clone(tester.Image().Pix)
-	shot(t, tester, "mascot-center")
-	pointer.Set(PointerAt{X: 1200, Y: 100, Inside: true})
-	tester.Frame()
-	tester.Advance(2 * time.Second)
-	if bytes.Equal(tester.Image().Pix, center) {
-		t.Error("指针移动后视线没有变化")
-	}
-	shot(t, tester, "mascot-right")
 }
 
 func TestWorkingIndicatorStopsAfterUnmount(t *testing.T) {

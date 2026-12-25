@@ -24,6 +24,14 @@ export function SettingsChatPage(): React.JSX.Element {
   return (
     <div className="settings-preferences settings-chat-page">
       <SettingsCapabilityDefaults />
+      <section className="settings-preference-section">
+        <h3>陪伴人格</h3>
+        <div className="settings-row-group">
+          <SettingsSwitch checked={draft.chatParams.companionEnabled} label="拟人陪伴"
+            detail="在对话中使用情绪、疲劳、自拍与人格成长；关闭后只作为普通助手回复。"
+            onChange={(companionEnabled) => setChatParams({ ...draft.chatParams, companionEnabled })} />
+        </div>
+      </section>
       <SettingsPermissions />
       <SettingsChatParams />
       <section className="settings-preference-section">

@@ -114,7 +114,7 @@ function fixture(gate: Gate = "rename", activityPending = false) {
     session.auxiliaryUsageModels = new WeakMap();
     session.recentEmotionMessages = async () => [{role:'user', text:'hello'}];
     session.recordModelUsage = () => undefined; session.recordModelRequest = async () => undefined;
-    session.activeConfig = {context: {memory: {}}};
+    session.activeConfig = {chat: {companionEnabled: true}, context: {memory: {}}};
     session.contextMemory = {restore() {}, invalidateWorkspace() {}, setPersonalization() {}};
     session.beginOperation = () => () => undefined;
     session.rehydrateSessionMessages = async messages => messages;

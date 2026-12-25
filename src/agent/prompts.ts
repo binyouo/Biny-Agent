@@ -150,6 +150,8 @@ export interface BuildSystemPromptOptions {
   extensionPrompt?: string;
   soulPrompt?: string;
   soulSource?: SoulPromptSource;
+  /** 为 false 时不使用内置人格，只保留基础助手指令。 */
+  companionEnabled?: boolean;
   personalization?: ResolvedChatPersonalization;
   securityPrompt?: string;
   identityPrompt?: string;
@@ -222,7 +224,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
   const now = options.now ?? new Date();
   const soulSource = options.soulSource ?? (options.soulPrompt === undefined ? "builtin" : "user");
   const systemPrompt = [
-    (soulSource === "user" ? ACTIVE_SOUL_BASE_PROMPT : GLOBAL_SYSTEM_PROMPT).trim(),
+    (soulSource === "user" || options.companionEnabled === false ? ACTIVE_SOUL_BASE_PROMPT : GLOBAL_SYSTEM_PROMPT).trim(),
     securityPromptBlock(options.securityPrompt),
     soulPromptBlock(options.soulPrompt),
     options.identityPrompt?.trim()
