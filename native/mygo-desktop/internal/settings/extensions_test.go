@@ -384,9 +384,9 @@ func TestMCPEditAcrossPages(t *testing.T) {
 	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": servers})
 	r.backend.holdOp("mcpUpsertServer")
 	r.open("MCP 服务器")
-	r.want("已连接", "连接中", "连接失败", "待连接", "已停用", "需要登录", "此页更改立即生效")
+	r.want("已连接", "连接中", "连接失败", "待连接", "已停用", "需要登录")
 	if _, ok := r.AccessByRole(ui.RoleButton, "保存"); ok {
-		t.Fatal("即时生效页不应显示全局保存")
+		t.Fatal("设置随改随存，不应显示全局保存")
 	}
 	r.shot("mcp-status")
 	r.click("添加服务器")
@@ -399,7 +399,7 @@ func TestMCPEditAcrossPages(t *testing.T) {
 		t.Fatalf("提交内容错误：%v", args)
 	}
 	r.reply("mcpUpsertServer", doc{"configRevision": "v3", "servers": []doc{{"name": "sample", "state": "connected", "enabled": true}}}, nil)
-	r.want("sample", "添加服务器", "此页更改立即生效")
+	r.want("sample", "添加服务器")
 	r.wantNo("保存服务器")
 	if len(r.backend.named("saveSettings")) != 0 {
 		t.Fatal("保存服务器不应提交其他设置")
@@ -453,7 +453,7 @@ func TestImportsLastErrorUpdatesReactively(t *testing.T) {
 		return snap
 	})
 	r.open("导入")
-	r.want("此页更改立即生效")
+	r.want("保持导入同步")
 	r.wantNo("同步失败：权限不足")
 	r.click("立即检查")
 	r.want("同步失败：权限不足")

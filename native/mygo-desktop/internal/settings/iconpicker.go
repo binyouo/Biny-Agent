@@ -27,16 +27,16 @@ func iconPicker(value func() string, set func(string), disabled func() bool) {
 	}
 	open := ui.NewSignal(false)
 	trigger := ui.ButtonBase().Label("图标").Value(label).FocusRing(false).Disabled(disabled).OnClick(func() { open.Set(!open.Peek()) }).Style(
-		fieldBase, fieldFont, st.Direction(st.Horizontal), st.Width(st.Fill), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), focusOutline).Children(func() {
+		pickBase, st.Direction(st.Horizontal), st.Width(st.Fill), st.Align(st.Center), st.Justify(st.Start), st.Gap(px(6)), focusOutline).Children(func() {
 		ui.DynamicOn(value, func(id string) {
 			if id == "" {
-				kit.Icon("layout-grid", 20).Style(st.TextColor(kit.Fade(kit.Text, 0.4)))
+				kit.Icon("layout-grid", 16).Style(st.TextColor(kit.Fade(kit.Text, 0.4)))
 			} else {
-				ui.Row().Style(st.NoShrink(true), st.TextColor(kit.Fade(kit.Text, 0.7))).Children(func() { kit.ProviderIcon(id, "", 20) })
+				ui.Row().Style(st.NoShrink(true), st.TextColor(kit.Fade(kit.Text, 0.7))).Children(func() { kit.ProviderIcon(id, "", 16) })
 			}
 		})
 		ui.Text(label).Style(kit.Grow, st.SingleLine(true))
-		kit.Icon("chevron", 16).Style(st.Opacity(0.5))
+		kit.Icon("chevron", 12).Style(st.Opacity(0.7))
 	})
 	kit.Popover(trigger, open, "选择图标", 300, ui.Placement{Offset: 4}, func(panel ui.Element) {
 		panel.Style(body, st.Width(max(300, trigger.Bounds().W)), st.Padding(0))

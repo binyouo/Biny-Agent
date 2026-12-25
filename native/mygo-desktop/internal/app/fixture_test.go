@@ -294,13 +294,15 @@ func TestChatFixture(t *testing.T) {
 			r.settle()
 			r.shot("mygo-hover")
 			buttons := f.bounds(t, r, "回复工具栏")
-			boxes["toolbar"] = buttons
+			// 操作栏末尾还有发送时间，宽度随文字变化，只量五个按钮。
+			const pitch = msgToolSize + 3
+			boxes["toolbar"] = ui.Rect{X: buttons.X, Y: buttons.Y, W: 4*pitch + msgToolSize, H: msgToolSize}
 			left := buttons.X
 			for _, label := range []string{"添加回应", "复制回复", "朗读回复", "重新生成", "回复操作"} {
 				found := false
 				for _, node := range r.AccessAll() {
 					b := node.Bounds
-					if node.Name == label && !node.Offscreen && b.X == left && b.Y == buttons.Y && b.W == 28 && b.H == 28 {
+					if node.Name == label && !node.Offscreen && b.X == left && b.Y == buttons.Y && b.W == msgToolSize && b.H == msgToolSize {
 						found = true
 						break
 					}
@@ -308,7 +310,7 @@ func TestChatFixture(t *testing.T) {
 				if !found {
 					t.Fatalf("回复工具栏第 %.0f px 处缺少 %s", left, label)
 				}
-				left += 30
+				left += pitch
 			}
 		}
 		if len(f.Detail) > 0 {

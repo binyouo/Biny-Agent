@@ -25,6 +25,11 @@ var (
 
 func px(size float32) func() float32 { return kit.Scaled(size) }
 
+// atLeast 随字号放大，调小字号时不小于默认尺寸，控件始终容易点中。
+func atLeast(size float32) func() float32 {
+	return func() float32 { return size * max(1, kit.Scale()) }
+}
+
 // pad 是随字号缩放的内边距。
 func pad(vertical, horizontal float32) st.Attr {
 	return st.Padding(func() st.Edges { return st.Pad(vertical*kit.Scale(), horizontal*kit.Scale()) })
@@ -111,7 +116,8 @@ func rule() {
 
 // line 是设置行的外框，内容由调用方填写。
 func line(content func()) ui.Element {
-	return ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20)), pad(12, 20), st.MinHeight(px(48))).Children(func() {
+	return ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20)),
+		st.Padding(func() st.Edges { return st.Pad(kit.Dense(12)*kit.Scale(), 20*kit.Scale()) }), st.MinHeight(func() float32 { return kit.Dense(48) * kit.Scale() })).Children(func() {
 		rule()
 		content()
 	})
@@ -164,15 +170,15 @@ func toggle[L ui.StringValue](label L, on func() bool, set func(bool), disabled 
 		disabled = never
 	}
 	return ui.ButtonBase().Role(ui.RoleSwitch).Label(label).Checked(on).Disabled(disabled).FocusRing(false).OnClick(func() { set(!ui.Untrack(on)) }).Style(
-		st.Width(px(36)), st.Height(px(21)), st.NoShrink(true), st.Radius(999), st.Background(kit.Fade(kit.Text, 0.18)), st.Hover(st.Background(kit.Fade(kit.Text, 0.26))),
+		st.Width(atLeast(32)), st.Height(atLeast(19)), st.NoShrink(true), st.Radius(999), st.Background(kit.SwitchOff), st.Hover(st.Background(kit.SwitchOffHover)),
 		st.When(on, st.Background(kit.SwitchOn), st.Hover(st.Background(kit.SwitchOnHover))), st.Disabled(st.Opacity(0.5)), focusOutline, colors(fast),
 	).Children(func() {
-		// 按下状态里的尺寸只能是常量，字号变化时整块重建。
-		ui.DynamicOn(kit.Scale, func(scale float32) {
+		// 按下状态里的尺寸只能是常量，字号变化时整块重建。打开后轨道是正文色，深色下滑块换成底色才看得清。
+		ui.DynamicOn(func() float32 { return max(1, kit.Scale()) }, func(scale float32) {
 			ui.Box().Style(
-				st.Position(st.Absolute), st.Top(2*scale), st.Left(2*scale), st.Width(17*scale), st.Height(17*scale), st.Radius(999), st.Background(kit.SwitchThumb),
-				kit.ThumbShadow,
-				st.GroupPressed(st.Width(21*scale)), st.When(on, st.Left(17*scale), st.GroupPressed(st.Left(13*scale))),
+				st.Position(st.Absolute), st.Top(2*scale), st.Left(2*scale), st.Width(15*scale), st.Height(15*scale), st.Radius(999), st.Background(kit.SwitchThumb),
+				kit.SwitchKnobShadow, st.When(on, st.Background(kit.SwitchThumbOn)),
+				st.GroupPressed(st.Width(19*scale)), st.When(on, st.Left(15*scale), st.GroupPressed(st.Left(11*scale))),
 				ui.Animate(&ui.Transition{Animation: kit.Lively, Position: true, Width: true}),
 			).IgnoreInput(true)
 		})
@@ -255,26 +261,33 @@ const (
 	quietDanger
 )
 
+// 设置里的文字按钮与全应用一致：高 27、圆角 6、没有描边和阴影，图标 13、文字 12.5，按下缩到 0.96。
 var buttonBase = st.Of(
-	st.Direction(st.Horizontal), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(px(8)), st.MinHeight(func() float32 { return max(32, 32*kit.Scale()) }), pad(5.6, 12.6), st.Radius(8),
-	st.TextColor(kit.Text), st.Disabled(st.Opacity(0.5)), st.Pressed(st.Scale(0.97)), focusOutline, colors(fast),
+	st.Direction(st.Horizontal), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(px(6)), st.MinHeight(atLeast(27)), pad(0, 12), st.Radius(6),
+	st.TextColor(kit.Text), st.Disabled(st.Opacity(0.5)), st.Pressed(st.Scale(0.96)), focusOutline, colors(fast),
 )
+
+// redSoft 是删除类按钮悬停时的淡红底。
+var redSoft = kit.Fade(kit.Red, 0.12)
 
 func buttonStyle(k kind) st.Attr {
 	switch k {
 	case primary:
-		return st.Of(buttonBase, kit.PrimaryFill, focusOutline)
+		return st.Of(buttonBase, kit.PrimaryFill)
 	case quiet:
-		return st.Of(buttonBase, pad(5.6, 6), st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)), st.Pressed(st.Background(actionHover)))
+		return st.Of(buttonBase, pad(0, 10), kit.GhostLook)
 	case danger:
-		return st.Of(buttonBase, st.Background(actionBg), st.TextColor(kit.Red), st.Hover(st.Background(kit.RedBg)))
+		return st.Of(buttonBase, st.TextColor(kit.Red), st.Hover(st.Background(redSoft)))
 	case quietDanger:
-		return st.Of(buttonBase, pad(5.6, 6), st.TextColor(kit.Red), st.Hover(st.Background(kit.RedBg)))
+		return st.Of(buttonBase, pad(0, 10), st.TextColor(kit.Red), st.Hover(st.Background(redSoft)))
 	}
-	return st.Of(buttonBase, st.Background(actionBg), st.Hover(st.Background(actionHover)), st.Pressed(st.Background(actionActive)))
+	return st.Of(buttonBase, kit.SecondaryLook)
 }
 
-var buttonText = st.Of(st.NoWrap(true), kit.Font(13), st.FontWeight(st.Medium), st.LineHeight(1.35))
+// buttonIcon 是文字按钮里图标的边长。
+const buttonIcon = 13
+
+var buttonText = st.Of(st.NoWrap(true), kit.Font(12.5), st.FontWeight(st.Medium), st.LineHeight(1.4))
 
 // button 是设置里的动作按钮。
 func button[L ui.StringValue](label L, k kind, run func()) ui.Element {
@@ -285,21 +298,21 @@ func button[L ui.StringValue](label L, k kind, run func()) ui.Element {
 func iconButton[L ui.StringValue](icon string, label L, k kind, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(buttonStyle(k)).Children(func() {
 		if icon != "" {
-			kit.Icon(icon, 16)
+			kit.Icon(icon, buttonIcon)
 		}
 		ui.Text(label).Style(buttonText)
 	})
 }
 
-// squareButton 是列表项和标题旁只有图标的动作。平时不带底色，一排动作不会抢过正文；删除类动作悬停时才变红。
+// squareButton 是列表项和标题旁只有图标的动作。平时不带底色，一排动作不会抢过正文；悬停铺浅灰底、图标转深，删除类动作悬停时变红。
 func squareButton[L ui.StringValue](icon string, label L, k kind, run func()) ui.Element {
-	look := st.Of(st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)))
+	look := st.Of(st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Soft)))
 	if k == danger || k == quietDanger {
-		look = st.Of(st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Red), st.Background(kit.RedBg)))
+		look = st.Of(st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Red), st.Background(redSoft)))
 	}
 	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
-		st.Size(px(28)), st.NoShrink(true), st.Radius(7), st.Align(st.Center), st.Justify(st.Center), look,
-		st.Pressed(st.Scale(0.94)), st.Disabled(st.Opacity(0.4)), focusOutline, colors(fast),
+		st.Size(atLeast(26)), st.NoShrink(true), st.Radius(7), st.Align(st.Center), st.Justify(st.Center), look,
+		st.Pressed(st.Scale(0.9)), st.Disabled(st.Opacity(0.4)), focusOutline, colors(fast),
 	).Children(func() { kit.Icon(icon, 15) })
 }
 
@@ -308,43 +321,54 @@ func textButton(label string, run func()) ui.Element { return plainButton("", la
 
 // plainButton 与 textButton 相同，可以带图标，删除类动作用 quietDanger。
 func plainButton(icon, label string, k kind, run func()) ui.Element {
-	look := st.Of(st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)))
+	look := kit.GhostLook
 	if k == danger || k == quietDanger {
-		look = st.Of(st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Red), st.Background(kit.RedBg)))
+		look = st.Of(st.TextColor(kit.Red), st.Hover(st.Background(redSoft)))
 	}
 	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(
-		st.Direction(st.Horizontal), st.AlignSelf(st.Center), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(5), st.MinHeight(px(26)), pad(2, 8), st.Radius(7), look,
-		st.Pressed(st.Scale(0.97)), st.Disabled(st.Opacity(0.45)), focusOutline, colors(fast),
+		st.Direction(st.Horizontal), st.AlignSelf(st.Center), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(px(6)), st.MinHeight(atLeast(26)), pad(0, 10), st.Radius(6), look,
+		st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.5)), focusOutline, colors(fast),
 	).Children(func() {
 		if icon != "" {
-			kit.Icon(icon, 13)
+			kit.Icon(icon, buttonIcon)
 		}
-		ui.Text(label).Style(st.NoWrap(true), kit.Font(12), st.FontWeight(st.Medium), st.LineHeight(1.4))
+		ui.Text(label).Style(buttonText)
 	})
 }
 
 // headerAlign 抵消轻量按钮的内边距，让它的文字与标题或卡片内容对齐。
-var headerAlign = st.Margin(0, -8)
+var headerAlign = st.Margin(0, -10)
 
 // commandBar 显示一条可在终端执行的命令，右侧复制。
 func commandBar(command, label string, copy func(), disabled func() bool) {
 	ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.Padding(4, 5, 4, 11), st.Radius(8), st.Background(kit.Code), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
-		ui.Text(command).Selectable().Style(kit.Grow, kit.Font(11.5), st.Font(kit.MonoFont), st.LineHeight(1.5), st.TextColor(kit.Secondary))
+		ui.Text(command).Selectable().Style(kit.Grow, kit.Font(11.5), kit.Mono, st.LineHeight(1.5), st.TextColor(kit.Secondary))
 		squareButton("copy", label, quiet, copy).Disabled(disabled)
 	})
 }
 
 // roundButton 是只有图标的圆形按钮，带浅底色。
 func roundButton[L ui.StringValue](icon string, label L, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(buttonStyle(secondary), st.Padding(0), st.Width(px(32)), st.Height(px(32)), st.Radius(999)).Children(func() { kit.Icon(icon, 16) })
+	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(buttonStyle(secondary), st.Padding(0), st.Width(atLeast(27)), st.Height(atLeast(27)), st.Radius(999)).Children(func() { kit.Icon(icon, 15) })
 }
 
+// fieldBase 是输入框：高 27、圆角 7、一圈细描边，浅色下透明底，获得焦点时描边换成石墨色并在内侧铺一圈淡光晕。
 var fieldBase = st.Of(
-	st.MinHeight(func() float32 { return max(32, 32*kit.Scale()) }), st.MaxWidth(st.Percent(100)), pad(5.6, 12.6), st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Surface),
-	st.TextColor(kit.Text), kit.Font(13), st.LineHeight(1.4), st.Hover(st.BorderColor(kit.Border)), st.Disabled(st.Opacity(0.5)), colors(fast),
+	st.MinHeight(atLeast(27)), st.MaxWidth(st.Percent(100)), pad(4, 10), st.Radius(7), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.FieldFill),
+	st.TextColor(kit.Text), kit.Font(12.5), st.LineHeight(1.4), st.Disabled(st.Opacity(0.5)), colors(fast),
 )
 
 var fieldRing = kit.FieldGlow
+
+// hintColor 是输入框里提示文字的颜色，比说明文字更浅，不会被看成已经填好的值。
+var hintColor = kit.Fade(kit.Tertiary, 0.6)
+
+// pickBase 是下拉框的触发按钮：与输入框同高，没有描边，浅灰底，悬停时加深一级、文字转深。
+var pickBase = st.Of(
+	st.MinHeight(atLeast(27)), st.MaxWidth(st.Percent(100)), st.Padding(0, 6, 0, 9), st.Radius(7), st.Background(kit.Soft), st.TextColor(kit.Secondary),
+	kit.Font(12.5), st.LineHeight(1.4), st.Hover(st.Background(kit.Selected), st.TextColor(kit.Text)),
+	st.Pressed(st.Scale(0.98)), st.Disabled(st.Opacity(0.5)), colors(fast),
+)
 
 var optionRow = st.Of(
 	st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.MinHeight(px(30)), st.Padding(6, 8), st.Radius(6), st.TextColor(kit.Text),
@@ -357,6 +381,17 @@ var popupPanel = st.Of(
 
 // choose 是单选下拉框。选项和当前值都跟随变化更新，disabled 可以为空。
 func choose(label string, options func() []option, value func() string, set func(string), disabled func() bool) ui.Element {
+	return chooseFace(label, options, value, set, disabled, nil)
+}
+
+// chooseFace 与 choose 相同，face 不为空时每个选项和当前值都用对应的字体显示，选字体时不用逐个试。
+func chooseFace(label string, options func() []option, value func() string, set func(string), disabled func() bool, face func(string) string) ui.Element {
+	in := func(value string) st.Attr {
+		if face == nil {
+			return st.Of()
+		}
+		return st.Font(face(value))
+	}
 	if disabled == nil {
 		disabled = never
 	}
@@ -378,9 +413,12 @@ func choose(label string, options func() []option, value func() string, set func
 	}
 	parts := ui.SelectBase(chosen)
 	parts.Trigger.Label(label).Value(current).Disabled(disabled).FocusRing(false).Style(
-		fieldBase, st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(px(8)), st.NoShrink(true), st.FocusVisible(fieldRing)).Children(func() {
-		ui.Text(current).Style(kit.Grow, st.SingleLine(true))
-		kit.Icon("chevron", 14).Style(st.TextColor(kit.Tertiary))
+		pickBase, st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(px(6)), st.NoShrink(true), focusOutline).Children(func() {
+		shown := ui.Text(current).Style(kit.Grow, st.SingleLine(true))
+		if face != nil {
+			shown.Style(st.Font(func() string { return face(value()) }))
+		}
+		kit.Icon("chevron", 12).Style(st.Opacity(0.7))
 	})
 	size := ui.Current().Size()
 	parts.Popup(func(panel ui.Element) {
@@ -388,7 +426,7 @@ func choose(label string, options func() []option, value func() string, set func
 		for _, item := range ui.Untrack(options) {
 			selected := item.value == ui.Untrack(value)
 			parts.Item(item.value).Label(item.label).FocusRing(false).Style(optionRow, st.Focused(st.Background(kit.HoverTint)), st.When(selected, st.Background(kit.SelectedTint))).Children(func() {
-				ui.Text(item.label).Style(kit.Grow)
+				ui.Text(item.label).Style(kit.Grow, in(item.value))
 				ui.Box().Style(st.Size(16), st.NoShrink(true)).Children(func() {
 					if selected {
 						kit.Icon("check", 16)
@@ -411,7 +449,7 @@ func bind(value func() string) *ui.Signal[string] {
 
 func input(label, placeholder string, text *ui.Signal[string]) *ui.TextInputElement {
 	field := ui.TextInputBase(text).Placeholder(placeholder)
-	field.Label(label).FocusRing(false).Style(fieldBase, st.Width(st.Fill), st.PlaceholderColor(kit.Tertiary), st.Focused(fieldRing))
+	field.Label(label).FocusRing(false).Style(fieldBase, st.Width(st.Fill), st.PlaceholderColor(hintColor), st.Focused(fieldRing))
 	return field
 }
 
@@ -423,15 +461,34 @@ func textField(label, placeholder string, value func() string, set func(string))
 
 func textArea(label, placeholder string, text *ui.Signal[string]) *ui.TextAreaElement {
 	area := ui.TextAreaBase(text).Placeholder(placeholder)
-	area.Label(label).FocusRing(false).Style(fieldBase, st.Width(st.Fill), st.MinHeight(px(88)), st.PlaceholderColor(kit.Tertiary), st.Focused(fieldRing))
+	area.Label(label).FocusRing(false).Style(fieldBase, st.Width(st.Fill), st.MinHeight(px(88)), st.PlaceholderColor(hintColor), st.Focused(fieldRing))
 	return area
 }
 
 func formatNumber(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
 
-// number 是带步进箭头的数值输入框。清空时回调 false；超出范围的值不写出但保留文字，由保存前的检查提示。
+// number 是带步进箭头的数值输入框。清空时回调 false。离开输入框或按回车时，超出范围的值收回到范围内，随改随存才不会停在无效值上。
 func number(label, placeholder string, value func() (float64, bool), set func(float64, bool), low, high, step float64) ui.Element {
-	box, _, _ := numberText(label, placeholder, value, set, low, high, step, true)
+	box, field, text := numberText(label, placeholder, value, set, low, high, step, true)
+	clamp := func() {
+		typed, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 64)
+		if err != nil || math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return
+		}
+		next := min(max(typed, low), high)
+		if step == math.Trunc(step) {
+			next = math.Round(next)
+		}
+		if next != typed {
+			text.Set(formatNumber(next))
+			set(next, true)
+		}
+	}
+	field.OnSubmit(clamp).OnFocus(func(in bool) {
+		if !in {
+			clamp()
+		}
+	})
 	return box
 }
 
@@ -460,7 +517,7 @@ func numberText(label, placeholder string, value func() (float64, bool), set fun
 				set(next, true)
 			}
 		})
-		field.Label(label).FocusRing(false).Style(kit.Grow, pad(5.6, 0), st.PaddingLeft(px(12)), kit.Tabular, st.PlaceholderColor(kit.Tertiary))
+		field.Label(label).FocusRing(false).Style(kit.Grow, pad(4, 0), st.PaddingLeft(px(10)), kit.Tabular, st.PlaceholderColor(hintColor))
 		by := stepper{label: label, text: text, low: low, high: high, step: step, apply: func(next float64) { set(next, true) }}
 		by.keys(box, field.Element)
 		if arrows {
@@ -551,7 +608,7 @@ func pathBadge(path string) {
 		return
 	}
 	ui.Row().Style(st.MaxWidth(st.Percent(60)), st.Padding(3, 8), st.Radius(6), st.Background(kit.Selected)).Children(func() {
-		ui.Text(path).Tooltip(path).Style(kit.Font(11), st.Font(kit.MonoFont), st.SingleLine(true), st.TextColor(kit.Secondary))
+		ui.Text(path).Tooltip(path).Style(kit.Font(11), kit.Mono, st.SingleLine(true), st.TextColor(kit.Secondary))
 	})
 }
 
@@ -561,7 +618,7 @@ func codeBar(text string) {
 		return
 	}
 	ui.Row().Style(st.Width(st.Fill), st.Padding(7, 11), st.Radius(8), st.Background(kit.Code)).Children(func() {
-		ui.Text(text).Selectable().Style(kit.Grow, kit.Font(11.5), st.Font(kit.MonoFont), st.LineHeight(1.45), st.SingleLine(true), st.TextColor(kit.Secondary))
+		ui.Text(text).Selectable().Style(kit.Grow, kit.Font(11.5), kit.Mono, st.LineHeight(1.45), st.SingleLine(true), st.TextColor(kit.Secondary))
 	})
 }
 

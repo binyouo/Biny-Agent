@@ -34,6 +34,9 @@ type Hooks struct {
 	CapabilitiesChanged func(scope, projectID string)
 	QuickChatChanged    func(json.RawMessage)
 	PersonalMainChanged func(desk.SessionRef)
+	// OpenAtLogin 和 SetOpenAtLogin 读写登录时打开，系统不支持时为空。
+	OpenAtLogin    func() bool
+	SetOpenAtLogin func(bool) error
 	// OpenProject、OpenSession、OpenWorkspace 和 OpenBrowser 都在主窗口里进行，设置窗口保持打开。
 	OpenProject   func()
 	OpenSession   func(desk.SessionRef)
@@ -114,6 +117,8 @@ type Center struct {
 	// query 是设置搜索，chosen 是键盘选中的结果。
 	query  *ui.Signal[string]
 	chosen *ui.Signal[int]
+	// picked 是最近打开的搜索结果，结果列表里标成选中。
+	picked *ui.Signal[string]
 	toast  *ui.Signal[toast]
 	asking *ui.Signal[*question]
 	scroll *ui.ScrollState
@@ -137,7 +142,7 @@ type question struct {
 // New 创建设置中心。View 是设置窗口的全部内容。
 func New(shell desk.Shell, hooks Hooks) *Center {
 	c := &Center{
-		Shell: shell, hooks: hooks, mcpEditor: ui.NewSignal[*mcpEditor](nil), open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
+		Shell: shell, hooks: hooks, mcpEditor: ui.NewSignal[*mcpEditor](nil), open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0), picked: ui.NewSignal(""),
 		toast: ui.NewSignal(toast{}), asking: ui.NewSignal[*question](nil), scroll: ui.NewScrollState(), kept: map[string]any{},
 		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0), remoteLink: ui.NewSignal(""),
 		current: hooks.workspace, editing: ui.NewSignalFunc(desk.Workspace{}, nil),
@@ -176,6 +181,11 @@ func (c *Center) Open(tab string) {
 	c.toast.Set(toast{})
 	if !c.open.Peek() || !ui.Untrack(c.unsaved) {
 		c.follow()
+	}
+	// 搜索结果在打开后保留，关窗再开时回到分类。
+	if !c.open.Peek() {
+		c.query.Set("")
+		c.chosen.Set(0)
 	}
 	c.open.Set(true)
 	if tab != "" {
@@ -276,7 +286,7 @@ func (c *Center) RequestClose(done func(closed bool)) {
 	c.requestClose()
 }
 
-// requestClose 关闭设置窗口，有未保存的更改时先询问。
+// requestClose 关闭设置窗口。改动随改随存，只有没能保存的更改才需要询问。
 func (c *Center) requestClose() {
 	c.leave("关闭", func() {
 		c.open.Set(false)
@@ -315,6 +325,8 @@ func (c *Center) leave(action string, next, stay func()) {
 			c.ask(question{title: "有未保存的更改，确定要" + action + "吗？", text: "未保存的更改将丢失。", action: action, yes: discard, no: stay})
 		}
 	}
+	// 还在计时的自动保存不再等待，先提交。
+	c.draft.saveNow()
 	c.draft.flush(func(ok bool) {
 		if ok || c.draft.pendingEdits.Peek() {
 			guard()
@@ -358,9 +370,10 @@ type page struct {
 	// items 是页面上可以单独搜到的设置，fields 是页面修改的草稿字段。
 	items  []setting
 	fields []string
-	// snapshot 表示页面读取设置快照，project 表示需要先打开项目，wide 表示页面自己滚动，instant 表示此页更改立即生效。
-	snapshot, project, wide, instant bool
-	view                             func(*Center)
+	// snapshot 表示页面读取设置快照，project 表示需要先打开项目，wide 表示页面自己滚动。
+	// early 表示快照没到时也显示页面：页面上有不依赖快照的设置，读取失败的说明写在页面里。
+	snapshot, project, wide, early bool
+	view                           func(*Center)
 }
 
 func (p page) name() string {

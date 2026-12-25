@@ -133,13 +133,25 @@ func TestActivityFollowsChatColumnAtEveryFontSize(t *testing.T) {
 	}
 }
 
+// 每档聊天宽度下，输入框都与对话列对齐；窗口窄时两者一起按窗口收窄。
 func TestChatColumnWidth(t *testing.T) {
-	for _, tc := range []struct{ window, want float32 }{{1800, contentWidth}, {1000, 660}} {
+	t.Cleanup(func() { kit.ChatWidth.Set(kit.DefaultChatWidth) })
+	for _, tc := range []struct {
+		width        string
+		window, want float32
+	}{{"standard", 1800, 760}, {"standard", 1000, 660}, {"narrow", 1800, 640}, {"wide", 1800, 960}, {"full", 1800, 0}} {
+		kit.ChatWidth.Set(tc.width)
 		r := newRig(t, tc.window, 760)
 		r.ready(sessionOne)
 		r.open("s1", 1, RowData{Key: "label", Kind: "label", Text: "消息", Turn: "m"})
 		r.state("s1", func(*SessionState) {})
 		info, ok := r.AccessByRole(ui.RoleGroup, "消息来源")
+		if tc.want == 0 {
+			// 全宽时不设上限，对话列随主区域铺开。
+			if tc.want = info.Bounds.W; tc.want <= 960 {
+				t.Fatalf("full width: column %.1f should exceed the widest preset", tc.want)
+			}
+		}
 		if !ok || info.Bounds.W != tc.want {
 			t.Fatalf("window %.0f: column %.1f, want %.1f", tc.window, info.Bounds.W, tc.want)
 		}

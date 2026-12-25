@@ -106,7 +106,7 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 		}
 		return false
 	}).Children(func() {
-		button = ui.ButtonBase().Label("内部调用 "+call.Tool).Expanded(open).FocusRing(false).Style(st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Horizontal), st.Gap(8), st.Padding(6, 12), st.Hover(st.Background(kit.Hover)), kit.Font(11), st.Font(kit.MonoFont), st.LineHeight(1.5), kit.FocusRing, kit.Colors(kit.Quick)).OnClick(func() { v.toggle(key) }).Children(func() {
+		button = ui.ButtonBase().Label("内部调用 "+call.Tool).Expanded(open).FocusRing(false).Style(st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Horizontal), st.Gap(8), st.Padding(6, 12), st.Hover(st.Background(kit.Hover)), kit.Font(11), kit.Mono, st.LineHeight(1.5), kit.FocusRing, kit.Colors(kit.Quick)).OnClick(func() { v.toggle(key) }).Children(func() {
 			kit.Icon(firstOf(call.Icon, "wrench"), 13).Style(st.TextColor(kit.Tertiary))
 			ui.Text(call.Tool).Tooltip(call.Tool).Style(st.MinWidth(0), st.MaxWidth(st.Percent(45)), st.SingleLine(true))
 			if call.Duration != "" {

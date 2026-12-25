@@ -73,7 +73,7 @@ func providerMark(icon, tone string, box, size float32) {
 	})
 }
 
-var modelName = st.Of(st.SingleLine(true), st.MinWidth(0), st.Font(kit.MonoFont), kit.Font(13))
+var modelName = st.Of(st.SingleLine(true), st.MinWidth(0), kit.Mono, kit.Font(13))
 
 func (p modelPicker) view() ui.Element {
 	if p.disabled == nil {
@@ -111,8 +111,8 @@ func (p modelPicker) view() ui.Element {
 	}
 	open := ui.NewSignal(false)
 	trigger := ui.ButtonBase().Role(ui.RoleComboBox).Label(p.label).Value(func() string { return current().name }).Expanded(open).Disabled(p.disabled).FocusRing(false).Style(
-		st.Direction(st.Horizontal), st.Width(st.Fill), st.MinHeight(func() float32 { return max(32, 32*kit.Scale()) }), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(5, 10, 5, 9), st.Radius(8),
-		st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Surface), st.TextColor(kit.Text), st.Hover(st.BorderColor(kit.Border)), st.When(open, st.BorderColor(kit.Border)), st.Disabled(st.Opacity(0.55)), st.FocusVisible(fieldRing), colors(fast),
+		pickBase, st.Direction(st.Horizontal), st.Width(st.Fill), st.Justify(st.Start), st.Align(st.Center), st.Gap(px(6)), st.TextColor(kit.Text),
+		st.When(open, st.Background(kit.Selected)), focusOutline,
 	)
 	show := func() {
 		if p.opened != nil && !open.Peek() {
@@ -138,7 +138,7 @@ func (p modelPicker) view() ui.Element {
 				})
 			}
 		})
-		kit.Icon("chevron", 14).Style(st.TextColor(kit.Tertiary))
+		kit.Icon("chevron", 12).Style(st.Opacity(0.7))
 	})
 	kit.Popover(trigger, open, p.label, 280, ui.Placement{Offset: 4, MatchWidth: true}, func(panel ui.Element) {
 		panel.Style(body, st.Width(max(280, trigger.Bounds().W)), st.Padding(0), st.MaxHeight(420))

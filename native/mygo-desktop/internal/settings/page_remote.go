@@ -609,7 +609,7 @@ func (r *remotePage) pairing() {
 	})
 }
 
-var fontMono = st.Font(kit.MonoFont)
+var fontMono = kit.Mono
 
 func remoteLastSeen(value string) string {
 	if value == "" {
