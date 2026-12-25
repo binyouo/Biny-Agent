@@ -501,6 +501,7 @@ function toActivityRestConfig(settings: ActivitySettings): Record<string, unknow
     enableOcr: settings.ocrEnabled,
     ocrLanguages: settings.ocrLanguages,
     ocrEveryN: settings.ocrEveryNFrames,
+    ocrRedactRules: settings.ocrRedactRules,
     enableInputMonitor: settings.inputMonitoringEnabled,
     sensitiveApps: settings.sensitiveApplications,
     maxStorageBytes: settings.maxStorageMb * 1024 * 1024,

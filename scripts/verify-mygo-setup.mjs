@@ -74,17 +74,17 @@ try {
     await Promise.race([exited, delay(8_000)]);
   }
 
-  // 卸载程序会先把自己复制到临时目录再删除，命令返回时还没有结束。
+  // 卸载程序会先把自己复制到临时目录再删除，命令返回时还没有结束；安装目录最后才删，要等它整个消失。
   execFileSync(path.join(install, "Uninstall.exe"), ["/S"], { stdio: "inherit", timeout: 120_000 });
-  for (let waited = 0; waited < 120_000 && (existsSync(app) || registered()); waited += 500) await delay(500);
-  assert.ok(!existsSync(app) && !registered(), "卸载后仍有残留");
+  for (let waited = 0; waited < 120_000 && (existsSync(install) || registered()); waited += 500) await delay(500);
+  assert.ok(!existsSync(install) && !registered(), "卸载后仍有残留");
   console.log(`已验证 ${path.basename(setup)}（未签名）`);
 } finally {
   // 中途失败时程序和登记信息还在，同样要卸载干净。
   const uninstaller = path.join(install, "Uninstall.exe");
   if (existsSync(uninstaller) && registered()) {
     spawnSync(uninstaller, ["/S"], { timeout: 120_000 });
-    for (let waited = 0; waited < 60_000 && registered(); waited += 500) await delay(500);
+    for (let waited = 0; waited < 60_000 && (existsSync(install) || registered()); waited += 500) await delay(500);
   }
   for (const directory of [root, ...sandboxes]) rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

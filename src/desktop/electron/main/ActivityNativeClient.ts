@@ -8,6 +8,7 @@ import os from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { DesktopActivityApplication } from "../../protocol.js";
+import { helperEnv } from "../../../activity/alma/browserAppleScript.js";
 import { desktopCaptureSchedule } from "../../../computer/captureSchedule.js";
 const executeFile = promisify(execFile);
 
@@ -29,7 +30,7 @@ export class ActivityNativeClient {
     await mkdir(this.tempDirectory, { recursive: true });
     const output = path.join(this.tempDirectory, `${randomUUID()}.jpg`);
     try {
-      await this.request("shot_display", { out: output, max_width: maxWidth, quality: quality / 100 });
+      await this.request("shot_display", { out: output, max_width: maxWidth, quality: quality / 100, one_shot: true });
       return await readFile(output);
     } finally { await unlink(output).catch(() => undefined); }
   }
@@ -55,7 +56,7 @@ export class ActivityNativeClient {
     return [...applications.values()].sort((left, right) => left.name.localeCompare(right.name));
   }
   async recognize(file: string, languages: string[], signal?: AbortSignal): Promise<string> {
-    const { stdout } = await executeFile(path.join(this.directory, "activity-ocr"), [file, ...languages], { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, signal });
+    const { stdout } = await executeFile(path.join(this.directory, "activity-ocr"), [file, ...languages], { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, signal, env: helperEnv() });
     return stdout.trim();
   }
   stop(): Promise<void> {

@@ -120,6 +120,7 @@ import {
 import { recentEmotionMessagesFromEvents } from "./context/emotionMessages.js";
 import { isActivityMemory } from "../activity/modelContext.js";
 import { activityContextForTurn, type ActivityChatContext } from "../activity/chatContext.js";
+import { isBareGreeting } from "../activity/greeting.js";
 import { ActivityStore } from "../activity/store.js";
 import { FatigueService } from "./context/fatigue.js";
 import { runMemoryCommand } from "./context/memoryCommands.js";
@@ -186,6 +187,7 @@ import type {
 } from "./context/memoryTypes.js";
 import { resolvedCapabilitySelectionSchema, capabilitySelectionValueSchema, resolveCapabilityNames, completeToolSelection, type AgentCapabilitySelection } from "./capabilitySelection.js";
 import { getToolExposure, isToolModelVisibleInMode } from "../tools/exposure.js";
+import { effectiveToolExecutionMode } from "./codeModeRuntime.js";
 import { checkpointClaims } from "../session/checkpointClaims.js";
 import type { CheckpointEvidenceArgs } from "../extensions/checkpointEvidence.js";
 import type { CapabilityPreselectionInput } from "./capabilityPreselection.js";
@@ -664,9 +666,10 @@ export class AgentSession {
     this.recorder.record({ type: "message_metadata", messageId, metadata: { loadedSkills: [...skills] } });
   }
 
-  private async dailyNotesPrompt(now = new Date()): Promise<string | undefined> {
+  private async dailyNotesPrompt(input: string, now: Date): Promise<string | undefined> {
     try {
-      return await readFileMemoryPrompt(now, { allowActivity: this.activeConfig.activity.enabled });
+      // 活动日记逐条记着分支、文件和命令；纯问候只用 recentActivityForGreeting 给的大致情况。
+      return await readFileMemoryPrompt(now, { allowActivity: this.activeConfig.activity.enabled && !isBareGreeting(input) });
     } catch {
       return undefined;
     }
@@ -800,7 +803,7 @@ export class AgentSession {
       this.parentThreadPrompt(),
       this.personalAssistantPrompt(),
       this.currentEmotionPrompt(promptNow),
-      this.dailyNotesPrompt(promptNow),
+      this.dailyNotesPrompt(input, promptNow),
       this.activityContextPrompt(input, promptNow, signal)
     ]);
     const [selectionResult, contextResult] = await Promise.allSettled([capabilitySelection, contextPromise]);
@@ -868,14 +871,14 @@ export class AgentSession {
       ? ["Bash"] : [];
     // 手动名单只列出菜单里的工具；附带工具搜索，菜单外的工具（浏览器、电脑操作等）仍可按需找到并放行。
     // 空名单（全不选）表示不用任何工具，不附带。
-    const discovery = resolved?.size && this.activeConfig.agent.toolExecutionMode === "direct" ? [toolSearchToolName] : [];
+    const discovery = resolved?.size && effectiveToolExecutionMode(this.activeConfig) === "direct" ? [toolSearchToolName] : [];
     if (resolved || mode !== "auto" || this.options.toolRegistry.list().length <= 40) {
       return resolved && mode !== "none" ? new Set([...resolved, ...discovery, ...goalTools]) : resolved ?? (mode === "auto"
         ? new Set(this.options.toolRegistry.list().filter((tool) => getToolExposure(tool) === "direct" || getToolExposure(tool) === "model-only").map((tool) => tool.name)) : undefined);
     }
-    const fallback = new Set([...stableCodingToolNames, ...(this.activeConfig.agent.toolExecutionMode === "direct" ? [toolSearchToolName] : []), ...goalTools]);
+    const fallback = new Set([...stableCodingToolNames, ...(effectiveToolExecutionMode(this.activeConfig) === "direct" ? [toolSearchToolName] : []), ...goalTools]);
     return completeToolSelection(fallback, new Set(this.options.toolRegistry.list()
-      .filter((tool) => isToolModelVisibleInMode(tool, this.activeConfig.agent.toolExecutionMode)).map((tool) => tool.name)));
+      .filter((tool) => isToolModelVisibleInMode(tool, effectiveToolExecutionMode(this.activeConfig))).map((tool) => tool.name)));
   }
 
   private async prepareCapabilities(options: {
@@ -2809,7 +2812,7 @@ export class AgentSession {
         ].filter(Boolean).join("\n\n");
       }
     }
-    if (this.activeConfig.agent.toolExecutionMode === "code_mode" && runOptions.capabilitySelection?.tools !== "none" && runOptions.toolAccessSelection !== "none"
+    if (effectiveToolExecutionMode(this.activeConfig) === "code_mode" && runOptions.capabilitySelection?.tools !== "none" && runOptions.toolAccessSelection !== "none"
       && !(Array.isArray(runOptions.toolAccessSelection) && runOptions.toolAccessSelection.length === 0)) {
       coordinator.allowTools(runOptions.initialToolDiscovery?.toolDiscovery?.tools ?? []);
     }
@@ -2824,7 +2827,7 @@ export class AgentSession {
 
     let discoveryHistory: readonly AgentMessage[] = messages;
     let eagerToolNames = allowedToolNames;
-    if (runOptions.toolAccessSelection === "auto" && allowedToolNames && this.activeConfig.agent.toolExecutionMode === "direct") {
+    if (runOptions.toolAccessSelection === "auto" && allowedToolNames && effectiveToolExecutionMode(this.activeConfig) === "direct") {
       const reviewed = reviewedToolDigests(messages);
       eagerToolNames = new Set([...allowedToolNames].filter(name => !reviewed.has(name)));
     }
@@ -2836,7 +2839,7 @@ export class AgentSession {
       const none = runOptions.capabilitySelection?.tools === "none" || runOptions.toolAccessSelection === "none"
         || Array.isArray(runOptions.toolAccessSelection) && runOptions.toolAccessSelection.length === 0;
       if (none) return [];
-      if (this.activeConfig.agent.toolExecutionMode !== "code_mode") {
+      if (effectiveToolExecutionMode(this.activeConfig) !== "code_mode") {
         const protocol = discoveryProtocol(settings.model);
         if (!protocol || !directTools.some(tool => tool.name === toolSearchToolName)) return directTools;
         return deferredDiscoveryTools(directTools, eagerToolNames, () => discoveryHistory, names => {

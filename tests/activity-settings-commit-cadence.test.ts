@@ -23,9 +23,14 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
   const runtime = {
     state: "paused", collectorAvailable: true, screenRecordingGranted: false,
     accessibilityGranted: false, fallbackAvailable: false, screenLocked: false,
-    sessions: 0, events: 0, fallbackCaptures: 0, storageBytes: 0, recentSessions: [],
-    analysis: { failed: 0, pending: 0 }
+    sessions: 0, events: 0, fallbackCaptures: 0, storageBytes: 0, recentSessions: [
+      { id: "live", startedAt: "2026-12-17T09:00:00Z", snapshotCount: 0, eventCount: 0, applications: ["Xcode"] },
+      { id: "ended", startedAt: "2026-12-17T08:00:00Z", endedAt: "2026-12-17T08:10:00Z", snapshotCount: 0, eventCount: 0, applications: ["Safari"], analysisStatus: "failed", analysisError: "余额不足" }
+    ],
+    analysis: { failed: 1, pending: 0 }
   } as ActivityRuntimeSnapshot;
+  const reanalyzed: string[] = [];
+  let reanalyzeFails = true;
   const commits: Array<Partial<DesktopActivitySettingsInput>> = [];
   let activity: DesktopActivitySettingsInput = { ...defaultActivitySettings, enabled: true };
   let failCommit = false;
@@ -43,6 +48,11 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     updateSettingsDraftState: async () => undefined,
     releaseSettingsCredentials: async () => undefined,
     activitySnapshot: async () => runtime,
+    reanalyzeActivitySession: async (id: string) => {
+      reanalyzed.push(id);
+      if (reanalyzeFails) throw new Error("模型没有响应");
+      return { ...runtime, analysis: { failed: 0, pending: 0 }, recentSessions: [{ ...runtime.recentSessions[1]!, analysisStatus: "analyzed", analysisTitle: "核对账单" }] };
+    },
     activityPermissions: async () => ({ platform: "darwin", screenRecording: "denied", accessibility: false, openSettingsCapable: true }),
     onActivityEvent: () => () => undefined
   } });
@@ -67,10 +77,10 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     });
   };
   const type = async (selector: string, value: string): Promise<void> => {
-    const input = document.querySelector<HTMLInputElement>(selector);
+    const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
     assert.ok(input, selector);
     await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      Object.getOwnPropertyDescriptor(input.tagName === "TEXTAREA" ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
     });
   };
@@ -132,6 +142,29 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     assert.deepEqual(commits[0]?.ocrLanguages, ["en-US", "zh-Hans"]);
     await blur("#activity-ocr-languages");
     assert.equal(commits.length, 1, "未改变语言列表不重复提交");
+
+    commits.length = 0;
+    await type("#activity-redact-rules", " EMP-\\d+ \n\n项目甲");
+    assert.deepEqual(commits, [], "脱敏规则输入过程不提交");
+    failCommit = true;
+    await blur("#activity-redact-rules");
+    assert.equal(document.querySelector<HTMLTextAreaElement>("#activity-redact-rules")!.value, " EMP-\\d+ \n\n项目甲", "保存失败保留编辑内容");
+    failCommit = false;
+    await blur("#activity-redact-rules");
+    assert.deepEqual(commits.at(-1), { ocrRedactRules: ["EMP-\\d+", "项目甲"] });
+    await blur("#activity-redact-rules");
+    assert.equal(commits.length, 2, "未改变规则不重复提交");
+
+    const button = (label: string): HTMLButtonElement | null => document.querySelector(`[aria-label="${label}"]`);
+    assert.match(document.body.textContent ?? "", /分析失败：余额不足/u);
+    assert.equal(button("重新分析 Xcode"), null, "进行中的会话不能重新分析");
+    await act(async () => { button("重新分析 Safari")!.click(); });
+    assert.match(document.querySelector("#activity-recent-sessions [role=alert]")?.textContent ?? "", /模型没有响应/u);
+    reanalyzeFails = false;
+    await act(async () => { button("重新分析 Safari")!.click(); });
+    assert.deepEqual(reanalyzed, ["ended", "ended"]);
+    assert.match(document.body.textContent ?? "", /核对账单/u);
+    assert.equal(document.querySelector("#activity-recent-sessions [role=alert]"), null);
 
     commits.length = 0;
     let releaseCommit!: () => void;

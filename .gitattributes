@@ -3,12 +3,6 @@
 /patches/** text eol=lf
 /THIRD_PARTY_NOTICES.txt text eol=lf
 
-# A unified diff uses one space for a blank context line. Preserve that syntax.
-# Exempt only blank-at-eol in these reviewed diff artifacts, never source files.
-/patches/@ai-sdk-code-mode@1.0.50.patch whitespace=-blank-at-eol
-/patches/runtime-timing/code-mode-1.0.50-source.diff whitespace=-blank-at-eol
-/patches/runtime-timing/run-2.1.6-source.diff whitespace=-blank-at-eol
-
 # Terminal screens copied verbatim into the phone app's fixtures, and a minified library.
 /mobile/ios/Mermaid/mermaid.min.js whitespace=-blank-at-eol
 /mobile/ios/Biny/App/DevHerdrSurface.swift whitespace=-blank-at-eol

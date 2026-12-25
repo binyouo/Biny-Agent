@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { OCR_SEARCH_MAX_CANDIDATES, RELEVANCE_LOOKBACK_MS, rankRelevantSessions } from "../src/activity/alma/sessionRanking.js";
 
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
@@ -43,7 +44,7 @@ const memberNames = ["activityContextAbort", "pendingActivityContextTasks", "act
 const members = sessionClass.members.filter(entry => entry.name && memberNames.includes(entry.name.getText(sessionSource)))
   .map(entry => entry.getText(sessionSource)).join("\n");
 const activitySource = source("activity/chatContext.ts");
-const activityDeclarations = ["relevantLookbackMs", "relevantThreshold", "relevantTimeoutMs", "activityContextForTurn", "relevantActivityForChat"]
+const activityDeclarations = ["relevantTimeoutMs", "activityContextForTurn", "relevantActivityForChat"]
   .map(name => declaration(activitySource, name)).join("\n");
 const clientSource = source("runtime/memory/client.ts");
 const clientClass = clientSource.statements.find(entry => ts.isClassDeclaration(entry) && entry.name?.text === "AgentMemoryClient");
@@ -67,14 +68,14 @@ function fixture(options: { delayedOpen?: boolean; delayedDiscovery?: boolean; d
   const store = {
     open: async () => { if (options.delayedOpen) await opened.promise; },
     close: async () => { closed = true; counters.storeCloses += 1; },
-    listOcrEmbeddingRows: () => { checkOpen(); return [{ sessionId: "synthetic-session", createdAt: now.getTime(), embedding: new Float32Array([1]) }]; },
+    listOcrEmbeddingsForRanking: () => { checkOpen(); return [{ sessionId: "synthetic-session", embedding: new Float32Array([1]) }]; },
     getSessionRecord: () => { checkOpen(); return { startedAt: now.toISOString(), endedAt: now.toISOString() }; },
     getAnalysis: () => { checkOpen(); return { title: "synthetic title", summary: "synthetic summary" }; }
   };
   class FakeActivityStore {
     open = store.open;
     close = store.close;
-    listOcrEmbeddingRows = store.listOcrEmbeddingRows;
+    listOcrEmbeddingsForRanking = store.listOcrEmbeddingsForRanking;
     getSessionRecord = store.getSessionRecord;
     getAnalysis = store.getAnalysis;
   }
@@ -102,7 +103,7 @@ function fixture(options: { delayedOpen?: boolean; delayedDiscovery?: boolean; d
     fs: { access: async () => undefined }, ActivityStore: FakeActivityStore,
     discoverMemoryOwner, memoryRequest,
     isBareGreeting: (input: string) => input === "hi", recentActivityForGreeting: () => "synthetic greeting",
-    cosineSimilarity: () => 1, redactSecrets: (value: string) => value,
+    RELEVANCE_LOOKBACK_MS, OCR_SEARCH_MAX_CANDIDATES, rankRelevantSessions, redactSecrets: (value: string) => value,
     setTimeout: (callback: () => void, delay: number) => { assert.equal(delay, 350); const id = ++nextTimer; timers.set(id, callback); return id; },
     clearTimeout: (id: number) => { timers.delete(id); }
   };

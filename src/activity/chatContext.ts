@@ -1,11 +1,9 @@
 import type { EmbeddingModelRuntime } from "../llm/embedding/types.js";
-import { cosineSimilarity } from "../llm/embedding/vector.js";
 import { redactSecrets } from "../utils/secrets.js";
+import { OCR_SEARCH_MAX_CANDIDATES, RELEVANCE_LOOKBACK_MS, rankRelevantSessions } from "./alma/sessionRanking.js";
 import { isBareGreeting, recentActivityForGreeting } from "./greeting.js";
 import type { ActivityStore } from "./store.js";
 
-const relevantLookbackMs = 24 * 60 * 60 * 1_000;
-const relevantThreshold = 0.75;
 const relevantTimeoutMs = 350;
 
 export interface ActivityChatContext {
@@ -61,30 +59,15 @@ async function relevantActivityForChat(
   signal.throwIfAborted();
   if (runtime?.descriptor.source !== "local" || runtime.descriptor.ref.kind !== "local"
     || runtime.descriptor.ref.model !== "multilingual-e5-small") return undefined;
-  const rows = store.listOcrEmbeddingRows(runtime.fingerprint, 5_000);
-  if (!rows.length) return undefined;
+  const frames = store.listOcrEmbeddingsForRanking(runtime.fingerprint, now.getTime() - RELEVANCE_LOOKBACK_MS, OCR_SEARCH_MAX_CANDIDATES);
+  if (!frames.length) return undefined;
   const embedded = await runtime.embed({ texts: [input], inputType: "query", signal });
   signal.throwIfAborted();
   const query = embedded.embeddings[0];
   if (!query || embedded.fingerprint !== runtime.fingerprint) return undefined;
 
-  const since = now.getTime() - relevantLookbackMs;
-  const best = new Map<string, number>();
-  const hits = rows
-    .map((row) => ({ row, score: cosineSimilarity(query, row.embedding) }))
-    .filter(({ score }) => Number.isFinite(score))
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 20);
-  for (const { row, score } of hits) {
-    if (!Number.isFinite(row.createdAt) || row.createdAt < since) continue;
-    if (score < relevantThreshold) continue;
-    const previous = best.get(row.sessionId);
-    if (previous === undefined || score > previous) best.set(row.sessionId, score);
-  }
-  const lines = [...best]
-    .sort((left, right) => right[1] - left[1])
-    .slice(0, 3)
-    .map(([id, score]) => ({ session: store.getSessionRecord(id), analysis: store.getAnalysis(id), score }))
+  const lines = rankRelevantSessions(query, frames)
+    .map(({ sessionId, score }) => ({ session: store.getSessionRecord(sessionId), analysis: store.getAnalysis(sessionId), score }))
     .filter(({ session, analysis }) => session !== undefined && Boolean(analysis?.title?.trim()))
     .map(({ session, analysis, score }) => {
       const ageMinutes = Math.max(0, Math.round((now.getTime() - Date.parse(session!.startedAt)) / 60_000));
