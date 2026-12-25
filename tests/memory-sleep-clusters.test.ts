@@ -82,3 +82,10 @@ test("屏幕活动得来的记忆不与对话记忆合并", async () => {
   assert.deepEqual(result.archived, []);
   assert.deepEqual(result.batches, []);
 });
+
+test("内容完全相同时，屏幕活动记忆与对话记忆也各自保留", async () => {
+  const activity = { activitySource: "activity_session", activitySessionId: "session-1" };
+  const content = "User reviews pull requests every morning.";
+  assert.deepEqual((await sleep([{ content }, { content, ...activity }], [])).archived, []);
+  assert.equal((await sleep([{ content }, { content }, { content, ...activity }], [])).archived.length, 1, "同一来源的重复仍然清理");
+});

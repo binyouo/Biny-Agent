@@ -3,12 +3,9 @@ import type { MemoryEntry, MemorySimilarityPair, MemorySleepRun } from "./memory
 
 export const maxSleepClusterSize = 50;
 
-/** 今天最近几次整理连续失败达到 threshold 次时停止自动重试；换一天或中间出现非失败记录就重新计数。 */
+/** 当天整理失败达到 threshold 次时停止自动重试，第二天重新计数；中间取消的整理不清零。 */
 export function shouldBackOffSleep(runs: readonly Pick<MemorySleepRun, "status" | "startedAt">[], now: Date, threshold = 3): boolean {
-  const recent = [...runs].sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt)).slice(0, threshold);
-  return recent.length === threshold && recent.every((run) => (
-    run.status === "failed" && new Date(run.startedAt).toDateString() === now.toDateString()
-  ));
+  return runs.filter((run) => run.status === "failed" && new Date(run.startedAt).toDateString() === now.toDateString()).length >= threshold;
 }
 
 /** 记忆保留价值，越大越优先：永久 > 重要度 > 访问次数 > 更新时间。 */

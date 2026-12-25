@@ -737,7 +737,8 @@ function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] 
     const provenance = entry.originAnchors?.length
       ? JSON.stringify(entry.originAnchors.map((anchor) => JSON.stringify(anchor)).sort())
       : entry.durability === "temporary" ? `unknown-source:${entry.id}` : "";
-    const key = JSON.stringify([memoryEntryExactKey(entry), provenance]);
+    // 屏幕活动得来的记忆与对话得来的记忆互不合并。
+    const key = JSON.stringify([memoryEntryExactKey(entry), provenance, Boolean(entry.activitySource)]);
     grouped.set(key, [...(grouped.get(key) ?? []), entry]);
   }
   return [...grouped.values()].filter((group) => group.length > 1);

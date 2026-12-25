@@ -24,12 +24,12 @@ test("过大的聚类先连最相似的条目，并在超过上限前停下", ()
   assert.deepEqual(groups.map((group) => group.sort()).sort(), [["a", "b"], ["c", "d"]]);
 });
 
-test("连续三次失败才退避，换天或中间有其他结果时重新计数", () => {
+test("当天失败满三次就退避，中间取消不清零，换天重新计数", () => {
   const now = new Date(2026, 11, 24, 12);
   const at = (hour: number, status: "failed" | "completed" | "cancelled", day = 24) => ({ status, startedAt: new Date(2026, 11, day, hour).toISOString() });
   assert.equal(shouldBackOffSleep([at(3, "failed"), at(4, "failed"), at(5, "failed")], now), true);
   assert.equal(shouldBackOffSleep([at(3, "failed"), at(4, "failed")], now), false);
-  assert.equal(shouldBackOffSleep([at(3, "failed"), at(4, "failed"), at(5, "cancelled"), at(6, "failed")], now), false);
+  assert.equal(shouldBackOffSleep([at(3, "failed"), at(4, "failed"), at(5, "cancelled"), at(6, "failed")], now), true);
   assert.equal(shouldBackOffSleep([at(23, "failed", 23), at(4, "failed"), at(5, "failed")], now), false);
 });
 
