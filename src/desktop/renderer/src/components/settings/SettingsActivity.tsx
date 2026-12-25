@@ -200,7 +200,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
               </span>
               {isRuntimeRunning && runtime?.screenLocked ? <span className="activity-status-badge is-locked"><Icon name="lock" size={12} />已锁屏</span> : null}
             </div>
-            <p>定期截屏并在本机识别文字，让 Biny 能回答“我刚才在做什么”。截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。</p>
+            <p>定期截屏并在本机识别文字，让 Biny 能回答“我刚才在做什么”。</p>
           </div>
           <ActivitySwitch busy={activityUpdating} checked={activity.enabled} disabled={activityUpdating} label="启用 Computer History" onChange={(enabled) => updateActivity({ enabled })} />
         </div>
@@ -217,6 +217,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
           </div>
           <div aria-hidden="true" className="activity-progress"><span style={{ width: `${storagePercent}%` }} /></div>
         </div>
+        <p className="activity-section-description">截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。</p>
         {runtime?.error ? <p className="activity-section-description is-error" role="alert">{runtime.error}</p> : null}
         {feedback ? <p aria-live="polite" className="activity-feedback" role="status">{feedback}</p> : null}
       </section>

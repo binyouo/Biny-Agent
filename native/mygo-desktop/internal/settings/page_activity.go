@@ -273,7 +273,7 @@ func (a *activityPage) overview() {
 							}
 						})
 					})
-					note("定期截屏并在本机识别文字，让 Biny 能回答“我刚才在做什么”。截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。")
+					note("定期截屏并在本机识别文字，让 Biny 能回答“我刚才在做什么”。")
 				})
 				toggle("启用 Computer History", enabled, func(on bool) {
 					a.update(doc{"enabled": on}, nil)
@@ -308,6 +308,9 @@ func (a *activityPage) overview() {
 			})
 		})
 		alert(a.work.err.Get)
+		ui.Column().Style(st.Width(st.Fill), st.Padding(0, 20)).Children(func() {
+			note("截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。")
+		})
 	})
 }
 
