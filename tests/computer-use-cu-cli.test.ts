@@ -59,7 +59,7 @@ assert.match(runHelp("type"), /--append/u);
 assert.match(runHelp("type"), /<ref>/u);
 assert.match(runHelp("press"), /Increment/u);
 
-assert.match(runHelp("press_key"), /--global/u);
+assert.doesNotMatch(runHelp("press_key"), /--global/u);
 assert.doesNotMatch(runHelp("type_text"), /--global/u);
 assert.match(runHelp("click"), /\[ref\]/u);
 assert.doesNotMatch(runHelp("click"), /--pid\s+<n>\s+target pid \(required\)/u);

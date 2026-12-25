@@ -7,7 +7,8 @@ import type { PromptEpochReason, PromptShapeDiagnostic, PromptShapeStatus } from
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 
 export type AgentTextContent = { type: "text"; text: string };
-export type AgentImageContent = { type: "image"; data: string; mimeType: string };
+/** `path` 是附件的保存位置，模型看不到图片时用来说明图片在哪里。 */
+export type AgentImageContent = { type: "image"; data: string; mimeType: string; path?: string };
 export type AgentAudioContent = { type: "audio"; data: string; mimeType: string };
 export type AgentReasoningContent = {
   type: "reasoning";
@@ -201,13 +202,18 @@ export interface ModelStreamOptions {
   requestContext?: ModelRequestContext;
 }
 
+export type ToolModelThinking = "least" | "medium" | "high" | "model";
+
 export interface AgentModel {
   wireProtocol?: "chat" | "responses" | "anthropic" | "gemini";
   provider: string;
   providerAlias?: string;
   modelId: string;
   prepareTextRequest?(signal?: AbortSignal): Promise<AgentModel>;
-  resolveTextReasoning?(requested: NonNullable<ModelStreamOptions["reasoning"]>): Pick<ModelStreamOptions, "reasoning" | "providerOptions">;
+  /** `default` 使用型号自己的默认强度，不跟随聊天里选的强度。 */
+  resolveTextReasoning?(requested: NonNullable<ModelStreamOptions["reasoning"]> | "default"): Pick<ModelStreamOptions, "reasoning" | "providerOptions">;
+  /** 作为工具模型使用时的思考强度，覆盖各后台任务自带的设置。 */
+  auxiliaryThinking?: ToolModelThinking;
   vercelModel?: LanguageModelV4;
   vercelOptions?: {
     providerOptions?: Record<string, unknown>;
@@ -286,7 +292,8 @@ export interface AgentLoopConfig {
   recoverFromModelError?: (
     error: string,
     context: AgentContext,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    status?: number
   ) => Promise<{ reason: string; attempt: number; compactedMessages: number } | undefined>;
   toolExecution?: "parallel" | "sequential";
 }

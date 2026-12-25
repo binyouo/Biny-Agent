@@ -37,6 +37,20 @@ async function hello(name, entry, node, sandbox, env) {
   }
 }
 
+// 卸载程序删掉主程序和登记信息后还在清理其余文件，正在删除的目录会报 EPERM，rmSync 自带的重试不覆盖读取目录这一步。
+async function removeDirectory(directory) {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      return;
+    } catch (error) {
+      if (!["EPERM", "EBUSY", "ENOTEMPTY"].includes(error.code) || Date.now() >= deadline) throw error;
+      await delay(500);
+    }
+  }
+}
+
 try {
   // /D 必须在最后，并且不能加引号。
   execFileSync(setup, ["/S", `/D=${install}`], { windowsVerbatimArguments: true, stdio: "inherit", timeout: 600_000 });
@@ -86,5 +100,5 @@ try {
     spawnSync(uninstaller, ["/S"], { timeout: 120_000 });
     for (let waited = 0; waited < 60_000 && (existsSync(install) || registered()); waited += 500) await delay(500);
   }
-  for (const directory of [root, ...sandboxes]) rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  for (const directory of [root, ...sandboxes]) await removeDirectory(directory);
 }

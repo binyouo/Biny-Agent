@@ -19,7 +19,7 @@ export function AcpProviderPanel({ catalog, connection, currentAlias, currentMod
 }): React.JSX.Element {
   const [alias, setAlias] = useState(connection?.providerAlias ?? catalog.id);
   const [command, setCommand] = useState(connection?.acp?.command ?? catalog.acpCommand ?? "");
-  const [args, setArgs] = useState(JSON.stringify(connection?.acp?.args ?? []));
+  const [args, setArgs] = useState(JSON.stringify(connection?.acp?.args ?? catalog.acpArgs ?? []));
   const [env, setEnv] = useState(JSON.stringify(connection?.acp?.env ?? {}));
   const [mcp, setMcp] = useState(connection?.acp?.mcpServers.join("\n") ?? "");
   const [allowMemory, setAllowMemory] = useState(connection?.acp?.allowMemory ?? false);
@@ -35,7 +35,7 @@ export function AcpProviderPanel({ catalog, connection, currentAlias, currentMod
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => { setResult(undefined); }, [command, args, env, mcp, auth]);
   useEffect(() => { setMessage(""); setFailed(false); }, [alias, command, args, env, mcp, auth, model, mode, allowMemory]);
-  const setup = command === catalog.acpCommand && args === "[]" && env === "{}" ? catalog.acpSetup : undefined;
+  const setup = command === catalog.acpCommand && args === JSON.stringify(catalog.acpArgs ?? []) && env === "{}" ? catalog.acpSetup : undefined;
   const copy = async (text: string): Promise<void> => {
     const copied = await copyToClipboard(text);
     if (!active.current) return;
@@ -107,7 +107,7 @@ export function AcpProviderPanel({ catalog, connection, currentAlias, currentMod
           <div className="provider-connection-fields">
             <p>在终端依次执行，登录完成后回到这里连接。安装需要 Node.js 和 npm。</p>
             {[
-              { action: "复制安装命令", command: setup.installCommand },
+              ...(setup.installCommand ? [{ action: "复制安装命令", command: setup.installCommand }] : []),
               { action: "复制登录命令", command: setup.loginCommand }
             ].map((step) => <div className="acp-setup-step" key={step.action}>
               <code>{step.command}</code>

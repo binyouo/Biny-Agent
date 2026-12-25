@@ -186,7 +186,9 @@ export function tuiReducer(state: TuiState, event: TuiAction): TuiState {
         ...state,
         transcript: commitItem(state.transcript, notificationItem(
           state.transcript,
-          `上下文已压缩 ${String(event.compactedMessages)} 条消息，正在进行第 ${String(event.attempt)} 次恢复请求。`
+          event.reason === "image_rejected"
+            ? "当前模型不接受图片，正在去掉图片重试。"
+            : `上下文已压缩 ${String(event.compactedMessages)} 条消息，正在进行第 ${String(event.attempt)} 次恢复请求。`
         ))
       };
     case "reasoning.delta": {

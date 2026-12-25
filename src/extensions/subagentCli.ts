@@ -5,11 +5,11 @@ import path from "node:path";
 import { SubagentTaskIncompleteError } from "../runtime/SubagentTaskManager.js";
 import { killWindowsProgram, spawnProgram } from "../utils/programs.js";
 
-export async function findClaudeSubagentCli(): Promise<string | undefined> {
+export async function findSubagentCli(name: "claude" | "codex"): Promise<string | undefined> {
   for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
     if (!path.isAbsolute(directory)) continue;
-    for (const name of process.platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"]) {
-      const executable = path.join(directory, name);
+    for (const file of process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`] : [name]) {
+      const executable = path.join(directory, file);
       try {
         if (!(await stat(executable)).isFile()) continue;
         await access(executable, constants.X_OK);

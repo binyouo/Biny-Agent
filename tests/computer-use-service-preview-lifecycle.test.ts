@@ -155,7 +155,7 @@ test("the accessibility guide points at the Biny row in System Settings until ac
     diagnostics: async () => ({ data: { accessibility: granted ? "granted" : "denied" }, images: [] }),
     list: async () => ({ data: { apps: [{ pid: 7, name: "Finder", bundleId: "com.apple.finder", running: true },
       ...settingsRunning ? [{ pid: 88, name: "System Settings", bundleId: "com.apple.systempreferences", running: true }] : []] }, images: [] }),
-    captureScreen: async (pid?: number) => { captured.push(pid); return { data: { width: 960, height: 540 }, images: [image] }; }
+    captureScreen: async (pid?: number) => { captured.push(pid); return { data: { width: 960, height: 540, frame: { x: 40, y: 30, w: 1920, h: 1080 } }, images: [image] }; }
   });
   const ocr = path.join(path.dirname(f.driver.workerPath()), "activity-ocr");
   const recognise = async () => { await writeFile(ocr, `#!/bin/sh\ncat > /dev/null\nprintf '10,10,60,16\\tFinder\\n${row}\\tBiny Computer Use\\n'\n`, { mode: 0o700 }); };
@@ -181,9 +181,9 @@ test("the accessibility guide points at the Biny row in System Settings until ac
   const shown = guide()!;
   assert.equal(shown.options?.focusable, false, "the guide never takes the focus away from System Settings");
   assert.deepEqual([shown.shown, shown.loaded?.startsWith("data:text/html")], [true, true]);
-  // 截图宽 960，屏幕宽 1920：识别到的位置要放大一倍。
-  assert.equal(shown.bounds.x, 600 + 120 - 260);
-  assert.ok(shown.bounds.y > 440);
+  // 截图宽 960，窗口宽 1920：识别到的位置要放大一倍，再加上窗口在屏幕上的位置。
+  assert.equal(shown.bounds.x, 40 + 600 + 120 - 260);
+  assert.ok(shown.bounds.y > 30 + 440);
   const previous = shown.bounds.y;
   row = "300,300,120,20"; await recognise();
   await step(1_200, () => shown.bounds.y > previous + 100);

@@ -1,5 +1,5 @@
 import type { NativeServicePort } from "./nativeServicePort.js";
-import { ipcMain, powerSaveBlocker, screen, shell, systemPreferences, type BrowserWindow } from "electron";
+import { ipcMain, powerSaveBlocker, shell, systemPreferences, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -33,6 +33,7 @@ const previewDataSchema = z.object({ cursor: z.object({
   hotspot: z.object({ x: z.number().min(0).max(128), y: z.number().min(0).max(128) }).optional(),
   size: z.object({ width: z.number().positive().max(128), height: z.number().positive().max(128) }).optional()
 }).optional() }).passthrough();
+const windowFrameSchema = z.object({ x: z.number(), y: z.number(), w: z.number().positive() }).passthrough();
 const previewWindowsSchema = z.array(z.object({ window_id: z.number().int().min(0).max(4294967295), onscreen: z.boolean().optional(), minimized: z.boolean().optional() }).passthrough()).optional();
 function previewCursor(data: unknown, now: number): ComputerPreview["cursor"] {
   const cursor = previewDataSchema.parse(data).cursor;
@@ -343,9 +344,9 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
       if (settings === undefined) return undefined;
       const { images: [image], data } = await driver.captureScreen(settings);
       const row = image && findTargetRow(parseOcrLines(await runOcr(Buffer.from(image.dataBase64, "base64"), driver.workerPath())), "Biny");
-      // 截图是等比缩小的主屏幕，换算回屏幕坐标。
-      const scale = screen.getPrimaryDisplay().bounds.width / Number(data.width);
-      return row && { x: row.x * scale, y: row.y * scale, width: row.width * scale, height: row.height * scale };
+      // 截到的是系统设置的窗口，按它在屏幕上的位置和缩放比例换算。
+      const { x, y, w } = windowFrameSchema.parse(data.frame), scale = w / Number(data.width);
+      return row && { x: x + row.x * scale, y: y + row.y * scale, width: row.width * scale, height: row.height * scale };
     };
     // 系统设置启动要几秒。
     for (let attempt = 0; attempt < 6; attempt++) {

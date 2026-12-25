@@ -273,6 +273,7 @@ export class DesktopSettingsTransaction {
             configRevision: await this.agents.settingsConfigRevision(projectId),
             models: {
               toolModel: preparedConfig.after.toolModel,
+              toolModelThinking: preparedConfig.after.toolModelThinking,
               visionModel: preparedConfig.after.visionModel,
               visionModelEnabled: preparedConfig.after.visionModelEnabled ?? Boolean(preparedConfig.after.visionModel),
               resolvedToolModel: resolveToolModelAlias(preparedConfig.after)
@@ -1267,10 +1268,10 @@ function isPreferencesOnly(input: DesktopSettingsSaveInput): boolean {
 function isAuxiliaryModelSelection(input: DesktopSettingsSaveInput): boolean {
   const models = input.models;
   return listAppliedFields(input).join(",") === "models" && models !== undefined
-    && (models.toolModel !== undefined || models.visionModel !== undefined || models.visionModelEnabled !== undefined)
+    && (models.toolModel !== undefined || models.toolModelThinking !== undefined || models.visionModel !== undefined || models.visionModelEnabled !== undefined)
     && models.upserts.length === 0 && models.removeAliases.length === 0
     && Object.entries(models).every(([key, value]) => value === undefined
-      || key === "upserts" || key === "removeAliases" || key === "toolModel" || key === "visionModel" || key === "visionModelEnabled");
+      || key === "upserts" || key === "removeAliases" || key === "toolModel" || key === "toolModelThinking" || key === "visionModel" || key === "visionModelEnabled");
 }
 
 function samePreferences(left: DesktopPreferenceSnapshot, right: DesktopPreferenceSnapshot): boolean {
