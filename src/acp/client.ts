@@ -58,6 +58,8 @@ export function acpMcpServers(config: AgentConfig, launch: AcpConfig, mode = con
 
 export class AcpClient {
   private child?: ChildProcessWithoutNullStreams;
+  /** 当前子进程退出后得到的原因。 */
+  private exited?: Promise<Error>;
   private connection?: ClientConnection;
   private info?: AcpSessionInfo;
   private busy = false;
@@ -143,6 +145,8 @@ export class AcpClient {
       .connect(ndJsonStream(Writable.toWeb(child.stdin), stdout, { maxMessageBytes: 1_048_576 }));
     this.connection = connection;
     child.on("error", (error) => connection.close(launchFailure(error)));
+    let reportExit!: (failure: Error) => void;
+    this.exited = new Promise((resolve) => { reportExit = resolve; });
     child.on("exit", (code, exitSignal) => {
       let failure = new Error(`ACP 进程已退出 (${String(code ?? exitSignal)})。`);
       if (this.child === child && process.platform !== "win32" && child.pid) {
@@ -154,6 +158,7 @@ export class AcpClient {
           }
         }
       }
+      reportExit(failure);
       connection.close(failure);
     });
     const stop = (): void => connection.close(startupSignal.reason);
@@ -195,11 +200,21 @@ export class AcpClient {
     } catch (error) {
       const detail = this.safeError(error instanceof RequestError && error.code === RequestError.authRequired().code
         ? new Error("外部 Agent 尚未登录或登录已失效。请在终端完成该 Agent 的登录，再重新连接。")
-        : error);
+        : await this.withExitReason(error));
       await this.close();
       throw detail;
     }
     finally { startupSignal.removeEventListener("abort", stop); }
+  }
+
+  /** 子进程先退出时，写入管道的错误可能早于退出事件到达，这时改报退出原因。 */
+  private async withExitReason(error: unknown): Promise<unknown> {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (!this.exited || (code !== "EPIPE" && code !== "ECONNRESET" && code !== "EOF")) return error;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<unknown>((resolve) => { timer = setTimeout(() => { resolve(error); }, 1_000); });
+    try { return await Promise.race([this.exited, late]); }
+    finally { clearTimeout(timer); }
   }
 
   private captureStderr(child: ChildProcessWithoutNullStreams): void {
@@ -289,7 +304,7 @@ export class AcpClient {
       }
     } catch (error) {
       const timeout = deadline.aborted && !input.signal?.aborted;
-      const failure = this.safeError(timeout ? new Error("ACP 回合执行超时，未自动重放。") : error);
+      const failure = this.safeError(timeout ? new Error("ACP 回合执行超时，未自动重放。") : await this.withExitReason(error));
       if (timeout) failure.name = "TimeoutError";
       await this.close();
       throw failure;
@@ -300,6 +315,7 @@ export class AcpClient {
     const child = this.child;
     this.turnGeneration++;
     this.child = undefined;
+    this.exited = undefined;
     this.connection?.close();
     this.connection = undefined;
     this.info = undefined;
