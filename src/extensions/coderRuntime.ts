@@ -1,7 +1,8 @@
+import { acpProgramMissing } from "../acp/launch.js";
 import type { AgentConfig } from "../config/schema.js";
 import type { PermissionMode } from "../permission/PermissionManager.js";
 import type { SubagentDefinition } from "./agents.js";
-import { findClaudeSubagentCli } from "./subagentCli.js";
+import { findSubagentCli } from "./subagentCli.js";
 
 export type ExternalWorkerRuntime = "codex" | "claude-code" | "acp";
 
@@ -21,6 +22,7 @@ export interface CoderRuntime {
  */
 export async function resolveCoderRuntime(options: {
   config: AgentConfig;
+  workspaceRoot: string;
   definition?: SubagentDefinition;
   accessMode: "read-only" | "workspace";
   permissionMode: PermissionMode;
@@ -38,7 +40,7 @@ export async function resolveCoderRuntime(options: {
   if (selected === undefined || selected === "auto" || selected === "builtin" || options.accessMode !== "workspace" || options.resume) {
     return { runtime: "builtin", explicit: false };
   }
-  const { name, unavailable, command } = await selectedAgent(config, selected);
+  const { name, unavailable, command } = await selectedAgent(config, selected, options.workspaceRoot);
   const blocked = unavailable
     ?? (options.permissionMode !== "full-access" ? `${name} 需要完全访问权限` : undefined)
     ?? externalRestriction(config, selected, definition, options.sessionGoal);
@@ -46,18 +48,20 @@ export async function resolveCoderRuntime(options: {
     : { runtime: "builtin", explicit: false, fallback: `${blocked}，本次改用内置 Agent。` };
 }
 
-async function selectedAgent(config: AgentConfig, runtime: ExternalWorkerRuntime): Promise<{ name: string; unavailable?: string; command?: string }> {
+async function selectedAgent(config: AgentConfig, runtime: ExternalWorkerRuntime, workspaceRoot: string): Promise<{ name: string; unavailable?: string; command?: string }> {
   const settings = config.extensions.subagent;
-  if (runtime === "codex") return { name: "Codex", unavailable: settings.model ? undefined : "Codex 没有指定模型" };
-  if (runtime === "claude-code") {
-    const command = await findClaudeSubagentCli();
-    return { name: "Claude Code", command, unavailable: command ? undefined : "本机没有找到 Claude Code" };
+  if (runtime === "codex" && !settings.model) return { name: "Codex", unavailable: "Codex 没有指定模型" };
+  if (runtime !== "acp") {
+    const name = runtime === "codex" ? "Codex" : "Claude Code";
+    const command = await findSubagentCli(runtime === "codex" ? "codex" : "claude");
+    return { name, command, unavailable: command ? undefined : `本机没有找到 ${name}` };
   }
   const alias = settings.providerAlias ?? (settings.model ? config.models[settings.model]?.provider : undefined);
   const provider = alias ? config.providers[alias] : undefined;
   const name = provider?.displayName ?? alias ?? "ACP Agent";
   return { name, unavailable: provider?.type !== "acp" || !provider.acp ? `ACP 连接“${name}”已不存在`
-    : provider.enabled === false ? `ACP 连接“${name}”已停用` : undefined };
+    : provider.enabled === false ? `ACP 连接“${name}”已停用`
+    : acpProgramMissing(provider.acp, workspaceRoot) ? `本机没有找到 ACP 连接“${name}”的程序` : undefined };
 }
 
 function externalRestriction(config: AgentConfig, runtime: ExternalWorkerRuntime, definition: SubagentDefinition | undefined, sessionGoal: boolean): string | undefined {

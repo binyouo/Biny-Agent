@@ -277,7 +277,7 @@ export async function prepareSubagentTask(
   const settings = options.config.extensions.subagent;
   const definition = await resolveSubagentDefinition(options, agentName);
   const { runtime, explicit, command, fallback } = await resolveCoderRuntime({
-    config: options.config, definition, accessMode, permissionMode: options.permissionManager.getStatus().mode,
+    config: options.config, workspaceRoot: options.workspaceRoot, definition, accessMode, permissionMode: options.permissionManager.getStatus().mode,
     sessionGoal: execution?.sessionGoalId !== undefined, resume: execution?.resume === true
   });
   if (runtime !== "builtin") {

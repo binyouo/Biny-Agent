@@ -10,7 +10,7 @@ import type { Worker } from "node:worker_threads";
 import { AcpClient } from "../src/acp/client.js";
 import { acpConfigSchema } from "../src/config/schema.js";
 import { DesktopTerminalManager } from "../src/desktop/electron/main/DesktopTerminalManager.js";
-import { findClaudeSubagentCli, runSubagentCli } from "../src/extensions/subagentCli.js";
+import { findSubagentCli, runSubagentCli } from "../src/extensions/subagentCli.js";
 import { readGitBranch } from "../src/tui/runtime/gitBranch.js";
 import { runShellCommand } from "../src/tools/shell/runCommand.js";
 import { interactiveShellInvocation, shellCommandInvocation } from "../src/tools/shell/shell.js";
@@ -89,7 +89,7 @@ test("启动 npm 安装的 Claude，参数和输入原样传到", { skip, timeou
   const { bin, workspace } = await sandbox(t, "claude", `let input = "";
 for await (const chunk of process.stdin) input += chunk;
 console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: JSON.stringify({ args: process.argv.slice(2), input }) }));`);
-  const installed = await findClaudeSubagentCli();
+  const installed = await findSubagentCli("claude");
   assert.equal(installed, path.join(bin, "claude.cmd"));
   const model = String.raw`a&b "c d" %PATH% ^e \f"`, prompt = "第一行\n第二行 & %PATH%";
   for (const command of [installed, undefined]) {

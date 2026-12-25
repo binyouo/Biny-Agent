@@ -113,6 +113,39 @@ test("restrictions the selected agent cannot honour send the task to the built-i
   } finally { await f.close(); }
 });
 
+test("a missing Codex or ACP program sends the task to the built-in agent, and an npx-launchable agent is not missing", { timeout: 30000, skip: process.platform === "win32" }, async () => {
+  const f = await fixture();
+  const previousHome = process.env.HOME;
+  process.env.HOME = f.root;
+  try {
+    const subagent = f.config.extensions.subagent;
+    f.config.extensions.subagent = { ...subagent, runtime: "codex", model: "gpt" };
+    assert.match(await f.run("codex-absent"), /^native result\n\n\[Coding Agent\] 本机没有找到 Codex，本次改用内置 Agent。$/u);
+    await writeFile(path.join(f.root, "codex"), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+    await assert.rejects(f.run("codex-installed"), /code 7/u);
+
+    const useAcp = (command: string): void => {
+      f.config.providers.external = { type: "acp", displayName: "外部", acp: acpConfigSchema.parse({ command }) };
+      f.config.extensions.subagent = { ...subagent, runtime: "acp", providerAlias: "external" };
+    };
+    for (const command of ["biny-missing-agent", path.join(f.root, "missing"), "./missing"]) {
+      useAcp(command);
+      assert.match(await f.run(`acp-absent-${path.basename(command)}-${String(command.length)}`), /^native result\n\n\[Coding Agent\] 本机没有找到 ACP 连接“外部”的程序，本次改用内置 Agent。$/u);
+    }
+    const calls = f.nativeCalls();
+    await writeFile(path.join(f.root, "local-agent"), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+    useAcp("./local-agent");
+    await assert.rejects(f.run("acp-installed"), /ACP/u);
+    await writeFile(path.join(f.root, "npx"), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+    useAcp("commandcode");
+    await assert.rejects(f.run("acp-npx"), /ACP/u);
+    assert.equal(f.nativeCalls(), calls, "an available external agent is never replaced silently");
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome;
+    await f.close();
+  }
+});
+
 test("a worker whose model lives on an ACP provider runs that agent, and project workers must declare it", { timeout: 30000 }, async () => {
   const f = await fixture();
   try {

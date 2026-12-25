@@ -49,6 +49,19 @@ export function acpEnvironment(launch: Pick<AcpConfig, "env">): NodeJS.ProcessEn
   return env;
 }
 
+/** 能用 npx 准备的 Agent 不算缺失。 */
+export function acpProgramMissing(launch: AcpConfig, cwd: string): boolean {
+  let env: NodeJS.ProcessEnv;
+  // 环境变量没设置是配置问题，留给启动时报告。
+  try { env = acpEnvironment(launch); } catch { return false; }
+  let plan: AcpLaunchPlan;
+  try { plan = resolveAcpLaunch(launch, env); } catch { return true; }
+  if (plan.npx) return false;
+  if (!/[\\/]/u.test(plan.command)) return true;
+  const file = path.resolve(cwd, plan.command);
+  return process.platform === "win32" ? findProgram(file, env) === undefined : !isExecutable(file);
+}
+
 /**
  * 决定实际启动什么：填写了路径就用它；否则在 PATH 和常见安装位置里找；
  * 找不到时，认识的 Agent 改用 npx。其余原样启动，由系统报告找不到程序。
