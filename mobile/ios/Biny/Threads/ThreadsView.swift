@@ -1707,17 +1707,22 @@ struct ThreadsView: View {
     /// Settings and the computer, wherever this width keeps them.
     @ToolbarContentBuilder
     private var placedTools: some ToolbarContent {
+        // Separate conditions: Xcode 26 does not get through one if/else chain here.
+        if toolPlace == .narrow { narrowTools }
+        if toolPlace == .rail { railTools }
+        if toolPlace == .split { splitTools }
+        if toolPlace == .phone { phoneTools }
+    }
+
+    private enum ToolPlace { case narrow, rail, split, phone }
+
+    private var toolPlace: ToolPlace? {
         // With no chat open the gear menu's tools are on the empty page
         // (emptyPageTools), and the split view's own sidebar button stays.
-        if narrowBar {
-            if !toolsBeside { narrowTools } else if !split, !sidebarLike { phoneTools }
-        } else if rail {
-            railTools
-        } else if split {
-            splitTools
-        } else if !sidebarLike {
-            phoneTools
-        }
+        if narrowBar, !toolsBeside { return .narrow }
+        if rail, !narrowBar { return .rail }
+        if split, !narrowBar { return .split }
+        return split || sidebarLike ? nil : .phone
     }
 
     @ToolbarContentBuilder
