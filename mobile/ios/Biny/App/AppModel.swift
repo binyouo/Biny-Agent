@@ -1987,6 +1987,10 @@ final class AppModel {
 
     // MARK: Notifications
 
+    /// Biny has no push service yet: until it does, nothing asks for
+    /// permission to notify and Settings leaves the section out.
+    static let pushSupported = false
+
     func didReceivePushToken(_ hex: String) {
         guard pushToken != hex else { return }
         pushToken = hex
@@ -2009,7 +2013,7 @@ final class AppModel {
     /// beat after the list has drawn. A decline is final until the reader
     /// visits Settings; the app never nags on later launches.
     private func askForNotificationsOnce() {
-        guard notificationStatus == .notDetermined, !UserDefaults.standard.bool(forKey: "notifications.asked") else { return }
+        guard Self.pushSupported, notificationStatus == .notDetermined, !UserDefaults.standard.bool(forKey: "notifications.asked") else { return }
         UserDefaults.standard.set(true, forKey: "notifications.asked")
         Task {
             try? await Task.sleep(for: .seconds(1.2))

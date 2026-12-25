@@ -93,6 +93,63 @@ struct SettingsView: View {
         return app.notificationStatus
     }
 
+    @ViewBuilder
+    private var notificationSection: some View {
+        Section {
+            switch notificationStatus {
+            case .authorized, .provisional, .ephemeral:
+                // Each computer reads these from the push
+                // registration (NotifyPrefs).
+                Picker("Notify", selection: $notifyLevel) {
+                    ForEach(NotifyLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("settings.notifyLevel")
+                Toggle("Sound", isOn: $notifySound)
+                    .toggleStyle(.binySwitch)
+                    .disabled(notifyLevel == .off)
+                    .accessibilityIdentifier("settings.notifySound")
+                if app.pushCapable == false {
+                    LabeledContent("Delivery") {
+                        Text("Needs Remote Access").foregroundStyle(Theme.Status.waiting)
+                    }
+                }
+            case .denied:
+                LabeledContent("Notifications", value: String(localized: "Off"))
+                Button("Turn on in iOS Settings") { PushCenter.shared.openSystemSettings() }
+            default:
+                Button("Enable notifications") { Task { await app.requestNotifications() } }
+            }
+            if app.pairing != nil {
+                // Read by the computer for its pushes and its own
+                // notifications (server lead_mute.go).
+                Toggle("Mute Lead child threads", isOn: Binding(
+                    get: { app.muteLeadChildNotifications },
+                    set: { Haptics.selection(); app.setMuteLeadChildNotifications($0) }
+                ))
+                .toggleStyle(.binySwitch)
+                .accessibilityIdentifier("settings.muteLeadChildren")
+                if app.muteLeadChildNotifications {
+                    Toggle(isOn: Binding(
+                        get: { app.notifyLeadChildNeedsYou },
+                        set: { Haptics.selection(); app.setNotifyLeadChildNeedsYou($0) }
+                    )) {
+                        Text("Still notify when a child needs me")
+                        Text("Approvals, questions and errors")
+                    }
+                    .toggleStyle(.binySwitch)
+                    .accessibilityIdentifier("settings.leadChildNeedsYou")
+                }
+            }
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text(notificationsFooter)
+        }
+        .onChange(of: notifyLevel) { app.notifyPrefsChanged() }
+        .onChange(of: notifySound) { app.notifyPrefsChanged() }
+        .onChange(of: notifyBatch) { app.notifyPrefsChanged() }
+    }
+
     private var notificationsFooter: String {
         switch notificationStatus {
         case .denied:
@@ -169,7 +226,7 @@ struct SettingsView: View {
                     Text(app.pairings.count > 1 ? "Your Devices" : "Your Device")
                 } footer: {
                     if app.pairings.count > 1 {
-                        Text("Biny shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device.")
+                        Text("Biny shows one device at a time; switch from the title of your chats.")
                     }
                 }
                 if let p = app.pairing {
@@ -182,59 +239,7 @@ struct SettingsView: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section {
-                    switch notificationStatus {
-                    case .authorized, .provisional, .ephemeral:
-                        // Each computer reads these from the push
-                        // registration (NotifyPrefs).
-                        Picker("Notify", selection: $notifyLevel) {
-                            ForEach(NotifyLevel.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        .accessibilityIdentifier("settings.notifyLevel")
-                        Toggle("Sound", isOn: $notifySound)
-                            .toggleStyle(.binySwitch)
-                            .disabled(notifyLevel == .off)
-                            .accessibilityIdentifier("settings.notifySound")
-                        if app.pushCapable == false {
-                            LabeledContent("Delivery") {
-                                Text("Needs Remote Access").foregroundStyle(Theme.Status.waiting)
-                            }
-                        }
-                    case .denied:
-                        LabeledContent("Notifications", value: String(localized: "Off"))
-                        Button("Turn on in iOS Settings") { PushCenter.shared.openSystemSettings() }
-                    default:
-                        Button("Enable notifications") { Task { await app.requestNotifications() } }
-                    }
-                    if app.pairing != nil {
-                        // Read by the computer for its pushes and its own
-                        // notifications (server lead_mute.go).
-                        Toggle("Mute Lead child threads", isOn: Binding(
-                            get: { app.muteLeadChildNotifications },
-                            set: { Haptics.selection(); app.setMuteLeadChildNotifications($0) }
-                        ))
-                        .toggleStyle(.binySwitch)
-                        .accessibilityIdentifier("settings.muteLeadChildren")
-                        if app.muteLeadChildNotifications {
-                            Toggle(isOn: Binding(
-                                get: { app.notifyLeadChildNeedsYou },
-                                set: { Haptics.selection(); app.setNotifyLeadChildNeedsYou($0) }
-                            )) {
-                                Text("Still notify when a child needs me")
-                                Text("Approvals, questions and errors")
-                            }
-                            .toggleStyle(.binySwitch)
-                            .accessibilityIdentifier("settings.leadChildNeedsYou")
-                        }
-                    }
-                } header: {
-                    Text("Notifications")
-                } footer: {
-                    Text(notificationsFooter)
-                }
-                .onChange(of: notifyLevel) { app.notifyPrefsChanged() }
-                .onChange(of: notifySound) { app.notifyPrefsChanged() }
-                .onChange(of: notifyBatch) { app.notifyPrefsChanged() }
+                if AppModel.pushSupported { notificationSection }
                 if app.bots.supported {
                     Section("Personal Bots & Rooms") {
                         NavigationLink {

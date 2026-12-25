@@ -71,7 +71,7 @@
 "Biny on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Biny 需要“完全磁盘访问权限”才能读取通知。请在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 中开启。";
 "Biny on your computer couldn’t read notifications. It will keep trying." = "电脑上的 Biny 无法读取通知，会继续尝试。";
 "Biny opened in safe mode" = "Biny 已以安全模式打开";
-"Biny shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device." = "Biny 一次显示一台设备，可在对话列表的标题处切换。所有设备的通知都会送达，点按通知即可打开对应设备。";
+"Biny shows one device at a time; switch from the title of your chats." = "Biny 一次显示一台设备，可在对话列表的标题处切换。";
 "Biny, your conversation" = "Biny，你的对话";
 "Always kept" = "始终保留";
 "Annotate and edit" = "标注并编辑";
