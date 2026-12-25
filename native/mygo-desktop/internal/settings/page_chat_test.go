@@ -6,13 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// edits 取最近一次保存的内容。
-func (r *rig) saved() doc {
-	r.t.Helper()
-	r.click("保存")
-	return fields(r.last("saveSettings")[1])
-}
-
 func TestChatPage(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	params := fields(r.snapshot, "chatParams")

@@ -51,3 +51,9 @@ func (p *Prefs) Set(key, value string) {
 func (p *Prefs) Bool(key string) bool { return p.Get(key) == "true" }
 
 func (p *Prefs) SetBool(key string, value bool) { p.Set(key, strconv.FormatBool(value)) }
+
+// 系统通知的本地偏好。默认发通知、不带提示音，与改版前一致。
+const (
+	PrefNotificationsOff  = "notifications.off"
+	PrefNotificationSound = "notifications.sound"
+)

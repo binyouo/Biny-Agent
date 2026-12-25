@@ -37,5 +37,5 @@ func WorkingIndicator(waiting bool) ui.Element {
 		label, color = "等待确认", Amber
 	}
 	return ui.Text(func() string { return spinnerFrames[frame.Get()] }).Label(label).
-		Style(Font(12), st.Font(MonoFont), st.LineHeight(1), st.NoShrink(true), st.TextColor(color))
+		Style(Font(12), Mono, st.LineHeight(1), st.NoShrink(true), st.TextColor(color))
 }

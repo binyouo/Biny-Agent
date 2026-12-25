@@ -141,9 +141,9 @@ func TestRemoteAccessPage(t *testing.T) {
 	r.want("/home/dev", "src")
 	r.click("进入")
 	r.want("/home/dev/src")
-	// 项目在主窗口打开，设置和没保存的更改都留着。
+	// 项目在主窗口打开，设置窗口留着。
 	r.click("打开此目录为项目")
-	if opened.Project.ID != "p1" || !ui.Untrack(r.c.unsaved) {
+	if opened.Project.ID != "p1" || !r.c.IsOpen() {
 		t.Fatalf("未打开远程项目：%+v", opened)
 	}
 	r.open("远程访问")

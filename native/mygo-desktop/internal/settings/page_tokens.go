@@ -284,7 +284,7 @@ func savingsCommands(commands []savingSum) {
 				}
 				ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
 					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(16)).Children(func() {
-						ui.Text(item.Command).Tooltip(item.Command).Style(kit.Grow, st.SingleLine(true), st.Font(kit.MonoFont), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary))
+						ui.Text(item.Command).Tooltip(item.Command).Style(kit.Grow, st.SingleLine(true), kit.Mono, kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary))
 						ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(4)).Children(func() {
 							ui.Text(compact(item.Saved)).Style(kit.Font(14), st.LineHeight(1.5), st.FontWeight(st.Medium))
 							ui.Text("("+percentText(item.rate())+")").Style(kit.Font(12), st.TextColor(kit.Secondary))
@@ -328,7 +328,7 @@ func savingsRecent(records []savingRecord, open func(*savingRecord)) {
 						name := record.command()
 						ui.Row().Style(kit.Grow, st.MinWidth(0)).Children(func() {
 							text := func() ui.Element {
-								return ui.Text(name).Style(st.SingleLine(true), st.MaxWidth(200), st.Font(kit.MonoFont), kit.Font(12))
+								return ui.Text(name).Style(st.SingleLine(true), st.MaxWidth(200), kit.Mono, kit.Font(12))
 							}
 							if record.Origin == nil {
 								text().Tooltip(name)
@@ -388,7 +388,7 @@ func (c *Center) savingDetail(record savingRecord, close func()) {
 					ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8)).Children(func() {
 						ui.Text(item.title).Style(heading)
 						ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(320), st.Padding(10, 12), st.Radius(8), st.Background(kit.Surface), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
-							ui.Text(item.text).Selectable().Style(st.Width(st.Fill), st.Font(kit.MonoFont), kit.Font(kit.SizeSmall), st.LineHeight(1.5), st.BreakAll(true))
+							ui.Text(item.text).Selectable().Style(st.Width(st.Fill), kit.Mono, kit.Font(kit.SizeSmall), st.LineHeight(1.5), st.BreakAll(true))
 						})
 					})
 				}

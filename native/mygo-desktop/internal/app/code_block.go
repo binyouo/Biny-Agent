@@ -146,7 +146,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 			}
 			state := &editor.State{
 				Buffer: buffer, ReadOnly: true, LineNumbers: editor.LineNumbersOff,
-				Font: editor.Font{Family: kit.MonoFont, Size: size}, LineHeight: ratio,
+				Font: editor.Font{Family: ui.Untrack(kit.MonoStack), Size: size}, LineHeight: ratio,
 				NoActiveLine: true, NoFolding: true, NoStickyScroll: true, NoScrollPastEnd: true, NoIndentGuides: true,
 				NoInputMethod: true, NoDefinitionClick: true, NoDefinitionLink: true,
 				Theme: &editor.Theme{Background: kit.Code, Text: base},
@@ -160,7 +160,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 		} else {
 			chunks := chunkCodeSpans(highlightCodeLines(lines, lang, base), codeChunkLines)
 			text := func(attrs ...st.Attr) st.Attr {
-				return st.Of(append([]st.Attr{st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(ratio), st.TabSize(4), st.TextColor(base)}, attrs...)...)
+				return st.Of(append([]st.Attr{kit.Mono, st.FontSize(size), st.LineHeight(ratio), st.TabSize(4), st.TextColor(base)}, attrs...)...)
 			}
 			view := ui.ScrollView().Style(st.Width(st.Fill), st.MinWidth(0), st.MaxHeight(maxHeight))
 			if o.Follow != nil {
