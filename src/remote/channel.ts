@@ -1,5 +1,5 @@
 import { respondRemoteHandshake, retiredRemoteReply, type RemoteCipher, type RemoteFrame } from "./crypto.js";
-import { remoteRequestSchema, type RemotePeerApi } from "./api.js";
+import { remoteRequestSchema, type RemoteMobilePeer, type RemotePeerApi } from "./api.js";
 import { redactSecrets } from "../utils/secrets.js";
 
 /** 一条加密通道下层的传输：经中继转发的子通道，或局域网直连的 WebSocket。 */
@@ -30,6 +30,9 @@ export interface RemoteChannel {
 const handshakeTimeoutMs = 10_000;
 const maxQueuedFrames = 16;
 const maxOutputBytes = 2 * 1024 * 1024;
+// 手机应用把一批 HTTP 请求和 WebSocket 帧放进同一条通道；响应正文按 hrack 限流，这里只兜底。
+const maxQueuedMobileFrames = 512;
+const maxMobileOutputBytes = 8 * 1024 * 1024;
 
 /**
  * 每条已认证的加密通道：响应方握手、按序解密、业务请求逐个处理并加密回复。
@@ -39,6 +42,8 @@ export function openRemoteChannel(options: RemoteChannelOptions, transport: Remo
   let confirm: ((ok: string) => Promise<RemoteCipher>) | undefined;
   let cipher: RemoteCipher | undefined;
   let api: RemotePeerApi | undefined;
+  let mobile: RemoteMobilePeer | undefined;
+  let received = false;
   let input = Promise.resolve();
   let handling = Promise.resolve();
   let output = Promise.resolve();
@@ -53,6 +58,8 @@ export function openRemoteChannel(options: RemoteChannelOptions, transport: Remo
     clearTimeout(timer);
     const current = api;
     api = undefined;
+    // 手机这一侧的资源由 api.close 一并释放。
+    mobile = undefined;
     released = Promise.resolve(current?.close()).then(() => undefined, () => undefined).finally(() => options.onReleased?.(current !== undefined));
     return released;
   };
@@ -68,7 +75,7 @@ export function openRemoteChannel(options: RemoteChannelOptions, transport: Remo
     catch { close(); return; }
     const bytes = plain.length;
     outputBytes += bytes;
-    if (outputBytes > maxOutputBytes) { close(); return; }
+    if (outputBytes > (mobile ? maxMobileOutputBytes : maxOutputBytes)) { close(); return; }
     const sealing = cipher;
     output = output.then(async () => {
       if (released) return;
@@ -105,8 +112,16 @@ export function openRemoteChannel(options: RemoteChannelOptions, transport: Remo
       return {};
     }
     if (!("packet" in frame)) throw new Error("Encrypted frame expected.");
-    const parsed = remoteRequestSchema.safeParse(await cipher.open(frame.packet));
+    const opened = await cipher.open(frame.packet);
     if (released) return {};
+    // 手机应用的第一帧就是隧道帧（t），桌面窗口与 CLI 的是业务请求（method）；一条通道只用其中一种。
+    if (!received && (opened.t === "hreq" || opened.t === "wopen")) {
+      mobile = api!.mobile?.(encryptedSend, close);
+      if (!mobile) throw new Error("Unsupported remote client.");
+    }
+    received = true;
+    if (mobile) { mobile.receive(opened); return {}; }
+    const parsed = remoteRequestSchema.safeParse(opened);
     if (!parsed.success) throw new Error("Invalid remote request.");
     const request = parsed.data;
     const peer = api!;
@@ -128,7 +143,7 @@ export function openRemoteChannel(options: RemoteChannelOptions, transport: Remo
   return {
     receive(frame) {
       if (released) return Promise.resolve();
-      if (++queued > maxQueuedFrames) { queued--; close(); return Promise.resolve(); }
+      if (++queued > (mobile ? maxQueuedMobileFrames : maxQueuedFrames)) { queued--; close(); return Promise.resolve(); }
       let handled: Promise<void> | undefined;
       // 解密依赖收包计数器，必须按到达顺序串行。
       const work = input.then(async () => { handled = (await accept(frame)).handled; }).catch(() => close());

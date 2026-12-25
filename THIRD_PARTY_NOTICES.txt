@@ -117,6 +117,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+Mermaid 11.12.2
+Source: https://github.com/mermaid-js/mermaid
+Bundled with the iOS app as mobile/ios/Mermaid/mermaid.min.js. The bundle also
+contains DOMPurify 3.2.6 (Copyright Cure53 and other contributors; Apache
+License 2.0 or Mozilla Public License 2.0) and other libraries whose notices
+are kept in the file itself.
+
+The MIT License (MIT)
+
+Copyright (c) 2014 - 2022 Knut Sveidqvist
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 Alma
 Source: https://github.com/yetone/alma
 Parts of Biny are copied, ported or adapted from this project, including:
@@ -127,6 +156,7 @@ Parts of Biny are copied, ported or adapted from this project, including:
   and the messages in src/cli/commands/fatigue.ts
 - prompts in src/agent/prompts.ts and src/agent/builtinSoul.ts
 - skills in src/bundled-skills
+- the iOS app in mobile/ios
 Other files that name Alma as their source are covered as well.
 
 MIT License
