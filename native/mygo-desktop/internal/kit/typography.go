@@ -45,8 +45,8 @@ var (
 	// FontFamily 是用户选择的界面字体，空值或 "system" 表示系统默认字体。
 	FontFamily = ui.NewSignal("")
 
-	// Mono 与 Tabular 是常用的排版属性。
-	Mono    = st.Font(MonoFont)
+	// Mono 与 Tabular 是常用的排版属性。Mono 跟随所选的代码字体。
+	Mono    = st.Font(MonoStack)
 	Tabular = st.FontFeatures("tnum")
 
 	// 语义化字号与行高令牌，统一各模块的基础排版。

@@ -166,7 +166,7 @@ func (p *Panels) renderingView(s *scope) {
 				tab := active.items[active.active]
 				if tab.raw {
 					ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Width(st.Fill), st.Padding(12, 16)).Children(func() {
-						ui.Text(tab.Source).Selectable().PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(12), st.LineHeight(1.55), st.TextColor(kit.Text), st.Width(st.Fill))
+						ui.Text(tab.Source).Selectable().PreserveSpaces().Style(kit.Mono, st.FontSize(12), st.LineHeight(1.55), st.TextColor(kit.Text), st.Width(st.Fill))
 					})
 					return
 				}

@@ -28,9 +28,11 @@ import (
 const appName = "Biny MyGo Beta"
 
 type desktop struct {
-	store          *app.Store
-	supervisor     *bridge.Supervisor
-	queue          *mainqueue.Queue
+	store      *app.Store
+	supervisor *bridge.Supervisor
+	queue      *mainqueue.Queue
+	// quickKey 是已经登记的快速对话全局快捷键。
+	quickKey       string
 	window         *mygo.Window
 	quick          *app.QuickChat
 	quickWindow    *mygo.Window
@@ -87,12 +89,21 @@ func main() {
 			})
 		backend = d.supervisor
 	}
-	d.store = app.NewStore(backend, desk.OpenPrefs(filepath.Join(layout.DataDir, "ui", "preferences.json")), d.platform(layout), func(fn func()) { d.queue.Post(fn) })
+	prefs := desk.OpenPrefs(filepath.Join(layout.DataDir, "ui", "preferences.json"))
+	// 界面密度、聊天宽度、代码字体和快捷键只属于这台电脑，各窗口共用，在建立界面和菜单前读入一次。
+	kit.LoadAppearance(prefs.Get)
+	kit.LoadKeys(prefs.Get(kit.PrefShortcuts))
+	d.store = app.NewStore(backend, prefs, d.platform(layout), func(fn func()) { d.queue.Post(fn) })
 	d.quick = app.NewQuickChat(d.store, backend, d.quickActions())
 	d.remotes = app.NewRemoteClients(d.store, backend, d.showRemote)
 	d.lifecycle()
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(d.menu())
+		// 在设置里改键后，菜单上的组合键和系统级快捷键跟着换。
+		kit.OnKeysChanged(func() {
+			mygo.App.SetMenu(d.menu())
+			d.registerQuickChat(layout.Shared)
+		})
 		d.store.SetSystemDark(mygo.Theme.IsDark())
 		mygo.Theme.OnUpdated(func() { d.store.SetSystemDark(mygo.Theme.IsDark()) })
 		d.show()
@@ -310,11 +321,19 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 		// 项目内的相对路径用斜杠拼接，Windows 的文件资源管理器只认反斜杠。
 		RevealPath: func(path string) { _ = mygo.Shell.RevealItem(filepath.FromSlash(path)) },
 		Quit:       func() { mygo.App.Quit() },
-		Notify: func(title, body string, open func()) {
+		// 隔离档案常与正式版同时运行，登录项只属于共享模式。
+		OpenAtLogin: func() bool { return layout.Shared && mygo.App.OpenAtLogin() },
+		SetOpenAtLogin: func(on bool) error {
+			if !layout.Shared {
+				return fmt.Errorf("隔离档案不能设置登录时打开")
+			}
+			return mygo.App.SetOpenAtLogin(on)
+		},
+		Notify: func(title, body string, sound bool, open func()) {
 			if d.window != nil && !d.window.IsDestroyed() && d.window.IsFocused() {
 				return
 			}
-			note := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Silent: true})
+			note := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Silent: !sound})
 			note.OnClick(func() {
 				d.show()
 				d.window.Update(open)
@@ -374,7 +393,7 @@ func (d *desktop) menu() *mygo.Menu {
 		{Label: appName, Submenu: []*mygo.MenuItem{
 			role(mygo.RoleAbout, "关于 "+appName),
 			mygo.Separator(),
-			anywhere("设置…", "CmdOrCtrl+,", func() { d.store.OpenSettings("") }),
+			anywhere("设置…", kit.Accelerator("settings"), func() { d.store.OpenSettings("") }),
 			mygo.Separator(),
 			role(mygo.RoleServices, "服务"),
 			mygo.Separator(),
@@ -383,8 +402,8 @@ func (d *desktop) menu() *mygo.Menu {
 			role(mygo.RoleQuit, "退出 "+appName),
 		}},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
-			item("新建任务", "CmdOrCtrl+N", d.store.NewTopLevelTask),
-			item("打开项目…", "CmdOrCtrl+O", d.store.OpenProject),
+			item("新建任务", kit.Accelerator("new-task"), d.store.NewTopLevelTask),
+			item("打开项目…", kit.Accelerator("open-project"), d.store.OpenProject),
 			{Label: "快速对话", Click: func(*mygo.MenuItem, *mygo.Window) { d.toggleQuickChat() }},
 			mygo.Separator(),
 			role(mygo.RoleClose, "关闭窗口"),
@@ -397,20 +416,20 @@ func (d *desktop) menu() *mygo.Menu {
 			{Label: "语音", Submenu: []*mygo.MenuItem{role(mygo.RoleStartSpeaking, "开始朗读"), role(mygo.RoleStopSpeaking, "停止朗读")}},
 		}},
 		{Label: "视图", Submenu: []*mygo.MenuItem{
-			item("快速搜索", "CmdOrCtrl+K", d.store.OpenSearch),
-			item("显示或隐藏侧边栏", "CmdOrCtrl+B", d.store.ToggleSidebar),
-			item("聚焦任务输入", "CmdOrCtrl+L", d.store.FocusInput),
+			item("快速搜索", kit.Accelerator("search"), d.store.OpenSearch),
+			item("显示或隐藏侧边栏", kit.Accelerator("toggle-sidebar"), d.store.ToggleSidebar),
+			item("聚焦任务输入", kit.Accelerator("focus-input"), d.store.FocusInput),
 			item("后台运行…", "", d.store.OpenRuntime),
 			// 从设置窗口按下时截取设置，编辑界面都在主窗口里。
-			{Label: "截取窗口…", Accelerator: "CmdOrCtrl+Shift+S", Click: func(_ *mygo.MenuItem, from *mygo.Window) {
+			{Label: "截取窗口…", Accelerator: kit.Accelerator("capture"), Click: func(_ *mygo.MenuItem, from *mygo.Window) {
 				settings := d.settingsOpen() && from == d.settingsWindow
 				d.show()
 				d.window.Update(func() { d.store.CaptureWindow(settings) })
 			}},
 			mygo.Separator(),
-			anywhere("实际大小", "CmdOrCtrl+0", func() { d.store.ChangeFontSize(0) }),
-			anywhere("放大", "CmdOrCtrl+Plus", func() { d.store.ChangeFontSize(1) }),
-			anywhere("缩小", "CmdOrCtrl+-", func() { d.store.ChangeFontSize(-1) }),
+			anywhere("实际大小", kit.Accelerator("zoom-reset"), func() { d.store.ChangeFontSize(0) }),
+			anywhere("放大", zoomIn(), func() { d.store.ChangeFontSize(1) }),
+			anywhere("缩小", kit.Accelerator("zoom-out"), func() { d.store.ChangeFontSize(-1) }),
 			mygo.Separator(),
 			role(mygo.RoleToggleFullScreen, "切换全屏"),
 		}},
@@ -423,6 +442,14 @@ func (d *desktop) menu() *mygo.Menu {
 			{Label: "Biny 版本", Subtitle: mygo.App.Version(), Disabled: true},
 		}},
 	})
+}
+
+// zoomIn 是「放大」的菜单组合键。没改过时菜单上写 ⌘+，与系统应用一致；按键由主窗口登记的 ⌘= 处理。
+func zoomIn() string {
+	if ui.Untrack(func() bool { return kit.Customized("zoom-in") }) {
+		return kit.Accelerator("zoom-in")
+	}
+	return "CmdOrCtrl+Plus"
 }
 
 // openLog 打开适配器日志。超过 2 MB 时只保留上一份，日志不可写时不影响使用。

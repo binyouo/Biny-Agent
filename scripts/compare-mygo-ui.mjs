@@ -49,11 +49,12 @@ async function comparePixels(dir, suffix, area) {
 // A transparent toolbar still has bounds and accessible buttons. Compare each
 // button with its own resting pixels so a missing icon cannot hide in a full frame.
 async function hoverChanges(dir, name, toolbar) {
-  const pitch = Math.round((toolbar.W - 28) / 4);
-  const width = pitch * 4 + 28;
+  const size = name === "mygo" ? 26 : 28;
+  const pitch = Math.round((toolbar.W - size) / 4);
+  const width = pitch * 4 + size;
   const crop = (suffix) =>
     sharp(path.join(dir, name + suffix + ".png"))
-      .extract({ left: Math.round(toolbar.X), top: Math.round(toolbar.Y), width, height: 28 })
+      .extract({ left: Math.round(toolbar.X), top: Math.round(toolbar.Y), width, height: size })
       .removeAlpha()
       .raw()
       .toBuffer();
@@ -61,7 +62,7 @@ async function hoverChanges(dir, name, toolbar) {
   const counts = Array(5).fill(0);
   for (let i = 0; i < rest.length; i += 3) {
     const x = (i / 3) % width;
-    if (x % pitch < 28 && Math.abs(rest[i] - hover[i]) > 24) counts[Math.floor(x / pitch)]++;
+    if (x % pitch < size && Math.abs(rest[i] - hover[i]) > 24) counts[Math.floor(x / pitch)]++;
   }
   return counts;
 }

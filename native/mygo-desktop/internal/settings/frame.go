@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -13,6 +14,8 @@ const (
 	instant = 80 * time.Millisecond
 	fast    = 150 * time.Millisecond
 	steady  = 200 * time.Millisecond
+	// pageEnter 是换页时内容淡入的时长。
+	pageEnter = 240 * time.Millisecond
 )
 
 var (
@@ -28,7 +31,8 @@ const headerHeight = 52
 // View 是设置窗口的全部内容。
 func (c *Center) View() {
 	c.window = ui.Current()
-	ui.OnCleanup(func() { c.window = nil })
+	c.draft.wait = c.window.After
+	ui.OnCleanup(func() { c.window, c.draft.wait = nil, nil })
 	// 打开设置后才有项目时直接接上。已经在设置某个项目时由用户决定要不要换。
 	ui.Watch(func() string { now, _ := c.elsewhere(); return now.ID }, func(id, _ string) {
 		if id != "" && c.editing.Peek().Project.ID == "" {
@@ -42,9 +46,33 @@ func (c *Center) View() {
 			c.hooks.Edited(edited)
 		}
 	})
-	ui.Shortcut(0, ui.KeyEscape, c.requestClose)
-	ui.Shortcut(ui.Cmd, ui.KeyF, func() { c.search.Focus() })
-	ui.Shortcut(ui.Cmd, ui.KeyS, c.draft.saveAll)
+	// 任务结束、填写改对后，留在草稿里的改动接着自动保存。
+	ui.Watch(c.draft.canSave, func(ok, _ bool) {
+		if ok {
+			c.draft.autosave()
+		}
+	})
+	// 录制快捷键时按键都交给录制框，Esc 只取消录制。
+	unlessRecording := func(run func()) func() {
+		return func() {
+			if !recordingKey.Peek() {
+				run()
+			}
+		}
+	}
+	// Esc 先退出搜索结果回到分类，再按一次才关窗。
+	ui.Shortcut(0, ui.KeyEscape, unlessRecording(func() {
+		if c.query.Peek() != "" {
+			c.query.Set("")
+			c.chosen.Set(0)
+			return
+		}
+		c.requestClose()
+	}))
+	ui.Shortcut(ui.Cmd, ui.KeyF, unlessRecording(func() { c.search.Focus() }))
+	// 不在输入框里时按 / 也能开始搜索；输入框里的 / 照常输入。
+	ui.Shortcut(0, ui.KeySlash, unlessRecording(func() { c.search.Focus() }))
+	ui.Shortcut(ui.Cmd, ui.KeyS, unlessRecording(c.draft.saveNow))
 	size := c.window.Size()
 	window := func() float32 { return size.Get().Width }
 	narrow := func() bool { return window() <= 900 }
@@ -54,9 +82,9 @@ func (c *Center) View() {
 		c.main.Style(kit.Grow, st.Height(st.Fill)).Children(func() {
 			c.titlebar(narrow)
 			c.otherProject(narrow)
+			c.notice(narrow)
 			// 换项目后页面从头建立，不把上一个项目的内容和操作带过来。
 			ui.DynamicOn(func() [2]string { return [2]string{c.tab.Get(), c.editing.Get().Project.ID} }, func(at [2]string) { c.content(pageOf(at[0]), narrow) })
-			c.footer(narrow)
 		})
 	})
 	c.toastView()
@@ -112,7 +140,7 @@ func (c *Center) otherProject(narrow func() bool) {
 func (c *Center) content(p page, narrow func() bool) {
 	d := c.draft
 	unavailable := func() bool { return p.needs(&c.hooks) && d.snapshot.Get() == nil }
-	blocked := func() bool { return p.tab != "通用" && unavailable() && (d.loading.Get() || d.loadError.Get() != "") }
+	blocked := func() bool { return !p.early && unavailable() && (d.loading.Get() || d.loadError.Get() != "") }
 	orphan := func() bool { _, ok := c.hooks.workspace(); return p.project && !ok }
 	// 右侧多留出滚动条的位置。
 	inset := st.Of(st.Padding(20, 38, 28, 28), st.When(narrow, st.Padding(20, 34, 28, 24)))
@@ -124,9 +152,10 @@ func (c *Center) content(p page, narrow func() bool) {
 	frame.Style(kit.Grow, st.Width(st.Fill)).Children(func() {
 		ui.Show(blocked, func() { c.loadState() }, func() {
 			ui.Show(orphan, c.openProject, func() {
-				ui.Show(func() bool { return p.tab != "通用" && unavailable() }, func() {}, func() {
+				ui.Show(func() bool { return !p.early && unavailable() }, func() {}, func() {
+					// 换页时内容淡入并上移几像素，看得出换了页又不拖慢操作。
 					ui.Column().Style(st.Width(st.Fill), st.MaxWidth(960), st.AlignSelf(st.Center), st.Gap(kit.Scaled(24)), st.When(p.wide, st.Grow(1), st.Basis(0), st.MinHeight(0)),
-						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: kit.Quick, Ease: easeOut}, Opacity: true}), st.Enter(st.Opacity(0.65)),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: pageEnter, Ease: easeOut}, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(5)),
 					).Children(func() { p.view(c) })
 				})
 			})
@@ -179,76 +208,52 @@ func (c *Center) openProject() {
 	})
 }
 
-// status 是页脚左侧的保存状态。
-func (c *Center) status() string {
+// unsavedNote 说明还没能保存的更改，没有时为空。设置随改随存，只有保存失败、任务运行中暂不能写入或填写有误时才需要说明。
+func (c *Center) unsavedNote() (text string, failed bool) {
 	d := c.draft
-	p := pageOf(c.tab.Get())
-	unavailable := p.needs(&c.hooks) && d.snapshot.Get() == nil
-	switch {
-	case unavailable && p.tab != "通用" && d.loading.Get():
-		return "正在加载设置…"
-	case unavailable && p.tab != "通用" && d.loadError.Get() != "":
-		return "设置尚未加载"
-	case unavailable && d.loadError.Get() != "":
-		return "部分设置读取失败"
-	case p.instant && d.dirtyCount() == 0 && !d.isInvalid() && d.state.Get() != recoveryRequired:
-		return "此页更改立即生效"
-	case d.edits.Get() == nil && d.early.Get() == nil:
-		return ""
-	}
 	switch {
 	case d.state.Get() == recoveryRequired:
-		return "需要恢复设置后才能继续"
-	case d.manual.Get():
-		return "保存中…"
+		return cmp.Or(d.saveError.Get(), str(d.saved("pendingRecovery"), "message"), "上次保存没有完成，需要先恢复设置。"), true
+	case d.dirtyCount() == 0:
+		return "", false
+	case d.saveError.Get() != "":
+		return d.saveError.Get(), true
 	case d.isInvalid():
-		if where := d.invalidPage(); where != "" {
-			return "请检查填写的数值范围（" + where + "）"
-		}
-		return "请检查填写的数值范围"
-	case d.dirtyCount() > 0:
-		return "有未保存更改"
-	case p.instant:
-		return "此页更改立即生效"
+		return "「" + d.invalidPage() + "」里有填写需要修改，改好后会自动保存。", false
+	case d.runtimeBlocked():
+		return "任务运行中，共享设置暂不能写入。更改已保留，任务结束后自动保存。", false
 	}
-	return "无待保存更改"
+	return "", false
 }
 
-func (c *Center) footer(narrow func() bool) {
+// notice 是内容区顶部的一行说明，可以重试或撤回没能保存的更改。
+func (c *Center) notice(narrow func() bool) {
 	d := c.draft
-	note := st.Of(kit.Font(12), st.LineHeight(1.5))
-	failure := func() string {
-		if message := d.saveError.Get(); message != "" {
-			return message
-		}
-		return str(d.saved("pendingRecovery"), "message")
-	}
-	ui.Row().Role(ui.RoleGroup).Style(
-		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(14), st.Padding(10, 28), st.When(narrow, st.Padding(10, 24)), st.Background(kit.Raised),
-		st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle), st.Shadow(st.BoxShadow{Y: -12, Blur: 24, Spread: -20, Color: kit.ShadowHeavy}),
-	).Children(func() {
-		ui.Column().Style(kit.Grow).Children(func() {
-			ui.Show(func() bool { return failure() != "" }, func() {
-				ui.Text(failure).Role(ui.RoleAlert).Selectable().Style(note, st.TextColor(kit.Red), st.MarginBottom(6))
+	text := func() string { text, _ := c.unsavedNote(); return text }
+	failed := func() bool { _, failed := c.unsavedNote(); return failed }
+	ui.Show(func() bool { return text() != "" }, func() {
+		ui.Row().Role(ui.RoleAlert).Style(
+			st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(10), st.Padding(8, 28), st.When(narrow, st.Padding(8, 24)), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle),
+			st.Background(func() st.Color {
+				if failed() {
+					return kit.RedBg
+				}
+				return kit.AmberBg
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: steady, Ease: easeOut}, Opacity: true}), st.Enter(st.Opacity(0)),
+		).Children(func() {
+			kit.Icon("warning", 15).Style(st.NoShrink(true), st.TextColor(func() st.Color {
+				if failed() {
+					return kit.Red
+				}
+				return kit.Amber
+			}))
+			ui.Text(text).Selectable().Style(kit.Grow, kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Text))
+			ui.Show(func() bool { return d.saveError.Get() != "" && d.state.Get() != recoveryRequired }, func() {
+				textButton("重试", d.retrySave).Label("重试保存设置")
 			})
-			ui.Text(c.status).Role(ui.RoleStatus).Style(note, st.TextColor(kit.Secondary))
-			ui.Show(func() bool { return d.dirtyCount() > 0 && d.runtimeBlocked() }, func() {
-				ui.Text("任务运行中，共享设置暂不能保存。更改已保留。").Style(note, st.TextColor(kit.Secondary), st.MarginTop(2))
-			})
-		})
-		ui.Row().Style(st.NoShrink(true), st.Gap(7)).Children(func() {
 			ui.Show(func() bool { return d.dirtyCount() > 0 && d.state.Get() != recoveryRequired }, func() {
-				button("放弃更改", secondary, d.discard).Disabled(d.manual.Get)
-			})
-			showSave := func() bool {
-				p := pageOf(c.tab.Get())
-				return !p.instant || d.dirtyCount() > 0 || d.isInvalid() || d.state.Get() == recoveryRequired
-			}
-			ui.Show(showSave, func() {
-				blocked := func() bool { return !d.canSave() || d.manual.Get() }
-				// 渐变画在底色之上，不可用时要整个去掉，文字才看得清。
-				button("保存", secondary, d.saveAll).Disabled(blocked).Busy(d.manual.Get).Style(
-					st.MinWidth(76), st.When(func() bool { return !blocked() }, kit.PrimaryFill), st.Disabled(st.Opacity(1), st.TextColor(kit.Tertiary), st.Background(kit.Soft)))
+				textButton("撤回更改", d.discard).Label("撤回没有保存的更改").Disabled(func() bool { return d.state.Get() == saving })
 			})
 		})
 	})
