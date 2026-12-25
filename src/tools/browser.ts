@@ -43,7 +43,7 @@ export interface BrowserDomSnapshot {
   interactive: Array<{ ref: string; role: string; name: string; href?: string }>;
 }
 
-interface BrowserNavigateArgs { url: string; environment?: string }
+interface BrowserNavigateArgs { url: string; environment?: string; show?: boolean }
 interface BrowserReadDomArgs { maxCharacters?: number }
 interface BrowserSelectorArgs { selector: string }
 interface BrowserScrollArgs { deltaY: number; deltaX?: number }
@@ -190,7 +190,7 @@ function createBrowserSelectTool(endpoint: BrowserAutomationEndpoint): Tool<Brow
     name: "BrowserSelectOption",
     description: "Select one or more exact option values in a uniquely located visible select element.",
     promptSnippet: "Select an option in a browser form",
-    promptGuidelines: ["Use the option values returned by BrowserReadDom or observed page content; read the page again after selection"],
+    promptGuidelines: ["Use the option values returned by BrowserReadDom or observed page content; the result has the page after selection"],
     parameters: {
       type: "object",
       properties: {
@@ -418,12 +418,13 @@ function createBrowserNavigateTool(endpoint: BrowserAutomationEndpoint): Tool<Br
       type: "object",
       properties: {
         url: { type: "string", minLength: 1, maxLength: 4_096, description: "Absolute HTTP or HTTPS URL." },
-        environment: { type: "string", minLength: 1, maxLength: 60, description: "Existing browser environment name, only when the user names one." }
+        environment: { type: "string", minLength: 1, maxLength: 60, description: "Existing browser environment name, only when the user names one." },
+        show: { type: "boolean", description: "Bring the tab to the front of the browser panel. Set it for a finished page the user should see; otherwise a page the user is viewing stays in front." }
       },
       required: ["url"],
       additionalProperties: false
     },
-    schema: z.object({ url: z.string().url().max(4_096), environment: z.string().trim().min(1).max(60).optional() }),
+    schema: z.object({ url: z.string().url().max(4_096), environment: z.string().trim().min(1).max(60).optional(), show: z.boolean().optional() }),
     capability: "browser.navigate",
     risk: "read",
     resolveExecution(args) {
@@ -520,7 +521,7 @@ function createBrowserDomSnapshotTool(endpoint: BrowserAutomationEndpoint): Tool
     name: "BrowserDOMSnapshot",
     description: "Read visible interactive elements from the built-in browser with short-lived references for coordinate-based actions.",
     promptSnippet: "Get visible browser elements and temporary DOM references",
-    promptGuidelines: ["Use refs only with the snapshotId returned alongside them. Any action invalidates that snapshot; get a new snapshot after a page change."],
+    promptGuidelines: ["Use refs only with the snapshotId returned alongside them. Any action invalidates that snapshot and returns a new one."],
     ...zodToolInput(browserDomSnapshotSchema),
     capability: "browser.read_dom",
     risk: "read",
@@ -535,7 +536,7 @@ function createBrowserDomActionTool(endpoint: BrowserAutomationEndpoint): Tool<B
     name: "BrowserDOMAction",
     description: "Click, type into, or press a key on one visible element from the latest built-in browser DOM snapshot.",
     promptSnippet: "Use a current browser DOM reference",
-    promptGuidelines: ["Use the exact snapshotId and ref from BrowserOpen, BrowserReadDom or BrowserDOMSnapshot. References expire after one action, navigation, or a changed target; take a fresh snapshot when rejected."],
+    promptGuidelines: ["Use the exact snapshotId and ref from BrowserOpen, BrowserReadDom or BrowserDOMSnapshot. References expire after one action, navigation, or a changed target; go on with the snapshotId and refs the action returned. effect 'none' means nothing visibly changed."],
     ...zodToolInput(browserDomActionSchema),
     capability: "browser.click",
     risk: "execute" as const,
@@ -550,7 +551,7 @@ function createBrowserCuaTool(endpoint: BrowserAutomationEndpoint): Tool<Browser
     name: "BrowserCUA",
     description: "Send bounded coordinate mouse, scroll, text, or key input to the current built-in browser page.",
     promptSnippet: "Use coordinate input for canvas or visual-only browser controls",
-    promptGuidelines: ["Prefer semantic locators for ordinary page controls. Coordinates are viewport CSS pixels; use a fresh screenshot or DOM snapshot and verify the page after acting.", "Treat pointer movement, clicks, scrolls, typing, and key presses as real page actions."],
+    promptGuidelines: ["Prefer semantic locators for ordinary page controls. Coordinates are viewport CSS pixels; use a fresh screenshot or DOM snapshot, and check the page the action returned.", "Treat pointer movement, clicks, scrolls, typing, and key presses as real page actions."],
     ...zodToolInput(browserCuaSchema),
     capability: "browser.click",
     risk: "execute" as const,
@@ -565,7 +566,7 @@ function createBrowserLocatorActionTool(endpoint: BrowserAutomationEndpoint): To
     name: "BrowserLocatorAction",
     description: "Act on one built-in browser element selected by a Playwright-style locator chain. Multiple matches require an explicit first, last, or nth step.",
     promptSnippet: "Act on an element selected by a browser locator chain",
-    promptGuidelines: ["Use BrowserReadDom or BrowserLocatorRead to identify the target first. Treat clicks, typing, selection, and toggles as real page actions; verify their result afterward."],
+    promptGuidelines: ["Use BrowserReadDom or BrowserLocatorRead to identify the target first. Treat clicks, typing, selection, and toggles as real page actions; check the page the action returned."],
     ...zodToolInput(browserLocatorActionSchema),
     capability: "browser.click",
     risk: "execute",
@@ -580,7 +581,7 @@ function createBrowserClickTool(endpoint: BrowserAutomationEndpoint): Tool<Brows
     name: "BrowserClick",
     description: "Click one visible, enabled browser element using a unique CSS or semantic selector. The element must stay stable and unobstructed before input is sent.",
     promptSnippet: "Click a uniquely located visible browser element",
-    promptGuidelines: ["Use BrowserReadDom to identify the target; selectors support CSS, role=button|Exact name, label=Exact label, placeholder=Exact placeholder, text=Exact text, testid=identifier and open Shadow DOM via host >>> child", "A selector must match exactly one enabled element; read the page again after the click"],
+    promptGuidelines: ["Use BrowserReadDom to identify the target; selectors support CSS, role=button|Exact name, label=Exact label, placeholder=Exact placeholder, text=Exact text, testid=identifier and open Shadow DOM via host >>> child", "A selector must match exactly one enabled element. The result has the page after the click; effect 'none' means nothing visibly changed"],
     parameters: {
       type: "object",
       properties: { selector: { type: "string", minLength: 1, maxLength: 2_000, description: "CSS or semantic selector, such as role=button|Save, label=Email, placeholder=Search, text=Continue, testid=submit, or host >>> button." } },
@@ -601,7 +602,7 @@ function createBrowserFillTool(endpoint: BrowserAutomationEndpoint): Tool<Browse
     name: "BrowserType",
     description: "Fill one uniquely located visible, enabled browser input, textarea, or contenteditable element. The element must stay stable and unobstructed before input is sent.",
     promptSnippet: "Fill a uniquely located browser form field",
-    promptGuidelines: ["Treat filling a field as transmitting data; confirm before entering sensitive information into an external site", "Use a semantic selector based on the observed field label or role; read the page again after filling"],
+    promptGuidelines: ["Treat filling a field as transmitting data; confirm before entering sensitive information into an external site", "Use a semantic selector based on the observed field label or role; the result has the page after filling and focusedValue, what the field really holds"],
     parameters: {
       type: "object",
       properties: {
@@ -625,7 +626,7 @@ function createBrowserPressTool(endpoint: BrowserAutomationEndpoint): Tool<Brows
     name: "BrowserPress",
     description: "Focus an optional browser element and send a key such as Enter, Tab, Escape, ArrowDown or Shift+Tab.",
     promptSnippet: "Press a key in the visible browser",
-    promptGuidelines: ["Use BrowserReadDom after pressing a key to verify the page state"],
+    promptGuidelines: ["The result has the page after the key press"],
     parameters: {
       type: "object",
       properties: {
@@ -776,6 +777,9 @@ function createBrowserExportTool(endpoint: BrowserAutomationEndpoint, workspace:
   };
 }
 
+/** 做完后连同操作后的页面一起返回的操作。 */
+const observedMethods = new Set(["click", "fill", "press", "dom_action", "locator_action", "select_option", "set_checked", "cua", "scroll", "back", "forward", "reload"]);
+
 function browserExecution(
   endpoint: BrowserAutomationEndpoint,
   method: string,
@@ -783,6 +787,7 @@ function browserExecution(
   description: string
 ) {
   const detail = args as Record<string, unknown>;
+  const observe = observedMethods.has(method) ? { observe: true } : undefined;
   return {
     accesses: ToolAccesses.browser(endpoint.endpoint),
     retrySafety: ["read_pages", "read_dom", "wait", "locator_read", "dom_snapshot", "list_profiles", "profile_history"].includes(method) || method === "clipboard" && detail.action === "read" ? "safe" as const : "unsafe" as const,
@@ -790,7 +795,7 @@ function browserExecution(
     description,
     approvalRule: `browser_${method}`,
     async execute({ signal, sessionId }: ToolExecutionContext) {
-      return await requestBrowser(endpoint, method, { ...detail, projectId: endpoint.projectId, sessionId }, signal);
+      return await requestBrowser(endpoint, method, { ...detail, ...observe, projectId: endpoint.projectId, sessionId }, signal);
     }
   };
 }

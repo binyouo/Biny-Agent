@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Biny Browser Relay",
-  "version": "1.1.0",
+  "name": "Biny Browser",
+  "version": "2.0.0",
+  "description": "让 Biny 在自己的标签页组里使用这个浏览器和已有的登录状态，不动你的标签页。",
   "minimum_chrome_version": "125",
-  "description": "连接 Biny 与当前 Chrome 配置中的网页标签。",
-  "permissions": ["tabs", "debugger", "storage", "alarms"],
-  "host_permissions": ["http://127.0.0.1/*"],
+  "permissions": ["tabs", "tabGroups", "debugger", "storage", "alarms"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "options_page": "options.html",
-  "action": { "default_title": "Biny 浏览器连接设置" }
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
+  "action": { "default_title": "Biny Browser", "default_popup": "popup.html" }
 }

@@ -4,12 +4,12 @@ import { z } from "zod";
 import { globalAgentDir } from "../config/paths.js";
 import { BrowserRelayError, isRelayMutation, relaySchemas, relayStatusSchema, type RelayMethod } from "./relayProtocol.js";
 
-export const relayCredentialsSchema = z.object({ port: z.number().int().min(1).max(65535), token: z.string().regex(/^[a-f0-9]{64}$/) });
+export const relayCredentialsSchema = z.object({ port: z.number().int().min(1).max(65535), token: z.string().regex(/^[a-f0-9]{64}$/), seen: z.boolean().optional(), off: z.boolean().optional() });
 export function browserRelayFile(): string { return path.join(globalAgentDir(), "browser-relay.json"); }
 
 export async function requestBrowserRelay(method: RelayMethod, args: unknown = {}, options: { file?: string; signal?: AbortSignal; sessionId?: string } = {}): Promise<unknown> {
   const validated = relaySchemas[method].safeParse(args);
-  if (!validated.success) throw new BrowserRelayError("invalid", "浏览器参数无效，请核对连接 ID、标签 ID 和操作参数。");
+  if (!validated.success) throw new BrowserRelayError("invalid", "浏览器参数无效，请核对浏览器 ID、标签 ID 和操作参数。");
   const parsed = validated.data;
   options.signal?.throwIfAborted();
   let credentials: z.infer<typeof relayCredentialsSchema>;
@@ -24,7 +24,7 @@ export async function requestBrowserRelay(method: RelayMethod, args: unknown = {
     const response = await fetch(`http://127.0.0.1:${credentials.port}/command`, {
       method: "POST", headers: { authorization: `Bearer ${credentials.token}`, "content-type": "application/json" },
       body: JSON.stringify({ method, args: parsed, sessionId: options.sessionId }),
-      signal: AbortSignal.any([AbortSignal.timeout(18000), ...(options.signal ? [options.signal] : [])])
+      signal: AbortSignal.any([AbortSignal.timeout(170_000), ...(options.signal ? [options.signal] : [])])
     });
     receivedResponse = true;
     const chunks: Uint8Array[] = []; let size = 0;
@@ -41,7 +41,7 @@ export async function requestBrowserRelay(method: RelayMethod, args: unknown = {
     } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
     const value = z.discriminatedUnion("ok", [
       z.object({ ok: z.literal(true), result: z.unknown() }),
-      z.object({ ok: z.literal(false), code: z.enum(["unavailable", "invalid", "busy", "unknown"]), error: z.string().max(1000) })
+      z.object({ ok: z.literal(false), code: z.enum(["unavailable", "invalid", "busy", "unknown"]), error: z.string().max(400_000) })
     ]).parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
     if (!value.ok && response.status === 400) throw new BrowserRelayError(value.code, value.error);
     if (!value.ok || response.status !== 200) throw new Error("unexpected response status");

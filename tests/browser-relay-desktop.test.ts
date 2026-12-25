@@ -30,13 +30,17 @@ test("Desktop serializes startup, copies pairing only to clipboard and revokes i
     });
     assert.equal(rejected.status, 403, "旧凭据无法读取服务");
     await rejected.body?.cancel();
-    assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [] });
+    assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [], state: "not_installed" });
     const changing = service.setupRelay();
     await assert.rejects(service.disconnectRelay(), /操作正在进行/);
     await changing;
+    const config = path.join(setup.extensionPath, "config.json");
+    assert.equal((JSON.parse(await readFile(config, "utf8")) as { token: string }).token, new URL(clipboard).searchParams.get("token"));
     await service.disconnectRelay();
+    assert.equal(service.relayStatus().state, "off");
+    await assert.rejects(readFile(config), { code: "ENOENT" });
     await service.setupRelay();
     assert.notEqual(clipboard, oldAddress);
-    assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [] });
+    assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [], state: "not_installed" });
   } finally { await browser?.dispose(); hooks.deregister(); Reflect.deleteProperty(globalThis, "__relayElectron"); }
 });

@@ -53,6 +53,8 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
     assert.equal(folders[0], installed.extensionPath);
     assert.equal(JSON.parse(await readFile(path.join(installed.extensionPath, "manifest.json"), "utf8")).manifest_version, 3);
     assert.equal(clipboard, "");
+    const config = path.join(installed.extensionPath, "config.json");
+    assert.match((JSON.parse(await readFile(config, "utf8")) as { token: string }).token, /^[a-f0-9]{64}$/, "扩展从目录里读到凭据，不用粘贴");
     folderError = "system error";
     await assert.rejects(api.browserRelayInstall(), /扩展目录无法打开/);
     assert.equal(clipboard, "");
@@ -71,7 +73,7 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
     assert.ok(clipboard === previous, "错误参数不修改配对");
     await api.browserRelaySetup(true);
     assert.ok(clipboard !== previous, "重新生成已生效");
-    assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [] });
+    assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [], state: "not_installed" });
     assert.ok(!JSON.stringify(paired).includes(new URL(clipboard).searchParams.get("token")!), "preload 响应不含配对凭据");
     sender = { sender: host.webContents, senderFrame: {} };
     for (const action of [() => api.browserRelayInstall(), () => api.browserRelayOpenChrome(), () => api.browserRelaySetup(true), () => api.browserRelayDisconnect()]) {
@@ -79,7 +81,8 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
     }
     sender = { sender: host.webContents, senderFrame: host.webContents.mainFrame };
     await api.browserRelayDisconnect();
-    assert.deepEqual(await api.browserRelayStatus(), { running: true, connected: false, browsers: [] });
+    assert.deepEqual(await api.browserRelayStatus(), { running: true, connected: false, browsers: [], state: "off" });
+    await assert.rejects(readFile(config), { code: "ENOENT" });
   } finally {
     await browser?.dispose(); hooks.deregister();
     childProcess.execFile = originalExec; syncBuiltinESMExports();

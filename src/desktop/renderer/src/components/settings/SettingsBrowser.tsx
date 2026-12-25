@@ -71,15 +71,15 @@ export function SettingsBrowser({ active = true }: { active?: boolean }): React.
         message = "扩展目录已打开。在 Chrome 中开启开发者模式，选择「加载已解压的扩展程序」并加载此目录。";
       } else if (action === "open-chrome") {
         await window.biny.browserRelayOpenChrome();
-        message = "Chrome 扩展管理已打开。加载扩展后，继续复制配对地址。";
+        message = "Chrome 扩展管理已打开。加载扩展后会自动连接。";
       } else if (action === "disconnect") {
         await window.biny.browserRelayDisconnect();
         message = "连接已撤销，旧配对地址已失效。";
       } else {
         const result = await window.biny.browserRelaySetup(action === "regenerate");
         if (mounted.current) setExtensionPath(result.extensionPath);
-        message = action === "regenerate" ? "新配对地址已复制，旧配对地址已失效。请在各 Chrome 配置的扩展设置中重新连接。"
-          : "配对地址已复制。在扩展设置中粘贴地址，选择「保存并连接」。";
+        message = action === "regenerate" ? "新配对地址已复制，旧配对地址已失效。从扩展目录加载的扩展会自动重新连接。"
+          : "配对地址已复制。粘贴到扩展弹窗的「高级」里，选择「保存并重连」。";
       }
       if (mounted.current) setNotice(message);
     } catch (reason) {
@@ -102,7 +102,7 @@ export function SettingsBrowser({ active = true }: { active?: boolean }): React.
     <ol>
       <li>在 <code>chrome://extensions/</code> 右上角开启“开发者模式”。</li>
       <li>选择“加载已解压的扩展程序”，加载上方打开的目录。</li>
-      <li>点击 Biny Browser Relay 的扩展图标，打开扩展设置。</li>
+      <li>扩展会自己连接，连接状态显示在上方。</li>
     </ol>
   </>;
   return <div className="settings-sections browser-connection-settings" onKeyDown={event => {
@@ -123,7 +123,7 @@ export function SettingsBrowser({ active = true }: { active?: boolean }): React.
     <section className="settings-section" aria-labelledby="browser-pairing-title">
       <h3 id="browser-pairing-title">{connected ? "配对管理" : "2. 连接 Biny"}</h3>
       <div className="settings-section-body">
-        <p>复制配对地址，在扩展设置中粘贴并选择“保存并连接”。地址包含访问凭据，请保密。</p>
+        <p>扩展没有自动连接时，复制配对地址，粘贴到扩展弹窗的“高级”里。地址包含访问凭据，请保密。</p>
         <div className="settings-button-row">
           <button aria-busy={busy === "pair"} type="button" className="settings-action settings-primary-button" disabled={disabled || connection.kind === "loading"} onClick={() => void perform("pair")}><Icon name="copy" size={14} />复制配对地址</button>
           <button aria-busy={busy === "regenerate"} type="button" className="settings-action settings-secondary-button" disabled={disabled || connection.kind === "loading"} onClick={() => setConfirmation("regenerate")}><Icon name="refresh" size={14} />重新生成配对地址</button>
@@ -137,8 +137,8 @@ export function SettingsBrowser({ active = true }: { active?: boolean }): React.
         {notice ? <p role="status">{notice}</p> : null}
         {actionError ? <p role="alert">{actionError}</p> : null}
         <section className="settings-static-group"><h4>多个 Chrome 配置与连接范围</h4>
-          <p>最多同时连接 8 个 Chrome 配置。每个配置需分别安装扩展、粘贴配对地址，并填写不同的连接名称。</p>
-          <p>连接覆盖该 Chrome 配置的普通网页。</p>
+          <p>最多同时连接 8 个 Chrome 配置。每个配置需分别安装扩展，可以在扩展弹窗的“高级”里填写名称区分。</p>
+          <p>Biny 只在自己的标签页组里操作，不会动你的标签页。</p>
         </section>
       </div>
     </section>

@@ -16,30 +16,32 @@ const projections = [
 ] as const;
 
 for (const [label, parameters] of projections) {
-  for (const timeoutMs of [undefined, 0, 1, 8000, -1, 0.5, 8001, null, "1"]) {
-    test(`${label}: download timeout ${String(timeoutMs)} agrees with runtime`, () => {
-      const input = timeoutMs === undefined ? download : { ...download, timeoutMs };
-      const expected = timeoutMs === undefined || timeoutMs === 1 || timeoutMs === 8000;
-      assert.equal(registry.get("ChromeRelayDownload").schema.safeParse(input).success, expected, "existing runtime contract");
-      assert.equal(validateJsonSchema(parameters("ChromeRelayDownload"), input).ok, expected, "advertised contract");
+  for (const timeoutSeconds of [undefined, 0, 1, 60, -1, 61, null, "1"]) {
+    test(`${label}: wait timeout ${String(timeoutSeconds)} agrees with runtime`, () => {
+      const input = timeoutSeconds === undefined ? { text: "Done" } : { text: "Done", timeoutSeconds };
+      const expected = timeoutSeconds === undefined || timeoutSeconds === 1 || timeoutSeconds === 60;
+      assert.equal(registry.get("ChromeRelayWait").schema.safeParse(input).success, expected, "runtime contract");
+      assert.equal(validateJsonSchema(parameters("ChromeRelayWait"), input).ok, expected, "advertised contract");
     });
   }
   for (const [name, extra] of [
+    ["ChromeRelayRead", {}],
     ["ChromeRelayNavigate", { url: "https://example.com/" }],
-    ["ChromeRelayClick", { selector: "#button" }],
-    ["ChromeRelayType", { selector: "#field", value: "text" }],
+    ["ChromeRelayClick", { ref: "e1", element: "Save" }],
+    ["ChromeRelayType", { ref: "e1", value: "text" }],
     ["ChromeRelayPress", { key: "Enter" }],
-    ["ChromeRelayWait", { state: "load" }],
-    ["ChromeRelayUpload", { selector: "#file", paths: ["fixture.txt"] }]
+    ["ChromeRelaySelectOption", { ref: "e1", values: ["Blue"] }],
+    ["ChromeRelayUpload", { ref: "e1", paths: ["fixture.txt"] }]
   ] as const) {
-    test(`${label}: ${name} retains zero timeout`, () => {
-      const input = { ...target, ...extra, timeoutMs: 0 };
-      assert.equal(registry.get(name).schema.safeParse(input).success, true);
-      assert.equal(validateJsonSchema(parameters(name), input).ok, true);
+    test(`${label}: ${name} works in the current tab or a named one`, () => {
+      for (const input of [extra, { ...target, ...extra }]) {
+        assert.equal(registry.get(name).schema.safeParse(input).success, true);
+        assert.equal(validateJsonSchema(parameters(name), input).ok, true);
+      }
     });
   }
-  test(`${label}: download still requires target, URL and path and forbids extras`, () => {
-    for (const key of ["browserId", "tabId", "url", "path"] as const) {
+  test(`${label}: download still requires URL and path and forbids extras`, () => {
+    for (const key of ["url", "path"] as const) {
       const input: Record<string, unknown> = { ...download };
       delete input[key];
       assert.equal(registry.get("ChromeRelayDownload").schema.safeParse(input).success, false);
