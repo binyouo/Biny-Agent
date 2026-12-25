@@ -2,7 +2,7 @@
 
 Biny 提供两套互为补充的浏览器执行环境：
 - **内置浏览器（Built-in Browser）**：由 Desktop 本地维护，适合新网页抓取、自动化操作与项目本地预览（支持多账号环境隔离）。
-- **Chrome Relay**：连接用户日常运行的 Chrome 浏览器，复用其现有已登录标签页与扩展。
+- **Chrome Relay**：连接用户日常使用的 Chrome，在 Biny 自己的标签页组里使用已有的登录状态，不动用户的标签页。
 
 ## 执行架构与运行链路
 
@@ -20,12 +20,17 @@ flowchart LR
     Tool[Agent 浏览器工具] --> Relay[Desktop 本机 Relay]
     CLI[biny browser] --> HTTP[回环 HTTP 与 Bearer 鉴权]
     HTTP --> Relay
-    Relay <-->|配对 WebSocket| Extension[Chrome 扩展]
-    Extension --> Tab[用户 Chrome 标签]
+    Relay <-->|鉴权 WebSocket| Extension[Chrome 扩展]
+    Extension --> Tab[Biny 标签页组]
 ```
 
-- **安全配对**：Relay 服务通过本机私有 `browser-relay.json` 管理配对，Chrome 扩展与 Desktop 间通过 WebSocket 加密通信。
-- **身份标识**：扩展连接对应唯一 `browserId`，标签页对应 `tabId`。单连接同一时刻只承载一个在途请求，超时或断连时不自动盲目重放外部副作用。
+- **自己的标签**：每个会话在自己的标签页组里工作（“Biny”“Biny 2”），新标签开在用户当前标签后面。指名用户的标签时，Biny 用同一网址另开一个标签，不操作、不关闭用户的标签；用户在原标签里没提交的内容不会带过来。
+- **自动连接**：Desktop 把端口和凭据写进扩展目录的 `config.json`（仅本人可读），扩展自己连接。服务只监听 `127.0.0.1`，要求凭据和扩展来源，网页发来的请求一律拒绝。
+- **并发与断线**：同一浏览器可以同时承载多个会话的操作，取消或超时只影响那一次操作。Desktop 重启或扩展短暂断开时会等它连回来。已派发的点击、输入等操作中断后标记为结果未知，不自动重放。
+- **动作结果**：每次操作返回做了什么、是否没有效果、有没有打开新标签或对话框，以及操作后的页面。
+- **调试提示条**：操作期间 Chrome 会显示“Biny Browser 已开始调试此浏览器”，最后一次操作 20 秒后消失。点提示条上的“取消”会停下 Biny。
+
+扩展的操作引擎改自 [Alma](https://github.com/yetone/alma)（MIT）。
 
 ## 选择入口速查
 
@@ -50,13 +55,13 @@ flowchart LR
 
 ## 连接 Chrome 扩展（Chrome Relay）
 
-1. 启动 Biny Desktop，在「设置 → 浏览器」中打开 Chrome Relay 页面。
-2. 点击获取扩展目录，或在终端执行 `biny browser setup --json`。
-3. 打开 Chrome 访问 `chrome://extensions/`，开启右上角「开发者模式」，点击「加载已解压的扩展程序」载入对应目录。
-4. 从 Biny 复制配对连接串并填入扩展配置页，点击连接。
-5. 在 Biny 侧栏核对 Chrome 标签列表与连接状态。
+1. 启动 Biny Desktop，在「设置 → 浏览器」点击「打开扩展目录」，或在终端执行 `biny browser setup`。
+2. 在 Chrome 打开 `chrome://extensions/`，开启右上角「开发者模式」，点击「加载已解压的扩展程序」载入该目录。
+3. 扩展会自己连接，设置页显示「已连接」。
 
-更新 Biny 后，扩展在下次连接时自动重新加载成新版本。更早安装的扩展还不会自己更新，需要在 `chrome://extensions/` 里手动重新加载一次。
+扩展不是从该目录载入时读不到凭据，需要在设置页复制配对地址，粘贴到扩展弹窗的「高级」里。「断开连接」会让凭据立即失效，直到重新连接。
+
+更新 Biny 后，扩展在下次连接时自动重新加载成新版本。更早安装的扩展还不会自己更新，设置页会提示在 `chrome://extensions/` 里手动重新加载一次。
 
 ## 标签操作与语义定位
 
@@ -64,13 +69,16 @@ flowchart LR
 
 ```bash
 biny browser status --json
-biny browser tabs --json
-biny browser open <browser-id> https://example.com/ --json
-biny browser read <browser-id> <tab-id> --json
-biny browser click <browser-id> <tab-id> '<selector>' --json
-biny browser fill <browser-id> <tab-id> '<selector>' '查询文本' --json
-biny browser press <browser-id> <tab-id> Enter --json
+biny browser tabs
+biny browser open https://example.com/
+biny browser read --interactive
+biny browser click e12
+biny browser type e5 '查询文本' --submit
+biny browser press Escape
+biny browser close
 ```
+
+不写 `--tab` 时操作当前会话的标签；连接了多个浏览器时用 `--browser` 指定。`e12` 是读取结果里的元素编号，也可以写 CSS 选择器。
 
 ### 语义定位与 DOM 操作
 
@@ -81,7 +89,7 @@ biny browser press <browser-id> <tab-id> Enter --json
   * 为视口内可交互元素分配临时短引用（`ref`，如 `e2`）。
   * 执行点击或输入后快照自动失效，页面导航后需重新获取新快照。
 - **直接坐标输入（`BrowserCUA`）**：基于当前视口 CSS 像素坐标模拟点击、双击、移动与按键，执行失败时会自动释放按压状态。
-- **后台标签**：操作没有显示在屏幕上的网页时，Biny 让它按可见状态运行，停下 30 秒后恢复。个人 Chrome 里的标签只在点击、输入、按键和滚动时这样处理，单纯读取和截图不会让网页以为有人在看。
+- **后台标签**：操作没有显示在屏幕上的网页时，Biny 让它按可见状态运行。内置浏览器在停下 30 秒后恢复，个人 Chrome 里的标签在 20 秒后恢复。
 
 ## 截图、等待与数据导出
 
@@ -110,7 +118,7 @@ biny browser press <browser-id> <tab-id> Enter --json
 
 | 常见问题 | 排查建议 |
 | --- | --- |
-| **提示 Chrome 未连接** | 检查 Desktop 是否常驻运行、Chrome 扩展是否启用以及配对密钥是否正确。 |
+| **提示 Chrome 未连接** | 按设置页显示的状态处理：未安装时按步骤安装，未连接时打开浏览器并确认扩展已启用，提示重新加载时在 `chrome://extensions/` 重新加载。 |
 | **元素未找到或不可点击** | 重新调用 `BrowserReadDom` 或快照确认元素是否可见、被遮挡或在滚动视口外。 |
 | **操作超时或返回 Unknown** | 网络慢或执行未决时，先重新读取页面以核对真实落盘状态，切勿盲目重复重放。 |
 

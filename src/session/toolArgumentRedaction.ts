@@ -12,7 +12,7 @@ export function redactBrowserToolArguments(tool: string, args: unknown): unknown
     const record = args as Record<string, unknown>;
     return typeof record.code === "string" ? { ...record, code: "[redacted]" } : record;
   }
-  if (tool !== "BrowserDialogRespond" && tool !== "BrowserDialogAutoReply" && tool !== "BrowserClipboardWrite") return args;
+  if (tool !== "BrowserDialogRespond" && tool !== "BrowserDialogAutoReply" && tool !== "BrowserClipboardWrite" && tool !== "ChromeRelayDialog") return args;
   if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
   const record = args as Record<string, unknown>;
   return typeof record.text === "string" ? { ...record, text: "[redacted]" } : record;

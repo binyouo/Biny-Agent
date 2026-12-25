@@ -98,7 +98,7 @@ export async function transferBrowserFile(method: keyof typeof transferSchemas, 
     options.signal?.throwIfAborted(); options.onDispatched?.();
     return requestBrowserRelay("upload", { ...args, files }, options);
   }
-  const { path: requested, ...args } = transferSchemas[method].parse(input);
+  const { path: requested, ...args } = transferSchemas[method].parse(input) as { path?: string } & Record<string, unknown>;
   const save = method === "screenshot" ? prepareBrowserScreenshot(requested, options) : prepareBrowserFile(requested!, options);
   options.onDispatched?.();
   return await save(await requestBrowserRelay(method, args, options));

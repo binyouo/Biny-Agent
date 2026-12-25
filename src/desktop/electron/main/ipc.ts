@@ -38,7 +38,7 @@ import { ActivityRecorderService } from "./ActivityRecorderService.js";
 import type { ActivityPermissionStatus } from "../../../activity/httpServer.js";
 import { DesktopBrowserService } from "./DesktopBrowserService.js";
 import { browserEnvironmentInputSchema } from "../../browserEnvironments.js";
-import { openChromeExtensionManager, prepareBrowserExtension } from "../../../browser/extensionAssets.js";
+import { openChromeExtensionManager } from "../../../browser/extensionAssets.js";
 import { DesktopMcpService } from "./DesktopMcpService.js";
 import { DesktopProjectService } from "./DesktopProjectService.js";
 import { DesktopSkillService } from "./DesktopSkillService.js";
@@ -1003,9 +1003,9 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
   handle(desktopIpc.browserRelayInstall, async (event) => {
     assertBrowserSender(event);
-    const extensionPath = await prepareBrowserExtension();
+    const { extensionPath } = await context.browser.installRelay();
     const error = await shell.openPath(extensionPath);
-    if (error) throw new Error("扩展目录无法打开，请运行 biny browser setup 查看路径，或点击「复制配对地址」查看目录。");
+    if (error) throw new Error("扩展目录无法打开，请运行 biny browser setup 查看路径。");
     return { extensionPath };
   });
   handle(desktopIpc.browserRelayOpenChrome, async (event) => {

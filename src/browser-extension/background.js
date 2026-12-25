@@ -1,105 +1,167 @@
-import { performBrowserCommand } from "./commands.js";
-import { trackFrameEvent } from "./frames.js";
+// Biny Browser: Biny on this computer hands this extension what its agents do
+// in the browser, and it carries that out in tabs of their own (agent.js),
+// signed in to whatever the user is.
+//
+// The connection follows Alma's (https://github.com/yetone/alma, MIT),
+// electron/chrome-extension/background.js.
 
-let socket;
-let retry;
-let retryDelay = 1000;
-let status = "未连接";
-let busy = false;
-let generation = 0;
-let cleanup = Promise.resolve();
-const attached = new Set();
-const dialogs = new Set();
-const contexts = new Map();
-/** 刚操作过的标签。停下 30 秒后恢复原来的可见状态：太早恢复会让网页失去焦点，刚打开的菜单随之关闭。 */
-const operated = new Map();
+import { cancel, glance, listed, run } from "./agent.js";
 
-function markOperated(tabId) {
-  clearTimeout(operated.get(tabId));
-  operated.set(tabId, setTimeout(() => {
-    operated.delete(tabId);
-    if (attached.has(tabId)) void chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
-  }, 30000));
+const PROTOCOL = 3;
+const manifest = chrome.runtime.getManifest();
+
+let ws = null;
+let connecting = false;
+let timer = 0;
+let delay = 1000;
+let lastHeard = 0;
+let calls = 0;
+
+const saved = (keys) => chrome.storage.local.get(keys).catch(() => ({}));
+
+// instance names this copy of the extension, one for each browser profile:
+// Biny knows it again when it comes back
+async function instance() {
+  const had = (await saved("instance")).instance;
+  if (had) return had;
+  const id = crypto.randomUUID();
+  await chrome.storage.local.set({ instance: id });
+  return id;
 }
 
-/** Biny 更新后扩展目录里的文件已经换新，重新加载才会用上。从别的目录安装时版本不会变，所以同一版本只试一次。 */
-async function reloadIfOutdated(latest) {
-  if (!latest || latest === chrome.runtime.getManifest().version_name) return;
-  const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
-  if (reloadedFor === latest) return;
+// the address Biny keeps beside this file, read anew each time since Biny may
+// have written it again; else the one pasted in the popup
+async function address() {
+  try {
+    const { port, token } = await (await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" })).json();
+    if (Number.isInteger(port) && /^[a-f0-9]{64}$/.test(token)) return `ws://127.0.0.1:${port}/relay?token=${token}`;
+  } catch {}
+  const { pairingUrl } = await saved("pairingUrl");
+  return typeof pairingUrl === "string" ? pairingUrl : "";
+}
+
+// browser is what to call this browser: the user's own name for it, else its
+// maker's
+async function browser() {
+  const { browserName } = await saved("browserName");
+  if (browserName && browserName !== "Chrome") return String(browserName).slice(0, 80);
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand).filter((b) => !/not.*brand/i.test(b));
+  return (brands.find((b) => b !== "Chromium") || brands[0] || "Chrome").slice(0, 80);
+}
+
+async function connect() {
+  if (connecting || (ws && ws.readyState <= WebSocket.OPEN)) return;
+  connecting = true;
+  clearTimeout(timer);
+  let s;
+  try {
+    const url = await address();
+    if (!url) {
+      setStatus("unpaired");
+      return later();
+    }
+    const hello = { type: "hello", version: PROTOCOL, browserName: await browser(), extensionVersion: manifest.version_name || manifest.version, instance: await instance() };
+    s = new WebSocket(url);
+    s.onopen = () => s.send(JSON.stringify(hello));
+  } catch {
+    setStatus("off");
+    return later();
+  } finally {
+    connecting = false;
+  }
+  ws = s;
+  // a socket that never opens is given up, so the next try can start
+  const slow = setTimeout(() => { if (s.readyState === WebSocket.CONNECTING) s.close(); }, 20000);
+  s.onmessage = ({ data }) => {
+    if (s !== ws) return;
+    lastHeard = Date.now();
+    let m;
+    try { m = JSON.parse(data); } catch { return; }
+    if (m.type === "ready") {
+      delay = 1000;
+      setStatus("on");
+      void updateSelf(m.extensionVersion);
+    } else if (m.type === "cancel") cancel(m.id);
+    else if (m.id && m.method) void answer(s, m);
+  };
+  s.onclose = () => {
+    clearTimeout(slow);
+    if (s !== ws) return;
+    ws = null;
+    setStatus("off");
+    later();
+  };
+}
+
+async function answer(s, m) {
+  calls++;
+  let reply;
+  try {
+    reply = { ok: true, result: await command(m) };
+  } catch (e) {
+    reply = { ok: false, error: String((e && e.message) || e).slice(0, 1000) };
+  } finally {
+    calls--;
+  }
+  if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ id: m.id, ...reply }));
+}
+
+function command({ id, method, params: p = {} }) {
+  switch (method) {
+    case "agent.call": return run({ id, session: p.session, tool: p.tool, args: p.args });
+    case "tabs.list": return listed(p.session || "default");
+    case "tab.glance": return glance(p.tabId);
+  }
+  throw new Error(`Unknown method: ${method}`);
+}
+
+function later() {
+  clearTimeout(timer);
+  timer = setTimeout(connect, delay);
+  delay = Math.min(delay * 2, 15000);
+}
+
+function again() {
+  const was = ws;
+  ws = null;
+  delay = 1000;
+  if (was) was.close();
+  void connect();
+}
+
+function setStatus(status) {
+  chrome.storage.session.set({ status }).catch(() => {});
+  chrome.action.setBadgeText({ text: status === "on" ? "" : "off" }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: "#8a8a8a" }).catch(() => {});
+}
+
+// updateSelf reads the folder again when Biny has put a newer extension there.
+// Each version is tried once: a copy loaded from another folder stays as it
+// is. A plain Chromium may have it from --load-extension, where a reload turns
+// it off; it reads the folder at its next start.
+async function updateSelf(latest) {
+  if (!latest || latest === manifest.version_name) return;
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
+  if (!brands.some((b) => !/^(Chromium|HeadlessChrome|Google Chrome for Testing)$|not.*brand/i.test(b))) return;
+  if ((await saved("reloadedFor")).reloadedFor === latest) return;
+  if (calls) return void setTimeout(() => updateSelf(latest), 5000);
   await chrome.storage.local.set({ reloadedFor: latest });
   chrome.runtime.reload();
 }
 
-function setStatus(text) {
-  status = text;
-  void chrome.action.setBadgeText({ text: text === "已连接" ? "ON" : "" });
-}
-
-async function connect() {
-  clearTimeout(retry);
-  if (socket && socket.readyState < WebSocket.CLOSING) return;
-  const attempt = generation;
-  await cleanup;
-  const { pairingUrl, browserName = "Chrome" } = await chrome.storage.local.get(["pairingUrl", "browserName"]);
-  if (attempt !== generation || (socket && socket.readyState < WebSocket.CLOSING)) return;
-  if (!pairingUrl) { setStatus("未配对：请在设置中粘贴 Biny 配对地址。"); return; }
-  let url;
-  try { url = new URL(pairingUrl); } catch { setStatus("配对地址无效"); return; }
-  if (url.protocol !== "ws:" || url.hostname !== "127.0.0.1" || url.pathname !== "/relay" || !/^[a-f0-9]{64}$/.test(url.searchParams.get("token") || "")) { setStatus("配对地址无效"); return; }
-  const current = new WebSocket(url.href);
-  socket = current;
-  setStatus("连接中");
-  current.onopen = () => { current.send(JSON.stringify({ type: "hello", version: 2, browserName: String(browserName).slice(0, 80) })); };
-  current.onmessage = async ({ data }) => {
-    if (current !== socket) return;
-    let command;
-    try { command = JSON.parse(data); } catch { current.close(); return; }
-    if (command.type === "ready") { retryDelay = 1000; setStatus("已连接"); void reloadIfOutdated(command.extensionVersion); return; }
-    if (command.type === "heartbeat") return;
-    if (typeof command.id !== "string") { current.close(); return; }
-    if (busy) { current.send(JSON.stringify({ id: command.id, ok: false, error: "浏览器忙，请等待上一项操作完成。" })); return; }
-    busy = true;
-    const mutation = !["tabs", "read", "screenshot", "wait"].includes(command.method);
-    try {
-      const result = await performBrowserCommand(chrome, command, { attached, dialogs, contexts, operated: markOperated, connected: () => current === socket && current.readyState === WebSocket.OPEN });
-      if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id: command.id, ok: true, result }));
-    } catch (error) {
-      if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id: command.id, ok: false, unknown: mutation, error: String(error.message || "浏览器操作失败").slice(0, 1000) }));
-    } finally { busy = false; }
-  };
-  current.onerror = () => { setStatus("连接失败：检查 Biny 是否运行，或重新复制配对地址。"); };
-  current.onclose = () => {
-    if (current !== socket) return;
-    socket = undefined;
-    setStatus("未连接：检查 Biny 是否运行，或重新复制配对地址。");
-    retry = setTimeout(() => void connect(), retryDelay);
-    retryDelay = Math.min(retryDelay * 2, 30000);
-    cleanup = Promise.all([cleanup, ...[...attached].map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {}))]).then(() => undefined);
-    attached.clear(); dialogs.clear(); contexts.clear();
-  };
-}
-
-chrome.debugger.onDetach.addListener(({ tabId }) => { attached.delete(tabId); dialogs.delete(tabId); contexts.delete(tabId); });
-chrome.debugger.onEvent.addListener((source, method, params) => {
-  const { tabId } = source;
-  const current = socket;
-  void trackFrameEvent(chrome, { attached, contexts, connected: () => current === socket && current?.readyState === WebSocket.OPEN }, source, method, params).catch(() => { if (current === socket) current?.close(); });
-  if (method === "Page.javascriptDialogOpening") dialogs.add(tabId);
-  if (method === "Page.javascriptDialogClosed") dialogs.delete(tabId);
-});
-chrome.tabs.onRemoved.addListener((tabId) => { attached.delete(tabId); dialogs.delete(tabId); contexts.delete(tabId); });
-chrome.action.onClicked.addListener(() => void chrome.runtime.openOptionsPage());
-chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-  if (message.type === "status") reply({ status });
-  if (message.type === "reconnect") {
-    generation++;
-    const previous = socket; socket = undefined; previous?.close(); clearTimeout(retry);
-    cleanup = Promise.all([cleanup, ...[...attached].map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {}))]).then(() => undefined);
-    attached.clear(); dialogs.clear(); contexts.clear();
-    void connect(); reply({ status: "连接中" });
-  }
-});
+// Biny's heartbeat every 20s keeps this worker alive while connected; a
+// server that went silent is let go for a new socket. The alarm brings the
+// worker back to connect when Chrome stopped it.
+setInterval(() => {
+  if (ws && ws.readyState === WebSocket.OPEN && Date.now() - lastHeard > 60000) again();
+}, 20000);
 chrome.alarms.create("biny-relay", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(({ name }) => { if (name === "biny-relay") void connect(); });
+chrome.alarms.onAlarm.addListener(() => void connect());
+chrome.runtime.onStartup.addListener(() => void connect());
+chrome.runtime.onInstalled.addListener(() => void connect());
+chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+  if (m?.type !== "reconnect") return;
+  again();
+  reply({ ok: true });
+});
 void connect();

@@ -51,10 +51,10 @@ Use Chrome Relay when the user requests their Chrome or a tab already open there
 
 ```
 ChromeRelayListTabs()
-ChromeRelayRead(browserId="<returned browser ID>", tabId=<returned numeric tab ID>)
+ChromeRelayRead(tabId=<returned numeric tab ID>)
 ```
 
-Browser and tab IDs belong together; identical tab numbers in different profiles are not interchangeable. Use returned selectors and supported tools for any requested interaction. Read again after navigation to verify the target. Do not invent ReadDom/Eval tools or arbitrary JavaScript support.
+A tab the user owns is read from a copy opened in a tab of your own. Use the returned refs for any requested interaction; each action returns the page after it. When several browsers are connected, pass `browserId` as well.
 
 ## Tips
 

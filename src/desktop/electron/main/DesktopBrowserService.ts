@@ -25,7 +25,7 @@ import { browserReadSchema } from "../../../browser/readSchema.js";
 import { loadUntilDomReady } from "./browserPageRead.js";
 import { googleWorkspaceExportFormats, googleWorkspaceExportUrl } from "../../../browser/googleWorkspaceExport.js";
 import { extractReadableHtml } from "../../../tools/web/html.js";
-import { prepareBrowserExtension, refreshBrowserExtension } from "../../../browser/extensionAssets.js";
+import { prepareBrowserExtension, refreshBrowserExtension, writeExtensionCredentials } from "../../../browser/extensionAssets.js";
 import { redactSecrets } from "../../../utils/redaction.js";
 import type { RelayStatus } from "../../../browser/relayProtocol.js";
 import {
@@ -84,7 +84,7 @@ export class DesktopBrowserService {
   async startRelay(): Promise<void> {
     if (this.relay) return;
     if (!this.relayStarting) this.relayStarting = (async () => {
-      const relay = new BrowserRelay(browserRelayFile());
+      const relay = new BrowserRelay(browserRelayFile(), { onCredentials: writeExtensionCredentials });
       // 扩展文件换不成时照常连接，旧扩展还能用。
       relay.extensionVersion = await refreshBrowserExtension().catch((error: unknown) => { console.warn("[BrowserRelay]", redactSecrets(String(error))); return undefined; });
       await relay.start();
@@ -92,7 +92,7 @@ export class DesktopBrowserService {
       relay.attachActivity(target => {
         this.previewActivity?.({ id: `relay:${target.browserId}:${target.tabId}`, label: target.browserName, sessionId: target.sessionId,
           capture: async () => {
-            const response = await relay.request("screenshot", { browserId: target.browserId, tabId: target.tabId, fullPage: false }, undefined, undefined, true) as { mimeType: string; data: string };
+            const response = await relay.glance(target.browserId, target.tabId);
             const { nativeImage } = await import("electron");
             const image = nativeImage.createFromBuffer(Buffer.from(response.data, "base64")).resize({ width: 1024 }).toJPEG(50);
             if (image.byteLength > 1048576) throw new Error("browser_preview_budget_exceeded");
@@ -106,13 +106,25 @@ export class DesktopBrowserService {
 
   relayStatus(): RelayStatus { return this.relay?.status() ?? { running: false, connected: false, browsers: [] }; }
 
+  /** 把扩展放进目录，连同它自己连接需要的端口和凭据。 */
+  async installRelay(): Promise<{ extensionPath: string }> {
+    return await this.changeRelay(async () => await this.putExtension());
+  }
+
+  private async putExtension(renew = false): Promise<{ extensionPath: string }> {
+    await this.startRelay();
+    const extensionPath = await prepareBrowserExtension();
+    this.relay!.extensionVersion = await refreshBrowserExtension();
+    await this.relay!.connect(renew);
+    return { extensionPath };
+  }
+
+  /** 恢复连接并复制配对地址，给不能从目录里读到凭据的扩展用。 */
   async setupRelay(regenerate = false): Promise<{ extensionPath: string }> {
     return await this.changeRelay(async () => {
-      await this.startRelay();
-      const extensionPath = await prepareBrowserExtension();
-      if (regenerate) await this.relay!.disconnect();
+      const installed = await this.putExtension(regenerate);
       clipboard.writeText(this.relay!.pairingUrl());
-      return { extensionPath };
+      return installed;
     });
   }
 

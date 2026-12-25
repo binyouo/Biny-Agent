@@ -1922,7 +1922,7 @@ export interface DesktopApi {
   importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number; failed: number }>;
   browserInspect(projectId: string, tabId: string, enabled: boolean): Promise<DesktopBrowserSnapshot>;
   browserCapture(projectId: string, tabId: string, selection?: boolean): Promise<LocalReferenceResult>;
-  browserRelayStatus(): Promise<{ running: boolean; connected: boolean; browsers: Array<{ browserId: string; browserName: string }> }>;
+  browserRelayStatus(): Promise<{ running: boolean; connected: boolean; browsers: Array<{ browserId: string; browserName: string }>; state?: "ready" | "not_installed" | "away" | "outdated" | "off" }>;
   browserRelayInstall(): Promise<{ extensionPath: string }>;
   browserRelayOpenChrome(): Promise<void>;
   browserRelaySetup(regenerate?: boolean): Promise<{ extensionPath: string }>;

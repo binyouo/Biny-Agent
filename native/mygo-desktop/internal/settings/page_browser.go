@@ -11,6 +11,15 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
+// relayStates 是扩展没有连接时的状态和用户接下来要做的事。
+var relayStates = map[string]struct{ label, next string }{
+	"":              {"等待连接", "在 Chrome 扩展管理中开启开发者模式，加载扩展目录。"},
+	"not_installed": {"未安装", "在 Chrome 扩展管理中开启开发者模式，加载扩展目录，扩展会自己连接。"},
+	"away":          {"未连接", "请打开装有扩展的浏览器，并确认 Biny Browser 扩展已启用，之后会自动连接。"},
+	"outdated":      {"需要重新加载", "浏览器里运行的是旧版扩展。请在扩展管理中重新加载 Biny Browser。"},
+	"off":           {"已断开", "你断开了连接。复制配对地址或再次打开扩展目录可以恢复。"},
+}
+
 func (c *Center) browserPage() {
 	project := ui.Untrack(c.hooks.project)
 	initial := c.Prefs.Get("browser.search")
@@ -80,7 +89,7 @@ func (c *Center) browserPage() {
 						return "未启动"
 					}
 					if !yes(status.get(), "connected") {
-						return "等待连接"
+						return relayStates[str(status.get(), "state")].label
 					}
 					var names []string
 					for _, b := range list(status.get(), "browsers") {
@@ -91,7 +100,12 @@ func (c *Center) browserPage() {
 				refreshButton("刷新连接状态", status.load, status.loading.Get)
 			})
 		})
-		note("在 Chrome 扩展管理中开启开发者模式，加载扩展目录，再将配对地址粘贴到扩展。请勿分享配对地址。")
+		note(func() string {
+			if yes(status.get(), "connected") {
+				return "Biny 只在自己的标签页组里操作，使用你已有的登录状态，不会动你的标签页。"
+			}
+			return relayStates[str(status.get(), "state")].next
+		})
 		ui.Show(func() bool { return extensionPath.Get() != "" }, func() {
 			ui.Column().Style(st.Gap(4)).Children(func() {
 				ui.Text("扩展目录").Style(faint)
@@ -99,20 +113,20 @@ func (c *Center) browserPage() {
 			})
 		})
 		rows(func() {
-			row("安装扩展", "开启开发者模式后加载扩展目录。", func() {
+			row("安装扩展", "开启开发者模式后加载扩展目录，扩展会自己连接。", func() {
 				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(6)).Children(func() {
 					button("打开扩展目录", secondary, func() {
 						work.run("install", func(result doc) {
 							if path := str(result, "extensionPath"); path != "" {
 								extensionPath.Set(path)
 							}
-							notice.Set("扩展目录已打开。在 Chrome 中开启开发者模式，选择「加载已解压的扩展程序」并加载此目录。")
+							notice.Set("扩展目录已打开。在 Chrome 中开启开发者模式，选择「加载已解压的扩展程序」并加载此目录，之后会自动连接。")
 							refresh(result)
 						}, "browserRelayInstall")
 					}).Disabled(work.busy)
 					button("打开扩展管理", secondary, func() {
 						work.run("chrome", func(result any) {
-							notice.Set("Chrome 扩展管理已打开。加载扩展后，继续复制配对地址。")
+							notice.Set("Chrome 扩展管理已打开。加载扩展后会自动连接。")
 							refresh(result)
 						}, "browserRelayOpenChrome")
 					}).Disabled(work.busy)
@@ -125,22 +139,22 @@ func (c *Center) browserPage() {
 					}
 					status.load()
 					if reset {
-						notice.Set("新配对地址已复制，旧配对地址已失效。请在各 Chrome 配置的扩展设置中重新连接。")
+						notice.Set("新配对地址已复制，旧配对地址已失效。从扩展目录加载的扩展会自动重新连接。")
 					} else {
-						notice.Set("配对地址已复制。在扩展设置中粘贴地址，选择「保存并连接」。")
+						notice.Set("连接已开启，配对地址已复制。扩展没有自动连接时，粘贴到扩展弹窗的「高级」里。")
 					}
 				}, "browserRelaySetup", reset)
 			}
-			row("配对", "复制地址后粘贴到扩展设置，然后保存并连接。", func() {
+			row("配对", "通常不需要。扩展没有自动连接，或断开后要恢复时使用。请勿分享配对地址。", func() {
 				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(4)).Children(func() {
 					button("复制配对地址", secondary, func() { pair(false) }).Disabled(work.busy)
 					squareButton("refresh", "重新配对", quiet, func() {
-						c.ask(question{title: "重新生成配对地址？", text: "重新生成会断开全部 Chrome 配置，旧配对地址立即失效。继续并复制新地址？", action: "确认并复制新地址", yes: func() { pair(true) }})
+						c.ask(question{title: "重新生成配对地址？", text: "重新生成会断开全部浏览器，旧配对地址立即失效。继续并复制新地址？", action: "确认并复制新地址", yes: func() { pair(true) }})
 					}).Disabled(work.busy)
 					plainButton("", "断开连接", quietDanger, func() {
-						c.ask(question{title: "撤销全部连接？", text: "撤销会断开全部 Chrome 配置，旧配对地址立即失效。确认撤销？", action: "确认撤销", yes: func() {
+						c.ask(question{title: "撤销全部连接？", text: "撤销会断开全部浏览器，配对地址立即失效，直到你复制配对地址或再次打开扩展目录。确认撤销？", action: "确认撤销", yes: func() {
 							work.run("disconnect", func(result any) {
-								notice.Set("连接已撤销，旧配对地址已失效。")
+								notice.Set("连接已撤销，扩展不会再自动连接。")
 								refresh(result)
 							}, "browserRelayDisconnect")
 						}})
