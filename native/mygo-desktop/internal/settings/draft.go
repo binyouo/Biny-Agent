@@ -26,6 +26,9 @@ const (
 // saveTimeout 之后不再等待保存结果。适配器可能仍在后台完成，重新读取后才能知道。
 const saveTimeout = 20 * time.Second
 
+// autosaveDelay 是改动停下后等待的时间，连续输入和连点合成一次提交。
+const autosaveDelay = 300 * time.Millisecond
+
 // plainFields 是草稿里与快照同名、同结构的设置。
 var plainFields = []string{"activity", "identity", "memory", "compaction", "chatParams", "subagent", "permission"}
 
@@ -42,15 +45,19 @@ type draft struct {
 	loading                 *ui.Signal[bool]
 	loadError, saveError    *ui.Signal[string]
 	state                   *ui.Signal[saveState]
-	// manual 表示底部的「保存」正在执行，selecting 表示只是在切换工具模型等即时生效的选择。
-	manual, selecting, pendingEdits *ui.Signal[bool]
+	// selecting 表示只是在切换工具模型等即时生效的选择。
+	selecting, pendingEdits *ui.Signal[bool]
 
 	active, wanted     bool
 	project            string
 	cache              map[string]doc
 	generation, loaded int
-	request            int
 	credentials        map[string]bool
+	// wait 是设置窗口的计时器，没有窗口时用后台计时。pending 取消尚未到点的自动保存。
+	// held 表示上次保存失败，用户再改动或点「重试」之前不再自动提交，免得反复失败。
+	wait    func(time.Duration, func()) (cancel func())
+	pending func()
+	held    bool
 
 	activityQueue queue
 	models        queue
@@ -105,7 +112,7 @@ func newDraft(client *desk.Client, hooks *Hooks, fail func(error)) *draft {
 		client: client, hooks: hooks, fail: fail,
 		snapshot: content(), edits: content(), global: content(), early: ui.NewSignal[*earlyAppearance](nil),
 		loading: ui.NewSignal(false), loadError: ui.NewSignal(""), saveError: ui.NewSignal(""), state: ui.NewSignal(clean),
-		manual: ui.NewSignal(false), selecting: ui.NewSignal(false), pendingEdits: ui.NewSignal(false),
+		selecting: ui.NewSignal(false), pendingEdits: ui.NewSignal(false),
 		cache: map[string]doc{}, credentials: map[string]bool{}, editors: map[int]func(func(bool)){}, loaded: -1,
 	}
 }
@@ -116,6 +123,8 @@ func (d *draft) use(project string) {
 		return
 	}
 	d.releaseAll()
+	d.cancelAutosave()
+	d.held = false
 	if d.early.Peek() != nil || d.dirtyCount() > 0 {
 		d.client.Run(d.fail, "previewAppearance", desk.Null)
 	}
@@ -130,7 +139,6 @@ func (d *draft) use(project string) {
 	d.saveError.Set("")
 	d.loadError.Set("")
 	d.state.Set(stateOf(cached))
-	d.manual.Set(false)
 	d.selecting.Set(false)
 	d.pendingEdits.Set(false)
 	d.loading.Set(false)
@@ -262,7 +270,7 @@ func stateOf(snapshot doc) saveState {
 	return clean
 }
 
-// settle 在改动后更新保存状态，并告诉适配器设置里是否还有未保存的内容。
+// settle 在改动后更新保存状态，告诉适配器设置里是否还有未保存的内容，并安排自动保存。
 func (d *draft) settle() {
 	if state := d.state.Peek(); state != saving && state != recoveryRequired {
 		switch {
@@ -275,6 +283,44 @@ func (d *draft) settle() {
 		}
 	}
 	d.report()
+	d.autosave()
+}
+
+// autosave 在改动停下后提交草稿。保存中又改的内容等这次结束后接着提交；任务运行中或填写有误时先留在草稿里，条件满足后再提交。
+func (d *draft) autosave() {
+	d.cancelAutosave()
+	if d.held || !ui.Untrack(d.canSave) {
+		return
+	}
+	wait := d.wait
+	if wait == nil {
+		wait = func(delay time.Duration, fn func()) func() { return after(d.client, delay, fn) }
+	}
+	d.pending = wait(autosaveDelay, func() {
+		d.pending = nil
+		d.saveAll()
+	})
+}
+
+func (d *draft) cancelAutosave() {
+	if d.pending != nil {
+		d.pending()
+		d.pending = nil
+	}
+}
+
+// saveNow 不再等待，立即提交还在计时的改动。用于关闭窗口和 ⌘S。
+func (d *draft) saveNow() {
+	d.cancelAutosave()
+	if !d.held {
+		d.saveAll()
+	}
+}
+
+// retry 在保存失败后由用户再试一次。
+func (d *draft) retrySave() {
+	d.held = false
+	d.saveNow()
 }
 
 func (d *draft) report() {
@@ -287,9 +333,10 @@ func (d *draft) report() {
 	}
 }
 
-// set 修改草稿里的一项。没有快照时没有可改的草稿。
+// set 修改草稿里的一项。没有快照时没有可改的草稿。用户重新改动后，失败暂停的自动保存恢复。
 func (d *draft) set(value any, path ...string) {
 	if current := d.edits.Peek(); current != nil {
+		d.held = false
 		d.edits.Set(put(current, value, path...))
 		d.settle()
 	}
@@ -297,6 +344,7 @@ func (d *draft) set(value any, path ...string) {
 
 func (d *draft) clear(path ...string) {
 	if current := d.edits.Peek(); current != nil {
+		d.held = false
 		d.edits.Set(drop(current, path...))
 		d.settle()
 	}
@@ -321,7 +369,7 @@ func (d *draft) appearance() desk.Appearance {
 
 func (d *draft) preview(next desk.Appearance) { d.client.Run(d.fail, "previewAppearance", next) }
 
-// setAppearance 立即预览，保存后才写入。没有项目时没有草稿可言，直接保存。
+// setAppearance 立即预览，随自动保存写入。没有项目时没有草稿可言，直接保存。
 func (d *draft) setAppearance(change func(*desk.Appearance)) {
 	before := ui.Untrack(d.appearance)
 	next := before
@@ -359,7 +407,7 @@ func (d *draft) setAppearance(change func(*desk.Appearance)) {
 	d.preview(next)
 }
 
-// updateActivity 立即写入屏幕采集设置，不经过底部的「保存」。
+// updateActivity 立即写入屏幕采集设置，不经过草稿。
 func (d *draft) updateActivity(patch doc, done func(error)) {
 	d.activityQueue.add(func(next func()) {
 		current, project := d.snapshot.Peek(), d.project
@@ -441,6 +489,8 @@ func orEmpty(items []any) []any {
 // discard 放弃全部改动，外观回到已保存的样子。
 func (d *draft) discard() {
 	d.releaseAll()
+	d.cancelAutosave()
+	d.held = false
 	d.early.Set(nil)
 	if snapshot := d.snapshot.Peek(); snapshot != nil {
 		d.adopt(snapshot, nil)
@@ -598,10 +648,6 @@ func (d *draft) saveAll() {
 	}
 	snapshot, edits := d.snapshot.Peek(), d.edits.Peek()
 	generation := d.generation
-	d.request++
-	request := d.request
-	d.manual.Set(true)
-	d.saveError.Set("")
 	d.state.Set(saving)
 	d.report()
 	finished := false
@@ -610,9 +656,6 @@ func (d *draft) saveAll() {
 			return
 		}
 		finished = true
-		if request == d.request {
-			d.manual.Set(false)
-		}
 		if generation != d.generation {
 			return
 		}
@@ -620,8 +663,8 @@ func (d *draft) saveAll() {
 		if err == nil {
 			d.allSaved(snapshot, edits, result)
 		} else {
+			d.held = true
 			d.saveError.Set(err.Error())
-			d.fail(err)
 		}
 		d.settle()
 	}
@@ -656,9 +699,8 @@ func (d *draft) allSaved(snapshot, edits, result doc) {
 		next := restored(current, result)
 		d.follow(next)
 		d.preview(as[desk.Appearance](next))
-		message := reason(result, "设置已在其他位置更改，请检查冲突后重试", "保存失败，已恢复原设置")
-		d.saveError.Set(message)
-		d.fail(errors.New(message))
+		d.held = true
+		d.saveError.Set(reason(result, "设置已在其他位置更改，请检查冲突后重试", "保存失败，已恢复原设置"))
 	default:
 		d.recover(result)
 	}
@@ -849,14 +891,16 @@ func (d *draft) canSave() bool {
 	return d.active && d.edits.Get() != nil && d.dirtyCount() > 0 && !d.runtimeBlocked() && !d.isInvalid() && state != saving && state != recoveryRequired
 }
 
+// stuck 表示有改动没能保存：任务运行中、填写有误、保存失败或等待恢复。正在保存或等待自动保存的不算。
+func (d *draft) stuck() bool {
+	return d.dirtyCount() > 0 && (d.saveError.Get() != "" || !d.canSave() && d.state.Get() != saving)
+}
+
 // busy 表示任务运行中，共享的运行设置暂时不能改。
 func (d *draft) busy() bool { return d.hooks.running() || read(d.hooks.TasksRunning) }
 
-// locked 表示正在保存或等待恢复，立即生效的设置暂时不能改。只切换模型选择时不锁定。
-func (d *draft) locked() bool {
-	state := d.state.Get()
-	return state == saving && !d.selecting.Get() || state == recoveryRequired
-}
+// locked 表示上次保存等待恢复，设置暂时不能改。随改随存，保存中继续改动由 adopt 保留并接着提交，不必锁住，否则每次改动后控件都会闪成不可用。
+func (d *draft) locked() bool { return d.state.Get() == recoveryRequired }
 
 type limit struct {
 	name      string
