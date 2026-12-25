@@ -17,17 +17,20 @@ export async function connectExtension(relay: BrowserRelay, answer: (call: Call,
   await once(socket, "open");
   const instance = options.instance ?? randomUUID();
   const fake: FakeExtension = { socket, instance, ready: {}, calls: [], cancelled: [] };
-  const ready = once(socket, "message");
-  socket.send(JSON.stringify({ type: "hello", version: options.version ?? 3, browserName: options.name ?? "Chrome test", ...(options.version === 2 ? {} : { instance }) }));
-  fake.ready = JSON.parse(String((await ready)[0])) as Record<string, unknown>;
+  let greeted!: () => void;
+  const ready = new Promise<void>((resolve) => { greeted = resolve; });
+  // 操作可能紧跟着 ready 到达，要从一开始就收着。
   socket.on("message", (raw) => {
     const message = JSON.parse(String(raw)) as Call & { type?: string };
+    if (message.type === "ready") { fake.ready = message as unknown as Record<string, unknown>; greeted(); return; }
     if (message.type === "cancel") { fake.cancelled.push(message.id); return; }
     if (message.type) return;
     fake.calls.push(message);
     const result = answer(message, socket);
     if (result !== undefined) socket.send(JSON.stringify({ id: message.id, ok: true, result }));
   });
+  socket.send(JSON.stringify({ type: "hello", version: options.version ?? 3, browserName: options.name ?? "Chrome test", ...(options.version === 2 ? {} : { instance }) }));
+  await ready;
   return fake;
 }
 

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
@@ -45,6 +45,7 @@ export class BrowserRelay {
   private readonly arrivals = new Set<() => void>();
   private readonly server = createServer((request, response) => { void this.handleHttp(request, response); });
   private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: maxMessageBytes });
+  private saving: Promise<void> = Promise.resolve();
   private heartbeat?: ReturnType<typeof setInterval>;
   private readonly timeoutMs: number;
   private readonly returnMs: number;
@@ -292,10 +293,19 @@ export class BrowserRelay {
     });
   }
 
-  private async save(): Promise<void> {
+  private save(): Promise<void> {
+    const saving = this.saving.then(() => this.write());
+    this.saving = saving.catch(() => undefined);
+    return saving;
+  }
+
+  private async write(): Promise<void> {
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    await writeFile(this.file, JSON.stringify({ port: this.port, token: this.token, seen: this.seen, off: this.off }), { mode: 0o600 });
-    await chmod(this.file, 0o600);
+    // 工具和命令行随时会读这个文件，写好再换上去，不让它们读到一半。
+    const draft = `${this.file}.tmp`;
+    await writeFile(draft, JSON.stringify({ port: this.port, token: this.token, seen: this.seen, off: this.off }), { mode: 0o600 });
+    await chmod(draft, 0o600);
+    await rename(draft, this.file);
     await this.options.onCredentials?.(this.off ? undefined : { port: this.port, token: this.token });
   }
 
