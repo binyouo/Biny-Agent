@@ -116,7 +116,7 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 			chevron(open)
 		})
 		kit.Reveal(open, func() {
-			ui.Column().Style(st.Gap(6), st.Padding(0, 12, 8, 12)).Children(func() {
+			ui.Column().Style(st.Gap(6), st.Padding(6, 12, 8, 12)).Children(func() {
 				if call.Args != nil {
 					v.scriptCode(call.Args.Text, call.Args.Language, "调用参数", "复制调用参数", true)
 				}

@@ -207,6 +207,7 @@ func TestChatFixture(t *testing.T) {
 			r.click("父子代理消息 · 1")
 			r.want("本地记录")
 			r.wantNo("**本地记录**")
+			r.Advance(time.Second)
 			boxes["expandedCard"] = f.bounds(t, r, "子代理执行记录")
 			boxes["expandedAnswer"] = f.bounds(t, r, "回复正文")
 			r.shot("mygo-expanded")
@@ -366,6 +367,8 @@ func TestChatFixture(t *testing.T) {
 			if calls := r.backend.named("item.detail"); len(calls) != wantCalls {
 				t.Fatalf("详情请求次数 %d", len(calls))
 			}
+			// 展开和收起有过渡，等版面停稳再测量和截图。
+			r.Advance(time.Second)
 			outer, rail := f.bounds(t, r, "思考与工具调用"), f.bounds(t, r, "执行时间线")
 			if rail.X < outer.X || rail.X+rail.W > outer.X+outer.W+0.5 {
 				t.Fatal("执行时间线越界", outer, rail)
