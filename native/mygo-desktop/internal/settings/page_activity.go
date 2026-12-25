@@ -3,6 +3,7 @@ package settings
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ type activitySessionSummary struct {
 	Applications        []string `json:"applications"`
 	AnalysisTitle       string   `json:"analysisTitle"`
 	AnalysisDescription string   `json:"analysisDescription"`
+	AnalysisStatus      string   `json:"analysisStatus"`
+	AnalysisError       string   `json:"analysisError"`
 }
 
 type activityRuntime struct {
@@ -39,6 +42,9 @@ type activityRuntime struct {
 	CurrentSessionID       string                   `json:"currentSessionId"`
 	CurrentApplication     string                   `json:"currentApplication"`
 	Error                  string                   `json:"error"`
+	Analysis               struct {
+		Failed int `json:"failed"`
+	} `json:"analysis"`
 }
 
 type activityPermissions struct {
@@ -104,6 +110,7 @@ type activityPage struct {
 	applications *remote[[]activityApplication]
 	work         *task
 	clear        *task
+	analysis     *task
 	picker       *ui.Signal[bool]
 	appQuery     *ui.Signal[string]
 	query        *ui.Signal[string]
@@ -118,7 +125,7 @@ func (c *Center) activityPage() {
 		runtime:      newRemote[activityRuntime](c, "activitySnapshot", func() []any { return []any{false} }),
 		permissions:  newRemote[activityPermissions](c, "activityPermissions", nil),
 		applications: newRemote[[]activityApplication](c, "activityApplications", nil),
-		work:         c.task(), clear: c.task(),
+		work:         c.task(), clear: c.task(), analysis: c.task(),
 		picker: ui.NewSignal(false), appQuery: ui.NewSignal(""), query: ui.NewSignal(""),
 		report: ui.NewSignal(""), reading: ui.NewSignal(activityReading{}),
 	}
@@ -191,6 +198,17 @@ func formatActivityBytes(size int64) string {
 	}
 }
 
+const activityRecording = "正在记录"
+
+// recordingPill 是正在截屏时的红色标签，圆点缓慢闪动。
+func recordingPill() {
+	pulse := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.4, Ease: ui.EaseInOut}, {At: 2 * time.Second, Value: 1, Ease: ui.EaseInOut}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+	ui.Row().Style(st.NoShrink(true), st.Height(18), st.Align(st.Center), st.Gap(4), st.Padding(0, 7), st.Radius(999), st.Background(kit.RedBg)).Children(func() {
+		ui.Box().Style(st.Size(5), st.Radius(999), st.Background(kit.Red), ui.LiveOpacity(pulse))
+		ui.Text(activityRecording).Style(kit.Font(10), st.FontWeight(st.Semibold), st.NoWrap(true), st.TextColor(kit.Red))
+	})
+}
+
 func activityStateLabel(activity doc, runtime activityRuntime) (string, string) {
 	if !yes(activity, "enabled") {
 		return "已暂停", ""
@@ -203,7 +221,7 @@ func activityStateLabel(activity doc, runtime activityRuntime) (string, string) 
 		if !runtime.ScreenRecordingGranted {
 			return "仅记录活动事件", "warn"
 		}
-		return "正在记录", "ok"
+		return activityRecording, "ok"
 	case "permission_required":
 		return "需要系统权限", "warn"
 	case "unavailable":
@@ -222,10 +240,15 @@ func (a *activityPage) view() {
 		a.overview()
 		a.recentSessions()
 		a.permissionsSection()
+		a.capture()
+		a.recognition()
 		a.sensitiveApps()
 		a.storage()
-		a.recordingScope()
 		a.searchSection()
+		a.dangerZone()
+		ui.Show(func() bool { return yes(a.draft.activity(), "enabled") && a.runtime.get().State == "running" }, func() {
+			note("运行中 · 多数设置立即生效，会话和空闲计时的改动从下个会话开始生效。")
+		})
 	})
 	ui.DynamicOn(a.reading.Get, a.readingDialog)
 }
@@ -243,12 +266,14 @@ func (a *activityPage) overview() {
 					ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
 						ui.Text("启用 Computer History").Style(heading)
 						ui.DynamicOn(statePill, func(p [2]string) {
-							if p[0] != "" {
+							if p[0] == activityRecording {
+								recordingPill()
+							} else if p[0] != "" {
 								pill(p[0], p[1])
 							}
 						})
 					})
-					note("开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。")
+					note("定期截屏并在本机识别文字，让 Biny 能回答“我刚才在做什么”。")
 				})
 				toggle("启用 Computer History", enabled, func(on bool) {
 					a.update(doc{"enabled": on}, nil)
@@ -281,31 +306,42 @@ func (a *activityPage) overview() {
 					})
 				})
 			})
-			plainButton("trash", "清除全部数据", quietDanger, func() {
-				a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
-					a.clear.run("clear", func(next activityRuntime) {
-						a.runtime.use(next)
-						a.results.reset()
-						a.query.Set("")
-						a.report.Set("")
-						a.reading.Set(activityReading{})
-					}, "activityClear")
-				}})
-			}).Disabled(func() bool { return a.clear.busy() || a.work.busy() || a.runtime.get().Sessions == 0 })
 		})
-		alert(func() string {
-			if message := a.work.err.Get(); message != "" {
-				return message
-			}
-			return a.clear.err.Get()
+		alert(a.work.err.Get)
+		ui.Column().Style(st.Width(st.Fill), st.Padding(0, 20)).Children(func() {
+			note("截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。")
 		})
 	})
 }
 
+func (a *activityPage) dangerZone() {
+	desktopSection("trash", "危险区", nil, func() {
+		rows(func() {
+			row("清除全部 Computer History 数据", "删除会话、事件、截图、识别文字和分析。此操作无法撤销。", func() {
+				button("清除全部数据", danger, func() {
+					a.ask(question{title: "清除全部 Computer History 数据？", text: fmt.Sprintf("将删除全部 %d 个会话，以及它们的事件、截图、识别文字和分析。记录设置不变。此操作无法撤销。", a.runtime.get().Sessions), action: "清除", yes: func() {
+						a.clear.run("clear", func(next activityRuntime) {
+							a.runtime.use(next)
+							a.results.reset()
+							a.query.Set("")
+							a.report.Set("")
+							a.reading.Set(activityReading{})
+						}, "activityClear")
+					}})
+				}).Disabled(func() bool { return a.clear.busy() || a.work.busy() || a.runtime.get().Sessions == 0 })
+			})
+		})
+		alert(a.clear.err.Get)
+	})
+}
+
 func activityStats(get func() activityRuntime) {
-	stat := func(label string, value func() string) {
+	stat := func(icon, label string, value func() string) {
 		ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
-			ui.Text(label).Style(faint)
+			ui.Row().Style(st.Align(st.Center), st.Gap(px(5)), st.TextColor(kit.Tertiary)).Children(func() {
+				kit.Icon(icon, 12)
+				ui.Text(label).Style(faint)
+			})
 			ui.Text(value).Style(st.Width(st.Fill), st.SingleLine(true), kit.Font(15), st.FontWeight(st.Semibold))
 		})
 	}
@@ -315,11 +351,11 @@ func activityStats(get func() activityRuntime) {
 	}
 	line(func() {
 		pair(func() {
-			stat("会话数", func() string { return fmt.Sprint(get().Sessions) })
-			stat("截图存储", func() string { return formatActivityBytes(get().StorageBytes) })
+			stat("clock", "会话数", func() string { return fmt.Sprint(get().Sessions) })
+			stat("database", "截图存储", func() string { return formatActivityBytes(get().StorageBytes) })
 		})
 		pair(func() {
-			stat("当前会话", func() string {
+			stat("zap", "当前会话", func() string {
 				runtime := get()
 				if runtime.ScreenLocked {
 					return "已锁屏"
@@ -329,7 +365,7 @@ func activityStats(get func() activityRuntime) {
 				}
 				return "空闲"
 			})
-			stat("前台应用", func() string {
+			stat("display", "前台应用", func() string {
 				if app := get().CurrentApplication; app != "" {
 					return app
 				}
@@ -344,7 +380,7 @@ func (a *activityPage) permissionsSection() {
 		return
 	}
 	ready := func() bool { return a.permissions.ready.Get() && a.permissions.err.Get() == "" }
-	sectionWith("macOS 权限", func() {
+	desktopSection("shield-check", "macOS 权限", func() {
 		refreshButton("刷新权限状态", a.permissions.load, a.permissions.loading.Get)
 	}, func() {
 		ui.Show(func() bool { return !ready() && a.permissions.err.Get() == "" }, func() { note("正在检查系统权限…") })
@@ -399,51 +435,57 @@ func (a *activityPage) requestPermission(pane string) {
 }
 
 func (a *activityPage) sensitiveApps() {
-	sectionAbout("不记录的应用", "这些应用在前台时，暂停记录其活动和截图。移除后恢复记录，不影响已有历史。Chrome、Edge 等浏览器的无痕窗口也不截图；Safari 的无痕浏览识别不了，需要时先暂停记录。", func() {
-		ui.Dynamic(func() {
-			apps := activityStringList(a.draft.activity(), "sensitiveApplications")
-			catalog := a.applications.get()
-			names := map[string]activityApplication{}
-			for _, app := range catalog {
-				names[app.BundleID] = app
-			}
-			if len(apps) == 0 {
-				note("尚未排除任何应用。")
-			} else {
-				rows(func() {
-					for _, bundle := range apps {
-						bundle := bundle
-						label := bundle
-						detail := "未找到此应用，排除设置仍保留"
-						if app, ok := names[bundle]; ok {
-							label = app.Name
-							detail = app.Path
-							if detail == "" {
-								detail = app.BundleID
+	over := ui.NewSignal(false)
+	desktopSection("shield-alert", "不记录的应用", nil, func() {
+		note("这些应用在前台时，暂停记录其活动和截图。移除后恢复记录，不影响已有历史。Chrome、Edge 等浏览器的无痕窗口也不截图；Safari 的无痕浏览识别不了，需要时先暂停记录。可以从访达把应用拖到这里。")
+		drop := ui.Column().Style(st.Width(st.Fill), st.Gap(px(8)), st.Radius(12), st.When(over.Get, st.Shadow(st.BoxShadow{Spread: 2, Color: kit.FieldFocusRing})))
+		drop.OnFileDragOver(over.Set).OnFileDrop(func(files []string) { over.Set(false); a.excludeDropped(files) })
+		drop.Children(func() {
+			ui.Dynamic(func() {
+				apps := activityStringList(a.draft.activity(), "sensitiveApplications")
+				catalog := a.applications.get()
+				names := map[string]activityApplication{}
+				for _, app := range catalog {
+					names[app.BundleID] = app
+				}
+				if len(apps) == 0 {
+					note("尚未排除任何应用。")
+				} else {
+					rows(func() {
+						for _, bundle := range apps {
+							bundle := bundle
+							label := bundle
+							detail := "未找到此应用，排除设置仍保留"
+							if app, ok := names[bundle]; ok {
+								label = app.Name
+								detail = app.Path
+								if detail == "" {
+									detail = app.BundleID
+								}
 							}
+							row(label, detail, func() {
+								squareButton("close", "恢复记录 "+label, quiet, func() {
+									next := slices.DeleteFunc(slices.Clone(apps), func(item string) bool { return item == bundle })
+									a.update(doc{"sensitiveApplications": next}, nil)
+								}).Disabled(func() bool { return a.work.busy() })
+							})
 						}
-						row(label, detail, func() {
-							squareButton("close", "恢复记录 "+label, quiet, func() {
-								next := slices.DeleteFunc(slices.Clone(apps), func(item string) bool { return item == bundle })
-								a.update(doc{"sensitiveApplications": next}, nil)
-							}).Disabled(func() bool { return a.work.busy() })
-						})
-					}
+					})
+				}
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(4)).Children(func() {
+					iconButton("add", "添加应用", secondary, func() {
+						a.appQuery.Set("")
+						a.work.err.Set("")
+						a.picker.Set(true)
+					}).Disabled(func() bool { return a.work.busy() || len(apps) >= 256 })
+					refreshButton("刷新应用列表", a.applications.load, func() bool { return a.applications.loading.Get() || a.work.busy() })
 				})
-			}
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(4)).Children(func() {
-				iconButton("add", "添加应用", secondary, func() {
-					a.appQuery.Set("")
-					a.work.err.Set("")
-					a.picker.Set(true)
-				}).Disabled(func() bool { return a.work.busy() || len(apps) >= 256 })
-				refreshButton("刷新应用列表", a.applications.load, func() bool { return a.applications.loading.Get() || a.work.busy() })
+				ui.Show(func() bool { return len(apps) >= 256 }, func() {
+					note("最多排除 256 个应用，请先移除已有条目。")
+				})
+				failure(a.applications.err.Get, a.applications.load)
+				alert(func() string { return a.work.err.Get() })
 			})
-			ui.Show(func() bool { return len(apps) >= 256 }, func() {
-				note("最多排除 256 个应用，请先移除已有条目。")
-			})
-			failure(a.applications.err.Get, a.applications.load)
-			alert(func() string { return a.work.err.Get() })
 		})
 	})
 	ui.DynamicOn(a.picker.Get, func(open bool) {
@@ -452,6 +494,31 @@ func (a *activityPage) sensitiveApps() {
 		}
 		a.appPicker()
 	})
+}
+
+// excludeDropped 把拖进来的应用加入排除列表。应用标识从已读取的应用列表里按路径查找。
+func (a *activityPage) excludeDropped(files []string) {
+	next := activityStringList(ui.Untrack(a.draft.activity), "sensitiveApplications")
+	before, missing := len(next), ""
+	for _, file := range files {
+		file = strings.TrimRight(file, "/")
+		at := slices.IndexFunc(ui.Untrack(a.applications.get), func(app activityApplication) bool { return app.Path == file })
+		if at < 0 {
+			missing = filepath.Base(file)
+		} else if id := ui.Untrack(a.applications.get)[at].BundleID; !slices.Contains(next, id) && len(next) < 256 {
+			next = append(next, id)
+		}
+	}
+	report := func() {
+		if missing != "" {
+			a.work.err.Set("没有识别出「" + missing + "」，请点「添加应用」从列表里选择。")
+		}
+	}
+	if len(next) == before {
+		report()
+		return
+	}
+	a.update(doc{"sensitiveApplications": next}, report)
 }
 
 func (a *activityPage) appPicker() {
@@ -558,7 +625,7 @@ func (a *activityPage) numberField(label, key string, low, high, step float64, d
 
 func (a *activityPage) storage() {
 	disabled := func() bool { return !yes(a.draft.activity(), "enabled") }
-	section("存储配额", func() {
+	desktopSection("database", "存储配额", nil, func() {
 		rows(func() {
 			row("最大存储（MB）", "只限制截图 JPEG；10240 = 10 GB。事件和脱敏摘要不受容量上限影响。", func() {
 				a.numberField("最大存储（MB）", "maxStorageMb", minStorageMB, maxStorageMB, 100, disabled)
@@ -567,23 +634,31 @@ func (a *activityPage) storage() {
 				ui.Text(func() string { return str(a.draft.activity(), "outputDirectory") }).Selectable().Style(fieldBase, st.Width(260), st.SingleLine(true), st.TextColor(kit.Secondary))
 			})
 		})
+		note("截图会随时间自动降低分辨率和画质，节省空间。")
 	})
 }
 
-func (a *activityPage) recordingScope() {
+func (a *activityPage) capture() {
 	disabled := func() bool { return !yes(a.draft.activity(), "enabled") }
 	interval := func() float64 { return num(a.draft.activity(), "browserPollIntervalMs") }
 	// 关闭时原字段写入 0。当前项目内记住自定义间隔，首次开启沿用 activity 默认值。
 	previous := keep(a.Center, "activityBrowserInterval", func() *float64 { return new(12_000.0) })
-	section("记录范围", func() {
+	desktopSection("zap", "采集", nil, func() {
 		rows(func() {
-			switchRow("本地截图文字识别（OCR）", "在本机识别截图里的文字。", func() bool { return yes(a.draft.activity(), "ocrEnabled") }, func(on bool) {
-				a.change("ocrEnabled", on)
-			}, disabled)
-			switchRow("全局键盘与鼠标监听", "记录点击和键盘活动类型，不记录键值。", func() bool { return yes(a.draft.activity(), "inputMonitoringEnabled") }, func(on bool) {
-				a.change("inputMonitoringEnabled", on)
-			}, disabled)
-			switchRow("定期读取浏览器网址", "关闭后停止定期读取网址，截图中仍可能包含网页内容。", func() bool { return interval() > 0 }, func(on bool) {
+			for _, f := range []struct {
+				label, hint, key string
+				low, high, step  float64
+			}{
+				{"截图防抖（毫秒）", "两次截图之间的最小间隔。", "captureDebounceMs", 3_000, 30_000, 500},
+				{"心跳间隔（毫秒）", "画面不变时也按此间隔截图。", "heartbeatMs", 60_000, 300_000, 5_000},
+				{"空闲阈值（毫秒）", "没有输入达到该时长后结束当前会话。", "idleTimeoutMs", 10_000, 600_000, 5_000},
+				{"输入停顿（毫秒）", "停止按键多久后截图。", "inputPauseMs", 800, 5_000, 100},
+				{"画面变化检查（毫秒）", "没有输入时检查画面变化，0 为关闭。", "visualPollMs", 0, 30_000, 1_000},
+				{"JPEG 质量", "30–95，越低文件越小。", "jpegQuality", 30, 95, 5},
+			} {
+				row(f.label, f.hint, func() { a.numberField(f.label, f.key, f.low, f.high, f.step, disabled) })
+			}
+			switchRow("定期读取浏览器网址", "关闭后停止定期读取网址和窗口标题，截图中仍可能包含网页内容。", func() bool { return interval() > 0 }, func(on bool) {
 				next := 0.0
 				if on {
 					next = *previous
@@ -593,7 +668,67 @@ func (a *activityPage) recordingScope() {
 				a.change("browserPollIntervalMs", next)
 			}, disabled)
 		})
+		note("使用电池时会减少截图；低电量模式、过热或 5 分钟没有操作时，暂停定时截图。")
 	})
+}
+
+func (a *activityPage) recognition() {
+	disabled := func() bool { return !yes(a.draft.activity(), "enabled") }
+	desktopSection("file-text", "OCR 与输入", nil, func() {
+		rows(func() {
+			switchRow("本地截图文字识别（OCR）", "在本机识别截图里的文字，供搜索和分析使用。", func() bool { return yes(a.draft.activity(), "ocrEnabled") }, func(on bool) {
+				a.change("ocrEnabled", on)
+			}, disabled)
+			switchRow("全局键盘与鼠标监听", "记录点击和键盘活动类型，不记录键值。需要辅助功能权限。", func() bool { return yes(a.draft.activity(), "inputMonitoringEnabled") }, func(on bool) {
+				a.change("inputMonitoringEnabled", on)
+			}, disabled)
+			row("OCR 语言", "Vision 语言代码，用逗号分隔。", func() {
+				text, commit := a.listText("ocrLanguages", ", ", ",", false)
+				input("OCR 语言", "en-US, zh-Hans", text).OnSubmit(commit).OnFocus(func(in bool) {
+					if !in {
+						commit()
+					}
+				}).Disabled(disabled).Style(st.Width(260))
+			})
+			row("每 N 张截图识别一次", "1 为每张都识别。数值越大，占用越少。", func() {
+				a.numberField("每 N 张截图识别一次", "ocrEveryNFrames", 1, 20, 1, disabled)
+			})
+			spot("脱敏规则", ui.Column()).Style(st.Width(st.Fill), pad(12, 20), st.Gap(px(8))).Children(func() {
+				rule()
+				ui.Row().Style(st.Width(st.Fill)).Children(func() {
+					labels("脱敏规则", "每行一条正则表达式。匹配到的文字在保存前隐藏。密钥、令牌和银行卡号会自动隐藏。")
+				})
+				text, commit := a.listText("ocrRedactRules", "\n", "\n", true)
+				textArea("脱敏规则", "1[3-9]\\d{9}\n\\d{17}[\\dXx]", text).OnFocus(func(in bool) {
+					if !in {
+						commit()
+					}
+				}).Disabled(disabled).Style(st.Font(kit.MonoFont), st.MinHeight(px(72)))
+			})
+		})
+		alert(a.work.err.Get)
+	})
+}
+
+// listText 用一段文字编辑一组字符串，提交时才写出。empty 为假时，清空会恢复原来的内容。
+func (a *activityPage) listText(key, join, split string, empty bool) (*ui.Signal[string], func()) {
+	shown := func() string { return strings.Join(activityStringList(a.draft.activity(), key), join) }
+	text := bind(shown)
+	return text, func() {
+		next := []string{}
+		for _, item := range strings.Split(text.Peek(), split) {
+			if item = strings.TrimSpace(item); item != "" {
+				next = append(next, item)
+			}
+		}
+		if len(next) == 0 && !empty {
+			text.Set(ui.Untrack(shown))
+			return
+		}
+		if strings.Join(next, join) != ui.Untrack(shown) {
+			a.change(key, next)
+		}
+	}
 }
 
 func (a *activityPage) recentSessions() {
@@ -602,7 +737,12 @@ func (a *activityPage) recentSessions() {
 		if len(runtime.RecentSessions) == 0 {
 			return
 		}
-		sectionWith("最近会话", func() {
+		desktopSection("clock", "最近会话", func() {
+			if runtime.Analysis.Failed > 0 {
+				plainButton("", fmt.Sprintf("重试失败的（%d）", runtime.Analysis.Failed), quiet, func() {
+					a.analysis.run("retry", a.runtime.use, "activityRetryFailed")
+				}).Disabled(a.analysis.busy)
+			}
 			refreshButton("刷新最近会话", a.runtime.load, a.runtime.loading.Get)
 		}, func() {
 			rows(func() {
@@ -628,15 +768,28 @@ func (a *activityPage) recentSessions() {
 					ui.Column().Style(st.Width(st.Fill), st.Padding(10, 20), st.Gap(4)).Children(func() {
 						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 							ui.Text(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), kit.Grow)
+							if session.ID != "" && session.EndedAt != "" {
+								squareButton("refresh", "重新分析 "+title, quiet, func() {
+									a.analysis.run(session.ID, a.runtime.use, "activityReanalyze", session.ID)
+								}).Disabled(a.analysis.busy)
+							}
 							a.openSessionButton(activityReading{session: session.ID})
 						})
 						ui.Text(meta).Style(caption)
-						if session.AnalysisDescription != "" {
-							ui.Text(session.AnalysisDescription).Style(caption)
+						ui.Show(func() bool { return a.analysis.doing(session.ID) }, func() { note("正在重新分析…") })
+						if session.AnalysisStatus == "failed" {
+							message := "分析失败"
+							if session.AnalysisError != "" {
+								message += "：" + session.AnalysisError
+							}
+							ui.Text(message).Style(caption, st.TextColor(kit.Red), st.MaxLines(2))
+						} else if session.AnalysisDescription != "" {
+							ui.Text(session.AnalysisDescription).Style(caption, st.MaxLines(2))
 						}
 					})
 				}
 			})
+			alert(a.analysis.err.Get)
 		})
 	})
 }
@@ -692,7 +845,7 @@ func (a *activityPage) searchSection() {
 		}, "activityReport", "today")
 	}
 	blocked := func() bool { return a.results.loading.Get() || a.clear.busy() || blank(a.query.Get()) }
-	section("历史搜索与报告", func() {
+	desktopSection("text-search", "历史搜索与报告", nil, func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 			input("搜索 Computer History", "搜索活动、窗口标题或 OCR 文本", a.query).OnSubmit(func() {
 				if !ui.Untrack(blocked) {

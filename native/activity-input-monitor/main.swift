@@ -48,6 +48,10 @@ func status() {
     value["screenRecordingGranted"] = CGPreflightScreenCaptureAccess()
     value["accessibilityGranted"] = AXIsProcessTrusted()
     value["screenLocked"] = locked
+    value["thermalThrottled"] = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    if let anyInput = CGEventType(rawValue: ~0) {
+        value["systemIdleMs"] = Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) * 1000)
+    }
     emit(value)
 }
 func start() {

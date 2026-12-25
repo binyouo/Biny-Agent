@@ -149,11 +149,11 @@ async function checkPageContracts(): Promise<void> {
       analysis: { pending: 1, failed: 0, latestFailure: undefined },
       recentSessions: [
         { id: newest, startedAt: "2026-10-11T12:00:00.000Z", endedAt: "2026-10-11T12:01:00.000Z", snapshotCount: 0,
-          eventCount: 0, applications: [], analysisTitle: undefined, analysisDescription: undefined },
+          eventCount: 0, applications: [], analysisTitle: undefined, analysisDescription: undefined, analysisStatus: "pending", analysisError: undefined },
         { id: active, startedAt: "2026-10-11T11:00:00.000Z", endedAt: undefined, snapshotCount: 0,
-          eventCount: 0, applications: [], analysisTitle: undefined, analysisDescription: undefined },
+          eventCount: 0, applications: [], analysisTitle: undefined, analysisDescription: undefined, analysisStatus: "pending", analysisError: undefined },
         { id: first, startedAt: "2026-10-11T10:00:00.000Z", endedAt: "2026-10-11T10:01:00.000Z", snapshotCount: 0,
-          eventCount: 1, applications: ["Editor"], analysisTitle: "Reviewed document", analysisDescription: "Finished the first session" }
+          eventCount: 1, applications: ["Editor"], analysisTitle: "Reviewed document", analysisDescription: "Finished the first session", analysisStatus: "skipped", analysisError: undefined }
       ]
     });
     for (const limit of [0, 1, 2, 3, 10, 50, -1]) {

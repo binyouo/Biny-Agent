@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { activityBrowserScript, parseActivityBrowserOutput } from "../src/desktop/electron/main/ActivityRecorderService.js";
-for (const bundle of ['com.apple.Safari', 'com.apple.SafariTechnologyPreview', 'com.google.Chrome', 'com.google.Chrome.canary', 'com.google.Chrome.beta', 'com.microsoft.edgemac', 'com.brave.Browser', 'com.brave.Browser.beta', 'company.thebrowser.Browser', 'com.thebrowser.dia', 'com.vivaldi.Vivaldi', 'com.operasoftware.Opera']) assert.ok(activityBrowserScript(bundle), bundle);
-assert.equal(activityBrowserScript('unknown'), undefined);
+import { getBrowserAppleScript } from "../src/activity/alma/browserAppleScript.js";
+import { parseActivityBrowserOutput } from "../src/desktop/electron/main/ActivityRecorderService.js";
+for (const bundle of ['com.apple.Safari', 'com.apple.SafariTechnologyPreview', 'com.google.Chrome', 'com.google.Chrome.canary', 'com.google.Chrome.beta', 'com.microsoft.edgemac', 'com.brave.Browser', 'com.brave.Browser.beta', 'company.thebrowser.Browser', 'company.thebrowser.dia', 'com.vivaldi.Vivaldi', 'com.operasoftware.Opera']) assert.ok(getBrowserAppleScript(bundle), bundle);
+assert.equal(getBrowserAppleScript('unknown'), null);
 assert.deepEqual(parseActivityBrowserOutput('https://example.test/page\tPage title\n'), { url: 'https://example.test/page', title: 'Page title' });
 assert.equal(parseActivityBrowserOutput('file:///private/file\tPrivate'), undefined);
 

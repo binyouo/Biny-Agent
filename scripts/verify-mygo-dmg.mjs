@@ -50,7 +50,7 @@ try {
   // 启用 Hardened Runtime 后，签名不完整的原生模块在加载时才会失败。
   run(node, ["-e", 'for (const name of ["node-pty", "sharp", "onnxruntime-node"]) require(name); const { DatabaseSync } = require("node:sqlite"); require("sqlite-vec").load(new DatabaseSync(":memory:", { allowExtension: true }));'], { cwd: runtime });
   run(path.join(runtime, "node_modules/@vscode/ripgrep-darwin-arm64/bin/rg"), ["--version"]);
-  for (const name of ["activity-ocr", "activity-input-monitor", "focused-window-probe", "calendar-reader", "computer-use.app"]) {
+  for (const name of ["activity-ocr", "activity-input-monitor", "activity-browser-tab", "focused-window-probe", "calendar-reader", "computer-use.app"]) {
     assert.ok(existsSync(path.join(runtime, "out/native", name)), `安装包缺少 ${name}`);
   }
 

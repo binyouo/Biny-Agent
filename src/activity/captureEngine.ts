@@ -61,7 +61,9 @@ export class ActivityCaptureEngine {
     return frame;
   }
   private async captureFrame(settings: ActivitySettings, trigger: string): Promise<ActivityFrame | undefined> {
-    let frame = await this.readFrame(settings, trigger === "visual_change", trigger === "appshot");
+    // 先取小图比较，画面变了才截全尺寸。桌面回退每次都要抓整屏，小图不省事，只有定时检查才先比较。
+    const compareFirst = trigger === "visual_change" || (trigger !== "heartbeat" && trigger !== "appshot" && !this.nativeFailed);
+    let frame = await this.readFrame(settings, compareFirst, trigger === "appshot");
     let hash = 2166136261;
     const histogram = Array<number>(32).fill(0);
     for (let i = 0;i < frame.pixels.length;i += 4) {
@@ -89,7 +91,7 @@ export class ActivityCaptureEngine {
       }
     }
     const baseline = { pixels: frame.pixels, hash, histogram };
-    if (trigger === "visual_change") frame = await this.readFrame(settings, false);
+    if (compareFirst) frame = await this.readFrame(settings, false);
     this.previous = baseline;
     return { ...frame, contentHash: hash.toString(16).padStart(8, "0"), histogram, histogramChange, pixelDiff };
   }

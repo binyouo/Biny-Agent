@@ -4,7 +4,8 @@ import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ActivityRecorderService, activityBrowserScript } from "../src/desktop/electron/main/ActivityRecorderService.js";
+import { AppleScriptTimeoutError, getBrowserAppleScript } from "../src/activity/alma/browserAppleScript.js";
+import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
 import { defaultConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
 
@@ -70,7 +71,7 @@ createInterface({input:process.stdin}).on('line',line=>{const c=JSON.parse(line)
 
 test("browser scripts target the stable application identifier", () => {
   for (const bundle of ["com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser"])
-    assert.ok(activityBrowserScript(bundle)?.includes(`tell application id "${bundle}"`));
+    assert.ok(getBrowserAppleScript(bundle)?.includes(`tell application id "${bundle}"`));
 });
 
 test("foreground name and identifier change together while persistence is queued", async () => {
@@ -108,7 +109,7 @@ test("only one browser read is in flight and its result reaches SQLite once", as
 
 for (const [label, failure, attempts] of [
   ["permission denial", new Error("Not authorized (-1743)"), 1],
-  ["process timeout", Object.assign(new Error("Command failed"), { killed: true, signal: "SIGTERM" }), 1],
+  ["process timeout", new AppleScriptTimeoutError("AppleScript timed out"), 1],
   ["consecutive failures", new Error("unavailable"), 3]
 ] as const) test(`${label} disables only that browser until recording restarts`, async () => {
   await fixture(async ({ service, tick, focus, setReader }) => {
