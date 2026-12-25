@@ -421,7 +421,7 @@ func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[str
 								body = stripFrontmatter(body)
 							}
 							ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(300), st.Padding(12, 14), st.Radius(10), st.Background(kit.Code)).Children(func() {
-								ui.Text(body).Selectable().PreserveSpaces().Style(st.Width(st.Fill), kit.Font(11.5), st.Font(kit.MonoFont), st.LineHeight(1.6), st.TextColor(kit.Text))
+								ui.Text(body).Selectable().PreserveSpaces().Style(st.Width(st.Fill), kit.Font(11.5), kit.Mono, st.LineHeight(1.6), st.TextColor(kit.Text))
 							})
 							if yes(v, "truncated") {
 								note("仅显示文件的前半部分")

@@ -46,19 +46,31 @@ func FilledIconButton(name string, size, icon float32, label string, run func())
 	return IconButton(name, size, icon, label, run).Style(st.Hover(st.Background(Hover)))
 }
 
-var dialogButton = st.Of(
-	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(7, 11), st.Radius(8), st.BorderWidth(1), st.NoShrink(true),
-	st.BorderColor(Border), st.Background(Raised), st.TextColor(Text), Lift, st.Hover(st.Background(Soft), st.BorderColor(BorderStrong)), st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.5)), FocusRing, Interactive(Quick),
+// 文字按钮全应用只有一种形状：高 27、圆角 6、没有描边和阴影，按下缩到 0.96。用途只改变底色和文字颜色，
+// 并排的两个按钮才不会一个带边一个不带、圆角和灰度各不相同。
+var textButton = st.Of(
+	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(6), st.MinHeight(27), st.Padding(0, 12), st.Radius(6), st.NoShrink(true),
+	Font(12.5), st.FontWeight(st.Medium), st.LineHeight(1.4),
+	st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.5)), FocusRing, Colors(hoverFade),
+)
+
+const hoverFade = 120 * time.Millisecond
+
+var (
+	// SecondaryLook 是普通按钮：浅灰底，悬停加深一级。
+	SecondaryLook = st.Of(st.Background(Soft), st.TextColor(Text), st.Hover(st.Background(Selected)))
+	// GhostLook 平时只有文字，悬停才出现浅灰底。
+	GhostLook = st.Of(st.Background(st.Transparent), st.TextColor(Tertiary), st.Hover(st.Background(Soft), st.TextColor(Text)))
 )
 
 // Button 是弹窗和页面里的普通按钮。
 func Button(label string, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(dialogButton).Children(func() { ui.Text(label).Style(st.NoWrap(true)) })
+	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(textButton, SecondaryLook).Children(func() { ui.Text(label).Style(st.NoWrap(true)) })
 }
 
 // PrimaryButton 是一组按钮里的主要动作。
 func PrimaryButton(label string, run func()) ui.Element {
-	return Button(label, run).Style(st.BorderWidth(0), st.Padding(8, 12), PrimaryFill, st.FontWeight(st.Medium), FocusRing)
+	return Button(label, run).Style(PrimaryFill)
 }
 
 // Grow 让元素占满剩余宽度并允许内容截断。
@@ -76,7 +88,7 @@ func Ellipsis[V ui.StringValue](text V) ui.Element {
 func CheckBox[V ui.StringValue](checked func() bool, label V, toggle func()) ui.Element {
 	return ui.ButtonBase().Role(ui.RoleCheckBox).Label(label).Checked(checked).FocusRing(false).OnClick(toggle).Style(
 		st.Size(14), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(3), st.BorderWidth(1), st.BorderColor(BorderStrong), st.Background(Raised),
-		st.When(checked, st.BorderColor(SwitchOn), st.Background(SwitchOn)), st.TextColor(OnBrand), st.Pressed(st.Scale(0.86)), FocusRing, Interactive(Quick),
+		st.When(checked, st.BorderColor(SwitchOn), st.Background(SwitchOn)), st.TextColor(OnPrimary), st.Pressed(st.Scale(0.86)), FocusRing, Interactive(Quick),
 	).Children(func() {
 		ui.Show(checked, func() {
 			Icon("check", 11).Style(ui.Animate(&ui.Transition{Animation: Lively, Opacity: true, Pose: true, ExitDuration: 80 * time.Millisecond}), st.Enter(st.Opacity(0), st.Scale(0.3)), st.Exit(st.Opacity(0), st.Scale(0.6)))

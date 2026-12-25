@@ -98,6 +98,6 @@ func FileMarker(name string) ui.Element {
 		box.Style(st.Background(FileJavaScript))
 	}
 	return box.Children(func() {
-		ui.Text(mark.Label).Style(st.Font(MonoFont), st.FontWeight(st.Semibold), st.LineHeight(1), st.LetterSpacing(spacing), st.NoWrap(true), st.Of(style...))
+		ui.Text(mark.Label).Style(Mono, st.FontWeight(st.Semibold), st.LineHeight(1), st.LetterSpacing(spacing), st.NoWrap(true), st.Of(style...))
 	})
 }
