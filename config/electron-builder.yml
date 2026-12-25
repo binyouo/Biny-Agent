@@ -45,9 +45,12 @@ mac:
       to: native/calendar-reader
   extendInfo:
     LSUIElement: true
+    NSAppleEventsUsageDescription: Biny 在你开启相关功能后，读取浏览器当前页面，或把要操作的窗口提到前面。
   category: public.app-category.developer-tools
   icon: build/icon.icns
   hardenedRuntime: true
+  entitlements: config/entitlements.mac.plist
+  entitlementsInherit: config/entitlements.mac.plist
   gatekeeperAssess: true
   target:
     - dmg
