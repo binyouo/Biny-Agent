@@ -365,7 +365,8 @@ struct ActivityToolRow: View {
                 // re-rendered the row every frame for as long as a tool ran.
                 BreathingDot(color: Theme.Status.waiting.opacity(0.8), size: 6, breathing: !plain)
             }
-            Text(label.verb)
+            // Nothing has happened yet while it waits: not "Wrote".
+            Text(part.state == "approval-requested" ? String(localized: "Waiting to run") : label.verb)
                 .fontWeight(.medium)
                 .foregroundStyle(failed ? Theme.Text.destructive : Theme.Text.primary.opacity(0.85))
                 .lineLimit(1)

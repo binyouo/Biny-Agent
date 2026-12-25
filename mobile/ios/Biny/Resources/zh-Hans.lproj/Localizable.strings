@@ -2399,3 +2399,11 @@
 "Reload the extension once" = "把扩展重新加载一次";
 "Press the reload button on Biny's card. After that it updates by itself." = "点一下 Biny 卡片上的重新加载按钮，以后它会自动更新。";
 "Open this chat in Biny on your computer: the steps and the folder are there." = "在电脑上打开 Biny 里的这个对话，那里有安装步骤和要拖的文件夹。";
+"Waiting to run" = "等待授权";
+"File write request" = "允许写入这个文件？";
+"Command execution request" = "允许执行这条命令？";
+"File patch request" = "允许修改这些文件？";
+"File change request" = "允许更改这个文件？";
+"Tool permission request" = "允许使用这个工具？";
+"Browser form fill request" = "允许填写这个网页表单？";
+"Skill installation request" = "允许安装这个技能？";
