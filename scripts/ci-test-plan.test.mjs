@@ -430,7 +430,7 @@ for (const [files, expectedShards] of [
   [["README.md"], [1]],
   [["tests/view.test.ts"], [1]],
   [["tests/view.test.ts", "tests/other.test.ts"], [1, 2]],
-  [["package.json"], [1, 2, 3, 4]]
+  [["package.json"], [1, 2]]
 ]) {
   test(`plan command emits a complete matrix for ${files.join(", ")}`, async t => {
     const { root: temporaryRoot, head } = history(t);
@@ -463,7 +463,7 @@ for (const [files, expectedShards] of [
   });
 }
 
-test("large standard plans use eight shards without gaps or duplicates", t => {
+test("large standard plans use four shards without gaps or duplicates", t => {
   const { root: temporaryRoot, head } = history(t);
   const root = realpathSync(temporaryRoot);
   mkdirSync(path.join(root, "scripts"));
@@ -482,13 +482,13 @@ test("large standard plans use eight shards without gaps or duplicates", t => {
     const line = readFileSync(output, "utf8").split("\n").find(entry => entry.startsWith("shards="));
     return JSON.parse(line.slice("shards=".length));
   };
-  assert.deepEqual(plan(), [1, 2, 3, 4], "399 files retain four shards");
+  assert.deepEqual(plan(), [1, 2], "399 files retain two shards");
   writeFileSync(path.join(root, "tests/scale-395.test.ts"), "");
   git(root, "add", "--", "tests/scale-395.test.ts");
   git(root, "commit", "-m", "cross shard threshold");
-  for (const event of ["push", "workflow_dispatch", "schedule"]) assert.deepEqual(plan(event), [1, 2, 3, 4, 5, 6, 7, 8]);
+  for (const event of ["push", "workflow_dispatch", "schedule"]) assert.deepEqual(plan(event), [1, 2, 3, 4]);
   const shards = plan();
-  assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(shards, [1, 2, 3, 4]);
   const planPath = path.join(root, ".ci/plan.json");
   const actualPlan = JSON.parse(readFileSync(planPath, "utf8"));
   assert.equal(actualPlan.standard.length, 400);
@@ -549,7 +549,7 @@ test("renames retain both old and new paths, forcing coverage of the removed dep
 
 test("Validate accepts only planned skips and rejects failed, cancelled, missing or skipped required lanes", async t => {
   const plan = await createPlan(fixture(t), ["docs/README.md"]);
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"].map(lane => [
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [
     lane, { result: ["plan", "static"].includes(lane) ? "success" : "skipped" }
   ]));
   assert.doesNotThrow(() => checkResults(plan, needs));
@@ -562,7 +562,7 @@ test("Validate accepts only planned skips and rejects failed, cancelled, missing
 
 test("Validate rejects static-gated skips and fail-fast cancellations in a full plan", async t => {
   const plan = await createPlan(fixture(t), [], { full: true });
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"].map(lane => [lane, { result: "success" }]));
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }]));
   assert.doesNotThrow(() => checkResults(plan, needs));
   const blocked = Object.fromEntries(Object.keys(needs).map(lane => [lane, {
     result: lane === "plan" ? "success" : lane === "static" ? "failure" : "skipped"
@@ -579,7 +579,7 @@ test("Validate command fails for a static-blocked run or cancelled test matrix",
   const root = fixture(t);
   const planFile = path.join(root, "plan.json");
   writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, mygo: true, windows: true }));
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"].map(lane => [lane, { result: "success" }]));
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }]));
   const validate = results => execFileSync(process.execPath, [fileURLToPath(new URL("./ci-test-plan.mjs", import.meta.url)),
     "--check-results", "--output", planFile], { env: { ...process.env, NEEDS_JSON: JSON.stringify(results) }, stdio: "pipe" });
   assert.match(validate(needs).toString(), /All selected validation lanes passed/u);
@@ -595,7 +595,8 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const workflow = parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
   assert.ok("workflow_dispatch" in workflow.on);
   assert.ok(workflow.on.schedule.length);
-  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", mygo: "mygo", windows: "windows" };
+  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", mygo: "mygo", mygo_compare: "mygo", mygo_replay: "mygo",
+    mygo_native: "mygo", mygo_race: "mygo", mygo_windows: "mygo", mygo_windows_runtime: "mygo", windows: "windows", windows_desktop: "windows" };
   for (const [lane, output] of Object.entries(outputs)) {
     assert.deepEqual(workflow.jobs[lane].needs, ["plan"]);
     assert.equal(workflow.jobs[lane].if, `needs.plan.outputs.${output} == 'true'`);
@@ -607,40 +608,50 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(workflow.concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(workflow.concurrency.group, "ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}");
   assert.equal(workflow.on.pull_request, null, "required Validate must still be reported on documentation PRs");
-  assert.equal(workflow.jobs.test.strategy["max-parallel"], 12);
+  assert.equal(workflow.jobs.test.strategy["max-parallel"], 6);
   assert.equal(workflow.jobs.plan.outputs.shards, "${{ steps.plan.outputs.shards }}");
   assert.equal(workflow.jobs.test.strategy.matrix.shard, "${{ fromJSON(needs.plan.outputs.shards) }}");
-  assert.ok(workflow.jobs.test.steps.some(step => step.run?.includes("--shard=${{ matrix.shard }}/${{ strategy.job-total }}")));
+  assert.ok(workflow.jobs.test.steps.some(step => step.run?.includes("--shard=${{ matrix.shard }}/${{ strategy.job-total }} --concurrency=4")));
   assert.equal(workflow.jobs.test.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(workflow.jobs.validate.if, "${{ always() }}");
   assert.ok(workflow.jobs.validate.needs.includes("static"));
-  const parity = workflow.jobs.mygo.steps;
-  assert.ok(parity.some(step => step.run?.includes("tests/message-timeline-tool-results.test.ts")));
-  assert.ok(parity.some(step => step.run?.includes("go tool mygo vet .") && step.run.includes("go vet ./...")));
-  assert.ok(parity.some(step => step.run === "node scripts/compare-mygo-ui.mjs"));
-  const pack = parity.findIndex(step => step.run === "pnpm mygo:build");
-  assert.ok(pack >= 0 && pack < parity.findIndex(step => step.run === "node scripts/compare-mygo-ui.mjs"));
-  const replay = parity.find(step => step.run?.includes("tests/mygo-bridge-*.test.ts"));
-  assert.equal(parity[pack].id, "mygo_build");
+  const { mygo, mygo_compare: compare, mygo_replay: replay, mygo_native: native, mygo_race: race } = workflow.jobs;
+  const running = (job, text) => job.steps.findIndex(step => step.run?.includes(text));
+  assert.ok(running(mygo, "tests/message-timeline-tool-results.test.ts") >= 0);
+  assert.ok(running(mygo, "go tool mygo vet .\ngo vet ./...") >= 0);
+  assert.ok(running(mygo, "pnpm mygo:build") >= 0);
   const afterBuild = "${{ !cancelled() && steps.mygo_build.outcome == 'success' }}";
-  assert.equal(replay.if, afterBuild);
-  assert.equal(parity.find(step => step.run?.includes("go test -mod=readonly -race")).if, afterBuild);
-  assert.equal(replay.env.BINY_MYGO_TEST_UI, "1");
+  const runtimeOnly = "node scripts/build-mygo-beta.mjs --runtime-only";
+  const compared = running(compare, "node scripts/compare-mygo-ui.mjs");
+  assert.ok(running(compare, runtimeOnly) >= 0 && running(compare, runtimeOnly) < compared);
+  assert.match(compare.steps[compared].run, /compare-mygo-ui\.mjs --pages .*&\n/u);
+  assert.match(compare.steps[compared].run, /compare-mygo-ui\.mjs \|\| status=1\n/u);
+  assert.match(compare.steps[compared].run, /wait "\$pages" \|\| status=1\n[\s\S]*exit "\$status"/u);
+  assert.equal(compare.steps.find(step => step.with?.name === "mygo-parity").if, "always()");
   assert.ok(replay.env.BINY_MYGO_TEST_RUNTIME);
-  assert.equal(replay.env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-parity/tour");
-  assert.ok(replay.run.indexOf("node scripts/check-mygo-tour.mjs") > replay.run.indexOf("tests/mygo-bridge-*.test.ts"));
-  assert.equal(parity.find(step => step.run?.includes("go test -mod=readonly -race")).env.BINY_MYGO_TEST_PTY, "1");
-  assert.equal(parity.find(step => step.with?.name === "mygo-parity").if, "always()");
+  const toured = running(replay, "tests/mygo-bridge-*.test.ts");
+  assert.ok(running(replay, runtimeOnly) >= 0 && running(replay, runtimeOnly) < toured);
+  assert.equal(replay.steps[toured].env.BINY_MYGO_TEST_UI, "1");
+  assert.equal(replay.steps[toured].env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-parity/tour");
+  assert.ok(replay.steps[toured].run.indexOf("node scripts/check-mygo-tour.mjs") > replay.steps[toured].run.indexOf("tests/mygo-bridge-*.test.ts"));
+  const panels = replay.steps[running(replay, "./internal/panels")];
+  assert.match(panels.run, /-race/u);
+  assert.equal(panels.if, afterBuild);
+  assert.equal(panels.env.BINY_MYGO_TEST_PTY, "1");
+  // 每个包都在 macOS 上运行，也都做一次竞态检测；两处排除的包必须在别处单独列出。
+  const rest = "$(go list ./internal/... | grep -vE '/internal/(panels|settings)$')";
+  assert.match(native.steps[running(native, "./internal/settings")].run, /-race .* \. \.\/internal\/settings$/u);
+  assert.ok(native.steps[running(native, rest)].run.startsWith("go test "));
+  assert.match(race.steps[running(race, rest)].run, /-race/u);
+  for (const job of [mygo, compare, replay, native]) assert.equal(job["runs-on"], "macos-15");
   const setup = workflow.jobs.mygo_windows;
-  assert.equal(setup.if, workflow.jobs.mygo.if);
-  assert.ok(workflow.jobs.validate.needs.includes("mygo_windows"));
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
-  const everyday = setup.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
-  assert.equal(setup.steps[packaged].id, "mygo_build");
+  assert.equal(setup.steps.find(step => step.run?.includes("SetCompressor")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
+  const everyday = workflow.jobs.mygo_windows_runtime.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
   assert.equal(everyday.if, afterBuild);
   assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);
-  const windows = workflow.jobs.windows.steps;
+  const windows = workflow.jobs.windows_desktop.steps;
   assert.equal(windows.find(step => step.name === "Package Windows application").if, "needs.plan.outputs.windows_package == 'true'");
   assert.equal(windows.find(step => step.with?.name === "windows-x64").if, "needs.plan.outputs.windows_package == 'true'");
   assert.equal(windows.find(step => step.name === "Validate built Electron Host").if, undefined);
@@ -790,7 +801,7 @@ test("documentation probe skips only a verified documentation-only event", t => 
 
 test("documentation Validate accepts only explicit skipped lanes and a successful plan", async t => {
   const plan = { ...await createPlan(fixture(t), ["README.md"]), documentationOnly: true };
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }]));
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }]));
   assert.doesNotThrow(() => checkResults(plan, needs));
   for (const lane of Object.keys(needs)) {
     for (const result of ["failure", "cancelled", undefined]) assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }));
@@ -798,7 +809,7 @@ test("documentation Validate accepts only explicit skipped lanes and a successfu
   assert.throws(() => checkResults({ ...plan, documentationOnly: false }, needs), /static/);
 });
 
-test("thousand-file plans use twelve shards and keep each selected test exactly once", t => {
+test("thousand-file plans use six shards and keep each selected test exactly once", t => {
   const { root: temporaryRoot, head } = history(t);
   const root = realpathSync(temporaryRoot);
   mkdirSync(path.join(root, "scripts"));
@@ -812,10 +823,10 @@ test("thousand-file plans use twelve shards and keep each selected test exactly 
     cwd: root, env: { ...process.env, GITHUB_OUTPUT: output }, stdio: "pipe", timeout: 15000
   });
   const shards = JSON.parse(readFileSync(output, "utf8").split("\n").find(line => line.startsWith("shards=")).slice(7));
-  assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(shards, [1, 2, 3, 4, 5, 6]);
   const plan = JSON.parse(readFileSync(path.join(root, ".ci/plan.json"), "utf8"));
   const selected = shards.flatMap(shard => JSON.parse(execFileSync(process.execPath, [
-    path.join(root, "scripts/run-tests.mjs"), "--standard", "--plan=.ci/plan.json", `--shard=${shard}/12`, "--list"
+    path.join(root, "scripts/run-tests.mjs"), "--standard", "--plan=.ci/plan.json", `--shard=${shard}/6`, "--list"
   ], { cwd: root, encoding: "utf8", timeout: 15000 })));
   assert.deepEqual(selected.sort(), plan.standard);
   assert.equal(new Set(selected).size, selected.length);

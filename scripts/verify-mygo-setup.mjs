@@ -79,6 +79,8 @@ try {
   for (let waited = 0; waited < 120_000 && (existsSync(app) || registered()); waited += 500) await delay(500);
   assert.ok(!existsSync(app) && !registered(), "卸载后仍有残留");
   console.log(`已验证 ${path.basename(setup)}（未签名）`);
+  // 托管机器用完即销毁，不必再花一分多钟等卸载程序清完临时目录。
+  if (process.env.GITHUB_ACTIONS === "true") process.exit(0);
 } finally {
   // 中途失败时程序和登记信息还在，同样要卸载干净。
   const uninstaller = path.join(install, "Uninstall.exe");

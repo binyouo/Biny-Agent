@@ -3,7 +3,7 @@
 // 运行时含本机架构的原生模块，macOS 版和 Windows 版各自在对应系统上构建。
 // --installer 用于 Windows，额外生成 out/mygo/release/*-setup-*.exe，不签名。
 // --dmg 用于 macOS，额外生成 out/mygo/release/*.dmg。设置 BINY_MYGO_SIGN_IDENTITY 和 APPLE_* 后使用 Developer ID 签名并公证，否则为 ad-hoc 签名。
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,14 @@ const windows = process.platform === "win32";
 
 function run(command, args, cwd = root) {
   execFileSync(command, args, { cwd, stdio: "inherit" });
+}
+
+function runAsync(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: root, stdio: "inherit" });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => code === 0 ? resolve() : reject(new Error(`${args[0]} 退出：${signal ?? code}`)));
+  });
 }
 
 const manifest = (directory) => JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
@@ -170,12 +178,13 @@ async function buildRuntime() {
   const [major] = process.versions.node.split(".").map(Number);
   if (major < 22) throw new Error("需要 Node.js 22 或更高版本。");
   removeTree(runtime);
-  run(process.execPath, [path.join(root, "node_modules/typescript/bin/tsc"), "-p", "config/tsconfig.bridge.json"]);
+  // 类型编译与下面的原生程序、页面构建互不依赖，同时进行，收集依赖之前等它结束。
+  const compiled = runAsync(process.execPath, [path.join(root, "node_modules/typescript/bin/tsc"), "-p", "config/tsconfig.bridge.json"]);
   run(process.execPath, ["scripts/copy-bundled-skills.mjs", "out/mygo/runtime/dist/bundled-skills"]);
   run(process.execPath, ["scripts/prepare-rtk.mjs"]);
   if (!windows) {
-    run(process.execPath, ["scripts/build-activity-sidecar.mjs"]);
-    run(process.execPath, ["scripts/build-calendar-sidecar.mjs"]);
+    // CI 按源码和工具链缓存 out/native，命中时不再重新编译。
+    if (process.env.BINY_MYGO_NATIVE_READY !== "true") for (const name of ["activity", "calendar"]) run(process.execPath, [`scripts/build-${name}-sidecar.mjs`]);
     // 编译产物在 dist 下解析 ../../out/native，保留独立签名的辅助应用。
     for (const name of ["computer-use.app", "activity-input-monitor", "activity-ocr", "focused-window-probe", "calendar-reader"]) {
       cpSync(path.join(root, "out/native", name), path.join(runtime, "out/native", name), { recursive: true });
@@ -211,6 +220,7 @@ async function buildRuntime() {
       lib: { entry: path.join(renderer, "src/remoteClient/screenPage.ts"), formats: ["iife"], name: "binyRemoteScreen", fileName: () => "remote-screen.js" }
     }
   });
+  await compiled;
   for (const [file, source] of Object.entries({
     "morphdom.js": "node_modules/morphdom/dist/morphdom-umd.min.js",
     "strudel.js": "node_modules/@strudel/web/dist/index.js",

@@ -76,7 +76,8 @@ test("listing retains prefix and E2E filters without executing any file", contex
 for (const args of [
   ["--shard=0/4"], ["--shard=5/4"], ["--shard=1/0"], ["--shard=1.5/4"],
   ["--shard=1/4", "--shard=2/4"], ["--shard=1/9007199254740992"],
-  ["--standard", "--e2e"], ["--unknown"], ["--report="], ["a", "b"]
+  ["--standard", "--e2e"], ["--unknown"], ["--report="], ["a", "b"],
+  ["--concurrency=0"], ["--concurrency=2", "--concurrency=2"]
 ]) {
   test(`invalid runner arguments fail before executing files: ${args.join(" ")}`, context => {
     const root = fixture(context, { "a.test.ts": "require('node:fs').writeFileSync('executed', '')" });
@@ -239,4 +240,39 @@ test("a plan from another checkout commit is rejected before tests execute", con
   assert.notEqual(result.status, 0);
   assert.match(result.output, /different checkout commit/u);
   assert.doesNotMatch(result.output, /\[1\//u);
+});
+
+test("concurrent suites overlap, keep each file's output together and are all reported", context => {
+  // 两个文件互相等待对方启动，只有同时运行才能结束。
+  const source = (own, other) => `
+const { existsSync, writeFileSync } = require('node:fs');
+console.log('${own} first');
+writeFileSync('${own}-started', '');
+const timer = setInterval(() => {
+  if (!existsSync('${other}-started')) return;
+  clearInterval(timer);
+  console.log('${own} last');
+}, 5);
+setTimeout(() => process.exit(9), 10000).unref();
+`;
+  const root = fixture(context, { "a.test.ts": source("a", "b"), "b.test.ts": source("b", "a"), "c.test.ts": "" });
+  const result = run(root, "--standard", "--concurrency=2", "--report=timings.json");
+  assert.equal(result.status, 0, result.output);
+  for (const name of ["a", "b"]) assert.match(result.stdout, new RegExp(`${name}\\.test\\.ts\\n${name} first\\n${name} last\\n`, "u"));
+  const report = JSON.parse(readFileSync(path.join(root, "timings.json"), "utf8"));
+  assert.deepEqual(report.results.map(({ file, exitCode }) => [file, exitCode]).sort(), [["a.test.ts", 0], ["b.test.ts", 0], ["c.test.ts", 0]]);
+});
+
+test("a concurrent failure keeps its exit code and output, and starts no further suites", context => {
+  const root = fixture(context, {
+    "a.test.ts": "console.error('broken'); process.exit(7)",
+    "b.test.ts": "setTimeout(() => {}, 3000)",
+    "c.test.ts": "require('node:fs').writeFileSync('unexpected', '')"
+  });
+  const result = run(root, "--concurrency=2", "--report=timings.json");
+  assert.equal(result.status, 7, result.output);
+  assert.match(result.output, /a\.test\.ts\nbroken/u);
+  assert.equal(existsSync(path.join(root, "unexpected")), false);
+  const report = JSON.parse(readFileSync(path.join(root, "timings.json"), "utf8"));
+  assert.deepEqual(report.results.map(({ file, exitCode }) => [file, exitCode]), [["a.test.ts", 7], ["b.test.ts", 0]]);
 });
