@@ -269,7 +269,7 @@ func (t *modelTest) result() {
 			ui.Text(func() string { label, _ := verdict(); return label }).Style(text, st.TextColor(func() st.Color { _, tone := verdict(); return tone }))
 			ui.Show(func() bool { return detail() != "" }, func() { ui.Text(detail).Style(text, st.TextColor(kit.Tertiary)) })
 			ui.Show(func() bool { return !yes(t.last.Get(), "ok") && str(t.last.Get(), "message") != "" }, func() {
-				ui.Text(func() string { return str(t.last.Get(), "message") }).Selectable().Style(text, st.TextColor(kit.Red))
+				ui.Text(func() string { return str(t.last.Get(), "message") }).Selectable().Style(text, kit.Mono, st.TextColor(kit.Red))
 			})
 		})
 	})
