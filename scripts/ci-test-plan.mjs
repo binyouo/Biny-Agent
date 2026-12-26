@@ -325,11 +325,11 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
 
 const macLanes = ["mygo", "mygo_compare", "mygo_replay", "mygo_native"];
 
-// 分不到 Mac 的任务会被取消，由后一次重试代替；真实失败不能靠重试通过。
+// 分不到 Mac 的任务结果是 abandoned，由后一次重试代替；真实失败、超时和取消不能靠重试通过。
 export function macLaneResult(lane, needs) {
   const attempts = [lane, `${lane}_retry`, `${lane}_retry2`].map(name => needs[name]?.result);
-  const last = attempts.findIndex(result => result !== "cancelled");
-  if (last < 0 || (last > 0 && attempts[last] === "skipped")) return "cancelled";
+  const last = attempts.findIndex(result => result !== "abandoned");
+  if (last < 0 || (last > 0 && attempts[last] === "skipped")) return "abandoned";
   return attempts.slice(last + 1).every(result => result === "skipped") ? attempts[last] : "inconsistent retries";
 }
 

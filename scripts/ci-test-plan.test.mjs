@@ -583,11 +583,11 @@ test("Validate accepts a Mac lane whose unassigned runs were replaced by a passi
   const passed = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
   for (const lane of ["mygo", "mygo_compare", "mygo_replay", "mygo_native"]) {
     const attempts = (...results) => ({ ...passed, [lane]: { result: results[0] }, [`${lane}_retry`]: { result: results[1] }, [`${lane}_retry2`]: { result: results[2] } });
-    for (const results of [["success", "skipped", "skipped"], ["cancelled", "success", "skipped"], ["cancelled", "cancelled", "success"]]) {
+    for (const results of [["success", "skipped", "skipped"], ["abandoned", "success", "skipped"], ["abandoned", "abandoned", "success"]]) {
       assert.doesNotThrow(() => checkResults(plan, attempts(...results)), results.join());
     }
-    for (const results of [["failure", "skipped", "skipped"], ["failure", "success", "skipped"], ["cancelled", "skipped", "skipped"], ["cancelled", "failure", "skipped"],
-      ["cancelled", "failure", "success"], ["cancelled", "cancelled", "cancelled"], ["cancelled", "cancelled", "skipped"], ["cancelled", "success", undefined]]) {
+    for (const results of [["failure", "skipped", "skipped"], ["cancelled", "skipped", "skipped"], ["cancelled", "success", "skipped"], ["failure", "success", "skipped"], ["abandoned", "skipped", "skipped"], ["abandoned", "failure", "skipped"],
+      ["abandoned", "failure", "success"], ["abandoned", "abandoned", "abandoned"], ["abandoned", "abandoned", "skipped"], ["abandoned", "success", undefined]]) {
       assert.throws(() => checkResults(plan, attempts(...results)), new RegExp(`${lane}: expected success`, "u"), results.join());
     }
   }
@@ -667,9 +667,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
     for (const [previous, retry] of [[lane, `${lane}_retry`], [`${lane}_retry`, `${lane}_retry2`]]) {
       const job = workflow.jobs[retry];
       assert.deepEqual(job.needs, [previous]);
-      assert.equal(job.if, `\${{ !cancelled() && needs.${previous}.result == 'cancelled' && needs.${previous}.outputs.started != 'true' }}`, "only a job that never got a runner is queued again");
-      assert.equal(workflow.jobs[previous].steps[0].id, "started");
-      assert.equal(workflow.jobs[previous].outputs.started, "${{ steps.started.outputs.started }}");
+      assert.equal(job.if, `\${{ !cancelled() && needs.${previous}.result == 'abandoned' }}`, "only a job that never got a runner is queued again");
       for (const key of ["runs-on", "timeout-minutes", "env", "steps"]) assert.deepEqual(job[key], workflow.jobs[lane][key], `${retry} ${key}`);
       assert.ok(workflow.jobs.validate.needs.includes(retry));
     }
