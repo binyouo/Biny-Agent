@@ -323,13 +323,24 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
   };
 }
 
+const macLanes = ["mygo", "mygo_compare", "mygo_replay", "mygo_native"];
+
+// 分不到 Mac 的任务会被取消，由后一次重试代替；真实失败不能靠重试通过。
+export function macLaneResult(lane, needs) {
+  const attempts = [lane, `${lane}_retry`, `${lane}_retry2`].map(name => needs[name]?.result);
+  const last = attempts.findIndex(result => result !== "cancelled");
+  if (last < 0 || (last > 0 && attempts[last] === "skipped")) return "cancelled";
+  return attempts.slice(last + 1).every(result => result === "skipped") ? attempts[last] : "inconsistent retries";
+}
+
 export function checkResults(plan, needs) {
   const required = { plan: true, static: plan.documentationOnly !== true, test: plan.standard.length > 0, e2e: plan.e2e.length > 0,
     build: plan.build, renderer: plan.renderer, windows: plan.windows, windows_desktop: plan.windows,
     ...Object.fromEntries(["mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime"].map(lane => [lane, plan.mygo])) };
   for (const [lane, selected] of Object.entries(required)) {
     const expected = selected ? "success" : "skipped";
-    if (needs[lane]?.result !== expected) throw new Error(`${lane}: expected ${expected}, received ${needs[lane]?.result ?? "missing"}`);
+    const received = macLanes.includes(lane) ? macLaneResult(lane, needs) : needs[lane]?.result;
+    if (received !== expected) throw new Error(`${lane}: expected ${expected}, received ${received ?? "missing"}`);
   }
 }
 

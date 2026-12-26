@@ -280,9 +280,15 @@ jobs:
     name: MyGo desktop parity
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    outputs: &mac_outputs
+      started: ${{ steps.started.outputs.started }}
+    env: &mygo_env
       CC: /usr/bin/clang
-    steps:
+    steps: &mygo_steps
+      - &mac_started
+        id: started
+        name: Record that a Mac was assigned
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -322,9 +328,11 @@ jobs:
     name: MyGo rendering comparison
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    outputs: *mac_outputs
+    env: &mygo_compare_env
       CC: /usr/bin/clang
-    steps:
+    steps: &mygo_compare_steps
+      - *mac_started
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -350,10 +358,12 @@ jobs:
     name: MyGo packaged replay
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    outputs: *mac_outputs
+    env: &mygo_replay_env
       CC: /usr/bin/clang
       BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-    steps:
+    steps: &mygo_replay_steps
+      - *mac_started
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -389,9 +399,11 @@ jobs:
     name: MyGo native UI
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    outputs: *mac_outputs
+    env: &mygo_native_env
       CC: /usr/bin/clang
-    steps:
+    steps: &mygo_native_steps
+      - *mac_started
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -405,6 +417,88 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/mygo-desktop
         run: go test -mod=readonly -p 1 -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+
+  # GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被取消，一步都没有运行。
+  # 只对这种任务重新排队，最多两次；真实失败和运行超时都不重跑，Validate 等到重试结束才给出结论。
+  mygo_retry:
+    needs: [mygo]
+    if: ${{ !cancelled() && needs.mygo.result == 'cancelled' && needs.mygo.outputs.started != 'true' }}
+    name: MyGo desktop parity (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_env
+    steps: *mygo_steps
+
+  mygo_compare_retry:
+    needs: [mygo_compare]
+    if: ${{ !cancelled() && needs.mygo_compare.result == 'cancelled' && needs.mygo_compare.outputs.started != 'true' }}
+    name: MyGo rendering comparison (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_compare_env
+    steps: *mygo_compare_steps
+
+  mygo_replay_retry:
+    needs: [mygo_replay]
+    if: ${{ !cancelled() && needs.mygo_replay.result == 'cancelled' && needs.mygo_replay.outputs.started != 'true' }}
+    name: MyGo packaged replay (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_replay_env
+    steps: *mygo_replay_steps
+
+  mygo_native_retry:
+    needs: [mygo_native]
+    if: ${{ !cancelled() && needs.mygo_native.result == 'cancelled' && needs.mygo_native.outputs.started != 'true' }}
+    name: MyGo native UI (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_native_env
+    steps: *mygo_native_steps
+
+  mygo_retry2:
+    needs: [mygo_retry]
+    if: ${{ !cancelled() && needs.mygo_retry.result == 'cancelled' && needs.mygo_retry.outputs.started != 'true' }}
+    name: MyGo desktop parity (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_env
+    steps: *mygo_steps
+
+  mygo_compare_retry2:
+    needs: [mygo_compare_retry]
+    if: ${{ !cancelled() && needs.mygo_compare_retry.result == 'cancelled' && needs.mygo_compare_retry.outputs.started != 'true' }}
+    name: MyGo rendering comparison (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_compare_env
+    steps: *mygo_compare_steps
+
+  mygo_replay_retry2:
+    needs: [mygo_replay_retry]
+    if: ${{ !cancelled() && needs.mygo_replay_retry.result == 'cancelled' && needs.mygo_replay_retry.outputs.started != 'true' }}
+    name: MyGo packaged replay (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_replay_env
+    steps: *mygo_replay_steps
+
+  mygo_native_retry2:
+    needs: [mygo_native_retry]
+    if: ${{ !cancelled() && needs.mygo_native_retry.result == 'cancelled' && needs.mygo_native_retry.outputs.started != 'true' }}
+    name: MyGo native UI (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs: *mac_outputs
+    env: *mygo_native_env
+    steps: *mygo_native_steps
 
   mygo_race:
     needs: [plan]
@@ -585,7 +679,7 @@ jobs:
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_compare, mygo_replay, mygo_native, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
+    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_compare, mygo_replay, mygo_native, mygo_retry, mygo_compare_retry, mygo_replay_retry, mygo_native_retry, mygo_retry2, mygo_compare_retry2, mygo_replay_retry2, mygo_native_retry2, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
