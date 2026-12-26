@@ -92,7 +92,10 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 				item.Type = call.Tool
 				item.Running = item.Status == "running" || item.Status == "waiting"
 				r.Items = append(r.Items, item)
-				r.Approvals = append(r.Approvals, call.Permissions...)
+				for _, permission := range call.Permissions {
+					permission.Item = item.ID
+					r.Approvals = append(r.Approvals, permission)
+				}
 			}
 		}
 		r.Title = r.Header.Title

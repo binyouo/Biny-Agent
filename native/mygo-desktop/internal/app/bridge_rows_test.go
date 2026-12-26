@@ -33,7 +33,7 @@ func TestNestedBridgeRows(t *testing.T) {
 	}, "order": []string{"m/user", "m/files", "m/actions"}})
 	r.settle()
 	r.want("显示更早的消息")
-	r.want("更新文件 · demo.go")
+	r.want("1 个文件已更改")
 	r.wantNo("高风险操作")
 	r.click("重新生成")
 	if calls := r.backend.named("run.retry"); len(calls) != 1 || calls[0].Params["messageId"] != "assistant-id" {

@@ -67,7 +67,7 @@ func (s *Store) Resolve(permission Permission, decision string) {
 
 var cardStyle = st.Of(
 	st.Gap(10), st.Padding(12, 14), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), st.Width(st.Fill),
-	kit.Lift, kit.FadeRise(kit.Base, 4),
+	kit.Lift, kit.Unfold,
 )
 
 func (v *timelineView) permission(row *Row) {
@@ -100,10 +100,10 @@ func (s *Store) resolvedPermission(permission Permission) {
 	delete(s.approvals, permission.RequestID)
 	label, svg, color := "已允许", "check", kit.Green
 	if !permission.Approved {
-		label, svg, color = "已拒绝", "close", kit.Red
+		label, svg, color = "已拒绝", "ban", kit.Red
 	}
 	label = firstOf(resolvedLabels[permission.Action], label)
-	ui.Row().Style(st.Align(st.Center), st.Gap(6), st.Padding(2, 0), st.TextColor(kit.Tertiary)).Children(func() {
+	ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinHeight(24), st.Padding(2, 0), st.TextColor(kit.Tertiary), kit.Unfold).Children(func() {
 		kit.Icon(svg, 13).Style(st.TextColor(color))
 		ui.Text(label).Style(kit.Font(12), st.NoWrap(true), st.NoShrink(true))
 		target := firstOf(permission.Command, permission.Path, permission.Title)
@@ -125,12 +125,14 @@ func firstOf(values ...string) string {
 
 func (s *Store) pendingPermission(permission Permission) {
 	form := s.approvalForm(permission.RequestID)
-	ui.Column().Role(ui.RoleGroup).Label("等待确认："+permission.Title).Style(cardStyle, st.BorderColor(kit.Amber), st.Margin(4, 0)).Children(func() {
-		ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-			kit.Icon("shield", 16).Style(st.TextColor(kit.Amber))
-			ui.Text(permission.Title).Style(st.FontWeight(st.Semibold), st.MinWidth(0))
-			ui.Spacer()
-			ui.Text(permission.Tool).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoWrap(true))
+	ui.Column().Role(ui.RoleGroup).Label("等待确认："+permission.Title).Style(cardStyle, st.Margin(4, 0, 8, 0)).Children(func() {
+		ui.Row().Style(st.Align(st.Center), st.Gap(10)).Children(func() {
+			ui.Box().Style(st.Size(30), st.Radius(8), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.AmberBg), st.TextColor(kit.Amber)).Children(func() { kit.Icon("shield", 15) })
+			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
+				ui.Text("Biny 想要").Style(kit.Font(11), st.LineHeight(1.35), st.TextColor(kit.Tertiary))
+				ui.Text(permission.Title).Style(kit.Font(13), st.LineHeight(1.4), st.FontWeight(st.Semibold), st.MinWidth(0))
+			})
+			ui.Text(permission.Tool).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoWrap(true), st.AlignSelf(st.Start))
 		})
 		if permission.Critical {
 			ui.Text("高风险操作，请核对以下内容。").Style(kit.Font(12), st.TextColor(kit.Red))
@@ -166,7 +168,7 @@ func (s *Store) pendingPermission(permission Permission) {
 		} else if !permission.CanRemember {
 			ui.Text("此操作按设置需要逐次确认。").Style(kit.Font(11), st.TextColor(kit.Tertiary))
 		}
-		ui.Show(form.reasoning, func() {
+		kit.Reveal(form.reasoning.Get, func() {
 			area := ui.TextArea(form.reason).Lines(2, 5).MaxLength(500).Placeholder("告诉 Biny 为什么拒绝，或应该怎么做")
 			area.Label("拒绝理由").Style(st.Width(st.Fill), st.MinHeight(0)).AutoFocus().OnKey(func(e ui.KeyEvent) bool {
 				switch {
@@ -188,18 +190,23 @@ func (s *Store) pendingPermission(permission Permission) {
 		allowDisabled := func() bool {
 			return form.submitting.Get() || permission.RequireFullYes && !confirmedYes(form.confirm.Get())
 		}
-		ui.Row().Style(st.Wrap(true), st.Gap(8), st.Justify(st.End), st.Align(st.Center)).Children(func() {
+		ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Gap(8), st.Justify(st.End), st.Align(st.Center)).Children(func() {
+			ui.Show(form.reasoning, func() {
+				ui.Spacer()
+			}, func() {
+				kit.Button("拒绝并说明理由", func() { form.reasoning.Set(true) }).Disabled(form.submitting).Style(kit.GhostLook, st.MarginLeft(-12))
+				ui.Spacer()
+			})
 			ui.Show(form.submitting, func() {
-				kit.Ring(13, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
+				kit.Ring(13, 1.5, kit.Tertiary, kit.Border, 750*time.Millisecond)
 				ui.Text("正在提交…").Style(kit.Font(12), st.TextColor(kit.Tertiary))
 			})
 			ui.Show(form.reasoning, func() {
 				kit.Button("取消", func() { form.reasoning.Set(false) }).Disabled(form.submitting)
-				kit.Button("提交拒绝理由", func() { s.Resolve(permission, "deny") }).
+				kit.PrimaryButton("提交拒绝理由", func() { s.Resolve(permission, "deny") }).
 					Disabled(func() bool { return form.submitting.Get() || strings.TrimSpace(form.reason.Get()) == "" })
 			}, func() {
 				kit.Button("拒绝", func() { s.Resolve(permission, "deny") }).Disabled(form.submitting)
-				kit.Button("拒绝并说明理由", func() { form.reasoning.Set(true) }).Disabled(form.submitting)
 				if permission.CanRemember {
 					kit.Button("本会话允许", func() { s.Resolve(permission, "always") }).Tooltip(permission.RememberScope).Disabled(allowDisabled)
 				}
@@ -339,9 +346,9 @@ func (s *Store) settledQuestion(question Question) {
 
 func (s *Store) pendingQuestion(question Question) {
 	form := s.questionForm(question)
-	ui.Column().Role(ui.RoleGroup).Label("等待你的回答").Style(cardStyle, st.BorderColor(kit.Accent), st.Gap(12), st.Margin(4, 0)).Children(func() {
+	ui.Column().Role(ui.RoleGroup).Label("等待你的回答").Style(cardStyle, st.Gap(12), st.Margin(4, 0)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-			kit.Icon("help", 16).Style(st.TextColor(kit.Accent))
+			kit.Icon("help", 16).Style(st.TextColor(kit.Secondary))
 			ui.Text("等待你的回答").Style(st.FontWeight(st.Semibold))
 		})
 		for _, item := range question.Questions {
@@ -368,7 +375,7 @@ func (s *Store) pendingQuestion(question Question) {
 			ui.Text(form.err).Role(ui.RoleAlert).Style(kit.Font(12), st.TextColor(kit.Red))
 		})
 		ui.Row().Style(st.Justify(st.End), st.Align(st.Center), st.Gap(8)).Children(func() {
-			ui.Show(form.submitting, func() { kit.Ring(13, 1.5, kit.Accent, kit.Border, 750*time.Millisecond) })
+			ui.Show(form.submitting, func() { kit.Ring(13, 1.5, kit.Tertiary, kit.Border, 750*time.Millisecond) })
 			kit.Button("跳过", func() { s.Answer(question, true) }).Disabled(form.submitting)
 			kit.PrimaryButton("提交回答", func() { s.Answer(question, false) }).Disabled(func() bool { return form.submitting.Get() || !form.complete(question) })
 		})
@@ -383,10 +390,10 @@ func (s *Store) questionOption(form *questionForm, item QuestionItem, option Que
 	}
 	ui.ButtonBase().Role(role).Checked(chosen).Label(option.Label).Disabled(form.submitting).
 		Style(st.Direction(st.Horizontal), st.Align(st.Start), st.Gap(8), st.Padding(8, 10), st.Radius(9), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Width(st.Fill),
-			st.Hover(st.Background(kit.Soft), st.BorderColor(kit.Border)), st.When(chosen, st.BorderColor(kit.Accent), st.Background(kit.AccentSoft)),
+			st.Hover(st.Background(kit.Soft), st.BorderColor(kit.Border)), st.When(chosen, st.BorderColor(kit.Primary), st.Background(kit.Soft)),
 			st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick)).
 		OnClick(func() { form.choose(item, option.Label) }).Children(func() {
-		ui.Box().Style(st.Size(14), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Accent)).Children(func() {
+		ui.Box().Style(st.Size(14), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Primary)).Children(func() {
 			ui.Show(chosen, func() { kit.Icon("check", 14) }, func() {
 				ui.Box().Style(st.Size(12), st.Radius(6), st.BorderWidth(1), st.BorderColor(kit.BorderStrong))
 			})

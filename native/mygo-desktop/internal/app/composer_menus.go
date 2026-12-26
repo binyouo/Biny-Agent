@@ -2,7 +2,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -157,22 +156,49 @@ func (m *hoverMenu) closeWhen(blocked func() bool) {
 	})
 }
 
-func thinkingLabel(level string) string {
-	if level == "xhigh" {
-		return "XHigh"
-	}
-	if level == "" {
-		return ""
-	}
-	return strings.ToUpper(level[:1]) + level[1:]
+// thinkingLevels 是推理强度的名称和说明。
+var thinkingLevels = map[string][2]string{
+	"off":     {"关闭", "不做扩展思考"},
+	"minimal": {"最低", "几乎不推理，响应最快"},
+	"low":     {"低", "快速响应，少量推理"},
+	"medium":  {"中", "平衡速度与推理深度"},
+	"high":    {"高", "深度推理，适合复杂任务"},
+	"xhigh":   {"极高", "更深的推理，耗时更长"},
+	"max":     {"最高", "最强推理，适合最复杂的任务"},
+}
+
+func thinkingLabel(level string) string { return firstOf(thinkingLevels[level][0], level) }
+
+// canReason 表示当前模型能调节推理强度或速度，都不能时不显示这个按钮。
+func (v *composerView) canReason() bool {
+	model, level, _ := v.s.currentModel()
+	return level != "" || model.Fast()
 }
 
 func (v *composerView) thinkingButton() {
 	level := func() string { _, level, _ := v.s.currentModel(); return level }
+	fast := func() bool { model, _, _ := v.s.currentModel(); return model.Fast() && v.fastMode() }
+	name := func() string {
+		switch {
+		case level() != "":
+			return thinkingLabel(level())
+		case fast():
+			return "快速"
+		}
+		return "标准"
+	}
 	blocked := func() bool { return v.switchBlocked() != "" }
 	v.thinking.closeWhen(blocked)
 	button := action{
-		label: func() string { return "推理强度 " + thinkingLabel(level()) }, blocked: blocked, run: v.thinking.click,
+		label: func() string {
+			switch {
+			case level() == "":
+				return "速度 " + name()
+			case fast():
+				return "推理强度 " + name() + "，快速"
+			}
+			return "推理强度 " + name()
+		}, blocked: blocked, run: v.thinking.click,
 		tip: func() string {
 			if v.running() && !v.thinking.open.Get() {
 				return firstOf(v.switchBlocked(), "推理强度用于后续回合")
@@ -180,39 +206,66 @@ func (v *composerView) thinkingButton() {
 			return v.switchBlocked()
 		},
 	}.button(func() {
-		ui.Text(func() string { return thinkingLabel(level()) }).Style(st.NoWrap(true))
-	}).Style(pill, st.NoShrink(true), st.When(v.thinking.open, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)))
+		kit.MorphIcon(func() string {
+			if fast() {
+				return "zap"
+			}
+			return "lightbulb"
+		}, 14)
+		kit.Roll(name, st.NoWrap(true))
+	}).Style(pill, st.NoShrink(true), st.When(v.thinking.open, openPill))
 	v.thinking.hover(button)
-	kit.Popover(button, v.thinking.open, "推理强度", 168, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
-		v.thinking.hoverPanel(panel).Style(st.Padding(4))
-		v.thinkingMenu(level())
+	kit.Popover(button, v.thinking.open, "推理强度", 232, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
+		v.thinking.hoverPanel(panel).Style(st.Padding(0), st.Width(kit.Scaled(232)))
+		if level() != "" {
+			v.thinkingMenu(level())
+		}
+		if model, _, _ := v.s.currentModel(); model.Fast() {
+			v.fastSwitch(level() != "")
+		}
 	})
 }
 
+// thinkingGlide 标识推理强度列表里跟随指针的底色。
+type thinkingGlide struct{ menu *hoverMenu }
+
 func (v *composerView) thinkingMenu(current string) {
 	model, _, _ := v.s.currentModel()
-	ui.Text("推理强度").Style(st.Padding(6, 8, 4, 8), kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))
-	rows := ui.Column().Role(ui.RoleMenu).Label("选择推理强度").Style(st.Width(st.Fill))
+	ui.Column().Style(st.Width(st.Fill), st.Gap(2), st.Padding(10, 14, 9, 14), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
+		ui.Text("推理").Style(kit.Font(13), st.FontWeight(st.Medium))
+		ui.Text("思考得越深，回答越慢").Style(kit.Font(11.5), st.TextColor(kit.Tertiary))
+	})
+	active := ui.NewSignal("")
+	rows := ui.Column().Role(ui.RoleMenu).Label("选择推理强度").Style(st.Width(st.Fill), st.Padding(5))
 	rows.Children(func() {
 		var items []ui.Element
 		var chosen ui.Element
 		for _, level := range model.Levels() {
 			selected := level == current
-			weight := st.Regular
-			if selected {
-				weight = st.Medium
+			follow := func(in bool) {
+				if in {
+					active.Set(level)
+				} else if active.Peek() == level {
+					active.Set("")
+				}
 			}
-			row := ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(thinkingLabel(level)).Checked(selected).FocusRing(false).OnClick(func() {
+			row := ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(thinkingLabel(level)).Checked(selected).FocusRing(false).OnHover(follow).OnFocus(follow).OnClick(func() {
 				v.thinking.open.Set(false)
 				v.s.SelectModel(model.Alias, level)
 			}).Style(
-				st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Width(st.Fill), st.MinHeight(kit.Scaled(30)), st.Padding(0, 8), st.Radius(8), kit.Font(13), st.FontWeight(weight),
-				st.Hover(st.Background(kit.HoverTint)), st.Focused(st.Background(kit.HoverTint)), kit.FocusRing,
+				st.Position(st.Relative), st.Direction(st.Horizontal), st.Align(st.Start), st.Justify(st.Start), st.Gap(10), st.Width(st.Fill), st.Padding(5, 9), st.Radius(8),
 			).Children(func() {
-				ui.Text(thinkingLabel(level))
-				if selected {
-					kit.Icon("check", 14)
-				}
+				ui.Show(func() bool { return active.Get() == level }, func() { kit.Glide(thinkingGlide{v.thinking}, 8) })
+				ui.Box().Style(st.Size(14), st.MarginTop(3), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(4), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.TextColor(kit.OnPrimary),
+					st.When(selected, st.BorderColor(kit.Primary), st.Background(kit.Primary))).Children(func() {
+					if selected {
+						kit.Icon("check", 11)
+					}
+				})
+				ui.Column().Style(kit.Grow).Children(func() {
+					ui.Text(thinkingLabel(level)).Style(kit.Font(13), st.LineHeight(1.5), st.FontWeight(st.Medium))
+					ui.Text(thinkingLevels[level][1]).Style(kit.Font(11.5), st.LineHeight(1.4), st.TextColor(kit.Tertiary))
+				})
 			})
 			items = append(items, row)
 			if selected || len(items) == 1 {
@@ -229,6 +282,21 @@ func (v *composerView) thinkingMenu(current string) {
 			}
 		})
 		rows.OnKey(wrapKeys(items))
+	})
+}
+
+// fastSwitch 是推理卡片底部的优先服务档位开关。
+func (v *composerView) fastSwitch(divided bool) {
+	row := ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(10), st.Padding(9, 14))
+	if divided {
+		row.Style(st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle))
+	}
+	row.Children(func() {
+		ui.Column().Style(kit.Grow).Children(func() {
+			ui.Text("快速").Style(kit.Font(13), st.LineHeight(1.5), st.FontWeight(st.Medium))
+			ui.Text(func() string { return firstOf(v.fastBlocked(), "使用优先服务档位") }).Style(kit.Font(11.5), st.LineHeight(1.4), st.TextColor(kit.Tertiary))
+		})
+		kit.SmallSwitch(v.fastMode, "快速", func() { v.setFastMode(!ui.Untrack(v.fastMode)) }).Disabled(func() bool { return v.fastBlocked() != "" }).Style(st.Disabled(st.Opacity(0.5)))
 	})
 }
 
@@ -294,14 +362,21 @@ func (v *composerView) modelButton() {
 			return "选择模型"
 		},
 	}.button(func() {
-		ui.Dynamic(func() {
-			if model, _, ok := s.currentModel(); ok {
-				icon, tone := s.modelIcon(model)
-				ui.Row().Style(st.Size(16), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() { kit.ProviderIcon(icon, tone, 15) })
-			}
+		type logo struct{ icon, tone string }
+		ui.ZStack().Style(st.Size(16), st.NoShrink(true)).Children(func() {
+			ui.DynamicOn(func() logo {
+				if model, _, ok := s.currentModel(); ok {
+					icon, tone := s.modelIcon(model)
+					return logo{icon, tone}
+				}
+				return logo{}
+			}, func(l logo) {
+				ui.Row().Style(st.Size(16), st.Align(st.Center), st.Justify(st.Center), kit.Rolling).Children(func() { kit.ProviderIcon(l.icon, l.tone, 15) })
+			})
 		})
-		ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0))
-	}).Style(pill, st.When(v.models.open, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)))
+		kit.Roll(name)
+		kit.Chevron180(v.models.open.Get, 13).Style(st.TextColor(kit.Tertiary))
+	}).Style(pill, st.When(v.models.open, openPill))
 	parts.ModelPicker{
 		Models: func() []desk.Model {
 			if workspace := s.workspace.Get(); len(workspace.PickerModels) > 0 {
@@ -311,6 +386,7 @@ func (v *composerView) modelButton() {
 		},
 		Current: func() string { model, _, _ := s.currentModel(); return model.Alias },
 		Select:  s.chooseModel, OpenSettings: func() { s.OpenSettings("模型") }, Collapsed: s.collapsedModels,
+		Favorites: s.favoriteModels.Get, ToggleFavorite: s.toggleFavoriteModel,
 	}.Attach(button, v.models.open)
 }
 
@@ -326,27 +402,17 @@ func (s *Store) modelIcon(model desk.Model) (icon, tone string) {
 	return firstOf(info.IconFor(custom), desk.ModelIconID(model.Model)), info.Tone
 }
 
-func (v *composerView) fastButton() {
-	blocked := func() string {
-		switch {
-		case v.running():
-			return "当前回合正在运行，结束后可切换快速档位。"
-		case v.compacting():
-			return "正在压缩上下文，请稍候。"
-		case v.s.model.pending.Get() != nil:
-			return "正在切换模型，请稍候。"
-		}
-		return ""
+// fastBlocked 是暂时不能切换快速档位的原因。
+func (v *composerView) fastBlocked() string {
+	switch {
+	case v.running():
+		return "当前回合正在运行，结束后可切换"
+	case v.compacting():
+		return "正在压缩上下文，请稍候"
+	case v.s.model.pending.Get() != nil:
+		return "正在切换模型，请稍候"
 	}
-	action{
-		label: text("快速"), blocked: func() bool { return blocked() != "" }, run: func() { v.setFastMode(!ui.Untrack(v.fastMode)) },
-		tip: func() string {
-			if v.fastMode() {
-				return firstOf(blocked(), "使用优先服务档位")
-			}
-			return firstOf(blocked(), "启用优先服务档位")
-		},
-	}.button(func() { ui.Text("快速").Style(st.NoWrap(true)) }).Checked(v.fastMode).Style(pill, st.NoShrink(true), st.When(v.fastMode, st.Background(kit.AccentSoft), st.TextColor(kit.Accent), st.Hover(st.Background(kit.AccentSoft), st.TextColor(kit.Accent))))
+	return ""
 }
 
 func percent(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) + "%" }
