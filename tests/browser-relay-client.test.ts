@@ -21,7 +21,7 @@ test("status distinguishes malformed responses, HTTP failure and stopped service
     await assert.rejects(requestBrowserRelay("status", {}, { file }), { code: "invalid" });
     status = 503; body = JSON.stringify({ ok: true, result: { running: true, connected: false, browsers: [] } });
     await assert.rejects(requestBrowserRelay("status", {}, { file }), { code: "invalid" });
-    await assert.rejects(requestBrowserRelay("click", { browserId: "00000000-0000-4000-8000-000000000000", tabId: 1, selector: "#go" }, { file }), { code: "unknown" });
+    await assert.rejects(requestBrowserRelay("click", { browserId: "00000000-0000-4000-8000-000000000000", tabId: 1, ref: "e1" }, { file }), { code: "unknown" });
     await new Promise<void>((resolve) => server.close(() => resolve()));
     assert.deepEqual(await requestBrowserRelay("status", {}, { file }), { running: false, connected: false, browsers: [] });
   } finally { server.closeAllConnections(); server.close(); await rm(root, { recursive: true, force: true }); }

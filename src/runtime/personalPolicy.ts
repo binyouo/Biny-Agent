@@ -161,7 +161,7 @@ const shellSend = new RegExp([
 ].join("|"), "iu");
 const shellWeb = /\b(?:curl|wget)\b/iu;
 const shellBrowser = /\bbiny\s+(?:browser|iab|cu|computer)\b/iu;
-const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu)\s+(?:[\w-]+\s+)?(?:act|click|fill|type|press|eval|cdp|submit)\b/iu;
+const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu)\s+(?:[\w-]+\s+)?(?:act|click|fill|type|press|select|drag|eval|cdp|submit)\b/iu;
 
 /** 一次工具调用涉及哪些类别；不涉及任何类别的调用不受个人助手设置影响。 */
 export function personalToolCategories(toolName: string, capability: string | undefined, args: unknown): PersonalPermissionCategory[] {

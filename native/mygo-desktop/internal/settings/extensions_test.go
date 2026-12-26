@@ -140,6 +140,12 @@ func TestBrowserSettings(t *testing.T) {
 	r.backend.set("browserRelayStatus", doc{"running": true})
 	r.open("浏览器")
 	r.want("等待连接", "默认", "系统代理")
+	for state, want := range map[string]string{"not_installed": "未安装", "away": "确认 Biny Browser 扩展已启用", "outdated": "需要重新加载", "off": "你断开了连接"} {
+		r.backend.set("browserRelayStatus", doc{"running": true, "state": state})
+		r.Advance(4 * time.Second)
+		r.settle()
+		r.want(want)
+	}
 	r.shot("browser")
 	// 在 Chrome 里装好扩展后，不用手动刷新。
 	r.backend.set("browserRelayStatus", doc{"running": true, "connected": true, "browsers": []any{doc{"browserName": "Chrome"}}})

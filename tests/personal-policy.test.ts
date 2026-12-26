@@ -26,6 +26,7 @@ const cases: Array<{ name: string; tool: string; capability?: string; args: unkn
   { name: "reading a browser tab", tool: "BrowserRead", args: {}, expected: ["browser"] },
   { name: "clicking an ordinary button", tool: "BrowserClick", args: { selector: "#next" }, expected: ["browser"] },
   { name: "clicking a checkout button", tool: "BrowserClick", args: { selector: "button", text: "Place order" }, expected: ["browser", "spend"] },
+  { name: "clicking a checkout button by its ref in the user's browser", tool: "ChromeRelayClick", args: { ref: "e12", element: "Buy now" }, expected: ["browser", "spend"] },
   { name: "confirming a payment in an app", tool: "ComputerAction", args: { action: "click", element: "确认支付" }, expected: ["browser", "spend"] },
   { name: "looking at a window", tool: "ComputerObserve", args: { windowId: 1 }, expected: ["browser"] },
   { name: "writing a file", tool: "Write", capability: "filesystem.write", args: { path: "a.md" }, expected: ["files"] },

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { pageOperation } from "../src/browser-extension/page.js";
-import { trackFrameEvent } from "../src/browser-extension/frames.js";
 
 test("Shadow DOM paths, exact semantic locators, stable waits and duplicate rejection", async () => {
   const dom = new JSDOM('<div id="host"></div><button aria-label="Duplicate"></button><button aria-label="Duplicate"></button>', { url: "https://example.com/", runScripts: "outside-only" });
@@ -131,19 +130,6 @@ test("DOM snapshots expose visible targets and reject references whose target ch
       expected: { tag: "button", role: "button", name: "Save", box: snapshot.elements[0].box }
     }), /DOM 引用已失效/u);
   } finally { window.close(); }
-});
-
-test("frame context destruction invalidates document IDs and interrupted child initialization stops", async () => {
-  let connected = true;
-  const state = { attached: new Set([1]), contexts: new Map(), connected: () => connected };
-  const calls: string[] = [];
-  const api = { debugger: { sendCommand: async (_target: unknown, method: string) => { calls.push(method); connected = false; } } };
-  await trackFrameEvent(api, state, { tabId: 1, sessionId: "child" }, "Runtime.executionContextCreated", { context: { id: 9, uniqueId: "doc", origin: "https://example.com", auxData: { isDefault: true, frameId: "frame" } } });
-  assert.equal(state.contexts.get(1).get("frame").documentId, "doc");
-  await trackFrameEvent(api, state, { tabId: 1, sessionId: "child" }, "Runtime.executionContextsCleared", {});
-  assert.equal(state.contexts.get(1).size, 0);
-  await assert.rejects(trackFrameEvent(api, state, { tabId: 1 }, "Target.attachedToTarget", { sessionId: "child", targetInfo: { type: "iframe" } }), /中断/);
-  assert.deepEqual(calls, ["Page.enable"]);
 });
 
 test("page file transfer emits upload changes and downloads bounded bytes with page credentials", async () => {

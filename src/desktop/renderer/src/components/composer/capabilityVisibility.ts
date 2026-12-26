@@ -27,7 +27,7 @@ const TOOL_ORDER = [
   "Glob", "Grep", "Read", "Edit", "Write", "apply_patch",
   "Bash", "ProcessStatus", "KillShell",
   "BrowserOpen", "BrowserRead", "BrowserListEnvironments", "BrowserReadDom", "BrowserClick", "BrowserType", "BrowserPress", "BrowserSelectOption", "BrowserSetChecked", "BrowserScroll", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserUpload", "BrowserDownload", "BrowserExport",
-  "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayOpen", "ChromeRelayNavigate", "ChromeRelayRead", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayPress", "ChromeRelayScroll", "ChromeRelayWait", "ChromeRelayBack", "ChromeRelayForward", "ChromeRelayUpload", "ChromeRelayDownload",
+  "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayOpen", "ChromeRelaySelectTab", "ChromeRelayClose", "ChromeRelayNavigate", "ChromeRelayRead", "ChromeRelayClick", "ChromeRelayHover", "ChromeRelayType", "ChromeRelayPress", "ChromeRelaySelectOption", "ChromeRelayDrag", "ChromeRelayScroll", "ChromeRelayWait", "ChromeRelayBack", "ChromeRelayForward", "ChromeRelayReload", "ChromeRelayUpload", "ChromeRelayDownload", "ChromeRelayConsole", "ChromeRelayDialog",
   "WebFetch", "WebSearch",
   "Task", "Skill", "WidgetRenderer"
 ];
