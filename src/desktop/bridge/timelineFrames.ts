@@ -61,7 +61,7 @@ export class BridgeTimelineFrames {
       if (row.kind === "assistant" && before.kind === "assistant" && row.done === before.done
         && row.text !== before.text && row.text?.startsWith(before.text ?? "")) {
         append.push({ key: row.key, text: row.text.slice((before.text ?? "").length) });
-      } else if (JSON.stringify(before) !== JSON.stringify(row)) changed.push(row);
+      } else if (!sameFields(before, row) && JSON.stringify(before) !== JSON.stringify(row)) changed.push(row);
     }
     const keptPrefix = rows.length >= this.sent.length && this.sent.every((row, index) => rows[index]!.key === row.key);
     this.sent = rows;
@@ -75,6 +75,12 @@ export class BridgeTimelineFrames {
       order: keptPrefix ? undefined : rows.map((row) => row.key)
     };
   }
+}
+
+/** 各字段还是同一个对象时内容必然相同，不必把几百次工具调用重新序列化。 */
+function sameFields(before: BridgeRow, row: BridgeRow): boolean {
+  const names = Object.keys(row) as (keyof BridgeRow)[];
+  return names.length === Object.keys(before).length && names.every((name) => row[name] === before[name]);
 }
 
 function uniqueKeys(rows: BridgeRow[]): BridgeRow[] {

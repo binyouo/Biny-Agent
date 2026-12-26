@@ -88,7 +88,30 @@ export interface BridgeActivity {
 
 const permissionPreviewCharacters = 24_000;
 
-export function buildActivity(steps: readonly ActivityStep[], running: boolean, interactive: boolean, thinkingSeconds?: number): BridgeActivity {
+interface ActivityOptions {
+  running: boolean;
+  interactive: boolean;
+  thinkingSeconds?: number;
+  summaryReady?: boolean;
+}
+
+const builtActivities = new WeakMap<ActivityStep, { steps: readonly ActivityStep[]; options: ActivityOptions; activity: BridgeActivity }>();
+
+/**
+ * 时间线发布的步骤不会原地改写。同一组步骤没有变化时返回上次的对象，
+ * 长回合边写正文边刷新时不必重算、重新比较前面的几百次调用。
+ */
+export function activityOf(steps: readonly ActivityStep[], options: ActivityOptions): BridgeActivity {
+  const previous = builtActivities.get(steps[0]!);
+  if (previous && previous.steps.length === steps.length && previous.options.running === options.running
+    && previous.options.interactive === options.interactive && previous.options.thinkingSeconds === options.thinkingSeconds
+    && previous.options.summaryReady === options.summaryReady && steps.every((step, index) => step === previous.steps[index])) return previous.activity;
+  const activity = buildActivity(steps, options);
+  builtActivities.set(steps[0]!, { steps, options, activity });
+  return activity;
+}
+
+function buildActivity(steps: readonly ActivityStep[], { running, interactive, thinkingSeconds, summaryReady }: ActivityOptions): BridgeActivity {
   const phases = activityPhases(steps);
   const header = groupSummary(phases, running, thinkingSeconds);
   const tools = steps.flatMap((step) => step.kind === "tool" ? [step.tool] : []);
@@ -99,6 +122,7 @@ export function buildActivity(steps: readonly ActivityStep[], running: boolean, 
   const widgets = tools.filter((tool) => tool.tool === "WidgetRenderer");
   const rootCalls = phases.flatMap(phase => phase.items.flatMap(({ step }) => step.kind === "tool" ? [step.tool] : []));
   return {
+    summaryReady,
     summaryAnchor: rootCalls.length > 1 ? rootCalls[0]?.id : undefined,
     running, header, toolCount: tools.length, images: images.length ? images : undefined, widgets: widgets.length ? widgets.map(tool => tool.id) : undefined,
     widgetStates: widgets.length ? widgets.map(tool => ({ id: tool.id, status: tool.status, revision: toolRevision(tool) })) : undefined,
@@ -122,7 +146,17 @@ export function buildActivity(steps: readonly ActivityStep[], running: boolean, 
   };
 }
 
+const toolCalls = { interactive: new WeakMap<TimelineTool, BridgeToolCall>(), readOnly: new WeakMap<TimelineTool, BridgeToolCall>() };
+
+/** 一组里只有正在执行的那次调用在变，其余沿用算好的结果。 */
 function toolCall(tool: TimelineTool, interactive: boolean): BridgeToolCall {
+  const cache = interactive ? toolCalls.interactive : toolCalls.readOnly;
+  let call = cache.get(tool);
+  if (!call) cache.set(tool, call = describeToolCall(tool, interactive));
+  return call;
+}
+
+function describeToolCall(tool: TimelineTool, interactive: boolean): BridgeToolCall {
   const row = activityToolRow(tool);
   const permissions = interactive ? [tool, ...(tool.children ?? [])].flatMap((call) => call.permission ? [permissionView(call)] : []) : [];
   return {
