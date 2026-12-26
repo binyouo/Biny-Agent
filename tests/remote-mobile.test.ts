@@ -528,3 +528,60 @@ test("one encrypted channel serves either the phone app or the desktop window's 
   await desktop.send({ t: "hreq", id: "h1", method: "GET", path: "/api/health", headers: {} });
   assert.equal(desktop.isClosed(), true, "protocols cannot be mixed on one channel");
 });
+
+for (const immediate of [false, true]) {
+  test(`a message answered while busy is not repeated once it becomes its own turn${immediate ? ", even when that turn starts at once" : ""}`, async t => {
+    const { client, control, sessionId, root } = await fixture(t);
+    await client.request("GET", "/api/health");
+    const socket = client.socket("/ws/threads");
+    await until(() => socket.open, "not open");
+    await client.request("GET", `/api/threads/${sessionId}?tail=20`);
+    const text = (row: any): string => row.message.parts.map((part: any) => part.text).join("");
+    /** 按手机的规则累积事件：重读时换成整页，删除后同一 ID 不再出现。 */
+    const shown = async (): Promise<string[]> => {
+      const rows = new Map<string, any>();
+      for (const { type, data } of socket.messages) {
+        if (type === "message_added" || type === "message_sync") rows.set(data.id, structuredClone(data));
+        else if (type === "message_deleted") rows.delete(data.id);
+        else if (type === "thread_messages_reloaded") {
+          rows.clear();
+          for (const row of (await client.request("GET", `/api/threads/${sessionId}?tail=4`)).json().messages) rows.set(row.id, row);
+        } else if (type === "message_delta") for (const delta of data.deltas) {
+          const { parts } = rows.get(data.messageId).message;
+          if (delta.type === "text_append") parts[delta.partIndex].text += delta.text;
+          else if (delta.type === "part_add") parts[delta.partIndex] = delta.part;
+        }
+      }
+      return [...rows.values()].map(text);
+    };
+    const added = (value: string) => socket.messages.some(item => item.type === "message_added" && text(item.data).includes(value));
+    const send = (event: Record<string, unknown>) => control.publish({ timestamp: new Date().toISOString(), ...event });
+    const recorder = new SessionRecorder(root, sessionId);
+    control.state = { kind: "runs", activeRun: { runId: "r1" } };
+    send({ type: "message.user", messageId: "m1", content: "flights?" });
+    send({ type: "assistant.delta", content: "Looking, " });
+    await until(() => added("Looking"), "no first reply");
+    send({ type: "message.aside", messageId: "m2", content: "slow!", reply: "almost there" });
+    send({ type: "assistant.delta", content: "800 at the lowest." });
+    await until(() => added("almost there"), "the side reply was not shown");
+    recorder.record({ type: "user_message", messageId: "m1", content: "flights?" });
+    recorder.record({ type: "assistant_message", content: "Looking, 800 at the lowest." });
+    await recorder.flush();
+    control.state = { kind: "idle" };
+    send({ type: "run.completed", durationMs: 1 });
+    if (!immediate) {
+      await until(() => socket.messages.some(item => item.type === "message_deleted"), "the old reply was not removed");
+      assert.deepEqual(await shown(), ["flights?", "Looking, 800 at the lowest.", "slow!"]);
+    }
+    control.state = { kind: "runs", activeRun: { runId: "r2" } };
+    send({ runId: "r2", type: "message.user", messageId: "m2", content: "slow!" });
+    send({ runId: "r2", type: "assistant.delta", content: "almost there" });
+    recorder.record({ type: "user_message", messageId: "m2", content: "slow!" });
+    recorder.record({ type: "assistant_message", content: "almost there" });
+    await recorder.close();
+    control.state = { kind: "idle" };
+    send({ runId: "r2", type: "run.completed", durationMs: 1 });
+    await until(() => socket.messages.some(item => item.data?.id === "a:m2"), "no second turn");
+    assert.deepEqual(await shown(), ["flights?", "Looking, 800 at the lowest.", "slow!", "almost there"]);
+  });
+}
