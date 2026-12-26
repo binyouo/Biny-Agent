@@ -131,6 +131,29 @@ func TestApprovalSitsInsideItsStep(t *testing.T) {
 	}
 }
 
+// 步骤多到换成可滚动的列表时，等待同意的卡片不能落在画面外。
+func TestApprovalStaysVisibleInLongTimeline(t *testing.T) {
+	r := newRig(t, 1180, 820)
+	r.ready(sessionOne)
+	r.open("s1", 1)
+	r.state("s1", func(s *SessionState) { s.Busy, s.RunID = true, "r" })
+	// 较早的失败一直没有解决，后面的步骤都不收起。
+	phases := []params{toolPhase("s0", "WebFetch", "读取", "page0", "failed", nil)}
+	for i := range 39 {
+		phases = append(phases, toolPhase(fmt.Sprint("s", i+1), "Read", "读取", fmt.Sprintf("file%d.go", i+1), "success", nil))
+	}
+	push := toolPhase("push", "Bash", "运行", "git push", "waiting", params{"permissions": []params{{"requestId": "p1", "title": "推送到远端", "tool": "Bash", "command": "git push"}}})
+	push["waiting"] = true
+	r.showActivity(2, activityRow(true, "等待你批准", "", append(phases, push)...))
+	if n := r.countText("推送到远端"); n != 1 {
+		t.Fatalf("授权卡片应当只出现一次，实际 %d 处", n)
+	}
+	r.click("允许一次")
+	if calls := r.backend.named("permission.resolve"); len(calls) != 1 || calls[0].Params["decision"] != "once" {
+		t.Fatal(calls)
+	}
+}
+
 func TestChangedFilesGroup(t *testing.T) {
 	r := newRig(t, 1180, 820)
 	r.ready(sessionOne)

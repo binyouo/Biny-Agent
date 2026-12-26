@@ -272,7 +272,6 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
   }
 }
 
-/** 子代理记录与主对话用同一套行，只是没有授权和操作入口。 */
 /** 本轮成功写入一个文件的累计增删行数。没有统计时不带字段，界面不显示 +0 −0。 */
 function changedLines(turn: TimelineTurn, path: string): { add?: number; del?: number } {
   let add = 0;
@@ -286,6 +285,7 @@ function changedLines(turn: TimelineTurn, path: string): { add?: number; del?: n
   return add || del ? { add, del } : {};
 }
 
+/** 子代理记录与主对话用同一套行，只是没有授权和操作入口。 */
 export function subagentRows(base: string, steps: readonly TimelineStep[], running: boolean, sessionId: string): BridgeRow[] {
   const writer = new RowWriter(base, "step");
   executionRows(writer, steps, { running, readOnly: true, sessionId, taskTranscript: true });

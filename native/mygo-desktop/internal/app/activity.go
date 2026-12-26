@@ -261,10 +261,16 @@ func (v *timelineView) activity(row *Row) {
 					return ids
 				}
 				ui.Show(func() bool { return len(ids()) > 30 }, func() {
-					ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) { v.step(row, id, steps) }).
+					ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) { v.step(row, id, steps, false) }).
 						EstimatedRowHeight(34).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Style(st.Width(st.Fill), st.Height(440)).Label("工具与思考步骤")
+					// 列表有自己的滚动区，等待同意的步骤可能在画面外，所以授权卡片固定放在列表下面。
+					ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.PaddingLeft(railInset)).Children(func() {
+						ui.For(func() []Permission {
+							return slices.DeleteFunc(slices.Clone(row.data.Get().Approvals), func(p Permission) bool { return p.Resolved })
+						}, func(p Permission) Permission { return p }, v.s.pendingPermission)
+					})
 				}, func() {
-					ui.For(ids, func(id string) string { return id }, func(id string) { v.step(row, id, steps) })
+					ui.For(ids, func(id string) string { return id }, func(id string) { v.step(row, id, steps, true) })
 				})
 				railDot(row, rail, steps)
 			})
@@ -325,7 +331,8 @@ func activityByID(row *Row, id string) ActivityItem {
 func (v *timelineView) itemKey(row *Row, id string) string { return v.scope.key(row.Key + "#" + id) }
 
 // step 是时间线上的一步：左侧留白里的标记、这一步的内容，以及它请求的授权。
-func (v *timelineView) step(row *Row, id string, steps map[string]ui.Element) {
+// showPending 为假时等待同意的卡片由外层显示，这里只留处理后的回执。
+func (v *timelineView) step(row *Row, id string, steps map[string]ui.Element, showPending bool) {
 	box := ui.Column()
 	steps[id] = box
 	ui.OnCleanup(func() {
@@ -337,7 +344,7 @@ func (v *timelineView) step(row *Row, id string, steps map[string]ui.Element) {
 		v.railMark(row, id)
 		v.activityItem(row, id)
 		ui.For(func() []Permission {
-			return slices.DeleteFunc(slices.Clone(row.data.Get().Approvals), func(p Permission) bool { return p.Item != id })
+			return slices.DeleteFunc(slices.Clone(row.data.Get().Approvals), func(p Permission) bool { return p.Item != id || !p.Resolved && !showPending })
 		}, func(p Permission) Permission { return p }, func(p Permission) {
 			if p.Resolved {
 				v.s.resolvedPermission(p)
