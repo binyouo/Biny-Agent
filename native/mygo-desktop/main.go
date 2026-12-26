@@ -158,6 +158,7 @@ func (d *desktop) show() {
 		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 24, Y: 25}, TitleBarHeight: 40, Content: ui.View(d.store.View),
 	})
 	d.window = window
+	preventFrameStall()
 	if !kit.Mac {
 		// Windows 上关闭主窗口就是退出。先走退出确认，取消时窗口还在。
 		window.OnClose(func(e *mygo.CloseEvent) {
