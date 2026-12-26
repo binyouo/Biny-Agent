@@ -48,8 +48,9 @@ func newRemoteRig(t *testing.T) *remoteRig {
 
 func (q *remoteRig) push(value any) {
 	body, _ := json.Marshal(value)
-	q.main.store.OnEvent(body)
-	q.clients.OnEvent(body)
+	event := DecodeEvent(body)
+	q.main.store.OnEvent(event)
+	q.clients.OnEvent(event)
 	q.main.Frame()
 	if q.rig != nil {
 		q.settle()
