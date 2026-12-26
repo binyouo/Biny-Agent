@@ -179,13 +179,6 @@ func (v *timelineView) row(row *Row) {
 			scoped := *v
 			scoped.scope.turn = row.data.Peek().Turn
 			scoped.activity(row)
-			ui.For(func() []Permission { return row.data.Get().Approvals }, func(p Permission) Permission { return p }, func(p Permission) {
-				if p.Resolved {
-					v.s.resolvedPermission(p)
-				} else {
-					v.s.pendingPermission(p)
-				}
-			})
 		case "permission":
 			v.permission(row)
 		case "task":
@@ -452,9 +445,7 @@ func (v *timelineView) bulkToggle(row *Row) {
 		}
 		ui.ButtonBase().Label(label).FocusRing(false).OnClick(func() {
 			next := !ui.Untrack(open)
-			if v.list != nil {
-				v.list.HoldPlace()
-			}
+			v.holdPlace(next)
 			row.bulkOpen.Set(&next)
 			for _, other := range members(s.rows.Peek(), row.data.Peek().Turn) {
 				other.bulkOpen.Set(&next)
@@ -607,11 +598,33 @@ func chevron(open func() bool) {
 	kit.Chevron90(open, 13).Style(st.TextColor(kit.Tertiary))
 }
 
+// holdPlace 让正在看的位置留在原处，不跟着列表末尾滚动。
+// HoldPlace 只管下一次排版，而内容是逐帧撑开的，刚开始还没超出底部时列表又会跟随末尾，所以展开期间每帧都要保持，直到末尾移出画面。
+func (v *timelineView) holdPlace(opening bool) {
+	list := v.list
+	if list == nil {
+		return
+	}
+	list.HoldPlace()
+	if !opening {
+		return
+	}
+	const frame = 8 * time.Millisecond
+	c, left := ui.Current(), kit.UnfoldTime
+	var hold func()
+	hold = func() {
+		if left -= frame; left <= 0 || !list.Valid() || !ui.Untrack(list.AtEnd) {
+			return
+		}
+		list.HoldPlace()
+		c.After(frame, hold)
+	}
+	c.After(frame, hold)
+}
+
 // toggle 展开或收起内容，并让点击的那一行留在原处。
 func (v *timelineView) toggle(key string) {
-	if v.list != nil {
-		v.list.HoldPlace()
-	}
+	v.holdPlace(!v.s.expanded.PeekHas(key))
 	if v.s.expanded.PeekHas(key) {
 		v.s.expanded.Delete(key)
 	} else {
@@ -619,39 +632,35 @@ func (v *timelineView) toggle(key string) {
 	}
 }
 
-func (v *timelineView) activityItem(row *Row, id string) {
-	item := ui.NewMemo(func() ActivityItem { return activityByID(row, id) })
-	if item.Peek().Type == "reasoning" {
-		showLabel := func() bool {
-			d := row.data.Get()
-			if isThinkingOnly(d) {
-				return false
-			}
-			// 组头已在展示“思考中”，不再在末尾实时思考段重复标题。
-			if d.Live && item.Get().Running && len(d.Items) > 0 && d.Items[len(d.Items)-1].ID == id {
-				return false
-			}
-			return true
-		}
-		v.thinking(item, showLabel)
-		return
+// autoExpandedTools 是「自动」模式下执行时直接显示输出或改动的工具。
+var autoExpandedTools = []string{"Bash", "Edit", "Write", "apply_patch"}
+
+// expandsByItself 决定执行中的一步是否自动展开：正在执行和最新的一步展开，下一步开始后收成一行；
+// 没有成功的一步一直展开，直到同类步骤成功。
+func (v *timelineView) expandsByItself(d RowData, id string) bool {
+	mode := v.s.toolDetailExpansion.Get()
+	at := slices.IndexFunc(d.Items, func(item ActivityItem) bool { return item.ID == id })
+	if !d.Live || at < 0 || d.Items[at].Status == "waiting" {
+		return false
 	}
-	key := v.itemKey(row, id)
-	open := func() bool {
+	if mode != "auto" {
+		return mode == "always"
+	}
+	item := d.Items[at]
+	return slices.Contains(autoExpandedTools, item.Type) && (item.Running || at == len(d.Items)-1 || unresolvedFailure(d, at))
+}
+
+// itemOpen 返回一步是否展开，以及切换它的动作。用户点过之后以用户的选择为准。
+func (v *timelineView) itemOpen(key string, byItself func() bool) (open func() bool, toggle func()) {
+	open = func() bool {
 		if v.s.expanded.Has(key + "#closed") {
 			return false
 		}
-		if v.s.expanded.Has(key) {
-			return true
-		}
-		mode, name := v.s.toolDetailExpansion.Get(), item.Get().Type
-		return row.data.Get().Live && (mode == "always" || mode == "auto" && (name == "Bash" || name == "Edit" || name == "Write" || name == "apply_patch"))
+		return v.s.expanded.Has(key) || byItself()
 	}
-	toggle := func() {
-		wasOpen := open()
-		if v.list != nil {
-			v.list.HoldPlace()
-		}
+	return open, func() {
+		wasOpen := ui.Untrack(open)
+		v.holdPlace(!wasOpen)
 		v.s.expanded.Delete(key)
 		v.s.expanded.Delete(key + "#closed")
 		if wasOpen {
@@ -660,66 +669,123 @@ func (v *timelineView) activityItem(row *Row, id string) {
 			v.s.expanded.Add(key)
 		}
 	}
+}
+
+var stepLook = st.Of(
+	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(7), st.Width(st.Fill), st.MinWidth(0), st.MinHeight(stepSize), st.Padding(3, 0), st.Radius(5),
+	kit.FocusRing, kit.Font(13),
+)
+
+// stepChevron 平时隐藏，指到这一步、键盘聚焦或已展开时出现。
+func stepChevron(open func() bool) {
+	kit.Chevron180(open, 13).Style(st.TextColor(kit.Tertiary), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(open, st.Opacity(1)))
+}
+
+func (v *timelineView) activityItem(row *Row, id string) {
+	item := ui.NewMemo(func() ActivityItem { return activityByID(row, id) })
+	if item.Peek().Type == "reasoning" {
+		v.thinking(row, item)
+		return
+	}
+	open, toggle := v.itemOpen(v.itemKey(row, id), func() bool { return v.expandsByItself(row.data.Get(), id) })
 	running := func() bool { return item.Get().Running }
+	waiting := func() bool { return item.Get().Status == "waiting" && awaitsApproval(row.data.Get(), id) }
 	ui.Column().Style(st.Width(st.Fill), st.MinWidth(0)).Children(func() {
-		ui.ButtonBase().Label(func() string { return itemLabel(item.Get()) }).Expanded(open).FocusRing(false).OnClick(toggle).Style(
-			st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(7), st.Width(st.Fill), st.MinWidth(0), st.MinHeight(32), st.Padding(5, 0), st.Radius(5),
-			st.Hover(st.Background(kit.Soft)), kit.FocusRing, kit.Colors(kit.Quick), kit.Font(13),
-		).Children(func() {
-			kit.IconOf(func() string { return firstOf(item.Get().Icon, "wrench") }, 14).Style(st.TextColor(kit.Tertiary))
-			ui.Text(func() string { return item.Get().Verb }).Style(st.NoWrap(true), st.NoShrink(true), st.FontWeight(st.Semibold), st.When(running, st.TextColor(kit.Accent)))
-			ui.Text(func() string { return item.Get().Object }).TruncateMiddle().Tooltip(func() string { return item.Get().Object }).Style(st.TextColor(kit.Secondary), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
+		ui.ButtonBase().Group().Label(func() string { return itemLabel(item.Get()) }).Expanded(open).FocusRing(false).OnClick(toggle).Style(stepLook).Children(func() {
+			kit.Roll(func() string { return item.Get().Verb }, st.TextColor(kit.Fade(kit.Text, 0.88))).Style(st.NoShrink(true))
+			ui.Text(func() string { return item.Get().Object }).TruncateMiddle().Tooltip(func() string { return item.Get().Object }).Style(
+				st.TextColor(kit.Tertiary), st.GroupHover(st.TextColor(kit.Secondary)), kit.Colors(120*time.Millisecond), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
 			change := func(count func() int, sign string, color st.Color) {
 				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(12), kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(color))
+					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(11.5), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)), kit.FadeRise(kit.Base, 4))
 				})
 			}
 			change(func() int { return item.Get().Plus }, "+", kit.Green)
 			change(func() int { return item.Get().Minus }, "−", kit.Red)
-			ui.Show(func() bool { return showToolStatus(item.Get()) }, func() {
-				ui.Text(func() string { return toolStatusLabel(item.Get().Status) }).Style(kit.Font(12), st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Secondary), st.When(running, st.TextColor(kit.Accent)))
+			ui.Show(func() bool { return waiting() || showToolStatus(item.Get()) }, func() {
+				ui.Text(func() string {
+					if waiting() {
+						return "等你同意"
+					}
+					return toolStatusLabel(item.Get().Status)
+				}).Style(kit.Font(12), st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Tertiary), st.When(waiting, st.TextColor(kit.Amber)), kit.FadeRise(kit.Base, 4))
 			})
 			ui.Show(func() bool { return !running() && item.Get().Duration != "" }, func() {
-				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(12), kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Tertiary))
+				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(12), kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, 4))
 			})
-			activityChevron(open)
+			stepChevron(open)
 		})
 		kit.Reveal(open, func() { v.itemDetail(item) })
 	})
 }
 
-func (v *timelineView) thinking(item *ui.Memo[ActivityItem], showLabel func() bool) {
-	ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.Gap(4)).Children(func() {
+// thinkingPreview 是收起的思考显示的第一行，去掉行首的标题和强调符号。
+func thinkingPreview(text string) string {
+	for line := range strings.Lines(text) {
+		if line = strings.ReplaceAll(strings.TrimLeft(strings.TrimSpace(line), "#>- "), "**", ""); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func (v *timelineView) thinking(row *Row, item *ui.Memo[ActivityItem]) {
+	id := item.Peek().ID
+	last := func() bool { d := row.data.Get(); return len(d.Items) > 0 && d.Items[len(d.Items)-1].ID == id }
+	// 组头已在展示“思考中”，不在末尾的实时思考段重复标题。
+	showLabel := func() bool {
+		d := row.data.Get()
+		return !isThinkingOnly(d) && !(d.Live && item.Get().Running && last())
+	}
+	// 执行中，想完的一段在下一步开始后收成一行；整组结束后再展开时显示全文。
+	folds := func() bool {
+		bulk := row.bulkOpen.Get()
+		return showLabel() && row.data.Get().Live && !item.Get().Running && !last() && (bulk == nil || !*bulk)
+	}
+	open, toggle := v.itemOpen(v.itemKey(row, id), func() bool { return !folds() })
+	ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.When(func() bool { return !showLabel() }, st.PaddingTop(4))).Children(func() {
 		ui.Show(showLabel, func() {
-			ui.Row().Style(st.Align(st.Center), st.Gap(5), st.MinHeight(20)).Children(func() {
-				ui.Text("已思考").Style(kit.Font(13), st.FontWeight(st.Medium), st.TextColor(kit.Fade(kit.Text, 0.85)))
+			ui.ButtonBase().Group().Label("已思考").Expanded(open).FocusRing(false).OnClick(toggle).Style(stepLook).Children(func() {
+				ui.Text("已思考").Style(st.NoShrink(true), st.TextColor(kit.Fade(kit.Text, 0.88)))
 				ui.Show(func() bool { return item.Get().Duration != "" }, func() {
-					ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(13), kit.Tabular, st.TextColor(kit.Tertiary))
+					ui.Text(func() string { return item.Get().Duration }).Style(kit.Tabular, st.NoShrink(true), st.TextColor(kit.Tertiary))
 				})
+				ui.Row().Style(kit.Grow).Children(func() {
+					ui.Show(func() bool { return !open() }, func() {
+						ui.Text(func() string { return thinkingPreview(item.Get().Object) }).Style(st.SingleLine(true), st.MinWidth(0), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, 2))
+					})
+				})
+				stepChevron(open)
 			})
 		})
-		// 时间线只带开头一段，长思考显示时再读全文，读到之前先显示开头。
-		full := ui.NewSignal[*detail](nil)
-		ui.Watch(func() string {
-			if item := item.Get(); item.Truncated {
-				return item.Revision
-			}
-			return ""
-		}, func(revision, _ string) {
-			if revision != "" {
-				full.Set(v.loadedDetail(item))
-			}
+		kit.Reveal(open, func() {
+			ui.Column().Style(st.Width(st.Fill), st.PaddingBottom(6)).Children(func() { v.thinkingBody(item) })
 		})
-		ui.Show(func() bool { entry := full.Get(); return entry != nil && entry.failed() }, func() { v.detailFailure(full.Peek(), item) }, func() {
-			v.thinkingMarkdown(ui.NewMemo(func() string {
-				if entry := full.Get(); entry != nil {
-					if value := entry.value.Get(); len(value.Sections) > 0 {
-						return value.Sections[0].Text
-					}
+	})
+}
+
+func (v *timelineView) thinkingBody(item *ui.Memo[ActivityItem]) {
+	// 时间线只带开头一段，长思考显示时再读全文，读到之前先显示开头。
+	full := ui.NewSignal[*detail](nil)
+	ui.Watch(func() string {
+		if item := item.Get(); item.Truncated {
+			return item.Revision
+		}
+		return ""
+	}, func(revision, _ string) {
+		if revision != "" {
+			full.Set(v.loadedDetail(item))
+		}
+	})
+	ui.Show(func() bool { entry := full.Get(); return entry != nil && entry.failed() }, func() { v.detailFailure(full.Peek(), item) }, func() {
+		v.thinkingMarkdown(ui.NewMemo(func() string {
+			if entry := full.Get(); entry != nil {
+				if value := entry.value.Get(); len(value.Sections) > 0 {
+					return value.Sections[0].Text
 				}
-				return item.Get().Object
-			}), func() bool { return !item.Get().Running })
-		})
+			}
+			return item.Get().Object
+		}), func() bool { return !item.Get().Running })
 	})
 }
 
@@ -769,8 +835,8 @@ func itemLabel(item ActivityItem) string {
 func (v *timelineView) loadedDetail(item *ui.Memo[ActivityItem]) *detail {
 	entry := v.s.itemDetail(v.scope, item.Peek())
 	ui.Watch(entry.state.Get, func(now, before string) {
-		if now != before && now != "loading" && v.list != nil {
-			v.list.HoldPlace()
+		if now != before && now != "loading" {
+			v.holdPlace(true)
 		}
 	})
 	return entry
@@ -806,12 +872,12 @@ func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 	ui.Watch(func() string { return item.Get().Revision }, func(string, string) { v.s.itemDetail(v.scope, item.Peek()) })
 	waiting := func(text string) {
 		ui.Row().Role(ui.RoleStatus).Style(st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
-			kit.Ring(12, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
+			kit.Ring(12, 1.5, kit.Tertiary, kit.Border, 800*time.Millisecond)
 			ui.Text(text).Style(kit.Font(12))
 		})
 	}
 	output := &outputFollow{}
-	ui.Column().Style(st.Width(st.Fill), st.Gap(8), st.Padding(16)).Children(func() {
+	ui.Column().Style(st.Width(st.Fill), st.Gap(8), st.Padding(4, 0, 10, 0)).Children(func() {
 		ui.DynamicOn(entry.state.Get, func(state string) {
 			if state == "loading" {
 				waiting("正在读取…")
@@ -1114,14 +1180,8 @@ func (v *timelineView) footer(row *Row) {
 	s := v.s
 	ui.Column().Group().Style(st.Gap(8), st.PaddingBottom(14)).Children(func() {
 		ui.Dynamic(func() {
-			files := row.data.Get().Files
-			for i, file := range files {
-				// 一轮改动很多文件时只列出前几个，其余在检查器里查看。
-				if i == maxFileCards {
-					kit.Button(fmt.Sprintf("查看全部 %d 个文件", len(files)), func() { s.inspect((*panels.Panels).OpenChanges) }).Style(st.AlignSelf(st.Start))
-					break
-				}
-				s.fileCard(file)
+			if files := row.data.Get().Files; len(files) > 0 {
+				v.fileGroup(row, files)
 			}
 		})
 		if row.Kind == "files" {
@@ -1215,30 +1275,75 @@ func workedDivider(text func() string) {
 
 const maxFileCards = 4
 
-func (s *Store) fileCard(file ChangedFile) {
-	name, action := filepath.Base(file.Path), "编辑文件"
-	if file.Operation == "write" {
-		action = "写入文件"
+// fileGroup 列出一轮改动的文件，标题行可以收起。
+func (v *timelineView) fileGroup(row *Row, files []ChangedFile) {
+	s := v.s
+	key := v.scope.key(row.Key + "#files")
+	open := func() bool { return !s.expanded.Has(key) }
+	title := fmt.Sprintf("%d 个文件已更改", len(files))
+	add, del := 0, 0
+	for _, file := range files {
+		add, del = add+file.Add, del+file.Del
 	}
-	extension := strings.ToUpper(strings.TrimPrefix(filepath.Ext(name), "."))
-	ui.ButtonBase().Label("预览 "+file.Path).FocusRing(false).Style(
-		st.Direction(st.Horizontal), st.Align(st.Center), st.AlignSelf(st.Start), st.Gap(10), st.Padding(8, 12, 8, 10), st.Radius(11),
-		st.Width(st.Fill), st.MaxWidth(kit.Scaled(400)),
-		st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Fade(kit.Raised, 0.72)),
-		st.Hover(st.Background(kit.Soft), st.BorderColor(kit.Border)), st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick),
-	).OnClick(func() { s.openLink(file.Path) }).Children(func() {
-		ui.Box().Style(st.Size(32), st.Radius(8), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.AccentSoft), st.TextColor(kit.Accent)).Children(func() {
-			if len(extension) == 0 || len(extension) > 4 {
-				kit.Icon("file-text", 14)
-				return
+	ui.Column().Role(ui.RoleGroup).Label(title).Style(
+		st.Width(st.Fill), st.MinWidth(0), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), st.Overflow(st.Clip), kit.FadeRise(kit.Base, 4),
+	).Children(func() {
+		ui.ButtonBase().Label(func() string {
+			if open() {
+				return "收起改动文件"
 			}
-			ui.Text(extension).Style(kit.Mono, st.FontSize(9.5), st.FontWeight(st.Semibold), st.LineHeight(1))
+			return "展开改动文件"
+		}).Expanded(open).FocusRing(false).OnClick(func() { v.toggle(key) }).Style(
+			st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Width(st.Fill), st.MinHeight(34), st.Padding(6, 12),
+			st.Hover(st.Background(kit.Fade(kit.Soft, 0.6))), st.FocusVisible(st.Background(kit.Soft)), kit.Colors(120*time.Millisecond),
+		).Children(func() {
+			kit.Chevron90(open, 13).Style(st.TextColor(kit.Tertiary))
+			ui.Text(title).Style(kit.Grow, kit.Font(13), st.SingleLine(true))
+			changedLines(add, del)
 		})
-		ui.Column().Style(st.Grow(1), st.MinWidth(0), st.Gap(2)).Children(func() {
-			ui.Text(name).Style(st.SingleLine(true), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.TextColor(kit.Text))
-			ui.Text(firstOf(file.Description, action+" · "+file.Path)).TruncateMiddle().Style(kit.Font(kit.SizeCaption), st.SingleLine(true), st.TextColor(kit.Tertiary))
+		kit.Reveal(open, func() {
+			for i, file := range files {
+				// 一轮改动很多文件时只列出前几个，其余在检查器里查看。
+				if i == maxFileCards && len(files) > maxFileCards {
+					all := fmt.Sprintf("查看全部 %d 个文件", len(files))
+					ui.ButtonBase().Label(all).FocusRing(false).OnClick(func() { s.inspect((*panels.Panels).OpenChanges) }).Style(fileRow, st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text))).Children(func() {
+						ui.Text(all).Style(kit.Font(12))
+					})
+					break
+				}
+				s.fileCard(file)
+			}
 		})
-		kit.Icon("arrow-up-right", 13).Style(st.TextColor(kit.Tertiary))
+	})
+}
+
+func changedLines(add, del int) {
+	count := func(sign string, n int, color st.Color) {
+		if n > 0 {
+			ui.Text(fmt.Sprintf("%s%d", sign, n)).Style(kit.Font(11.5), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)))
+		}
+	}
+	count("+", add, kit.Green)
+	count("−", del, kit.Red)
+}
+
+var fileRow = st.Of(
+	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Width(st.Fill), st.MinHeight(34), st.Padding(6, 12, 6, 33),
+	st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle),
+	st.Hover(st.Background(kit.Fade(kit.Soft, 0.6))), st.FocusVisible(st.Background(kit.Soft)), kit.Colors(120*time.Millisecond),
+)
+
+func (s *Store) fileCard(file ChangedFile) {
+	ui.ButtonBase().Group().Label("预览 " + file.Path).Tooltip(firstOf(file.Description, file.Path)).FocusRing(false).Style(fileRow).OnClick(func() { s.openLink(file.Path) }).Children(func() {
+		kit.Icon("file-text", 14).Style(st.TextColor(kit.Tertiary))
+		ui.Text(filepath.Base(file.Path)).Style(kit.Font(13), st.SingleLine(true), st.MinWidth(0))
+		folder := filepath.Dir(file.Path)
+		if folder == "." {
+			folder = ""
+		}
+		ui.Text(folder).TruncateMiddle().Style(kit.Grow, kit.Font(12), st.SingleLine(true), st.TextColor(kit.Tertiary))
+		changedLines(file.Add, file.Del)
+		kit.Icon("arrow-up-right", 13).Style(st.TextColor(kit.Tertiary), st.GroupHover(st.TextColor(kit.Text)))
 	})
 }
 

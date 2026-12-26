@@ -25,7 +25,7 @@ func executionStatus(status string) {
 	ui.Row().Role(ui.RoleStatus).Label(label).Tooltip(label).Style(st.Align(st.Center), st.Gap(4), st.TextColor(tone), st.NoShrink(true),
 		st.Padding(2, 8), st.Background(bg), st.Radius(12)).Children(func() {
 		if status == "running" {
-			kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
+			kit.Ring(12, 1.5, kit.Tertiary, kit.Border, 750*time.Millisecond)
 		} else {
 			kit.Icon(icon, 12)
 		}
@@ -116,7 +116,7 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 			chevron(open)
 		})
 		kit.Reveal(open, func() {
-			ui.Column().Style(st.Gap(6), st.Padding(0, 12, 8, 12)).Children(func() {
+			ui.Column().Style(st.Gap(6), st.Padding(6, 12, 8, 12)).Children(func() {
 				if call.Args != nil {
 					v.scriptCode(call.Args.Text, call.Args.Language, "调用参数", "复制调用参数", true)
 				}

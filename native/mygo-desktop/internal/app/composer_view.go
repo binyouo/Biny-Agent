@@ -195,9 +195,9 @@ func (v *composerView) form() {
 	box := ui.Column().Style(
 		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)),
 		st.BorderWidth(1), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
-		// 聚焦时边框只带一点强调色，不加外圈。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
+		// 聚焦时边框只加深一级，不带颜色也不加外圈。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
 		st.BorderColor(kit.BorderSubtle), kit.Lift,
-		st.FocusWithin(st.BorderColor(kit.Fade(kit.Accent, 0.38))),
+		st.FocusWithin(st.BorderColor(kit.BorderStrong)),
 		kit.Interactive(kit.Quick),
 	)
 	kit.RunningEdge(box, 16, v.running)
@@ -397,6 +397,9 @@ var actionStyle = st.Of(
 	st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.52)), kit.FocusRing, kit.Interactive(160*time.Millisecond),
 )
 
+// openPill 是弹层打开时按钮的样子，只加深灰底，不用强调色。
+var openPill = st.Of(st.Background(kit.Hover), st.TextColor(kit.Text))
+
 var pill = st.Of(st.Height(30), st.Gap(5), st.Padding(0, 8), st.MaxWidth(260), kit.Font(kit.SizeSmall))
 
 func (a action) button(content func()) ui.Element {
@@ -417,12 +420,8 @@ func (v *composerView) toolbar() {
 			ui.Show(func() bool { model, _, ok := v.s.currentModel(); return !ok || model.UsesTools() }, v.toolsButton)
 			ui.Row().Style(st.MinWidth(0), st.Align(st.Center)).Children(func() {
 				v.modelButton()
-				ui.Show(func() bool { _, level, _ := v.s.currentModel(); return level != "" }, func() {
-					ui.Box().Style(st.Width(1), st.Height(14), st.NoShrink(true), st.Background(kit.Border))
-					v.thinkingButton()
-				})
+				ui.Show(v.canReason, v.thinkingButton)
 			})
-			ui.Show(func() bool { model, _, _ := v.s.currentModel(); return model.Fast() }, v.fastButton)
 			ui.DynamicOn(v.s.personal.Get, func(p *personalUI) {
 				if p != nil {
 					p.runningButton()

@@ -4,6 +4,7 @@ package parts
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,16 @@ type ModelPicker struct {
 	OpenSettings func()
 	// Collapsed 记住收起的供应商，由使用方持有。
 	Collapsed *ui.Set[string]
+	// Favorites 是收藏的模型，排在最前面。为空时不显示收藏。
+	Favorites      func() []string
+	ToggleFavorite func(alias string)
+}
+
+// pickerList 是一次打开期间的选项：指针或焦点所在的一项，以及是否已经滚到当前模型。
+type pickerList struct {
+	*kit.PickList
+	active *ui.Signal[string]
+	shown  bool
 }
 
 type modelGroup struct {
@@ -97,26 +108,26 @@ func filterModels(groups []modelGroup, query string) []modelGroup {
 }
 
 var pickerPanel = st.Of(
-	st.Padding(0), st.Gap(0), st.MaxHeight(480), st.Direction(st.Vertical),
+	st.Padding(0), st.Gap(0), st.MaxHeight(420), st.Direction(st.Vertical),
 )
 
 // Attach 把选择面板接到按钮上。
 func (p ModelPicker) Attach(anchor ui.Element, open *ui.Signal[bool]) {
-	kit.Popover(anchor, open, "选择模型", 344, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
+	kit.Popover(anchor, open, "选择模型", 320, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
 		panel.Style(pickerPanel)
 		p.view(func() { open.Set(false) })
 	})
 }
 
 func (p ModelPicker) view(dismiss func()) {
-	query, list := ui.NewSignal(""), &kit.PickList{}
+	query, list := ui.NewSignal(""), &pickerList{PickList: &kit.PickList{}, active: ui.NewSignal("")}
 	search := func() string { return strings.ToLower(strings.TrimSpace(query.Get())) }
 	groups := ui.NewMemoFunc(func() []modelGroup { return groupModels(p.Models()) }, nil)
 	choose := func(alias string) {
 		dismiss()
 		p.Select(alias)
 	}
-	ui.Row().Style(st.MinHeight(kit.Scaled(42)), st.NoShrink(true), st.Align(st.Center), st.Gap(8), st.Padding(0, 14), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle), st.TextColor(kit.Tertiary), st.FocusWithin(st.TextColor(kit.Secondary))).Children(func() {
+	ui.Row().Style(st.MinHeight(kit.Scaled(36)), st.NoShrink(true), st.Align(st.Center), st.Gap(8), st.Padding(0, 14), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle), st.TextColor(kit.Tertiary), st.FocusWithin(st.TextColor(kit.Secondary))).Children(func() {
 		kit.Icon("search", 14)
 		list.Input(query, "搜索模型", "搜索模型…", func() {
 			found := ui.Untrack(func() []modelGroup { return filterModels(groups.Get(), search()) })
@@ -136,7 +147,19 @@ func (p ModelPicker) view(dismiss func()) {
 			current, text := p.Current(), search()
 			all := groups.Get()
 			if p.Unset != "" {
-				p.option(list, p.Unset, current == "", func() { choose("") }, nil)
+				p.option(list, pickerOption{key: "unset", name: p.Unset, selected: current == "", run: func() { choose("") }})
+			}
+			favorites := p.favorites(all)
+			if text == "" && len(favorites) > 0 {
+				ui.Column().Role(ui.RoleGroup).Label("收藏").Style(st.Width(st.Fill), st.NoShrink(true)).Children(func() {
+					ui.Row().Style(st.MinHeight(kit.Scaled(28)), st.Align(st.Center), st.Gap(6), st.Padding(4, 8), st.TextColor(kit.Tertiary), kit.Font(12), st.FontWeight(st.Medium)).Children(func() {
+						kit.Icon("star", 12)
+						ui.Text("收藏")
+					})
+					for _, model := range favorites {
+						p.model(list, "收藏", model, current, choose)
+					}
+				})
 			}
 			labels := map[string]int{}
 			for _, group := range all {
@@ -148,7 +171,7 @@ func (p ModelPicker) view(dismiss func()) {
 				if labels[group.label] > 1 {
 					note = group.alias
 				}
-				p.group(list, group, note, i > 0 || p.Unset != "", text != "", current, choose)
+				p.group(list, group, note, i > 0 || p.Unset != "" || text == "" && len(favorites) > 0, text != "", current, choose)
 			}
 			if len(found) == 0 {
 				p.empty(len(all) == 0, dismiss)
@@ -170,8 +193,26 @@ func (p ModelPicker) empty(nothing bool, dismiss func()) {
 	})
 }
 
-func (p ModelPicker) group(list *kit.PickList, group modelGroup, note string, divided, searching bool, current string, choose func(string)) {
-	open := searching || !p.Collapsed.Has(group.key)
+// favorites 按收藏顺序返回仍然可选的模型。
+func (p ModelPicker) favorites(groups []modelGroup) []desk.Model {
+	if p.Favorites == nil {
+		return nil
+	}
+	var found []desk.Model
+	for _, alias := range p.Favorites() {
+		for _, group := range groups {
+			for _, model := range group.models {
+				if model.Alias == alias {
+					found = append(found, model)
+				}
+			}
+		}
+	}
+	return found
+}
+
+func (p ModelPicker) group(list *pickerList, group modelGroup, note string, divided, searching bool, current string, choose func(string)) {
+	open := func() bool { return searching || !p.Collapsed.Has(group.key) }
 	box := ui.Column().Role(ui.RoleGroup).Label(group.label).Style(st.Width(st.Fill), st.NoShrink(true))
 	if divided {
 		box.Style(st.MarginTop(4), st.PaddingTop(4), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle))
@@ -182,7 +223,7 @@ func (p ModelPicker) group(list *kit.PickList, group modelGroup, note string, di
 				p.Collapsed.Toggle(group.key)
 			}
 		}).Style(
-			st.Position(st.Sticky), st.Top(0), st.Direction(st.Horizontal), st.Justify(st.Start), st.Width(st.Fill), st.MinHeight(kit.Scaled(28)), st.Align(st.Center), st.Gap(8), st.Padding(4, 8), st.Radius(8),
+			st.Position(st.Sticky), st.Top(0), st.ZIndex(1), st.Direction(st.Horizontal), st.Justify(st.Start), st.Width(st.Fill), st.MinHeight(kit.Scaled(28)), st.Align(st.Center), st.Gap(8), st.Padding(4, 8), st.Radius(8),
 			st.Background(kit.Raised), st.TextColor(kit.Tertiary), kit.Font(12), st.FontWeight(st.Medium), st.Hover(st.TextColor(kit.Secondary)), kit.FocusRing, kit.Colors(kit.Quick),
 		).Children(func() {
 			ui.Row().Style(kit.Grow, st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
@@ -190,48 +231,82 @@ func (p ModelPicker) group(list *kit.PickList, group modelGroup, note string, di
 				ui.Text(group.label).Style(st.SingleLine(true), st.MinWidth(0))
 			})
 			ui.Text(note).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11), st.FontWeight(st.Regular))
-			kit.Chevron90(func() bool { return open }, 12)
+			kit.Chevron90(open, 12)
 		})
-		if !open {
-			return
-		}
-		for _, model := range group.models {
-			name := model.DisplayName
-			if name == "" {
-				name = model.Model
+		kit.Reveal(open, func() {
+			for _, model := range group.models {
+				p.model(list, group.label, model, ui.Untrack(p.Current), choose)
 			}
-			title := group.label + " · " + model.Model
-			if model.DisplayName != "" && model.DisplayName != model.Model {
-				title += " · " + model.DisplayName
-			}
-			p.option(list, name, model.Alias == current, func() { choose(model.Alias) }, func() { modelMeta(model, name) }).Tooltip(title)
-		}
+		})
 	})
 }
 
-func (p ModelPicker) option(list *kit.PickList, name string, selected bool, run, meta func()) ui.Element {
+// model 是一个模型选项，heading 是它所在的分组，同一个模型可以同时出现在收藏里。
+func (p ModelPicker) model(list *pickerList, heading string, model desk.Model, current string, choose func(string)) {
+	name := model.DisplayName
+	if name == "" {
+		name = model.Model
+	}
+	title := desk.ProviderOf(model.Provider, model.ProviderType, model.BaseURL).Label + " · " + model.Model
+	if model.DisplayName != "" && model.DisplayName != model.Model {
+		title += " · " + model.DisplayName
+	}
+	p.option(list, pickerOption{
+		key: heading + "\x00" + model.Alias, name: name, alias: model.Alias, selected: model.Alias == current,
+		run: func() { choose(model.Alias) }, meta: func() { modelMeta(model, name) },
+	}).Tooltip(title)
+}
+
+type pickerOption struct {
+	key, name string
+	// alias 为空的选项不能收藏。
+	alias     string
+	selected  bool
+	run, meta func()
+}
+
+// pickerGlide 标识列表里跟随指针和焦点的底色。
+type pickerGlide struct{ list *pickerList }
+
+func (p ModelPicker) option(list *pickerList, o pickerOption) ui.Element {
 	weight := st.Regular
-	if selected {
+	if o.selected {
 		weight = st.Medium
 	}
-	row := ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(name).Checked(selected).FocusRing(false).OnClick(run).Style(
-		st.Direction(st.Horizontal), st.Justify(st.Start), st.Align(st.Start), st.Width(st.Fill), st.NoShrink(true), st.MinHeight(kit.Scaled(32)), st.Gap(6), st.Padding(6, 8), st.Radius(8), kit.Font(13), st.TextColor(kit.Text),
-		st.Hover(st.Background(kit.HoverTint)), st.Focused(st.Background(kit.HoverTint)), st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick),
-	).Children(func() {
-		ui.Row().Style(st.Width(16), st.Height(kit.Scaled(20)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
-			if selected {
-				kit.Icon("check", 14)
-			}
+	starred := o.alias != "" && p.ToggleFavorite != nil
+	follow := func(in bool) {
+		if in {
+			list.active.Set(o.key)
+		} else if list.active.Peek() == o.key {
+			list.active.Set("")
+		}
+	}
+	var row ui.Element
+	ui.Box().Group().OnHover(follow).Style(st.Position(st.Relative), st.Width(st.Fill), st.NoShrink(true)).Children(func() {
+		ui.Show(func() bool { return list.active.Get() == o.key }, func() { kit.Glide(pickerGlide{list}, 8) })
+		row = ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(o.name).Checked(o.selected).FocusRing(false).OnFocus(follow).OnClick(o.run).Style(
+			st.Direction(st.Horizontal), st.Justify(st.Start), st.Align(st.Start), st.Width(st.Fill), st.NoShrink(true), st.MinHeight(kit.Scaled(32)), st.Gap(6), st.Padding(6, 8), st.Radius(8), kit.Font(13), st.TextColor(kit.Text),
+			st.When(o.selected, st.Background(kit.Fade(kit.Text, 0.045))), kit.Colors(kit.Quick),
+		).Children(func() {
+			ui.Row().Style(st.Width(16), st.Height(kit.Scaled(20)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
+				if o.selected {
+					kit.Icon("check", 14)
+				}
+			})
+			ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
+				ui.Text(o.name).Style(st.SingleLine(true), st.MinWidth(0), st.FontWeight(weight), st.FixedLineHeight(kit.Scaled(20)), st.When(starred, st.PaddingRight(24)))
+				if o.meta != nil {
+					o.meta()
+				}
+			})
 		})
-		ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
-			ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), st.FontWeight(weight), st.FixedLineHeight(kit.Scaled(20)))
-			if meta != nil {
-				meta()
-			}
-		})
+		if starred {
+			p.star(o)
+		}
 	})
 	list.Add(row)
-	if selected {
+	if o.selected && !list.shown {
+		list.shown = true
 		ui.Current().After(0, func() {
 			if row.Valid() {
 				row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
@@ -239,6 +314,28 @@ func (p ModelPicker) option(list *kit.PickList, name string, selected bool, run,
 		})
 	}
 	return row
+}
+
+// star 平时只在已收藏的模型上显示，指到一行时出现。
+func (p ModelPicker) star(o pickerOption) {
+	on := func() bool { return slices.Contains(p.Favorites(), o.alias) }
+	label := func() string {
+		if on() {
+			return "取消收藏 " + o.name
+		}
+		return "收藏 " + o.name
+	}
+	ui.ButtonBase().Label(label).KeepFocus().FocusRing(false).OnClick(func() { p.ToggleFavorite(o.alias) }).Style(
+		st.Position(st.Absolute), st.Top(5), st.Right(6), st.Size(22), st.Radius(6), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Tertiary),
+		st.Opacity(0), st.GroupHover(st.Opacity(1)), st.FocusVisible(st.Opacity(1)), st.When(on, st.Opacity(1)), st.Hover(st.TextColor(kit.Text)), st.Pressed(st.Scale(0.86)), kit.FocusRing, kit.Interactive(kit.Quick),
+	).Children(func() {
+		kit.MorphIcon(func() string {
+			if on() {
+				return "star-filled"
+			}
+			return "star"
+		}, 13)
+	})
 }
 
 // Capabilities 是模型能力的一组小图标。

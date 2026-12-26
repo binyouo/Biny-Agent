@@ -3,7 +3,7 @@ import { splitAttachmentReferences } from "../../attachments/references.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
-  buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, unknownToolOutcome, type FinishReasonTone
+  activityToolRow, buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, unknownToolOutcome, type FinishReasonTone
 } from "../renderer/src/chatModel.js";
 import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
 import { executionEntries, singleThinkingSeconds } from "../renderer/src/activityGroup.js";
@@ -86,7 +86,7 @@ export type BridgeRowContent =
   | { kind: "compaction"; compaction: { title: string; summary?: string } }
   | { kind: "empty" }
   | { kind: "status"; status: BridgeRunStatus }
-  | { kind: "files"; files: { path: string; description: string; location?: string }[] }
+  | { kind: "files"; files: { path: string; description: string; location?: string; add?: number; del?: number }[] }
   | { kind: "reactions"; messageId: string }
   | { kind: "actions"; actions: BridgeTurnActions }
   | { kind: "outcome"; outcome: { text: string; canContinue: boolean; retry?: string } }
@@ -208,7 +208,7 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   const files = listChangedFiles(turn).filter((file) => file.status === "completed");
   if (files.length) {
     writer.push("part", "files", { kind: "files", files: files.map(({ path, operation }) => ({
-      path, description: `${operation === "write" ? "写入文件" : "更新文件"} · ${path}`, location: fileResourceLocation(path)
+      path, description: `${operation === "write" ? "写入文件" : "更新文件"} · ${path}`, location: fileResourceLocation(path), ...changedLines(turn, path)
     })) });
   }
   if (turn.assistantMessageId) writer.push("part", "reactions", { kind: "reactions", messageId: turn.assistantMessageId });
@@ -270,6 +270,19 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       });
     } else writer.push("step", `k:${entry.tool.id}`, { kind: "task", task: taskRow(entry, sessionId) });
   }
+}
+
+/** 本轮成功写入一个文件的累计增删行数。没有统计时不带字段，界面不显示 +0 −0。 */
+function changedLines(turn: TimelineTurn, path: string): { add?: number; del?: number } {
+  let add = 0;
+  let del = 0;
+  for (const tool of turn.tools) {
+    if (tool.status !== "success" || !tool.fileChange || (tool.path ?? (tool.display?.kind === "file_io" ? tool.display.path : undefined)) !== path) continue;
+    const row = activityToolRow(tool);
+    add += row.plus ?? 0;
+    del += row.minus ?? 0;
+  }
+  return add || del ? { add, del } : {};
 }
 
 /** 子代理记录与主对话用同一套行，只是没有授权和操作入口。 */
