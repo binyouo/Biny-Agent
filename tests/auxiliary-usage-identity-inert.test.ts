@@ -50,7 +50,7 @@ const wiring = statements.filter(statement => ts.isVariableStatement(statement)
   : ts.isExpressionStatement(statement) && ts.isBinaryExpression(statement.expression)
     && ["this.toolModel", "this.memoryModelFor", "this.localMemory"].includes(statement.expression.left.getText(session)));
 assert.equal(wiring.length, variables.length + 3, "exact production memory wiring");
-const memoryMethods = ["summarizeAndStoreMemories", "findSemanticMemoryEntries", "cleanupTemporaryMemories"];
+const memoryMethods = ["summarizeAndStoreMemories", "extractMemoryOperations", "languageInstruction", "askModel", "findRelatedEntries", "cleanupTemporaryMemories"];
 const memoryConstructor = one(cls(memory, "LocalMemory").members.filter(ts.isConstructorDeclaration), "memory constructor");
 const sessionMethods = ["currentModelManager", "currentModel", "recordModelUsage", "takeRelatedUsage", "usageSummary", "refreshDailyDiary"];
 if (cls(session, "AgentSession").members.some(node => node.name?.getText(session) === "usageModelInfo")) sessionMethods.push("usageModelInfo");
@@ -137,7 +137,9 @@ const allowedCalls = new Set([
   "this.getModelRequestContext", "this.onUsage", "parseMemoryOperations", "operations.filter", "proposal.content.trim", "sanitizeMemoryEntryInput",
   "this.writeAutoEntry", "created.push", "options.onMemoryWritten", "options.onMemoryWritten?.",
   "deleted.push", "this.deleteMemoryByDescription", "this.cleanupTemporaryMemories", "this.findSimilarEntries", "signal?.throwIfAborted",
-  "candidates?.filter", "scoped.map", "this.recordRecallUsage", "this.findSemanticMemoryEntries", "date.getFullYear", "date.getMonth",
+  "candidates?.filter", "scoped.map", "this.recordRecallUsage", "this.findRelatedEntries", "this.extractMemoryOperations", "this.languageInstruction", "this.askModel", "this.listMemoryEntries",
+  "extract", "options.fallbackModel", "options.fallbackModel?.", "options.onModelOutcome", "options.onModelOutcome?.", "memoryLanguage", "storedMemoriesLanguage",
+  "similar?.filter", "rankByWords", "related.map", "date.getFullYear", "date.getMonth",
   "date.getDate", "date.toLocaleTimeString", "temporary.map", "JSON.stringify", "formatDate", "new Date(entry.createdAt)",
   "response.text.match", "JSON.parse", "Array.isArray", "temporary.find", "this.deleteEntryById", "registry.resolve", "registry.isAvailable",
   "providerOrder.indexOf", "Object.hasOwn", "toolModelPreferences[type]!.indexOf", "Object.keys", "Object.keys(config.models).flatMap",
@@ -181,6 +183,7 @@ class ProviderRegistry {
   ${["createModelSettings", "forModel", "require"].map(name => text(providers, method(providers, "ProviderRegistry", name))).join("\n")}
 }
 class LocalMemory {
+  async listMemoryEntries() { return { entries: [] }; }
   ${text(memory, memoryConstructor)}
   ${memoryMethods.map(name => text(memory, method(memory, "LocalMemory", name))).join("\n")}
 }
@@ -274,7 +277,7 @@ function fixture(options: { alias?: string; sameId?: boolean; unpriced?: boolean
     readDailyMemoryNote: async () => "Synthetic completed turn.",
     readDailyMemorySection: (_note: string, section: string) => section === "聊天摘要" ? "Synthetic completed turn." : undefined,
     upsertDailyMemorySection: async () => undefined,
-    DailyMemorySectionConflictError: class extends Error {}, summarizeUsage, normalizeMemoryOriginAnchors, memoryVisibleInWorkspace, isRuntimeContext, redactSecrets, parse: JSON.parse,
+    DailyMemorySectionConflictError: class extends Error {}, summarizeUsage, memoryLanguage: () => undefined, storedMemoriesLanguage: () => undefined, rankByWords: () => [], normalizeMemoryOriginAnchors, memoryVisibleInWorkspace, isRuntimeContext, redactSecrets, parse: JSON.parse,
     memoryExtractionPrompt: "Extract important memories.", memoryTimeAnchorInstruction: "Keep dates.", memoryModelTimeoutMs: 30_000,
     MemoryStorage: class { constructor() {} },
     createProxyAwareFetch: () => () => { throw new Error("Network is forbidden"); },
@@ -358,6 +361,8 @@ test("explicit unavailable memory model does not silently request the chat model
 test("settled usage keeps its request-time identity and price after model/config change", async () => {
   const f = fixture({ alias: "memory", sameAdapter: true }); f.defer();
   const extraction = f.extract();
+  await f.modelSelected;
+  for (let n = 0; n < 20; n++) await Promise.resolve();
   assert.equal(f.called.length, 1);
   f.switchChat();
   f.config.models.memory!.pricing!.inputPerMillionTokens = 700;

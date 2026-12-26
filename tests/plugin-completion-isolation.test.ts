@@ -62,7 +62,7 @@ const bindingNames = [
   "finalAssistantReference", "referenceByMessage", "sessionMessageMetadata",
   "pendingEvents", "errorMessage", "recordNativeTelemetry", "activeModelSettings", "observedSteps",
   "completedStepsBeforeRun", "abortSignal", "turnCancellationReason", "isTimeoutFailure",
-  "usageAuditStarted", "stepUsageRecords", "sumSessionUsage", "loopContext", "streamFailureReported"
+  "usageAuditStarted", "stepUsageRecords", "sumSessionUsage", "loopContext", "streamFailureReported", "resolveMemoryModelAlias"
 ];
 const program = `
 ${["doneEvent", "nativeTurnOutcome", "failedTurn", "cancelledTurn"].map(declaration).join("\n")}
@@ -147,6 +147,8 @@ async function run(options: FaultOptions = {}) {
     turnStore: { clear: async () => calls.push("clear") },
     flushSessionSearchIndex: async () => undefined,
     activePersonalization: { contributeMemories: false },
+    activeConfig: { context: { memory: { source: "builtin" } } },
+    currentModel: () => undefined,
     pendingMemoryTasks: memoryTasks,
     getEmbeddingRuntime: async () => false,
     enqueueRecipeSuggestions: async () => undefined,
@@ -186,7 +188,7 @@ async function run(options: FaultOptions = {}) {
     observedSteps: 1, completedStepsBeforeRun: 0, abortSignal: { aborted: false },
     turnCancellationReason: () => "interrupted", isTimeoutFailure: () => false,
     usageAuditStarted: true, stepUsageRecords: [], sumSessionUsage: () => undefined,
-    loopContext: { messages: [] }, streamFailureReported: false
+    loopContext: { messages: [] }, streamFailureReported: false, resolveMemoryModelAlias: () => undefined
   };
   const events: FixtureEvent[] = [];
   let thrown: Error | undefined;

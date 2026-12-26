@@ -52,7 +52,9 @@ var pages = []page{
 	{tab: "记忆", icon: "brain", snapshot: true, project: true, about: "管理长期记忆、检索与后台整理。", keywords: "记忆 memory 向量 embedding 模型 下载 索引 睡眠 整理 归档 自动检索 自动总结 清理", group: "助手", fields: []string{"memory"}, items: []setting{
 		{label: "启用记忆", keywords: "memory 暂停"},
 		{label: "自动检索记忆", keywords: "引用 召回 recall"},
+		{label: "记忆来源", keywords: "MCP 服务器 外部"},
 		{label: "查询重写", keywords: "搜索词 改写"},
+		{label: "包含屏幕活动记忆", keywords: "召回 活动 隐私"},
 		{label: "最大检索记忆数", keywords: "召回 数量"},
 		{label: "相似度阈值", keywords: "召回 匹配 严格 宽松"},
 		{label: "自动总结对话", keywords: "生成"},

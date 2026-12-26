@@ -45,7 +45,9 @@ type editing struct{ id, value string }
 // memories 是记忆页的数据和动作。
 type memories struct {
 	*Center
-	stats, embedding      *remote[doc]
+	stats, embedding *remote[doc]
+	// servers 是 MCP 服务器列表，选择记忆来源时读取。
+	servers               *remote[doc]
 	runs                  *remote[[]doc]
 	entries, archive      *remote[memoryEntries]
 	status                *ui.Signal[doc]
@@ -72,6 +74,7 @@ func (c *Center) memoryPage() {
 	}
 	only := func() []any { return []any{project} }
 	m.stats, m.embedding = newRemote[doc](c, "memoryStats", only), newRemote[doc](c, "memoryEmbeddingStatus", only)
+	m.servers = newRemote[doc](c, "mcpSnapshot", only)
 	m.runs = newRemote[[]doc](c, "memorySleepRuns", only)
 	m.entries = newRemote[memoryEntries](c, "memoryEntries", func() []any {
 		return []any{project, m.wanted * memoryPageSize, memoryPageSize, false, m.origin.Peek()}
@@ -153,7 +156,9 @@ func (c *Center) memoryPage() {
 				return "暂停后不再使用和新增记忆，已有内容会保留。"
 			}, enabled, change("enabled"), d.locked)
 		})
+		ui.Show(enabled, func() { form(m.source) })
 	})
+	external := func() bool { return str(d.get("memory", "source")) == "mcp" }
 	ui.Show(enabled, func() {
 		section("记忆检索", func() {
 			form(func() {
@@ -161,16 +166,23 @@ func (c *Center) memoryPage() {
 				plainSwitch("自动检索记忆", "在每次对话前自动搜索并参考相关记忆。", recall, change("useMemories"), d.locked)
 				ui.Show(recall, func() {
 					ui.Column().Style(st.Width(st.Fill), st.Gap(px(16)), st.PaddingTop(4), st.PaddingLeft(px(18))).Children(func() {
-						plainSwitch("查询重写", "先用工具模型把你的消息改写成搜索词，再查找记忆。", flag("queryRewrite"), change("queryRewrite"), d.locked)
+						ui.Show(func() bool { return !external() }, func() {
+							plainSwitch("查询重写", "先用工具模型把你的消息改写成搜索词，再查找记忆。", flag("queryRewrite"), change("queryRewrite"), d.locked)
+						})
+						plainSwitch("包含屏幕活动记忆", "关闭后，对话不再使用从屏幕活动中得来的记忆。", func() bool { return d.get("memory", "activityInChats") != false }, change("activityInChats"), d.locked)
 						m.scale(scale{label: "最大检索记忆数", about: "每次对话最多参考的记忆条数。", key: "maxRecalled", unit: 1, low: 1, high: 20})
-						m.scale(scale{label: "相似度阈值", about: "值越高，匹配越严格。", key: "similarityThreshold", unit: 100, low: 0, high: 100, lowest: "宽松 (0%)", highest: "严格 (100%)"})
+						ui.Show(func() bool { return !external() }, func() {
+							m.scale(scale{label: "相似度阈值", about: "值越高，匹配越严格。按文字查找时不使用。", key: "similarityThreshold", unit: 100, low: 0, high: 100, lowest: "宽松 (0%)", highest: "严格 (100%)"})
+						})
 					})
 				})
 			})
 		})
-		section("记忆总结", func() {
-			form(func() {
-				plainSwitch("自动总结对话", "自动从对话中提取重要信息，保存为新记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
+		ui.Show(func() bool { return !external() }, func() {
+			section("记忆总结", func() {
+				form(func() {
+					plainSwitch("自动总结对话", "自动从对话中提取重要信息，保存为新记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
+				})
 			})
 		})
 	})
@@ -218,6 +230,59 @@ func (m *memories) scale(f scale) {
 			})
 		}
 		note(f.about)
+	})
+}
+
+// source 选择召回时查找哪里的记忆：Biny 自己的，或某个 MCP 服务器的。
+func (m *memories) source() {
+	d := m.draft
+	external := func() bool { return str(d.get("memory", "source")) == "mcp" }
+	server := func() string { return str(d.get("memory", "mcpServer")) }
+	// options 是能检索记忆的服务器；已选的服务器没有连上时仍然列出。
+	options := func() []option {
+		var found []option
+		for _, item := range list(m.servers.get(), "servers") {
+			if yes(item, "memorySearch") {
+				found = append(found, option{str(item, "name"), str(item, "name")})
+			}
+		}
+		if name := server(); name != "" && !slices.ContainsFunc(found, func(item option) bool { return item.value == name }) {
+			found = append(found, option{name, name + "（未连接）"})
+		}
+		return found
+	}
+	ui.Watch(external, func(on, _ bool) {
+		if on {
+			m.servers.load()
+		}
+	})
+	if ui.Untrack(external) {
+		ui.Current().After(0, m.servers.load)
+	}
+	// 切换来源后还没有选过服务器时，用第一个可用的。
+	ui.Watch(func() bool { return external() && server() == "" && len(options()) > 0 }, func(on, _ bool) {
+		if on {
+			d.set(ui.Untrack(options)[0].value, "memory", "mcpServer")
+		}
+	})
+	spot("记忆来源", ui.Row()).Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(16))).Children(func() {
+		labels("记忆来源", "对话时从哪里查找记忆。")
+		segmented("记忆来源", []option{{"builtin", "Biny"}, {"mcp", "MCP 服务器"}}, func() string {
+			if external() {
+				return "mcp"
+			}
+			return "builtin"
+		}, func(next string) { d.set(next, "memory", "source") }, d.locked)
+	})
+	ui.Show(external, func() {
+		ui.Show(func() bool { return len(options()) > 0 }, func() {
+			choose("记忆服务器", options, server, func(name string) { d.set(name, "memory", "mcpServer") }, d.locked)
+		})
+		ui.Show(func() bool { return m.servers.ready.Get() && len(options()) == 0 }, func() {
+			ui.Text("还没有已连接、带记忆搜索工具的 MCP 服务器，请先在「MCP 服务器」页面添加。").Role(ui.RoleAlert).Style(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Red))
+		})
+		alert(m.servers.err.Get)
+		note("你的每条消息都会发给这个服务器，用它自己的记忆搜索查找。Biny 不再从对话中提取新记忆，已有内容会保留。")
 	})
 }
 
@@ -330,7 +395,7 @@ func (m *memories) search() {
 				}
 			}
 			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-				input("搜索记忆", "按语义相似度搜索...", query).OnSubmit(run).Style(kit.Grow)
+				input("搜索记忆", "搜索记忆内容...", query).OnSubmit(run).Style(kit.Grow)
 				squareButton("search", "开始搜索", quiet, run).Disabled(func() bool { return blank(query.Get()) || found.loading.Get() })
 			})
 			ui.Show(found.loading.Get, func() { ui.Text("搜索中…").Role(ui.RoleStatus).Style(faint) })
@@ -378,14 +443,20 @@ func (m *memories) entryList() {
 	sectionWith("记忆列表", func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.MarginRight(-18)).Children(func() {
 			kit.FilledIconButton("refresh", 28, 14, "刷新记忆", m.refresh).Disabled(func() bool { return m.entries.loading.Get() || m.busy() }).Style(st.Radius(999))
-			// 清空会删除全部记忆，正在按来源筛选时不显示，免得以为只清空看到的这些。
-			ui.Show(func() bool { return m.origin.Get() == "" }, func() {
-				iconButton("trash", "清空全部", danger, func() {
-					m.ask(question{title: "确定要删除所有记忆吗？", text: "此操作无法撤销。", action: "清空全部", yes: func() {
-						m.act("clear", func(doc) string { return "" }, "clearMemory")
-					}})
-				}).Disabled(func() bool { return !m.stats.ready.Get() || m.busy() || nothing() })
-			})
+			iconButton("trash", "清空全部", danger, func() {
+				// 按来源筛选时只清空这一来源的记忆，归档里的也一起删除。
+				origin := m.origin.Peek()
+				title, text, args := "确定要删除所有记忆吗？", "此操作无法撤销。", []any{}
+				switch origin {
+				case "activity":
+					title, text, args = "确定要删除所有来自屏幕活动的记忆吗？", "其他记忆会保留。此操作无法撤销。", []any{origin}
+				case "other":
+					title, text, args = "确定要删除屏幕活动以外的所有记忆吗？", "来自屏幕活动的记忆会保留。此操作无法撤销。", []any{origin}
+				}
+				m.ask(question{title: title, text: text, action: "清空全部", yes: func() {
+					m.act("clear", func(doc) string { return "" }, "clearMemory", args...)
+				}})
+			}).Disabled(func() bool { return !m.stats.ready.Get() || m.busy() || nothing() })
 		})
 	}, func() {
 		form(func() {
@@ -396,7 +467,7 @@ func (m *memories) entryList() {
 				return m.stats.err.Get()
 			})
 			ui.Show(m.hasActivity, func() {
-				segmented("记忆来源", []option{{"", "全部"}, {"activity", "屏幕活动"}, {"other", "其他"}}, m.origin.Get, m.filter, m.entries.loading.Get).Style(st.AlignSelf(st.Start))
+				segmented("按来源筛选", []option{{"", "全部"}, {"activity", "屏幕活动"}, {"other", "其他"}}, m.origin.Get, m.filter, m.entries.loading.Get).Style(st.AlignSelf(st.Start))
 			})
 			ui.Show(func() bool { return m.entries.loading.Get() && !m.entries.ready.Get() }, func() { ui.Text("加载中...").Role(ui.RoleStatus).Style(faint) })
 			ui.Show(func() bool { return m.entries.ready.Get() && len(m.entries.get().Entries) == 0 }, func() {
@@ -614,8 +685,28 @@ func (m *memories) toolModel() {
 				})
 			})
 			test.result()
+			failing := func() doc { return fields(m.stats.get(), "extractionFailure") }
+			ui.Show(func() bool { return failing() != nil }, func() {
+				ui.Column().Role(ui.RoleAlert).Style(st.Width(st.Fill), st.Gap(4), kit.Font(12), st.LineHeight(1.5)).Children(func() {
+					ui.Text(func() string {
+						if stand := str(failing(), "stoodIn"); stand != "" {
+							return "记忆工具模型用不了，这次改用了 " + stand
+						}
+						return "记忆提取失败"
+					}).Style(st.TextColor(kit.Red), st.FontWeight(st.Medium))
+					ui.Text(func() string { return extractionReason(failing()) }).Selectable().Style(st.TextColor(kit.Tertiary))
+				})
+			})
 		})
 	})
+}
+
+// extractionReason 是「模型：原因」，没有模型时只写原因。
+func extractionReason(failure doc) string {
+	if model := str(failure, "model"); model != "" {
+		return model + "：" + str(failure, "error")
+	}
+	return str(failure, "error")
 }
 
 func (m *memories) counts() {

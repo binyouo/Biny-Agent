@@ -1439,9 +1439,10 @@ export function registerDesktopIpc(context: IpcContext): void {
     );
   });
 
-  handleRecoveryGated(desktopIpc.clearMemory, async (_event, projectId: unknown) => {
+  handleRecoveryGated(desktopIpc.clearMemory, async (_event, projectId: unknown, origin: unknown) => {
     return await context.agents.clearMemory(
-      idSchema.parse(projectId)
+      idSchema.parse(projectId),
+      z.enum(["activity", "other"]).optional().parse(origin ?? undefined)
     );
   });
 

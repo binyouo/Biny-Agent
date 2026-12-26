@@ -1,3 +1,4 @@
+import type { MemoryExtractionFailure } from "../agent/context/memoryExtractionHealth.js";
 import type { ToolModelThinking } from "../agent/core/types.js";
 import type { ToolModelTestResult } from "../llm/toolModelTest.js";
 import type { RemoteAccessStatus } from "../remote/access.js";
@@ -897,6 +898,8 @@ export interface DesktopMcpServerSummary {
   toolNames: string[];
   promptNames: string[];
   hasResources: boolean;
+  /** 有检索记忆的工具，可以选作记忆来源。 */
+  memorySearch?: boolean;
   environmentKeys: string[];
   headerNames: string[];
   lastError?: string;
@@ -1215,6 +1218,8 @@ export interface DesktopMemoryStats {
     fromActivity: number;
   };
   maintenance: MemoryMaintenanceStatus;
+  /** 提取记忆的模型最近一次出错；恢复正常或换了模型后没有。 */
+  extractionFailure?: MemoryExtractionFailure;
 }
 
 export interface DesktopMemoryArchiveMutationResult extends DesktopMemoryStats {
@@ -2008,7 +2013,7 @@ export interface DesktopApi {
   memorySleepRuns(projectId: string): Promise<MemorySleepRun[]>;
   previewMemorySleep(projectId: string): Promise<DesktopMemorySleepPreview>;
   cancelMemorySleep(projectId: string): Promise<{ cancelled: boolean }>;
-  clearMemory(projectId: string): Promise<DesktopMemoryOverview>;
+  clearMemory(projectId: string, origin?: MemoryOriginFilter): Promise<DesktopMemoryOverview>;
   memoryEmbeddingStatus(projectId: string): Promise<DesktopMemoryEmbeddingStatus>;
   downloadMemoryEmbeddingModel(projectId: string, model: LocalEmbeddingModelId): Promise<DesktopMemoryEmbeddingStatus>;
   cancelMemoryEmbeddingDownload(projectId: string, model: LocalEmbeddingModelId): Promise<DesktopMemoryEmbeddingCancellationResult>;

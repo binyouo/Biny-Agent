@@ -5,7 +5,7 @@ import type { AgentModel, ModelRequestContext, ModelRequestObserver } from "../c
 import type { ModelUsageObserver } from "../../observability/usage.js";
 import { generateNativeText } from "../../llm/nativeJson.js";
 import { MemoryStorage, SleepOwnerLostError, StaleMemoryDecisionError } from "./memoryStorage.js";
-import { isExpiredTemporaryMemory, maxMemoryContentChars, memoryEntryExactKey, normalizeMemoryOriginAnchors, sanitizeMemoryEntryInput } from "./memoryFormat.js";
+import { isExpiredTemporaryMemory, maxMemoryContentChars, memoryEntryExactKey, normalizeMemoryOriginAnchors, sanitizeMemoryEntryInput, wasRestored } from "./memoryFormat.js";
 import { maxSleepClusterSize, nearDuplicates, sleepSurvivorRank, splitCluster, storedMemoriesLanguage, type MemoryLanguage, type NearDuplicateMerge } from "./memorySleepHelpers.js";
 import { sleepMergePrompt } from "./sleepMergePrompt.js";
 import type { MemoryArchiveReason, MemoryBulkArchiveResult, MemoryDerivedIndexSink, MemoryEntriesResult, MemoryEntry, MemoryMaintenanceOptions, MemoryMaintenanceResult, MemoryMaintenanceStatus, MemoryReadOptions, MemorySleepPreview, MemorySleepProgressEvent, MemorySleepRun, MemorySleepStage, MemorySimilarityPair } from "./memoryTypes.js";
@@ -734,6 +734,7 @@ interface SleepSimilarityCluster { entries: MemoryEntry[]; pairs: MemorySimilari
 function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] {
   const grouped = new Map<string, MemoryEntry[]>();
   for (const entry of entries) {
+    if (wasRestored(entry)) continue;
     const provenance = entry.originAnchors?.length
       ? JSON.stringify(entry.originAnchors.map((anchor) => JSON.stringify(anchor)).sort())
       : entry.durability === "temporary" ? `unknown-source:${entry.id}` : "";
@@ -747,6 +748,7 @@ function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] 
 function sleepUserNamespaces(entries: readonly MemoryEntry[]): MemoryEntry[][] {
   const namespaces = new Map<string, MemoryEntry[]>();
   for (const entry of entries) {
+    if (wasRestored(entry)) continue;
     const key = JSON.stringify([entry.userId ?? null, entry.workspaceId ?? null]);
     const namespace = namespaces.get(key) ?? [];
     namespace.push(entry);

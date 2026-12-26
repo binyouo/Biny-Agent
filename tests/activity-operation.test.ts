@@ -181,8 +181,7 @@ await withFixture(async ({ root, settings, loadSettings, store, id }) => {
   assert.ok(existing.entry);
   const pipeline = await createActivityMemoryPipeline({
     workspaceRoot: root,
-    findSimilarEntries: async () => { started.resolve(); await release.promise; return [existing.entry!]; },
-    requireSemantic: true
+    findSimilarEntries: async () => { started.resolve(); await release.promise; return [existing.entry!]; }
   });
   try {
     const operation = createActivityOperation(store, settings, loadSettings);

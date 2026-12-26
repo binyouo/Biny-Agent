@@ -35,7 +35,7 @@ const model: AgentModel = testModel({
 });
 
 try {
-  await testDefaultRequiresSemantic();
+  await testStoresWithoutSemanticSearch();
   await testCliSemanticGateAndIndex();
   await testCliMiniLMEmbeddingSelection();
   await testCliProviderEmbeddingSelection();
@@ -58,9 +58,8 @@ try {
 
     const memory = new MemoryStorage(root);
     try {
-      const entries = await memory.listEntries();
-      assert.equal(entries.entries.length, 1);
-      assert.equal(entries.entries[0]?.activitySessionId, "activity-session-1");
+      const entries = (await memory.listEntries()).entries.filter((entry) => entry.activitySessionId === "activity-session-1");
+      assert.equal(entries.length, 1);
     } finally {
       memory.close();
     }
@@ -79,12 +78,11 @@ try {
     }
     const memory = new MemoryStorage(root);
     try {
-      assert.equal((await memory.listEntries()).entries.length, 1, "清空 Activity 不跨库删除长期记忆");
+      assert.equal((await memory.listEntries()).entries.filter((entry) => entry.activitySessionId === "activity-session-1").length, 1, "清空 Activity 不跨库删除长期记忆");
     } finally {
       memory.close();
     }
   await testSkippedProjectDoesNotDropLaterUserMemories();
-  await testDeferredCandidateDoesNotBlockLaterCandidate();
   await testStorageFailureIsReportedAfterLaterCandidates();
   testProjectNamesMatchOneProjectOnly();
 } finally {
@@ -116,7 +114,7 @@ async function testDeferredCandidatesRecover(): Promise<void> {
       yield { type: "finish" as const, reason: "stop" as const };
     })()
   });
-  const pipeline = await createActivityMemoryPipeline({ workspaceRoot: root, requireSemantic: true, findSimilarEntries: async () => available ? [] : undefined });
+  const pipeline = await createActivityMemoryPipeline({ workspaceRoot: root, findSimilarEntries: async () => available ? [] : undefined });
   const store = new ActivityStore();
   const settings = { ...defaultActivitySettings, outputDirectory: path.join(root, "recovery") };
   try {
@@ -134,7 +132,7 @@ async function testDeferredCandidatesRecover(): Promise<void> {
     try {
       const entries = await memory.listEntries();
       const written = entries.entries.filter((entry) => entry.activitySessionId === id);
-      assert.equal(written.length, 0, "分析结束后的写入失败不会自动补偿");
+      assert.equal(written.length, 1, "嵌入模型不可用时也写入，恢复后不重复写入");
     } finally { memory.close(); }
   } finally {
     await store.close();
@@ -183,39 +181,17 @@ async function testSkippedProjectDoesNotDropLaterUserMemories(): Promise<void> {
   }
 }
 
-async function testDefaultRequiresSemantic(): Promise<void> {
-  const pipeline = await createActivityMemoryPipeline({workspaceRoot:root});
-  {
-    await assert.rejects(pipeline.writeMemories([{
-      type:"user",content:"A semantic gate must precede this automatic Activity fact.",why:"source parity"
-    }], {sessionId:"semantic-unavailable",analyzedAt:"2026-09-07T10:00:00.000Z",model}), /语义检索暂不可用/u);
-    const memory = new MemoryStorage(root);
-    try {
-      assert.equal((await memory.listEntries()).entries.some(entry=>entry.activitySessionId==="semantic-unavailable"),false);
-    } finally {memory.close();}
-  }
-}
-
-async function testDeferredCandidateDoesNotBlockLaterCandidate(): Promise<void> {
-  let searches = 0;
-  const sessionId = "activity-per-candidate-semantic-recovery";
-  const pipeline = await createActivityMemoryPipeline({
-    workspaceRoot: root,
-    requireSemantic: true,
-    findSimilarEntries: async () => ++searches === 1 ? undefined : []
-  });
-  {
-    await assert.rejects(pipeline.writeMemories([
-      { type: "user", content: "The first candidate is deferred by unavailable semantic search.", why: "Stable fact" },
-      { type: "user", content: "The second candidate has an independent stable review rule.", why: "Stable fact" }
-    ], { sessionId, analyzedAt: "2026-09-07T10:00:00.000Z", model }), /语义检索暂不可用/u);
-    assert.equal(searches, 2, "一条候选检索暂不可用不阻断后续候选独立尝试");
-    const memory = new MemoryStorage(root);
-    try {
-      const written = (await memory.listEntries()).entries.filter((entry) => entry.activitySessionId === sessionId);
-      assert.deepEqual(written.map((entry) => entry.content), ["The second candidate has an independent stable review rule."]);
-    } finally { memory.close(); }
-  }
+async function testStoresWithoutSemanticSearch(): Promise<void> {
+  const sessionId = "activity-without-semantic-search";
+  const pipeline = await createActivityMemoryPipeline({ workspaceRoot: root, findSimilarEntries: async () => undefined });
+  const candidates = ["Release notes are written every Friday.", "Quarterly budgets live in a shared spreadsheet."];
+  await pipeline.writeMemories(candidates.map((content) => ({ type: "user", content, why: "Stable fact" })),
+    { sessionId, analyzedAt: "2026-09-07T10:00:00.000Z", model });
+  const memory = new MemoryStorage(root);
+  try {
+    const written = (await memory.listEntries()).entries.filter((entry) => entry.activitySessionId === sessionId);
+    assert.deepEqual(written.map((entry) => entry.content).sort(), [...candidates].sort(), "嵌入模型不可用时照常保存");
+  } finally { memory.close(); }
 }
 
 async function testCliSemanticGateAndIndex(): Promise<void> {
@@ -235,7 +211,12 @@ async function testCliSemanticGateAndIndex(): Promise<void> {
     for (const [config, getRuntime] of [[autoConfig,async()=>runtime],[defaultConfig,async()=>undefined]] as const) {
       const pipeline = await createCliActivityMemoryPipeline(cliRoot, config, getRuntime);
       try {
-        await assert.rejects(pipeline.writeMemories([candidate],context),/语义检索暂不可用/u);
+        await pipeline.writeMemories([candidate],context);
+        const memory = new MemoryStorage(cliRoot);
+        try {
+          assert.equal((await memory.listEntries()).entries.length,1,"没有可用的嵌入模型时照常保存");
+          await memory.clearAll();
+        } finally {memory.close();}
       } finally {await pipeline.close();}
     }
     const available = await createCliActivityMemoryPipeline(cliRoot,defaultConfig,async()=>runtime);

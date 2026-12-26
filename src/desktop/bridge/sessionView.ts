@@ -90,7 +90,8 @@ export class BridgeSessionView {
   }
 
   receive(event: AgentHostEvent): void {
-    if (event.type === "session.title" || event.type === "recipe.ready" || event.type === "skill_extraction.updated") return;
+    if (event.type === "session.title" || event.type === "recipe.ready" || event.type === "skill_extraction.updated"
+      || event.type === "memory.extraction_failing") return;
     if (event.type === "message.reactions") {
       this.liveReactions.set(event.messageId, event.reactions);
       return;

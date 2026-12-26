@@ -2985,10 +2985,8 @@ async function testDesktopMemorySharedStore(): Promise<void> {
     const otherProjectStats = await agents.memoryStats(otherProject.id);
     assert.equal(otherProjectStats.revision, 3);
 
-    await assert.rejects(
-      agents.searchMemory(project.id, "Desktop 类型检查"),
-      /记忆语义搜索暂不可用：no_vector_index/u
-    );
+    // 没有嵌入模型时按文字查找。
+    assert.deepEqual((await agents.searchMemory(project.id, "Desktop 类型检查")).map(({ id }) => id), [projectEntries.entries[0]!.id]);
 
     const whenIdle = async <T>(operation: () => Promise<T>): Promise<T> => {
       const deadline = Date.now() + 10_000;

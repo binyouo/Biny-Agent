@@ -64,12 +64,9 @@ const foregroundObservers = nested(runTurn, (node): node is ts.PropertyAssignmen
 assert.equal(foregroundObservers.length, 2, "both initial and continuation model options");
 const attemptWrapper = one(nested(fn(loop, "streamModelStep"), (node): node is ts.PropertyAssignment => ts.isPropertyAssignment(node)
   && node.name.getText(loop) === "wrapStream"), "physical attempt middleware");
-const memoryMethod = method(memory, "LocalMemory", "summarizeAndStoreMemories");
-const memoryTry = one(nested(memoryMethod, (node): node is ts.TryStatement => ts.isTryStatement(node)
-  && node.tryBlock.statements.some(statement => statement.getText(memory).includes("const response = await generateNativeText"))), "memory request try");
-const parseIndex = memoryTry.tryBlock.statements.findIndex(node => node.getText(memory).startsWith("operations = parseMemoryOperations"));
-assert.ok(parseIndex > 0);
-const memoryCompletion = memoryTry.tryBlock.statements.slice(0, parseIndex).map(node => text(memory, node)).join("\n");
+const askMemoryModel = method(memory, "LocalMemory", "askModel");
+assert.ok(askMemoryModel.body!.getText(memory).includes("const response = await generateNativeText"));
+const memoryCompletion = askMemoryModel.body!.statements.map(node => text(memory, node)).join("\n");
 const nativeTry = one(fn(native, "consumeVercelText").body!.statements.filter(ts.isTryStatement), "native request try");
 const nativeReturn = one(nativeTry.tryBlock.statements.filter(ts.isReturnStatement), "native return");
 const nativeReport = nativeTry.tryBlock.statements[nativeTry.tryBlock.statements.indexOf(nativeReturn) - 1]!;
@@ -110,7 +107,8 @@ class InertAccounting {
 }
 async function memoryCompletion() {
   const recentMessages = [{ role: 'user', content: 'Synthetic prior turn.' }, { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] }];
-  const originAnchors = undefined, options = {};
+  const model = this.getToolModel(), signal = undefined, systemPrompt = memoryExtractionPrompt;
+  const content = formatMemoryExtractionMessages(recentMessages);
   ${memoryCompletion}
 }
 async function generateNativeText(model, messages, options) {

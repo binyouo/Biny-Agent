@@ -180,6 +180,10 @@ export interface MemoryMatch {
   path: string;
   excerpt: string;
   score: number;
+  /** 自动召回时与当前项目的关系；记忆不属于任何项目时没有。 */
+  project?: "same" | "other";
+  /** 来自用户选作记忆来源的 MCP 服务器时，是它的名字。 */
+  server?: string;
 }
 
 export type MemoryOmissionReason = "entry_limit" | "budget" | "invalid";
@@ -193,7 +197,8 @@ export interface MemoryBudgetOmission {
 export interface MemoryRecallReport {
   omitted: Array<{ id: string; reason: MemoryOmissionReason }>;
   budgetOmission?: MemoryBudgetOmission;
-  degraded?: "no_vector_index" | "no_embedding_runtime" | "model_mismatch";
+  /** 前三种是按意思查找不可用、改为按文字查找；memory_server_failed 是作为记忆来源的 MCP 服务器没有答复。 */
+  degraded?: "no_vector_index" | "no_embedding_runtime" | "model_mismatch" | "memory_server_failed";
 }
 
 export interface MemorySearchScope {

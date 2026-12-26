@@ -696,17 +696,17 @@ async function main(): Promise<void> {
     tags: ["scope-test"],
     limit: 10
   });
-  assert.deepEqual(runtimeScopedResult.matches, []);
+  assert.deepEqual(new Set(runtimeScopedResult.matches.map(({ entry }) => entry.id)), new Set(scopedIds));
   assert.equal(runtimeScopedResult.report.degraded, "no_vector_index");
   const afterHostSearch = (await localMemory.listMemoryEntries()).entries;
-  assert.deepEqual(scopedIds.map((id) => afterHostSearch.find((entry) => entry.id === id)?.accessCount), [0, 0, 0]);
+  assert.deepEqual(scopedIds.map((id) => afterHostSearch.find((entry) => entry.id === id)?.accessCount), [1, 1, 1]);
   assert.equal(afterHostSearch.find((entry) => entry.id === otherThreadEntry.entry!.id)?.accessCount, 0);
   assert.equal((await localMemory.getOverview()).storeRevision, scopeRevision);
   for (const userScope of [{ userId: "scope-user-alice" }, { userIds: ["scope-user-alice"] }]) {
-    const scoped = await client.memory<{ matches: unknown[]; report: { degraded?: string } }>("search", {
+    const scoped = await client.memory<{ matches: Array<{ entry: { id: string } }>; report: { degraded?: string } }>("search", {
       query: "Runtime Host scope query marker", ...userScope
     });
-    assert.deepEqual(scoped.matches, []);
+    assert.deepEqual(new Set(scoped.matches.map(({ entry }) => entry.id)), new Set([aliceScopedEntry.entry.id, unownedScopedEntry.entry.id, otherThreadEntry.entry.id]));
     assert.equal(scoped.report.degraded, "no_vector_index");
   }
   await assert.rejects(
@@ -735,17 +735,18 @@ async function main(): Promise<void> {
       "--tag", "scope-test",
       "--json"
     ])) as { matches: Array<{ entry: { id: string } }>; report: { degraded?: string } };
-    assert.deepEqual(cliScopedSearch.matches, []);
+    assert.deepEqual(new Set(cliScopedSearch.matches.map(({ entry }) => entry.id)), new Set(scopedIds));
     assert.equal(cliScopedSearch.report.degraded, "no_vector_index");
     const cliUserSearch = JSON.parse(await cli([
       "search", "Runtime Host scope query marker", "--user-ids", "scope-user-alice", "scope-user-bob", "--json"
-    ])) as { matches: unknown[]; report: { degraded?: string } };
-    assert.deepEqual(cliUserSearch.matches, []);
+    ])) as { matches: Array<{ entry: { id: string } }>; report: { degraded?: string } };
+    assert.deepEqual(new Set(cliUserSearch.matches.map(({ entry }) => entry.id)),
+      new Set([...scopedIds, otherThreadEntry.entry.id]));
     assert.equal(cliUserSearch.report.degraded, "no_vector_index");
     const afterCliSearch = (await localMemory.listMemoryEntries()).entries;
     assert.deepEqual(
       scopedIds.map((id) => afterCliSearch.find((entry) => entry.id === id)?.accessCount),
-      [0, 0, 0]
+      [5, 3, 5]
     );
     const archivedCandidate = await localMemory.writeEntry({
       content: "Archived access statistics marker unique to this test.",

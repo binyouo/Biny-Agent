@@ -291,7 +291,7 @@ func (m *memories) embeddingModel() {
 			set()
 			return
 		}
-		m.ask(question{title: "切换嵌入模型？", text: "现有记忆会保留，但旧向量不能用于新模型的自动召回。切换后需要重建嵌入向量；重建完成前自动召回会暂停。", action: "确认切换", plain: true, yes: set})
+		m.ask(question{title: "切换嵌入模型？", text: "现有记忆会保留，但旧向量不能用于新模型。切换后需要重建嵌入向量；重建完成前按文字查找记忆。", action: "确认切换", plain: true, yes: set})
 	}
 	small := st.Of(kit.Font(12), st.LineHeight(1.45), st.TextColor(kit.Tertiary))
 	warning := func(text func() string, action string, disabled func() bool, act func()) {
@@ -334,12 +334,12 @@ func (m *memories) embeddingModel() {
 				if text := str(status, "degradedReason"); text != "" {
 					return text
 				}
-				return "嵌入索引与当前模型不匹配，自动记忆召回已暂停。"
+				return "嵌入索引与当前模型不匹配，暂时按文字查找记忆。"
 			}, "立即重建", cannot, rebuild)
 			warning(func() string {
 				status := m.embedding.get()
 				if waiting := num(status, "pendingEntries"); waiting > 0 && !yes(status, "needsRebuild") {
-					text := formatNumber(waiting) + " 条记忆尚未索引，未索引条目暂不能被语义搜索或自动召回命中。"
+					text := formatNumber(waiting) + " 条记忆尚未索引，建立索引前可能查找不到。"
 					if num(status, "indexedEntries") > 0 {
 						text += "已索引条目仍可检索。"
 					}

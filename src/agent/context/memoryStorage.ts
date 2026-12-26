@@ -447,7 +447,8 @@ export class MemoryStorage {
           ...existing,
           archivedAt: undefined,
           archivedReason: undefined,
-          mergedInto: undefined
+          mergedInto: undefined,
+          metadataExtra: { ...existing.metadataExtra, restoredAt: now }
         }, {
           id: randomUUID(),
           revision: nextRevision,
@@ -543,17 +544,19 @@ export class MemoryStorage {
     });
   }
 
-  async clearAll(options: MemoryMutationOptions = {}): Promise<MemoryClearResult & { deletedIds: string[] }> {
+  /** 清空记忆和归档；指定 origin 时只清空这一来源的。 */
+  async clearAll(options: MemoryMutationOptions & { origin?: MemoryOriginFilter } = {}): Promise<MemoryClearResult & { deletedIds: string[] }> {
     options.signal?.throwIfAborted();
     return await this.withWrite(options.signal, (database) => {
       const revision = readRevision(database);
-      const activeIds = (database.prepare("SELECT id FROM memories").all() as Array<{ id: string }>).map((row) => row.id);
-      const archivedIds = (database.prepare("SELECT original_id FROM memory_archive").all() as Array<{ original_id: string }>)
+      const where = originFilter(options.origin, " WHERE ");
+      const activeIds = (database.prepare(`SELECT id FROM memories${where}`).all() as Array<{ id: string }>).map((row) => row.id);
+      const archivedIds = (database.prepare(`SELECT original_id FROM memory_archive${where}`).all() as Array<{ original_id: string }>)
         .map((row) => row.original_id);
       const deletedEntries = activeIds.length + archivedIds.length;
       if (!deletedEntries) return { deletedEntries: 0, deletedIds: [], revision };
-      database.prepare("DELETE FROM memories").run();
-      database.prepare("DELETE FROM memory_archive").run();
+      database.prepare(`DELETE FROM memories${where}`).run();
+      database.prepare(`DELETE FROM memory_archive${where}`).run();
       setRevision(database, revision + 1);
       return { deletedEntries, deletedIds: [...new Set([...activeIds, ...archivedIds])], revision: revision + 1 };
     });
@@ -939,6 +942,10 @@ function readActiveMemoryEntries(database: DatabaseSync): MemoryEntry[] {
 /** 屏幕活动分析写入的记忆带有 activitySource。 */
 const activityOrigin = "(COALESCE(json_extract(metadata, '$.activitySource'), '') != '')";
 
+function originFilter(origin: MemoryOriginFilter | undefined, prefix = ""): string {
+  return origin === undefined ? "" : prefix + (origin === "activity" ? activityOrigin : "NOT " + activityOrigin);
+}
+
 function readMemoryEntryPage(
   database: DatabaseSync,
   options: { includeArchived: boolean; threadId?: string; origin?: MemoryOriginFilter; limit: number; offset: number }
@@ -957,7 +964,7 @@ function readMemoryEntryPage(
     : "memories";
   const filters = [
     ...options.threadId === undefined ? [] : ["thread_id = ?"],
-    ...options.origin === undefined ? [] : [options.origin === "activity" ? activityOrigin : "NOT " + activityOrigin]
+    ...options.origin === undefined ? [] : [originFilter(options.origin)]
   ];
   const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
   const parameters = options.threadId === undefined ? [] : [options.threadId];

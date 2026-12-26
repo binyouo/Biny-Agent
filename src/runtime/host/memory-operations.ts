@@ -109,7 +109,7 @@ export async function executeRuntimeHostMemoryOperation(
   }
   if (action === "clear") {
     return payload.threadId === undefined
-      ? await memory.clearAllEntries()
+      ? await memory.clearAllEntries({ origin: payload.origin === "activity" || payload.origin === "other" ? payload.origin : undefined })
       : await memory.clearThreadEntries(requiredString(payload.threadId, "threadId"));
   }
   throw new Error(`Unknown memory operation: ${action}`);

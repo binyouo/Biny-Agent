@@ -11,7 +11,7 @@ import { LocalMemory } from "../src/agent/context/LocalMemory.js";
 import { MemoryMaintenance } from "../src/agent/context/MemoryMaintenance.js";
 import { MemoryStorage } from "../src/agent/context/memoryStorage.js";
 import type { MemoryEntry, MemoryMatch, MemorySimilarSearchOptions } from "../src/agent/context/memoryTypes.js";
-import type { SemanticMemoryRetriever } from "../src/agent/context/SemanticMemoryRetriever.js";
+import { SemanticMemoryRetriever } from "../src/agent/context/SemanticMemoryRetriever.js";
 import type { WorkspaceContext } from "../src/agent/context/WorkspaceContext.js";
 import type { AgentMessage, AgentModel } from "../src/agent/core/types.js";
 import { BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
@@ -86,7 +86,7 @@ test("a global automatic fact is only deduplicated against global facts", async 
     const scoped = (await f.memory.writeEntry({ content: "Status updates should be short.", workspaceId: "workspace-a" })).entry!;
     f.candidates.push(scoped);
     f.responses.duplicate = JSON.stringify({ isDuplicate: true, duplicateOf: 1 });
-    const result = await f.memory.writeAutoEntry({ content: "Status updates should be short.", source: "auto" }, { requireSemantic: true });
+    const result = await f.memory.writeAutoEntry({ content: "Status updates should be short.", source: "auto" });
     assert.deepEqual(f.searches.map((options) => options.workspaceId), [null]);
     assert.equal(f.prompts.some((prompt) => prompt.includes("New memory to add:")), false, "a workspace-only fact cannot cover a global one");
     assert.equal(result.written, true);
@@ -107,24 +107,54 @@ test("the workspace scope survives update, archive and restore", async () => {
   } finally { await f.close(); }
 });
 
-test("automatic recall injects global and same-workspace facts but not another workspace's facts", async () => {
-  const facts = [fact("global", "GLOBAL_FACT"), fact("own", "OWN_WORKSPACE_FACT", "workspace-a"), fact("other", "OTHER_WORKSPACE_FACT", "workspace-b")];
-  const retriever: Pick<SemanticMemoryRetriever, "retrieve"> = {
-    retrieve: async (_input, _paths, options) => ({
-      matches: facts.filter(({ entry }) => options?.allowEntry?.(entry) ?? true), storeRevision: 1, report: { omitted: [] }
+test("automatic recall ranks this project's facts first, keeps another project's and labels both", async () => {
+  const entries = [fact("other", "OTHER_WORKSPACE_FACT", "workspace-b"), fact("global", "GLOBAL_FACT"), fact("own", "OWN_WORKSPACE_FACT", "workspace-a")].map(({ entry }) => entry);
+  const similarity: Record<string, number> = { other: 0.95, global: 0.88, own: 0.85 };
+  const retriever = new SemanticMemoryRetriever({
+    localMemory: { listMemoryEntries: async () => ({ entries, total: 3, storeRevision: 1 }), recordRecallUsage: async () => undefined },
+    projectId: "workspace-a",
+    getThreshold: () => 0.8,
+    getEmbeddingRuntime: async () => ({
+      descriptor: { ref: { kind: "auto" }, fingerprint: "fixture", displayName: "fixture", dimensions: 1, source: "local", recommendedThreshold: 0.8 },
+      fingerprint: "fixture",
+      embed: async () => ({ embeddings: [new Float32Array([1])], dimensions: 1, fingerprint: "fixture", model: { kind: "auto" } })
+    }),
+    getReadOnlyVectorIndex: () => ({
+      status: () => ({ active: { modelFingerprint: "fixture", dimensions: 1, vectorCount: 3, createdAt: "now", completedAt: "now" } }),
+      search: (_query, { limit }) => entries.map(({ id }) => ({ entryId: id, similarity: similarity[id]! })).slice(0, limit)
     })
-  };
+  });
+  const recalled = await retriever.retrieve("question", [], { limit: 3, automatic: true });
+  assert.deepEqual(recalled.matches.map(({ entry, score, project }) => [entry.id, score, project]),
+    [["own", 0.85, "same"], ["global", 0.88, undefined], ["other", 0.95, "other"]]);
+  assert.deepEqual((await retriever.retrieve("question", [], { limit: 1, automatic: true })).matches.map(({ entry }) => entry.id), ["own"],
+    "a closer fact of another project must not crowd out this project's");
+  assert.deepEqual((await retriever.retrieve("question", [], { limit: 3 })).matches.map(({ entry }) => entry.id), ["other", "global", "own"],
+    "explicit search ignores the project");
   const context = new ContextMemory(
     () => testModel({ provider: "test", modelId: "recall", stream: async () => { throw new Error("Recall must not request a model."); } }),
     syntheticWorkspace(), { recallLimit: 3 } as LocalMemory, 200_000, 32_768,
-    undefined, undefined, { enabled: false }, undefined, undefined, retriever as SemanticMemoryRetriever,
-    undefined, undefined, "workspace-a"
+    undefined, undefined, { enabled: false }, undefined, undefined, retriever
   );
-  const prepared = await context.prepareTurn("What should I remember here?", "system");
-  const request = JSON.stringify(prepared.messages);
-  assert.match(request, /GLOBAL_FACT/u);
-  assert.match(request, /OWN_WORKSPACE_FACT/u);
-  assert.doesNotMatch(request, /OTHER_WORKSPACE_FACT/u);
+  const request = JSON.stringify((await context.prepareTurn("What should I remember here?", "system")).messages);
+  assert.match(request, /OWN_WORKSPACE_FACT \(this project\)/u);
+  assert.match(request, /OTHER_WORKSPACE_FACT \(from another project\)/u);
+  assert.match(request, /never apply it to this project/u);
+  assert.doesNotMatch(request, /GLOBAL_FACT \(/u);
+});
+
+test("forgetting reaches facts remembered in another project", async () => {
+  const f = await fixture();
+  try {
+    const other = (await f.memory.writeEntry({ content: "The user lives in Lisbon.", workspaceId: "workspace-b" })).entry!;
+    f.candidates.push(other);
+    f.responses.extraction = JSON.stringify([{ operation: "delete", content: "Where the user lives" }]);
+    f.responses.cleanup = "[1]";
+    const result = await f.memory.summarizeAndStoreMemories(conversation, {
+      sessionId: "forget-session", turnId: "forget-turn", runId: "forget-run", workspaceId: "workspace-a"
+    });
+    assert.deepEqual(result.deleted.map(({ id }) => id), [other.id]);
+  } finally { await f.close(); }
 });
 
 test("Sleep never merges facts from different workspaces", async () => {

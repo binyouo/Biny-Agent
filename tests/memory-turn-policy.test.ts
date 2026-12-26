@@ -17,7 +17,7 @@ const root = await mkdtemp(path.join(os.tmpdir(), "biny-memory-turn-policy-"));
 const previousGlobalRoot = process.env[BINY_AGENT_DIR_ENV];
 process.env[BINY_AGENT_DIR_ENV] = path.join(root, "global");
 let agent: AgentSession | undefined;
-let releaseEmbedding: (() => void) | undefined;
+let releaseExtraction: (() => void) | undefined;
 try {
   const workspaceRoot = path.join(root, "workspace");
   await mkdir(workspaceRoot);
@@ -43,17 +43,14 @@ try {
   });
   await agent.initialize();
   assert.equal((await agent.getPersonalizationState()).resolved.contributeMemories, true);
-  let enteredEmbedding!: () => void;
-  const embeddingEntered = new Promise<void>((resolve) => { enteredEmbedding = resolve; });
-  const embeddingGate = new Promise<void>((resolve) => { releaseEmbedding = resolve; });
-  agent.getEmbeddingRuntime = async () => {
-    enteredEmbedding();
-    await embeddingGate;
-    return {} as Awaited<ReturnType<AgentSession["getEmbeddingRuntime"]>>;
-  };
+  let enteredExtraction!: () => void;
+  const extractionEntered = new Promise<void>((resolve) => { enteredExtraction = resolve; });
+  const extractionGate = new Promise<void>((resolve) => { releaseExtraction = resolve; });
   const observedTurns: string[] = [];
   agent.getLocalMemory().summarizeAndStoreMemories = async (_messages, options) => {
     observedTurns.push(options.turnId);
+    enteredExtraction();
+    await extractionGate;
     return { created: [], deleted: [] };
   };
 
@@ -62,9 +59,9 @@ try {
   let deadline!: ReturnType<typeof setTimeout>;
   try {
     await Promise.race([
-      embeddingEntered,
+      extractionEntered,
       new Promise<never>((_, reject) => {
-        deadline = setTimeout(() => reject(new Error("memory task did not reach embedding")), 10_000);
+        deadline = setTimeout(() => reject(new Error("memory task did not reach extraction")), 10_000);
       })
     ]);
   } finally {
@@ -72,12 +69,12 @@ try {
   }
   config.context.memory.generateMemories = false;
   await agent.runTask("A later turn changes the active policy.");
-  releaseEmbedding();
+  releaseExtraction();
   await agent.close();
   agent = undefined;
   assert.equal(observedTurns.length, 1, "only the completed turn that enabled contribution is extracted");
 } finally {
-  releaseEmbedding?.();
+  releaseExtraction?.();
   await agent?.close();
   if (previousGlobalRoot === undefined) delete process.env[BINY_AGENT_DIR_ENV];
   else process.env[BINY_AGENT_DIR_ENV] = previousGlobalRoot;

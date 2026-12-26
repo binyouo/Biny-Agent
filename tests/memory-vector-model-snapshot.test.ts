@@ -257,10 +257,10 @@ for (const automatic of [false, true]) {
             limit: 1, rewriteQuery: false, automatic
           });
           assert.equal(failedReads, 1, "the fallback must observe the injected index error");
-          assert.deepEqual(failed.matches, []);
+          assert.deepEqual(failed.matches.map(({ entry }) => entry.id), [fact.id], "unreadable vectors fall back to matching by words");
           assert.equal(failed.report.degraded, "no_vector_index", "index errors retain their existing degraded fallback");
-          assert.deepEqual(usage, [[fact.id]], "failed index reads do not record recall usage");
-          assert.equal((await storage.getEntry(fact.id))?.accessCount, 1);
+          assert.deepEqual(usage, [[fact.id], [fact.id]], "a memory found by words counts as recalled");
+          assert.equal((await storage.getEntry(fact.id))?.accessCount, 2);
 
           reader.search = originalSearch;
           const recovered = await retriever.retrieve("query in model A", [], {
@@ -268,8 +268,8 @@ for (const automatic of [false, true]) {
           });
           assert.deepEqual(recovered.matches.map(({ entry }) => entry.id), [fact.id]);
           assert.equal(recovered.report.degraded, undefined);
-          assert.deepEqual(usage, [[fact.id], [fact.id]]);
-          assert.equal((await storage.getEntry(fact.id))?.accessCount, 2);
+          assert.deepEqual(usage, [[fact.id], [fact.id], [fact.id]]);
+          assert.equal((await storage.getEntry(fact.id))?.accessCount, 3);
         } finally {
           reader.search = originalSearch;
           retriever.close();

@@ -37,7 +37,7 @@ test("上下文菜单支持键盘展开、显示真实清单并用 Escape 收起
     assert.doesNotMatch(panel.textContent!, /调用技能/u);
     assert.match(panel.textContent!, /记忆召回/u);
     assert.match(panel.textContent!, /向量索引尚未建立/u);
-    assert.match(panel.textContent!, /配置嵌入模型并重建索引/u);
+    assert.match(panel.textContent!, /这次按文字查找。可在设置 → 记忆中重建索引/u);
     assert.doesNotMatch(panel.textContent!, /no_vector_index/u);
     await React.act(async () => button.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     assert.equal(document.querySelector('[aria-label="本轮上下文"]'), null);

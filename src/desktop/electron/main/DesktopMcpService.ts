@@ -467,6 +467,7 @@ function describeServer(name: string, config: McpServerConfig, live: McpServerSt
     toolNames: runtime?.toolNames ?? [],
     promptNames: runtime?.promptNames ?? [],
     hasResources: runtime?.hasResources ?? false,
+    memorySearch: runtime?.memorySearch,
     environmentKeys: Object.keys(config.env ?? {}),
     headerNames: Object.keys(config.headers ?? {}),
     lastError: runtime?.lastError,

@@ -34,7 +34,7 @@ await test("new information creates a separate fact without rewriting the previo
   try {
     const old = (await f.memory.writeEntry({ content: oldFact, originAnchors: [oldAnchor], tags: ["development"] })).entry!;
     f.respond = () => JSON.stringify({ isDuplicate: false });
-    const result = await f.memory.writeAutoEntry({ content: newFact, originAnchors: [newAnchor] }, { requireSemantic: true });
+    const result = await f.memory.writeAutoEntry({ content: newFact, originAnchors: [newAnchor] });
     assert.equal(result.written, true);
     assert.notEqual(result.entry?.id, old.id);
     assert.equal(result.entry?.content, newFact);
@@ -54,7 +54,7 @@ await test("duplicate facts are skipped through the real vector candidate path",
   try {
     const old = (await f.memory.writeEntry({ content: oldFact })).entry!;
     f.respond = () => JSON.stringify({ isDuplicate: true, duplicateOf: 1 });
-    const result = await f.memory.writeAutoEntry({ content: oldFact }, { requireSemantic: true });
+    const result = await f.memory.writeAutoEntry({ content: oldFact });
     assert.equal(result.written, false);
     assert.equal(result.entry?.id, old.id);
     assert.equal((await f.memory.listMemoryEntries()).total, 1);
@@ -74,7 +74,7 @@ for (const isDuplicate of [true, false]) {
           else await writer.updateEntry(old.id, mutation === "move" ? { userId: "other-user" } : { content: "User prefers Python." });
           return JSON.stringify({ isDuplicate, duplicateOf: 1 });
         };
-        const result = await f.memory.writeAutoEntry({ content: newFact }, { requireSemantic: true });
+        const result = await f.memory.writeAutoEntry({ content: newFact });
         assert.equal(result.written, false);
         assert.equal(result.deferred, true);
         const remaining = await writer.getEntry(old.id);
@@ -88,7 +88,7 @@ for (const isDuplicate of [true, false]) {
 }
 
 for (const state of ["missing", "uninitialized", "empty", "different-model", "different-dimensions", "partial", "stale"] as const) {
-  await test(`automatic writing defers when the index for existing facts is ${state}`, async () => {
+  await test(`automatic writing compares existing facts by words when their index is ${state}`, async () => {
     const f = await fixture();
     const writer = new MemoryStorage(f.root);
     try {
@@ -105,11 +105,21 @@ for (const state of ["missing", "uninitialized", "empty", "different-model", "di
           if (state === "stale") await writer.updateEntry(old.id, { content: "A corrected fact waiting for indexing." });
         }
       }
-      const before = await writer.listEntries();
-      const result = await f.memory.writeAutoEntry({ content: newFact }, { requireSemantic: true });
-      assert.equal(result.written, false);
-      assert.equal(result.deferred, true);
-      assert.deepEqual(await writer.listEntries(), before);
+      const contents = async () => new Map((await writer.listEntries()).entries.map(({ id, content }) => [id, content]));
+      const before = await contents();
+      const existing = (await writer.getEntry(old.id))!.content;
+      const prompts: string[] = [];
+      f.respond = (prompt) => { prompts.push(prompt); return JSON.stringify({ isDuplicate: true, duplicateOf: 1 }); };
+      const repeated = await f.memory.writeAutoEntry({ content: existing });
+      assert.equal(repeated.written, false);
+      assert.equal(repeated.entry?.id, old.id);
+      assert.equal(prompts.length, 1);
+      assert.ok(prompts[0]!.includes(existing));
+      assert.deepEqual(await contents(), before);
+      f.respond = () => JSON.stringify({ isDuplicate: false });
+      const added = await f.memory.writeAutoEntry({ content: newFact });
+      assert.equal(added.written, true, "a new fact is kept and gets its vector later");
+      assert.equal((await writer.getEntry(old.id))?.content, existing);
       assert.equal((await f.memory.listArchivedEntries()).total, 0);
     } finally { writer.close(); await f.close(); }
   });

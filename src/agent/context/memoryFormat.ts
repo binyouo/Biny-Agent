@@ -161,8 +161,13 @@ export function memoryEntryExactKey(entry: Pick<MemoryEntry, "content" | "userId
   return JSON.stringify([entry.userId ?? null, entry.workspaceId ?? null, normalizeMemoryContent(entry.content)]);
 }
 
+/** 用户从归档里恢复过的记忆，定时整理不再动它，否则又会放回归档。 */
+export function wasRestored(entry: Pick<MemoryEntry, "metadataExtra">): boolean {
+  return Boolean(entry.metadataExtra?.restoredAt);
+}
+
 export function isExpiredTemporaryMemory(entry: MemoryEntry, now: Date, ttlDays: number): boolean {
-  if (entry.durability !== "temporary") return false;
+  if (entry.durability !== "temporary" || wasRestored(entry)) return false;
   const nowMs = now.getTime();
   const expiresAt = entry.expiresAt === undefined ? Number.NaN : Date.parse(entry.expiresAt);
   if (Number.isFinite(expiresAt) && expiresAt < nowMs) return true;

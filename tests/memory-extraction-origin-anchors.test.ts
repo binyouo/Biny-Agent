@@ -36,7 +36,7 @@ interface Fixture {
   pendingRuns: Set<Promise<unknown>>;
   captures: Map<string, Extraction>;
   waitForExtraction(turnId: string): Promise<Extraction>;
-  pauseNextEmbedding(): { entered: Promise<void>; release(): void };
+  pauseNextExtraction(): { entered: Promise<void>; release(): void };
 }
 
 await test("one completed turn retains its canonical user source anchor", { timeout: 15_000 }, async (t) => {
@@ -67,7 +67,7 @@ await test("a detached extraction keeps its original window while a later turn c
   await withFixture(t, async (fixture) => {
     await run(fixture, firstInput, "origin-turn-1");
     await settleMemoryTasks(fixture);
-    const gate = fixture.pauseNextEmbedding();
+    const gate = fixture.pauseNextExtraction();
     try {
       await run(fixture, secondInput, "origin-turn-2");
       await waitWithSignal(gate.entered, t.signal);
@@ -98,7 +98,7 @@ async function withFixture(t: TestContext, body: (fixture: Fixture) => Promise<v
   const gates: Array<{ entered: Deferred<void>; released: Deferred<void> }> = [];
   const pendingRuns = new Set<Promise<unknown>>();
   const setupFinished = deferred<void>();
-  let nextEmbeddingGate: typeof gates[number] | undefined;
+  let nextExtractionGate: typeof gates[number] | undefined;
   let agent: AgentSession | undefined;
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = (): Promise<void> => cleanupPromise ??= (async () => {
@@ -156,18 +156,15 @@ async function withFixture(t: TestContext, body: (fixture: Fixture) => Promise<v
     await agent.initialize();
     agent.setOnTitleGenerated(undefined);
     t.signal.throwIfAborted();
-    agent.getEmbeddingRuntime = async () => {
-      const gate = nextEmbeddingGate;
-      nextEmbeddingGate = undefined;
+    const captures = new Map<string, Extraction>();
+    const waiting = new Map<string, Deferred<Extraction>>();
+    agent.getLocalMemory().summarizeAndStoreMemories = async (messages, options) => {
+      const gate = nextExtractionGate;
+      nextExtractionGate = undefined;
       if (gate) {
         gate.entered.resolve(undefined);
         await gate.released.promise;
       }
-      return {} as Awaited<ReturnType<AgentSession["getEmbeddingRuntime"]>>;
-    };
-    const captures = new Map<string, Extraction>();
-    const waiting = new Map<string, Deferred<Extraction>>();
-    agent.getLocalMemory().summarizeAndStoreMemories = async (messages, options) => {
       const extraction: Extraction = {
         messages: structuredClone([...messages]),
         sessionId: options.sessionId,
@@ -197,11 +194,11 @@ async function withFixture(t: TestContext, body: (fixture: Fixture) => Promise<v
         }
         return await waitWithSignal(pending.promise, t.signal);
       },
-      pauseNextEmbedding: () => {
-        assert.equal(nextEmbeddingGate, undefined);
+      pauseNextExtraction: () => {
+        assert.equal(nextExtractionGate, undefined);
         const gate = { entered: deferred<void>(), released: deferred<void>() };
         gates.push(gate);
-        nextEmbeddingGate = gate;
+        nextExtractionGate = gate;
         return { entered: gate.entered.promise, release: () => gate.released.resolve(undefined) };
       }
     });

@@ -19,6 +19,11 @@ const rawMemoryPolicySchema = z.object({
   useMemories: z.boolean().default(true),
   generateMemories: z.boolean().default(true),
   queryRewrite: z.boolean().default(true),
+  /** 对话是否使用屏幕活动得来的记忆。 */
+  activityInChats: z.boolean().default(true),
+  /** 召回时查找哪里的记忆；mcp 使用 mcpServer 指定的 MCP 服务器，不再从对话提取本地记忆。 */
+  source: z.enum(["builtin", "mcp"]).default("builtin"),
+  mcpServer: z.string().min(1).optional(),
   memoryModel: z.string().min(1).optional(),
   rewriteModel: z.string().min(1).optional(),
   extractModel: z.string().min(1).optional(),
@@ -52,6 +57,9 @@ export const memoryPolicySchema = z.preprocess(value => {
   useMemories: true,
   generateMemories: true,
   queryRewrite: true,
+  activityInChats: true,
+  source: "builtin",
+  mcpServer: undefined,
   memoryModel: undefined,
   rewriteModel: undefined,
   extractModel: undefined,

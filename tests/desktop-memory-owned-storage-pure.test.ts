@@ -36,6 +36,7 @@ interface Receiver {
   residentRuntime(id: string): unknown;
   requireVersionedConfig(): { loadVersioned(path: string): Promise<unknown> };
   currentPersonalizationState(id: string): Promise<unknown>;
+  loadProjectConfig(id: string): Promise<unknown>;
   readMemoryStoreFromDisk(id: string): Promise<Store>;
   readMemoryStorePaged(id: string, offset: number, limit: number, archived?: boolean): Promise<Entries>;
   memoryOverview(id: string): Promise<Stats>;
@@ -90,6 +91,8 @@ function fixture(options: Options = {}) {
   };
   const managed = options.resident === "remote" ? { runtime: remote } : undefined;
   const context = createContext({
+    resolveMemoryModelAlias: () => "memory-model",
+    memoryExtractionFailure: async () => undefined,
     MemoryStorage: InertStorage,
     requireConfigRevision: () => "config-revision",
     memoryStats: (result: Entries) => ({ total: result.total })
@@ -99,6 +102,7 @@ function fixture(options: Options = {}) {
   receiver.projects = { requireProject(id) { projectCalls.push(id); return { path: `/inert/${id}` }; } };
   receiver.residentRuntime = () => managed;
   receiver.requireVersionedConfig = () => ({ loadVersioned: async () => ({ revision: "config-revision", config: { context: { memory: {} } } }) });
+  receiver.loadProjectConfig = async () => ({});
   receiver.currentPersonalizationState = async () => {
     assert.ok(options.resident, "cold reads must not initialize a runtime");
     return { memory: {} };

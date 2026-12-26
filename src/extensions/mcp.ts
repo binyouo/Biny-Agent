@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { pickMemorySearchTool } from "./mcpMemory.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
@@ -48,6 +49,8 @@ export interface McpServerStatus {
   toolNames: string[];
   promptNames: string[];
   hasResources: boolean;
+  /** 有检索记忆的工具，可以选作记忆来源。 */
+  memorySearch?: boolean;
   instructions?: string;
   lastError?: string;
   authRequired?: boolean;
@@ -311,7 +314,8 @@ export class McpToolHost {
     return [...visible.values()].map((server) => ({
       ...server.status,
       toolNames: [...server.status.toolNames],
-      promptNames: [...server.status.promptNames]
+      promptNames: [...server.status.promptNames],
+      memorySearch: pickMemorySearchTool(server.tools) !== undefined
     }));
   }
 
@@ -415,6 +419,12 @@ export class McpToolHost {
         `MCP ${serverName}/${toolName} connection closed after dispatch; the remote outcome cannot be confirmed.`
       );
     }
+  }
+
+  /** 服务器目前的工具定义，目录来自缓存时也可用；没有这个服务器或未启用时返回 undefined。 */
+  serverTools(serverName: string): Array<{ name: string; inputSchema: Record<string, unknown> }> | undefined {
+    const managed = this.servers.get(serverName);
+    return managed?.status.enabled ? managed.tools.map(({ name, inputSchema }) => ({ name, inputSchema })) : undefined;
   }
 
   async listServerResources(serverName?: string, signal?: AbortSignal): Promise<Array<Record<string, unknown>>> {
