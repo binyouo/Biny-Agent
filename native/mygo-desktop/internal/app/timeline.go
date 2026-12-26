@@ -130,7 +130,7 @@ func (v *timelineView) row(row *Row) {
 		frame = st.Of(rowFrame, st.PaddingTop(9))
 	}
 	if row.Kind == "reply" {
-		frame = st.Of(rowFrame, st.PaddingTop(0), st.PaddingBottom(5))
+		frame = st.Of(rowFrame, st.PaddingTop(4), st.PaddingBottom(5))
 	}
 	if row.Kind == "label" {
 		frame = st.Of(rowFrame, st.PaddingTop(7), st.PaddingBottom(0))

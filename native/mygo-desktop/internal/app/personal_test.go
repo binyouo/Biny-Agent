@@ -254,13 +254,15 @@ func noticeRows() []params {
 			{"key": key + "/actions", "turn": key, "level": "part", "kind": "actions", "actions": params{"messageId": key + "-a", "hasContent": true, "notice": true, "time": when, "usage": []params{}, "tools": []string{}, "skills": []string{}}},
 		}
 	}
+	task := turn("n3", "task", "bg-1", "整理笔记", "后台运行 · 整理笔记", at(0, 4), "#835 和 #836 的 CI 都全部通过了，23 项检查全部通过，merge 状态 CLEAN，随时可以合并。main 上昨晚那批改动还没有提交，共 25 个文件，约 2400 行；这些改动还在工作区里，还没有 commit。")
+	task = slices.Insert(task, 1, params{"key": "n3/reply", "turn": "n3", "level": "part", "kind": "reply", "reply": params{"messageId": "u", "text": "PR 有动静了告诉我"}})
 	return slices.Concat(
 		[]params{{"key": "u/user", "turn": "u", "level": "turn", "kind": "user", "user": params{"text": "PR 有动静了告诉我", "messageId": "u", "time": at(0, 1)}},
 			{"key": "u/t0", "turn": "u", "level": "part", "kind": "assistant", "text": "好，我盯着。", "done": true, "messageId": "u-a"},
 			{"key": "u/actions", "turn": "u", "level": "part", "kind": "actions", "actions": params{"messageId": "u-a", "hasContent": true, "time": at(0, 1), "duration": "Worked for 2s", "usage": []params{}, "tools": []string{}, "skills": []string{}}}},
 		turn("n1", "routine", "am", "每日提醒", "例行任务 · 每日提醒", at(0, 2), "PR #826 的 CI 已经全部通过，21 项检查都通过了，合并状态也是 CLEAN，可以合并了。"),
 		turn("n2", "heartbeat", "", "例行检查", "", at(0, 3), "周五记得回房东。"),
-		turn("n3", "task", "bg-1", "整理笔记", "后台运行 · 整理笔记", at(0, 4), "#835 和 #836 的 CI 都全部通过了，23 项检查全部通过，merge 状态 CLEAN，随时可以合并。main 上昨晚那批改动还没有提交，共 25 个文件，约 2400 行；这些改动还在工作区里，还没有 commit。"),
+		task,
 	)
 }
 
