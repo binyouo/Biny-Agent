@@ -31,7 +31,7 @@ var (
 	Modal = st.Shadow(rim, layer(2, 4, 0, 0.04, 0.16), layer(10, 20, 0, 0.06, 0.20), layer(20, 40, 0, 0.08, 0.24), layer(40, 80, 0, 0.10, 0.28))
 )
 
-// 头像的蓝紫两色，只用在运行中的流光边框和首页光斑这类装饰上，按钮不用。
+// 头像的蓝紫两色，只用在首页光斑这类装饰上，按钮不用。
 var (
 	brandFrom = pair("#2a6be8", "#2f5fc8")
 	brandTo   = pair("#6a55e8", "#5a49c4")
@@ -125,26 +125,24 @@ func roundRect(r ui.Rect, radius float32) *ui.Path {
 	return path.LineTo(r.X, r.Y+radius).CubeTo(r.X, r.Y+c, r.X+c, r.Y, r.X+radius, r.Y).Close()
 }
 
-// RunningEdge 在 busy 期间沿 box 的边框画一道缓慢流动的品牌色光。每秒重绘 30 次，减弱动态效果时静止。
+// RunningEdge 在 busy 期间沿 box 的边框转动一段石墨色弧光，三秒一圈。每秒重绘 30 次，减弱动态效果时静止。
 func RunningEdge(box ui.Element, radius float32, busy func() bool) {
 	ui.Show(busy, func() {
-		turn, last := ui.Loop(3600*time.Millisecond, ui.Linear), float32(-1)
+		turn, last := ui.Loop(3*time.Second, ui.Linear), float32(-1)
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			angle := turn.Peek() * 360
 			if p.ReduceMotion() {
 				angle = 0
 			}
-			clear := Fade(brandFrom, 0)
-			edge := ui.ConicGradient{Angle: angle, Oklab: true, Stops: []ui.GradientStop{
-				{Color: clear, At: 0}, {Color: brandFrom, At: 0.16}, {Color: brandTo, At: 0.30}, {Color: Fade(brandTo, 0), At: 0.46},
-				{Color: clear, At: 0.5}, {Color: Fade(brandFrom, 0.7), At: 0.66}, {Color: Fade(brandTo, 0.7), At: 0.80}, {Color: Fade(brandTo, 0), At: 0.96}, {Color: clear, At: 1},
+			edge := ui.ConicGradient{Angle: angle, Stops: []ui.GradientStop{
+				{Color: Fade(Primary, 0), At: 0}, {Color: Fade(Primary, 0.25), At: 0.12}, {Color: Primary, At: 0.24}, {Color: Fade(Primary, 0), At: 0.27}, {Color: Fade(Primary, 0), At: 1},
 			}}
 			line := ui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: r.W - 1.5, H: r.H - 1.5}
 			p.StrokePathConicGradient(roundRect(line, radius-0.75), 1.5, edge)
 		})
 		ui.OnCleanup(func() { box.DrawOver(nil); box.Repaint() })
 		ui.Effect(func() {
-			if step := float32(math.Floor(float64(turn.Get()) * 108)); step != last {
+			if step := float32(math.Floor(float64(turn.Get()) * 90)); step != last {
 				last = step
 				box.Repaint()
 			}

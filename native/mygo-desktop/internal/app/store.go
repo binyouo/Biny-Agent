@@ -191,6 +191,7 @@ type Store struct {
 	dismissedTasks  *ui.Signal[string]
 	mcpExpanded     *ui.Signal[bool]
 	collapsedModels *ui.Set[string]
+	favoriteModels  *ui.Signal[[]string]
 	pictures        map[string]*picture
 	// inspectReference 在右侧面板查看一处引用。
 	inspectReference func(uri, projectID string)
@@ -257,6 +258,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.compactions = newCompactions(s)
 	s.editQueued, s.dismissedTasks, s.mcpExpanded = ui.NewSignal(0), ui.NewSignal(""), ui.NewSignal(false)
 	s.collapsedModels, s.pictures = ui.NewSet[string](), map[string]*picture{}
+	s.favoriteModels = ui.NewSignalFunc(savedFavoriteModels(prefs), slices.Equal)
 	s.model.pending = ui.NewSignal[*desk.ModelSelection](nil)
 	s.fastDefault = ui.NewSignal(prefs.Bool(fastModePref))
 	s.catalog = newCatalog(s)

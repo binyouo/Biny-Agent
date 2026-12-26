@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/egoist/mygo/ui"
@@ -270,4 +271,22 @@ func (c *Composer) toggleMemory() {
 			s.tell("当前聊天已" + change)
 		}
 	}, "saveChatPersonalization", ref.ProjectID, ref.SessionID, next, session.MetadataRevision)
+}
+
+const favoriteModelsPref = "biny.favoriteModels"
+
+func savedFavoriteModels(prefs *desk.Prefs) []string {
+	return strings.FieldsFunc(prefs.Get(favoriteModelsPref), func(r rune) bool { return r == '\n' })
+}
+
+// toggleFavoriteModel 收藏或取消收藏一个模型，只保存在这台机器上。
+func (s *Store) toggleFavoriteModel(alias string) {
+	favorites := slices.Clone(s.favoriteModels.Peek())
+	if at := slices.Index(favorites, alias); at >= 0 {
+		favorites = slices.Delete(favorites, at, at+1)
+	} else {
+		favorites = append(favorites, alias)
+	}
+	s.favoriteModels.Set(favorites)
+	s.prefs.Set(favoriteModelsPref, strings.Join(favorites, "\n"))
 }

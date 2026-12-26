@@ -156,6 +156,8 @@ type ActivityItem struct {
 }
 
 type Permission struct {
+	// Item 是请求授权的那一步，卡片画在它下面。
+	Item           string `json:"-"`
 	Preview        string `json:"preview"`
 	Critical       bool   `json:"critical"`
 	RequestID      string `json:"requestId"`

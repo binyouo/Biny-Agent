@@ -166,7 +166,8 @@ for (const executionMode of ["direct", "code_mode"] as const) {
       assert.equal(shellResults[1]!.exitCode, 0, shellResults[1]!.stderr);
       assert.deepEqual(JSON.parse(shellResults[1]!.stdout).response, { status: "skipped" });
       command = `${biny} input ask ${quote("等待到命令超时")} --json`;
-      shellTimeoutMs = 2_500;
+      // 超时从启动 CLI 算起，要留够冷启动时间，否则慢机器上问题还没发出就超时了。
+      shellTimeoutMs = 6_000;
       steps = 0;
       run = connected.submitPrompt("测试命令超时后清理等待");
       void run.completion.catch(() => undefined);
