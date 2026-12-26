@@ -74,10 +74,10 @@ let sequence = 0;
 const noticeDir = (): string => path.join(personalStateDir(), "notices");
 const noticeFile = (key: string): string => path.join(noticeDir(), `${createHash("sha256").update(key).digest("hex").slice(0, 40)}.json`);
 
-/** 空结果、(no output) 和心跳的无事回复都算没有新内容。 */
+/** 空结果和约定的无事回复都算没有新内容。 */
 export function isQuietNotice(content: string): boolean {
   const trimmed = content.trim();
-  return !trimmed || /^\(no output\)$/iu.test(trimmed) || isHeartbeatQuietOutput(trimmed);
+  return !trimmed || isHeartbeatQuietOutput(trimmed);
 }
 
 async function readNotice(file: string): Promise<PersonalNotice | undefined> {

@@ -213,7 +213,7 @@ export class HeartbeatScheduler {
       this.abort.signal.throwIfAborted();
       const promptParts = [
         content ? `HEARTBEAT.md (the user's checklist):\n${content}` : undefined,
-        "This is a quiet background check. If nothing needs the user's personal attention, reply HEARTBEAT_OK.",
+        "This is a quiet background check. If nothing needs the user's personal attention, reply HEARTBEAT_OK. Your own upkeep (diary, base emotion, memory notes) is not news for them: do it silently, never report that you did it, and reply HEARTBEAT_OK when that was all.",
         refreshBaseEmotion ? "BASE EMOTION REFRESH: It's been a while since your last base emotion update. Check your current state with `biny emotion status`, reflect on how you're feeling right now overall, and update with `biny emotion set-base <mood> <energy> <valence> \"<reason>\"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?" : undefined,
         ...diaryHints.map(hint => hint.text),
         travel
