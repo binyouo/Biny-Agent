@@ -83,6 +83,10 @@ func TestNativeSettingsWindow(t *testing.T) {
 		d.window = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo settings test", Width: 1000, Height: 700, Hidden: true, Content: ui.View(d.store.View)})
 		quiet(d.window)
 		d.window.ShowInactive()
+		// 升级 MyGo 后刷新回调若改了名，调整窗口时的停顿会悄悄回来。
+		if preventFrameStall(); mygoTick == 0 {
+			t.Error("没有接管 MyGo 的刷新回调")
+		}
 		d.window.Update(func() { d.store.OnPhase(bridge.Ready, nil) })
 	})
 	open := func() (window *mygo.Window) {
