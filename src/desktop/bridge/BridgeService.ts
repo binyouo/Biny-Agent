@@ -653,7 +653,7 @@ export class BridgeService {
       queued: snapshot?.queuedMessages?.filter((message) => !message.answered).map(({ messageId, content, attachmentCount }) => ({ messageId, text: content, attachments: attachmentCount })),
       processes: snapshot?.backgroundProcesses, resources: snapshot?.resourceReadiness?.state, resourceRevision: snapshot?.resourceReadiness?.revision,
       model: snapshot?.info.modelLabel,
-      externalAgent: this.usesExternalAgent(view, key), rewriting: view.rewriting || undefined, reactions: view.reactions(), limits: document?.limits,
+      externalAgent: this.usesExternalAgent(view, key), rewriting: view.rewriting || undefined, reactions: view.reactions(), memories: view.memories(), limits: document?.limits,
       usage: formatContextUsage(resolveSessionContextUsage({
         sessionId: view.sessionId, document, runtimeInfo: snapshot?.info, models: this.models.get(view.projectId) ?? [], liveBudget: this.budgets.get(key)
       })),

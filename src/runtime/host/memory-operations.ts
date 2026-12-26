@@ -27,7 +27,8 @@ export async function executeRuntimeHostMemoryOperation(
       limit: optionalSafeInteger(payload.limit) ?? 100,
       offset: optionalSafeInteger(payload.offset),
       threadId: payload.threadId === undefined ? undefined : requiredString(payload.threadId, "threadId"),
-      includeArchived: payload.includeArchived === true
+      includeArchived: payload.includeArchived === true,
+      origin: payload.origin === "activity" || payload.origin === "other" ? payload.origin : undefined
     });
   }
   if (action === "get") {

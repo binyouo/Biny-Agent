@@ -28,6 +28,7 @@ import {
 import { PermissionManager, type PermissionMode } from "../permission/PermissionManager.js";
 import { runPermissionCommand } from "../permission/commands.js";
 import { listSessionSummaries, readSessionEvents, readSessionEventsForBackfill, readSessionSummary, type SessionSummary } from "../session/events.js";
+import type { MessageMemories } from "../session/messageMemories.js";
 import { applyReaction, messageReactions, type MessageReaction } from "../session/reactions.js";
 import { sessionMessageMetadata } from "../session/messageTree.js";
 import { assertSessionFileSize } from "../session/limits.js";
@@ -243,6 +244,8 @@ export interface AgentSessionOptions {
   onTitleGenerated?: (sessionId: string, title: string) => void;
   /** 消息上的表情变了；runtime 据此给界面发实时事件。 */
   onReactionsChanged?: (sessionId: string, messageId: string, reactions: MessageReaction[]) => void;
+  /** 回复结束后的记忆提取新增或删除了内容。 */
+  onMemoriesChanged?: (sessionId: string, messageId: string, memories: MessageMemories) => void;
 }
 
 export interface AgentRunOptions {
@@ -3528,6 +3531,11 @@ export class AgentSession {
               metadata
             }, memoryRuntime);
             await memoryRecorder.flush();
+            if (changes.created.length || changes.deleted.length) {
+              this.options.onMemoriesChanged?.(memoryRecorder.sessionId, memoryMessageId, {
+                created: changes.created.map((entry) => entry.content), deleted: changes.deleted.map((entry) => entry.content)
+              });
+            }
           };
           const memoryTask = (async () => {
             if (!contributeMemories) {
@@ -4151,6 +4159,10 @@ export class AgentSession {
 
   setOnReactionsChanged(callback: AgentSessionOptions["onReactionsChanged"]): void {
     this.options.onReactionsChanged = callback;
+  }
+
+  setOnMemoriesChanged(callback: AgentSessionOptions["onMemoriesChanged"]): void {
+    this.options.onMemoriesChanged = callback;
   }
 
   /**

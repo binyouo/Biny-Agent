@@ -286,6 +286,9 @@ export class InteractiveAgentRuntime {
     commandRuntime.agent.setOnReactionsChanged?.((sessionId, messageId, reactions) => {
       this.emit({ type: "message.reactions", sessionId, messageId, reactions, runId: "", timestamp: new Date().toISOString() });
     });
+    commandRuntime.agent.setOnMemoriesChanged?.((sessionId, messageId, memories) => {
+      this.emit({ type: "message.memories", sessionId, messageId, memories, runId: "", timestamp: new Date().toISOString() });
+    });
   }
 
   private getInfo(): AgentSessionInfo {

@@ -1182,10 +1182,10 @@ func (v *timelineView) footer(row *Row) {
 		ui.Show(func() bool { text, before := s.workedFor(row.data.Get().Turn); return text != "" && before == "" }, func() {
 			workedDivider(func() string { text, _ := s.workedFor(row.data.Get().Turn); return text })
 		})
-		menuOpen, reactionsOpen := ui.NewSignal(false), ui.NewSignal(false)
+		menuOpen, reactionsOpen, memories := ui.NewSignal(false), ui.NewSignal(false), newHoverMenu()
 		visible := func() bool {
 			hovered := v.hovered.Get()
-			return menuOpen.Get() || reactionsOpen.Get() || s.speakingKey.Get() == row.Key ||
+			return menuOpen.Get() || memories.open.Get() || reactionsOpen.Get() || s.speakingKey.Get() == row.Key ||
 				(hovered != nil && hovered.data.Get().Turn == row.data.Get().Turn)
 		}
 		tip := func() string {
@@ -1212,6 +1212,7 @@ func (v *timelineView) footer(row *Row) {
 				msgIconButton("refresh", "重新生成", func() { s.Retry(firstOf(row.data.Peek().RetryID, row.data.Peek().MessageID)) })
 			})
 			v.versions(row)
+			v.memoryButton(row, memories)
 			v.replyMenu(row, menuOpen)
 			ui.Show(func() bool { return !row.data.Get().Notice }, func() { msgTime(row, tip) })
 		})

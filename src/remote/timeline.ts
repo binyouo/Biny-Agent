@@ -154,6 +154,7 @@ export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: st
     observe(event) {
       if (closed) return;
       // 表情由客户端按推送更新；这里只重读落盘事件，下次读取时带上。
+      if (event.type === "message.memories") return;
       if (event.type === "message.reactions") { void reload().catch(() => undefined); return; }
       const merged = mergeLiveTimelineEvent(liveEvents.at(-1), event);
       if (merged) liveEvents[liveEvents.length - 1] = merged;

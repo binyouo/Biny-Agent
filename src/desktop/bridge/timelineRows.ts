@@ -62,6 +62,8 @@ export interface BridgeTurnActions {
   tools: string[];
   skills: string[];
   memory?: string;
+  /** 这一轮实际放进上下文的长期记忆。 */
+  usedMemories?: string[];
   version?: { index: number; count: number };
   retry?: string;
   /** 后台贴回来的结论：时间已经写在来源那一行，操作栏收紧。 */
@@ -380,7 +382,8 @@ function turnActions(turn: TimelineTurn, hasContent: boolean, version: BridgeTur
     finish: turn.finishReason ? { reason: turn.finishReason, tone: finishReasonTone(turn.finishReason) } : undefined,
     tools: [...new Set(turn.tools.map((tool) => tool.tool))].filter((name) => name.trim() && name !== "Skill" && name !== "skill_call"),
     skills: skillActivities(turn.skills, selected, turn.tools).map((skill) => skill.name),
-    memory: turn.memoryRecallDegraded && (memoryRecallDetails[turn.memoryRecallDegraded] ?? `未执行：${turn.memoryRecallDegraded}`)
+    memory: turn.memoryRecallDegraded && (memoryRecallDetails[turn.memoryRecallDegraded] ?? `未执行：${turn.memoryRecallDegraded}`),
+    usedMemories: turn.memoryInjectedSummaries
   };
 }
 

@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,8 +25,10 @@ const (
 )
 
 type memoryEntry struct {
-	ID, Content, Source, Durability, UpdatedAt, ArchivedAt, ArchivedReason, MergedInto string
-	AccessCount                                                                        int
+	ID, Content, Source, Durability, CreatedAt, ArchivedAt, ArchivedReason, MergedInto string
+	// ActivitySource 不为空表示来自屏幕活动，ThreadID 是产生这条记忆的会话。
+	ActivitySource, ThreadID string
+	AccessCount              int
 }
 
 type memoryEntries struct {
@@ -51,7 +54,10 @@ type memories struct {
 	preview               *ui.Signal[doc]
 	editor                *ui.Signal[editing]
 	archiveOpen, runsOpen *ui.Signal[bool]
+	mergeOpen             *ui.Signal[bool]
 	restored              *ui.Signal[string]
+	// origin 按来源筛选列表：空为全部，activity 为屏幕活动，other 为其他。
+	origin *ui.Signal[string]
 	// wanted 和 archiveWanted 是正在读取的页码，读取失败时退回到当前显示的页。
 	wanted, archiveWanted int
 	lastRun               string
@@ -62,12 +68,14 @@ func (c *Center) memoryPage() {
 	project := d.project
 	m := &memories{
 		Center: c, status: ui.NewSignalFunc[doc](nil, nil), statusError: ui.NewSignal(""), work: c.task(), index: c.task(), preview: ui.NewSignalFunc[doc](nil, nil), editor: ui.NewSignal(editing{}),
-		archiveOpen: ui.NewSignal(false), runsOpen: ui.NewSignal(false), restored: ui.NewSignal(""),
+		archiveOpen: ui.NewSignal(false), mergeOpen: ui.NewSignal(false), runsOpen: ui.NewSignal(false), restored: ui.NewSignal(""), origin: ui.NewSignal(""),
 	}
 	only := func() []any { return []any{project} }
 	m.stats, m.embedding = newRemote[doc](c, "memoryStats", only), newRemote[doc](c, "memoryEmbeddingStatus", only)
 	m.runs = newRemote[[]doc](c, "memorySleepRuns", only)
-	m.entries = newRemote[memoryEntries](c, "memoryEntries", func() []any { return []any{project, m.wanted * memoryPageSize, memoryPageSize} })
+	m.entries = newRemote[memoryEntries](c, "memoryEntries", func() []any {
+		return []any{project, m.wanted * memoryPageSize, memoryPageSize, false, m.origin.Peek()}
+	})
 	m.archive = newRemote[memoryEntries](c, "archivedMemoryEntries", func() []any { return []any{project, m.archiveWanted * archivePageSize, archivePageSize, true} })
 	turn := func(list *remote[memoryEntries], size int, wanted *int) {
 		ui.Watch(func() int { list.get(); list.err.Get(); return list.seq }, func(int, int) {
@@ -91,6 +99,10 @@ func (c *Center) memoryPage() {
 	ui.Watch(func() int { m.stats.get(); return m.stats.seq }, func(int, int) {
 		if stats := m.stats.value.Peek(); stats != nil {
 			m.adopt(fields(stats, "maintenance"))
+			if m.origin.Peek() != "" && !m.hasActivity() {
+				// 屏幕活动的记忆删完后不再显示筛选，列表回到全部。
+				m.filter("")
+			}
 		}
 	})
 	poll(func() time.Duration {
@@ -132,67 +144,45 @@ func (c *Center) memoryPage() {
 	flag := func(key string) func() bool { return func() bool { return yes(d.get("memory", key)) } }
 	change := func(key string) func(bool) { return func(on bool) { d.set(on, "memory", key) } }
 	enabled := flag("enabled")
-	rows(func() {
-		switchRow("启用记忆", func() string {
-			if !enabled() {
-				return "已暂停使用记忆，已有内容不会被删除。"
-			}
-			return "暂停后不再使用和新增记忆，已有内容会保留。"
-		}, enabled, change("enabled"), d.locked)
-		ui.Show(enabled, func() {
-			switchRow("自动检索记忆", "对话时自动参考相关记忆。", func() bool { return d.get("memory", "useMemories") != false }, change("useMemories"), d.locked)
-			switchRow("自动总结对话", "把对话中的重要信息保存为记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
+	section("记忆功能", func() {
+		rows(func() {
+			switchRow("启用记忆", func() string {
+				if !enabled() {
+					return "已暂停使用记忆，已有内容不会被删除。"
+				}
+				return "暂停后不再使用和新增记忆，已有内容会保留。"
+			}, enabled, change("enabled"), d.locked)
 		})
 	})
-	m.savedEntries()
-	m.sleep()
 	ui.Show(enabled, func() {
-		m.toolModel()
-		m.embeddingModel()
-		m.counts()
-	})
-}
-
-func (m *memories) savedEntries() {
-	manage := ui.NewSignal(false)
-	ui.Show(manage.Get, func() {
-		textButton("返回记忆概览", func() {
-			manage.Set(false)
-			if m.wanted != 0 || m.entries.get().Offset != 0 {
-				m.wanted = 0
-				m.entries.load()
-			}
-		})
-		m.search()
-		m.entryList()
-		m.add()
-	}, func() {
-		sectionWith("已保存的记忆", func() {
-			textButton("管理全部", func() { manage.Set(true) })
-		}, func() {
-			rows(func() {
-				retryLine(m.entries.err.Get, m.entries.load)
-				ui.Show(func() bool { return !m.entries.ready.Get() && m.entries.loading.Get() }, func() {
-					line(func() { ui.Text("加载中…").Role(ui.RoleStatus).Style(faint) })
-				})
-				ui.Show(func() bool { return m.entries.ready.Get() && m.entries.get().Total == 0 }, func() {
-					line(func() { ui.Text("暂无记忆，可在「管理全部」中添加。").Style(faint) })
-				})
-				ui.For(func() []memoryEntry {
-					entries := m.entries.get().Entries
-					return entries[:min(2, len(entries))]
-				}, func(e memoryEntry) string { return e.ID }, func(e memoryEntry) {
-					line(func() {
-						ui.Text(e.Content).Selectable().Style(kit.Grow, st.SingleLine(true))
-						kit.FilledIconButton("edit", 28, 14, "编辑记忆", func() {
-							m.editor.Set(editingOf(e))
-							manage.Set(true)
-						}).Disabled(m.busy)
+		section("记忆检索", func() {
+			form(func() {
+				recall := func() bool { return d.get("memory", "useMemories") != false }
+				plainSwitch("自动检索记忆", "在每次对话前自动搜索并参考相关记忆。", recall, change("useMemories"), d.locked)
+				ui.Show(recall, func() {
+					ui.Column().Style(st.Width(st.Fill), st.Gap(px(16)), st.PaddingTop(4), st.PaddingLeft(px(18))).Children(func() {
+						plainSwitch("查询重写", "先用工具模型把你的消息改写成搜索词，再查找记忆。", flag("queryRewrite"), change("queryRewrite"), d.locked)
+						m.scale(scale{label: "最大检索记忆数", about: "每次对话最多参考的记忆条数。", key: "maxRecalled", unit: 1, low: 1, high: 20})
+						m.scale(scale{label: "相似度阈值", about: "值越高，匹配越严格。", key: "similarityThreshold", unit: 100, low: 0, high: 100, lowest: "宽松 (0%)", highest: "严格 (100%)"})
 					})
 				})
 			})
 		})
+		section("记忆总结", func() {
+			form(func() {
+				plainSwitch("自动总结对话", "自动从对话中提取重要信息，保存为新记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
+			})
+		})
 	})
+	m.sleep()
+	ui.Show(enabled, func() {
+		m.toolModel()
+		m.embeddingModel()
+	})
+	m.counts()
+	m.add()
+	m.search()
+	m.entryList()
 }
 
 // plainSwitch 是卡片里没有行内边距的开关。
@@ -201,6 +191,42 @@ func plainSwitch(label, detail string, on func() bool, set func(bool), disabled 
 		labels(label, detail)
 		toggle(label, on, set, disabled)
 	})
+}
+
+// scale 是记忆设置里的一条滑杆。unit 是界面数值与保存数值的倍数，100 表示按百分比显示。
+type scale struct {
+	label, about, key string
+	unit, low, high   float64
+	lowest, highest   string
+}
+
+func (m *memories) scale(f scale) {
+	d := m.draft
+	value := func() float64 { return math.Round(num(d.get("memory", f.key)) * f.unit) }
+	spot(f.label, ui.Column()).Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+		gauge(f.label, func() string {
+			if f.unit == 100 {
+				return formatNumber(value()) + "%"
+			}
+			return formatNumber(value())
+		})
+		slider(f.label, value, func(next float64) { d.set(next/f.unit, "memory", f.key) }, f.low, f.high, 1, d.locked)
+		if f.lowest != "" {
+			ui.Row().Style(st.Width(st.Fill), st.Justify(st.SpaceBetween)).Children(func() {
+				ui.Text(f.lowest).Style(faint)
+				ui.Text(f.highest).Style(faint)
+			})
+		}
+		note(f.about)
+	})
+}
+
+func (m *memories) hasActivity() bool { return num(m.stats.get(), "memoryStats", "fromActivity") > 0 }
+
+func (m *memories) filter(origin string) {
+	m.origin.Set(origin)
+	m.wanted = 0
+	m.entries.load()
 }
 
 // poll 在页面显示期间反复执行 run，上一次完成后才计算下一次的间隔。
@@ -280,8 +306,8 @@ func (m *memories) count(label, about, key string, low, high float64) {
 }
 
 type memoryMatch struct {
-	ID, Excerpt string
-	Score       float64
+	ID, Excerpt, Durability string
+	Score                   float64
 }
 
 func (m *memories) search() {
@@ -298,10 +324,14 @@ func (m *memories) search() {
 	})
 	section("搜索记忆", func() {
 		form(func() {
-			input("搜索记忆", "按语义相似度搜索...", query).OnSubmit(func() {
+			run := func() {
 				if !blank(query.Peek()) && !found.loading.Peek() {
 					found.load()
 				}
+			}
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+				input("搜索记忆", "按语义相似度搜索...", query).OnSubmit(run).Style(kit.Grow)
+				squareButton("search", "开始搜索", quiet, run).Disabled(func() bool { return blank(query.Get()) || found.loading.Get() })
 			})
 			ui.Show(found.loading.Get, func() { ui.Text("搜索中…").Role(ui.RoleStatus).Style(faint) })
 			ui.Show(func() bool { return found.ready.Get() && !found.loading.Get() && len(found.get()) == 0 }, func() { ui.Text("没有匹配的记忆。").Role(ui.RoleStatus).Style(faint) })
@@ -311,13 +341,32 @@ func (m *memories) search() {
 					ui.For(found.get, func(match memoryMatch) string { return match.ID }, func(match memoryMatch) {
 						ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(12), st.Padding(12), st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border)).Children(func() {
 							ui.Text(match.Excerpt).Selectable().Style(kit.Grow, st.LineHeight(1.5))
-							ui.Text(fmt.Sprintf("%.0f%% 匹配", match.Score*100)).Style(faint, st.NoShrink(true))
+							ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(8)).Children(func() {
+								icon, label, _ := durabilityLook(match.Durability)
+								ui.Row().Label(label).Tooltip(label).Style(chip).Children(func() { kit.Icon(icon, 12) })
+								ui.Text(fmt.Sprintf("%.0f%% 匹配", match.Score*100)).Style(faint)
+							})
 						})
 					})
 				})
 			})
 		})
 	})
+}
+
+// chip 是记忆条目下方的标签，chipButton 是可以点击的标签。
+var (
+	chip       = st.Of(st.MinHeight(px(20)), st.Align(st.Center), st.Gap(4), st.Padding(1, 6), st.Radius(5), st.BorderWidth(1), st.BorderColor(kit.Border), st.TextColor(kit.Tertiary))
+	chipButton = st.Of(st.Direction(st.Horizontal), chip, st.Hover(st.TextColor(kit.Text), st.Background(actionBg)), st.Disabled(st.Opacity(0.5)), focusOutline, colors(fast))
+	chipText   = st.Of(st.NoWrap(true), kit.Font(11.5), st.LineHeight(1.4))
+)
+
+// durabilityLook 返回记忆期限的图标、名称和说明。
+func durabilityLook(durability string) (icon, label, about string) {
+	if durability == "temporary" {
+		return "clock", "临时", "可能过期的短期记忆（如当前项目、进行中的任务）"
+	}
+	return "infinity", "长期", "不太可能改变的长期记忆（如偏好、个人信息）"
 }
 
 var entryBox = st.Of(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(12), st.Padding(12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Soft))
@@ -329,11 +378,14 @@ func (m *memories) entryList() {
 	sectionWith("记忆列表", func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.MarginRight(-18)).Children(func() {
 			kit.FilledIconButton("refresh", 28, 14, "刷新记忆", m.refresh).Disabled(func() bool { return m.entries.loading.Get() || m.busy() }).Style(st.Radius(999))
-			button("清空全部", secondary, func() {
-				m.ask(question{title: "确定要删除所有记忆吗？", text: "此操作无法撤销。", action: "清空全部", yes: func() {
-					m.act("clear", func(doc) string { return "" }, "clearMemory")
-				}})
-			}).Disabled(func() bool { return !m.stats.ready.Get() || m.busy() || nothing() })
+			// 清空会删除全部记忆，正在按来源筛选时不显示，免得以为只清空看到的这些。
+			ui.Show(func() bool { return m.origin.Get() == "" }, func() {
+				iconButton("trash", "清空全部", danger, func() {
+					m.ask(question{title: "确定要删除所有记忆吗？", text: "此操作无法撤销。", action: "清空全部", yes: func() {
+						m.act("clear", func(doc) string { return "" }, "clearMemory")
+					}})
+				}).Disabled(func() bool { return !m.stats.ready.Get() || m.busy() || nothing() })
+			})
 		})
 	}, func() {
 		form(func() {
@@ -343,9 +395,15 @@ func (m *memories) entryList() {
 				}
 				return m.stats.err.Get()
 			})
+			ui.Show(m.hasActivity, func() {
+				segmented("记忆来源", []option{{"", "全部"}, {"activity", "屏幕活动"}, {"other", "其他"}}, m.origin.Get, m.filter, m.entries.loading.Get).Style(st.AlignSelf(st.Start))
+			})
 			ui.Show(func() bool { return m.entries.loading.Get() && !m.entries.ready.Get() }, func() { ui.Text("加载中...").Role(ui.RoleStatus).Style(faint) })
 			ui.Show(func() bool { return m.entries.ready.Get() && len(m.entries.get().Entries) == 0 }, func() {
-				ui.Text("暂无记忆。可手动添加，也可从对话自动提取。").Style(faint, st.Width(st.Fill), st.Padding(26, 8), st.LineHeight(1.5), st.TextAlign(st.Center))
+				ui.Column().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(26, 8), st.TextColor(kit.Tertiary)).Children(func() {
+					kit.Icon("brain", 40)
+					ui.Text("暂无记忆。记忆会从你的对话中自动创建，你也可以手动添加。").Style(faint, st.LineHeight(1.5), st.TextAlign(st.Center))
+				})
 			})
 			ui.Show(func() bool { return len(m.entries.get().Entries) > 0 }, func() {
 				ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
@@ -396,35 +454,58 @@ func pager(what string, position func() (page, pages int), disabled func() bool,
 
 func (m *memories) entryRow(e memoryEntry) {
 	editing := func() bool { return m.editor.Get().id == e.ID }
-	ui.Row().Role(ui.RoleGroup).Label(e.Content).Style(entryBox).Children(func() {
+	ui.Column().Role(ui.RoleGroup).Label(e.Content).Style(entryBox, st.Gap(8)).Children(func() {
 		ui.Show(editing, m.entryEditor, func() {
-			ui.Column().Style(kit.Grow, st.Gap(7)).Children(func() {
-				ui.Row().Style(st.Gap(5), st.Wrap(true)).Children(func() {
-					tags := []string{"自动", "长期", moment(e.UpdatedAt)}
-					if e.Source == "manual" {
-						tags[0] = "手动"
-					}
-					if e.Durability == "temporary" {
-						tags[1] = "临时"
-					}
-					if e.AccessCount > 0 {
-						tags = append(tags, fmt.Sprintf("已访问 %d 次", e.AccessCount))
-					}
-					for _, tag := range tags {
-						ui.Text(tag).Style(faint)
-					}
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(12)).Children(func() {
+				ui.Text(e.Content).Selectable().Style(kit.Grow, st.LineHeight(1.5))
+				ui.Row().Style(st.NoShrink(true), st.Gap(2)).Children(func() {
+					squareButton("edit", "编辑记忆", quiet, func() { m.editor.Set(editingOf(e)) }).Disabled(m.busy)
+					squareButton("trash", "删除记忆", quietDanger, func() {
+						m.ask(question{title: "删除这条记忆？", text: e.Content, action: "删除", yes: func() {
+							m.act("delete", func(doc) string { return "记忆已删除" }, "deleteMemoryEntry", e.ID)
+						}})
+					}).Disabled(m.busy)
 				})
-				ui.Text(e.Content).Selectable().Style(st.LineHeight(1.5))
 			})
-			ui.Row().Style(st.NoShrink(true), st.Gap(3)).Children(func() {
-				kit.FilledIconButton("edit", 28, 14, "编辑记忆", func() { m.editor.Set(editingOf(e)) }).Disabled(m.busy).Style(st.Radius(999))
-				kit.FilledIconButton("trash", 28, 14, "删除记忆", func() {
-					m.ask(question{title: "删除这条记忆？", text: e.Content, action: "删除", yes: func() {
-						m.act("delete", func(doc) string { return "记忆已删除" }, "deleteMemoryEntry", e.ID)
-					}})
-				}).Disabled(m.busy).Style(st.Radius(999))
-			})
+			m.entryChips(e)
 		})
+	})
+}
+
+// entryChips 是正文下方的一行：来源、期限、创建时间、访问次数和来自哪次对话。
+func (m *memories) entryChips(e memoryEntry) {
+	ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.Wrap(true)).Children(func() {
+		source := "自动"
+		switch {
+		case e.ActivitySource != "":
+			source = "屏幕活动"
+		case e.Source == "manual":
+			source = "手动"
+		}
+		ui.Row().Style(chip).Children(func() { ui.Text(source).Style(chipText) })
+
+		icon, label, about := durabilityLook(e.Durability)
+		other := "temporary"
+		if e.Durability == "temporary" {
+			other = "permanent"
+		}
+		ui.ButtonBase().Label(label).Tooltip(about + "\n点击切换").FocusRing(false).OnClick(func() {
+			m.act("save", func(doc) string { return "" }, "updateMemoryEntry", e.ID, doc{"durability": other})
+		}).Disabled(m.busy).Style(chipButton).Children(func() {
+			kit.Icon(icon, 12)
+			ui.Text(label).Style(chipText)
+		})
+
+		ui.Text(moment(e.CreatedAt)).Style(faint)
+		if e.AccessCount > 0 {
+			ui.Text(fmt.Sprintf("已访问 %d 次", e.AccessCount)).Style(faint)
+		}
+		if e.ThreadID != "" && m.draft.hooks.OpenSessionByID != nil {
+			ui.ButtonBase().Label("来自对话").Tooltip("打开这次对话").FocusRing(false).OnClick(func() { m.draft.hooks.OpenSessionByID(e.ThreadID) }).Style(chipButton).Children(func() {
+				kit.Icon("message", 12)
+				ui.Text("来自对话 #" + e.ThreadID[max(0, len(e.ThreadID)-6):]).Style(chipText)
+			})
+		}
 	})
 }
 
@@ -432,7 +513,10 @@ func editingOf(e memoryEntry) editing { return editing{e.ID, e.Content} }
 
 func (m *memories) entryEditor() {
 	text := ui.NewSignal(m.editor.Peek().value)
-	ui.Column().Style(kit.Grow, st.Gap(8)).Children(func() {
+	box := ui.Column()
+	// 编辑框比原来的条目高，列表又在页面底部，展开后滚动到能看见「保存」的位置。
+	box.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+	box.Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 		textArea("编辑记忆", "", text).OnChange(func() { m.editor.Update(func(e editing) editing { e.value = text.Peek(); return e }) }).Style(st.MinHeight(px(80)))
 		ui.Row().Style(st.Width(st.Fill), st.Justify(st.End), st.Gap(8)).Children(func() {
 			button("取消", quiet, func() { m.editor.Set(editing{}) })

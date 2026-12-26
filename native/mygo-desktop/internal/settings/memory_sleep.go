@@ -11,7 +11,10 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const maxMemoryDays = 3650
+const (
+	maxMemoryDays = 3650
+	maxMergeBatch = 100
+)
 
 var sleepStages = map[string]string{"exact": "精确去重", "expired": "清理过期", "similarity": "相似合并", "purge": "清理旧归档"}
 
@@ -56,10 +59,26 @@ func (m *memories) sleep() {
 					ui.Text("保留策略").Role(ui.RoleHeading).Style(kit.Font(14), st.LineHeight(1.43), st.FontWeight(st.Medium))
 					m.count("临时记忆 TTL（天）", "超过该天数仍未被访问的临时记忆会被归档。", "temporaryTtl", 1, maxMemoryDays)
 					m.count("归档保留（天）", "到期永久删除，无法恢复。", "archiveRetentionDays", 1, maxMemoryDays)
-					plainSwitch("允许模型合并相似记忆", "由记忆工具模型判断是否合并。", func() bool { return yes(d.get("memory", "useLlm")) }, func(value bool) { d.set(value, "memory", "useLlm") }, d.locked)
+					m.merging()
 				})
 			})
 			button("导出记忆快照", secondary, m.export).Disabled(m.busy).Busy(func() bool { return m.work.doing("export") }).Style(st.AlignSelf(st.Start))
+		})
+	})
+}
+
+// merging 是平时收起的合并参数。
+func (m *memories) merging() {
+	d := m.draft
+	useLlm := func() bool { return yes(d.get("memory", "useLlm")) }
+	foldout("tools", func() string { return "相似度与 LLM 合并参数" }, m.mergeOpen, func() {
+		ui.Column().Style(st.Width(st.Fill), st.Gap(16)).Children(func() {
+			m.scale(scale{label: "相似度合并阈值", about: "高于此值的记忆直接合并，不调用模型。", key: "similarityMergeThreshold", unit: 100, low: 80, high: 100})
+			plainSwitch("使用 LLM 合并模糊相似的条目", "由记忆工具模型判断是否合并。", useLlm, func(value bool) { d.set(value, "memory", "useLlm") }, d.locked)
+			ui.Show(useLlm, func() {
+				m.scale(scale{label: "LLM 合并下界", about: "相似度在此值与上方阈值之间时，由记忆工具模型判断是否合并。", key: "llmMergeLow", unit: 100, low: 70, high: 95})
+				m.count("LLM 单次批量大小", "每批交给模型的记忆条数上限。", "llmBatchSize", 1, maxMergeBatch)
+			})
 		})
 	})
 }

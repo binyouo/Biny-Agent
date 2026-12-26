@@ -1,6 +1,7 @@
 import { createChangeReader } from "./changes.js";
 import { isTerminalRunEvent, type AgentHostEvent } from "../../runtime/agentEvents.js";
 import type { TaskInspection, TaskInspectionOptions } from "../../runtime/TaskCommunication.js";
+import { messageMemories, type MessageMemories } from "../../session/messageMemories.js";
 import { messageReactions, type MessageReaction } from "../../session/reactions.js";
 import type { SessionEvent } from "../../session/recorder.js";
 import { appendLiveTimelineEvents, checkpointPageStart, createSessionTimelineProjector, liveTimelineEvents, type TimelineTool, type TimelineTurn } from "../renderer/src/sessionTimeline.js";
@@ -40,6 +41,8 @@ export class BridgeSessionView {
   private cut: { document: DesktopSessionDocument; messageId: string } | undefined;
   private readonly liveReactions = new Map<string, MessageReaction[]>();
   private storedReactions: { events: SessionEvent[]; reactions: Map<string, MessageReaction[]> } | undefined;
+  private readonly liveMemories = new Map<string, MessageMemories>();
+  private storedMemories: { events: SessionEvent[]; memories: Map<string, MessageMemories> } | undefined;
   private readonly tasks = new Map<string, BridgeTaskTranscript>();
   private document: DesktopSessionDocument | undefined;
   private live: AgentHostEvent[] = [];
@@ -90,6 +93,10 @@ export class BridgeSessionView {
     if (event.type === "session.title" || event.type === "recipe.ready" || event.type === "skill_extraction.updated") return;
     if (event.type === "message.reactions") {
       this.liveReactions.set(event.messageId, event.reactions);
+      return;
+    }
+    if (event.type === "message.memories") {
+      this.liveMemories.set(event.messageId, event.memories);
       return;
     }
     this.held?.push(event);
@@ -156,6 +163,13 @@ export class BridgeSessionView {
     const events = document && this.events();
     if (events && this.storedReactions?.events !== events) this.storedReactions = { events, reactions: messageReactions(events) };
     return Object.fromEntries([...this.storedReactions?.reactions ?? [], ...this.liveReactions].filter(([, list]) => list.length > 0));
+  }
+
+  /** 每条回复新增和删除的记忆。 */
+  memories(): Record<string, MessageMemories> {
+    const events = this.document && this.events();
+    if (events && this.storedMemories?.events !== events) this.storedMemories = { events, memories: messageMemories(events) };
+    return Object.fromEntries([...this.storedMemories?.memories ?? [], ...this.liveMemories]);
   }
 
   setReactions(messageId: string, reactions: MessageReaction[]): void {

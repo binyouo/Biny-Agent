@@ -25,7 +25,7 @@ names.push(
   { name: "rocket", glyph: "Rocket" }, { name: "circle-dot", glyph: "CircleDot" }, { name: "circle-slash", glyph: "CircleSlash" },
   { name: "keyboard", glyph: "Keyboard" }, { name: "palette", glyph: "Palette" }, { name: "rotate-ccw", glyph: "RotateCcw" },
   { name: "chevrons-up-down", glyph: "ChevronsUpDown" }, { name: "chevrons-down-up", glyph: "ChevronsDownUp" },
-  { name: "star", glyph: "Star" }, { name: "star-filled", glyph: "Star", fill: "currentColor" }
+  { name: "infinity", glyph: "Infinity" }, { name: "star", glyph: "Star" }, { name: "star-filled", glyph: "Star", fill: "currentColor" }
 );
 
 const rows = names.map(({ name, glyph, strokeWidth = 1.75, fill = filled.has(name) ? "currentColor" : "none" }) => {

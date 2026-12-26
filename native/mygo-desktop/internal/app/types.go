@@ -41,21 +41,28 @@ type Recovery struct {
 
 type Reaction struct{ Emoji, By string }
 
+// MessageMemories 是一条回复之后新增和删除的长期记忆。
+type MessageMemories struct {
+	Created []string `json:"created"`
+	Deleted []string `json:"deleted"`
+}
+
 type SessionState struct {
-	Changes        []ChangedFile         `json:"changes"`
-	Reactions      map[string][]Reaction `json:"reactions,omitempty"`
-	ProjectID      string                `json:"projectId"`
-	SessionID      string                `json:"sessionId"`
-	View           int                   `json:"view"`
-	Title          string                `json:"title"`
-	Busy           bool                  `json:"busy"`
-	Rewriting      bool                  `json:"rewriting"`
-	RunID          string                `json:"runId"`
-	RunStatus      string                `json:"runStatus"`
-	Compacting     bool                  `json:"compacting"`
-	Queued         []QueuedMessage       `json:"queued"`
-	Processes      []Process             `json:"processes"`
-	PermissionMode string                `json:"permissionMode"`
+	Changes        []ChangedFile              `json:"changes"`
+	Memories       map[string]MessageMemories `json:"memories,omitempty"`
+	Reactions      map[string][]Reaction      `json:"reactions,omitempty"`
+	ProjectID      string                     `json:"projectId"`
+	SessionID      string                     `json:"sessionId"`
+	View           int                        `json:"view"`
+	Title          string                     `json:"title"`
+	Busy           bool                       `json:"busy"`
+	Rewriting      bool                       `json:"rewriting"`
+	RunID          string                     `json:"runId"`
+	RunStatus      string                     `json:"runStatus"`
+	Compacting     bool                       `json:"compacting"`
+	Queued         []QueuedMessage            `json:"queued"`
+	Processes      []Process                  `json:"processes"`
+	PermissionMode string                     `json:"permissionMode"`
 	// Resources 是工具和技能的加载情况，ResourceRevision 变化时需要重读目录。
 	Resources        string         `json:"resources"`
 	ResourceRevision int            `json:"resourceRevision"`
@@ -238,6 +245,7 @@ type RowData struct {
 	TurnSkills                      []string        `json:"-"`
 	TurnFinish                      *TurnFinish     `json:"-"`
 	TurnMemory                      string          `json:"-"`
+	UsedMemories                    []string        `json:"-"`
 	TurnUsage                       []TurnUsageItem `json:"-"`
 	Approvals                       []Permission    `json:"-"`
 	Suppressed, CanContinue, Inline bool

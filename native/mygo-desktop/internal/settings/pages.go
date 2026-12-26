@@ -52,12 +52,16 @@ var pages = []page{
 	{tab: "记忆", icon: "brain", snapshot: true, project: true, about: "管理长期记忆、检索与后台整理。", keywords: "记忆 memory 向量 embedding 模型 下载 索引 睡眠 整理 归档 自动检索 自动总结 清理", group: "助手", fields: []string{"memory"}, items: []setting{
 		{label: "启用记忆", keywords: "memory 暂停"},
 		{label: "自动检索记忆", keywords: "引用 召回 recall"},
+		{label: "查询重写", keywords: "搜索词 改写"},
+		{label: "最大检索记忆数", keywords: "召回 数量"},
+		{label: "相似度阈值", keywords: "召回 匹配 严格 宽松"},
 		{label: "自动总结对话", keywords: "生成"},
-		{label: "已保存的记忆", keywords: "管理 编辑 删除 添加"},
 		{label: "启用每日记忆整理", keywords: "睡眠 清理 归档 时间"},
-		{label: "允许模型合并相似记忆", keywords: "整理 去重"},
 		{label: "记忆工具模型", keywords: "整理"},
 		{label: "嵌入模型", keywords: "向量 embedding 下载 索引"},
+		{label: "添加记忆", keywords: "手动 新增"},
+		{label: "搜索记忆", keywords: "查找"},
+		{label: "记忆列表", keywords: "已保存的记忆 管理 编辑 删除 清空 屏幕活动"},
 	}},
 	{tab: "个人助手", icon: "smile", about: "主动问候、结果回报、你不在时能做的事和后台任务。", keywords: "个人助手 主对话 主动问候 check-in 提醒 打扰 后台 任务 回报 权限 发消息 邮件 付款 购买 预订 网页 浏览器 文件 personal assistant", items: []setting{
 		{label: "主对话", keywords: "过去的主对话 切回"},

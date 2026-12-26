@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"net/url"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
@@ -54,6 +55,7 @@ func (s *Store) newSettings() *settings.Center {
 		Version:             func() string { return s.version },
 		OpenProject:         func() { main(s.OpenProject) },
 		OpenSession:         func(ref desk.SessionRef) { main(func() { s.OpenSession(ref) }) },
+		OpenSessionByID:     func(id string) { main(func() { s.openBinyLink("biny://session/?s=" + url.QueryEscape(id)) }) },
 		OpenWorkspace:       func(workspace desk.Workspace) { main(func() { s.adoptWorkspace(workspace) }) },
 		PersonalMainChanged: func(ref desk.SessionRef) { s.personalMain.Set(ref) },
 		CapabilitiesChanged: func(_, project string) {

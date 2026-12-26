@@ -186,6 +186,10 @@ async function assertPersisted(root: string, sessionFile: string, messageId: str
 test("a completed turn retains the Host while its memory duplicate check is pending", { timeout: 15_000 }, async () => {
   const f = await fixture();
   try {
+    const changes: unknown[] = [];
+    f.local.runtime.subscribe((update) => {
+      if (update.event?.type === "message.memories") changes.push([update.event.messageId, update.event.memories]);
+    });
     const submitted = await completedTurn(f);
     const sessionFile = f.local.commands.agent.getInfo().sessionFile;
     assert.equal(f.local.commands.hasBackgroundWork(), true, "post-turn memory is still active background work");
@@ -193,6 +197,7 @@ test("a completed turn retains the Host while its memory duplicate check is pend
     f.release.resolve();
     await waitFor(() => !f.local.commands.hasBackgroundWork());
     assert.equal(f.local.commands.hasBackgroundWork(), false, "settled memory must not keep the Host resident forever");
+    assert.deepEqual(changes, [[submitted.assistantMessageId, { created: [fact], deleted: [] }]], "clients learn what the finished reply added");
     assert.equal(await f.host.retireIfIdle(0), true);
     await assertPersisted(f.root, sessionFile, submitted.assistantMessageId);
     assert.deepEqual(f.transportFailures, [], "background error handling must not hide fixture transport failures");
