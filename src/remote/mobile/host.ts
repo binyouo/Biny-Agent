@@ -303,7 +303,9 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
   };
   const pushTurn = (threadId: string, state: OpenThread, turn: RemoteTimelineTurn): void => {
     if (closed || open.get(threadId) !== state) return;
-    if (reloadAfterRun.delete(threadId)) {
+    // 忙时先回过的消息成了单独的一轮，而上一轮落盘后的样子还没推过，手机上仍夹着那句回复。
+    const split = state.last?.steps.some(step => step.kind === "user" && step.messageId === turn.userMessageId);
+    if (reloadAfterRun.delete(threadId) || split) {
       // 改写或重新生成换掉了后面的消息，让手机重读，而不是逐条推断哪些行还在。
       state.rows.clear();
       event("thread_messages_reloaded", { threadId });
@@ -313,6 +315,11 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
     const ids = new Set(rows.map(source => source.row.id));
     for (const id of [...state.transient]) if (!ids.has(id)) { state.transient.delete(id); drop(threadId, state, id); }
     for (const id of turn.queuedMessageIds ?? []) if (!ids.has(id) && state.queued.delete(id)) drop(threadId, state, id);
+    if (turn.userMessageId && turn.status !== "running" && turn.status !== "waiting_permission") {
+      // 忙时先回的那句落盘后移到下一轮，这一轮的回复段数变少，多出来的段要删掉。用户那条消息会接着成为下一轮，留着。
+      const segment = `a:${turn.userMessageId}:`;
+      for (const id of [...state.rows.keys()]) if (id.startsWith(segment) && !ids.has(id)) drop(threadId, state, id);
+    }
     for (const source of rows) {
       state.queued.delete(source.row.id);
       if (source.transient) state.transient.add(source.row.id);
@@ -320,7 +327,7 @@ export function createMobileHost(provider: RemoteHostProvider, device: () => str
     }
   };
   const queueRows = (threadId: string, snapshot: InteractiveRuntimeSnapshot | undefined): MobileRowSource[] =>
-    (snapshot?.queuedMessages ?? []).map(message => userRow(threadId, message.messageId, redactSecrets(message.content), queuedAt(message.messageId), { queued: true }));
+    (snapshot?.queuedMessages ?? []).filter(message => !message.answered).map(message => userRow(threadId, message.messageId, redactSecrets(message.content), queuedAt(message.messageId), { queued: true }));
   const queuedTimes = new Map<string, string>();
   const queuedAt = (id: string): string => {
     let at = queuedTimes.get(id);

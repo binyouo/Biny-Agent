@@ -15,6 +15,8 @@ import { enqueuePersonalNotice, PersonalNoticeDeliverer } from "../personalNotic
 import { personalCheckInAutomationId, personalCheckInContext, personalRoutineContext } from "../personalCheckIn.js";
 import { PersonalDiary } from "../personalDiary.js";
 import { PersonalFollowUps } from "../personalFollowUp.js";
+import { PersonalSideReplies } from "../personalSideReply.js";
+import { PersonalSoulGrowth } from "../personalSoulGrowth.js";
 import { markBackgroundSession, personalApprovalTimeoutMs, PersonalRunService, recordPersonalRoutineRun } from "../personalRuns.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
@@ -28,6 +30,8 @@ export interface RuntimeHostBusinessComposition {
   runAutomation(automationId: string): Promise<unknown>;
   /** 个人助手主对话派出的后台运行。 */
   readonly personalRuns: PersonalRunService;
+  /** 主对话忙时先回一句。 */
+  readonly sideReplies: PersonalSideReplies;
   recoverGraphs(): void;
   scheduleGraphs(): void;
   scheduleGoals(): void;
@@ -72,10 +76,19 @@ export function createRuntimeHostBusinessComposition(
     admit: options.admitGoal,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
+  const sideReplies = new PersonalSideReplies({
+    persistenceRoot: () => options.getCommands().persistenceRoot,
+    write: async (sessionId, message) => await (await options.resolveSessionCommands(sessionId)).agent.personalSideReply(message)
+  });
   // 主对话每天自动写前一天的日记，作为跨天回忆的入口；只在主对话所在的 Host 里跑。
   const diary = new PersonalDiary({
     persistenceRoot: () => options.getCommands().persistenceRoot,
     refresh: async (sessionId, dateKey) => await (await options.resolveSessionCommands(sessionId)).agent.refreshDailyDiary(dateKey, { personal: true }),
+    canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
+  });
+  const soulGrowth = new PersonalSoulGrowth({
+    persistenceRoot: () => options.getCommands().persistenceRoot,
+    ask: async (sessionId, system, prompt) => await (await options.resolveSessionCommands(sessionId)).agent.personalSoulGrowthAnswer(system, prompt),
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
   const personalRuns = new PersonalRunService({
@@ -161,8 +174,9 @@ export function createRuntimeHostBusinessComposition(
 
   return {
     hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
-      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || followUps.hasActiveWork() || diary.hasActiveWork(),
+      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
     personalRuns,
+    sideReplies,
     start(): void {
       if (stopped) return;
       automationScheduler.start();
@@ -172,6 +186,7 @@ export function createRuntimeHostBusinessComposition(
       notices.start();
       personalRuns.start();
       diary.start();
+      soulGrowth.start();
     },
     stop(): void {
       if (stopped) return;
@@ -183,6 +198,7 @@ export function createRuntimeHostBusinessComposition(
       notices.stop();
       personalRuns.stop();
       diary.stop();
+      soulGrowth.stop();
       unsubscribeGraphs();
     },
     handleRuntimeUpdate(update: AgentRuntimeUpdate): void {

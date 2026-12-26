@@ -199,10 +199,9 @@ async function main(): Promise<void> {
 
 function testConversationBoundaryPrompt(): void {
   const prompt = buildSystemPrompt({ cwd: "/workspace" });
-  assert.match(prompt, /You are Biny\./u);
-  assert.doesNotMatch(prompt, /Biny is not human|不代表 Biny 是人类/u);
-  assert.match(prompt, /Keep simple answers simple; do not add headings or lists to simple answers/u);
-  assert.match(prompt, /simple greeting or casual exchange/u);
+  assert.match(prompt, /You are Biny — /u);
+  assert.match(prompt, /sincerely asks whether you're an AI or a human, say plainly/u);
+  assert.doesNotMatch(prompt, /REAL PERSON|iPhone|RESPONSE SHAPE/u);
   assert.match(prompt, /casual chat gets a short direct reply and no workspace work/u);
   assert.match(prompt, /Available tools are defined by the supplied tool schemas/u);
   assert.match(prompt, /latest actual user request as the active task/u);

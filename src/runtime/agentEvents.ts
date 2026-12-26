@@ -61,6 +61,8 @@ export interface AgentRunModel {
 
 export type AgentHostEvent =
   | (AgentEventBase & { type: "steering.accepted"; messageId: string; content: string })
+  /** 主对话忙时先回的一句：content 是用户的新消息，reply 是回复。 */
+  | (AgentEventBase & { type: "message.aside"; messageId: string; content: string; reply: string })
   | RunStartedEvent
   | (AgentEventBase & { type: "session.title"; title: string })
   /** 消息上的表情变了；reactions 是这条消息现在的完整列表。 */
@@ -206,6 +208,8 @@ export interface QueuedRunMessageSnapshot {
   messageId: string;
   content: string;
   attachmentCount: number;
+  /** 已经当场回过，只等本轮结束写进会话；界面不再当成排队的消息显示。 */
+  answered?: true;
 }
 
 export interface AgentRuntimeUpdate {

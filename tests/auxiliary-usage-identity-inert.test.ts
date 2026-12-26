@@ -5,7 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { createHash } from "node:crypto";
-import { z } from "zod";
 import type { AgentModel, AgentUsage, ModelRequestMetrics } from "../src/agent/core/types.js";
 import type { AgentConfig, ModelAliasConfig } from "../src/config/schema.js";
 import type { SessionEvent, SessionUsage } from "../src/session/recorder.js";
@@ -24,7 +23,6 @@ const manager = parse("src/llm/ModelManager.ts");
 const providers = parse("src/llm/ProviderRuntime.ts");
 const factory = parse("src/llm/modelFactory.ts");
 const selection = parse("src/llm/toolModel.ts");
-const emotion = parse("src/agent/context/emotionAnalysis.ts");
 const diary = parse("src/agent/context/chatDiary.ts");
 const context = parse("src/agent/context/ContextMemory.ts");
 const native = parse("src/llm/nativeJson.ts");
@@ -54,7 +52,7 @@ const wiring = statements.filter(statement => ts.isVariableStatement(statement)
 assert.equal(wiring.length, variables.length + 3, "exact production memory wiring");
 const memoryMethods = ["summarizeAndStoreMemories", "findSemanticMemoryEntries", "cleanupTemporaryMemories"];
 const memoryConstructor = one(cls(memory, "LocalMemory").members.filter(ts.isConstructorDeclaration), "memory constructor");
-const sessionMethods = ["currentModelManager", "currentModel", "recordModelUsage", "takeRelatedUsage", "usageSummary", "analyzeContextEmotion", "refreshDailyDiary"];
+const sessionMethods = ["currentModelManager", "currentModel", "recordModelUsage", "takeRelatedUsage", "usageSummary", "refreshDailyDiary"];
 if (cls(session, "AgentSession").members.some(node => node.name?.getText(session) === "usageModelInfo")) sessionMethods.push("usageModelInfo");
 function nested(source: ts.SourceFile, scope: ts.Node, name: string): ts.VariableStatement {
   const found: ts.VariableStatement[] = [];
@@ -92,7 +90,6 @@ const declarations: Array<{ source: ts.SourceFile; node: ts.Node }> = [
   { source: session, node: rewrite }, { source: context, node: generateSummary },
   ...(summaryIdentity ? [{ source: context, node: summaryIdentity }] : []),
   ...(summaryIdentityHook ? [{ source: session, node: summaryIdentityHook }] : []),
-  ...["analyzeContextEmotion", "normalizeMessages"].map(name => ({ source: emotion, node: fn(emotion, name) })),
   ...["refreshChatDailyDiary", "truncateForPrompt", "renderDeterministicDailySummary"].map(name => ({ source: diary, node: fn(diary, name) })),
   { source: native, node: fn(native, "nativeJsonMessages") },
   ...sessionMethods.map(name => ({ source: session, node: method(session, "AgentSession", name) })),
@@ -118,10 +115,9 @@ const allowedCalls = new Set([
   'createHash("sha256").update(JSON.stringify([alias, config.providers, config.models, config.context.maxInputTokens])).digest',
   'createHash("sha256").update(`${options.model.provider}\\0${options.model.modelId}`).digest',
   "summaryModels.get", "summaryModels.clear", "summaryModels.set", "summaryBudgets.set", "modelContextBudget", "currentSummaryModel", "console.warn", "errorMessage",
-  "recorder.flush", "recorder.runtimeContextSnapshot", "analyzeContextEmotion", "this.toolModel", "this.recentEmotionMessages", "recorder.recordWithRuntimeContext",
-  "refreshChatDailyDiary", "this.readPersonalizationState", "personalStateDir", "options.getModel", "options.getUsageModelInfo", "options.getUsageModelInfo?.", "options.getMessages", "normalizeMessages",
-  "options.onUsage", "options.onUsage?.", "autoEmotionResultSchema.safeParse", "now", "options.storage.readBase", "options.storage.readContext", "options.storage.writeContext", "options.onUpdated", "options.onUpdated?.",
-  "options.onAnalyzed", "options.onAnalyzed?.", "options.onFailed", "options.onFailed?.",
+  "recorder.flush", "recorder.runtimeContextSnapshot", "this.toolModel",
+  "refreshChatDailyDiary", "this.readPersonalizationState", "personalStateDir", "options.getModel", "options.getUsageModelInfo", "options.getUsageModelInfo?.",
+  "options.onUsage", "options.onUsage?.", "now",
   "result.text.trim().replace", "unfenced.replace", "cleaned.indexOf", "cleaned.lastIndexOf", "Math.round", "Number",
   "Math.min", "Array.from", "backfillDailyChatDiaryEntries", "readDailyMemoryNote", "readDailyMemorySection", "nativeJsonMessages", "truncateForPrompt",
   "renderDeterministicDailySummary", "upsertDailyMemorySection", "this.compactionOptions.getUsageModelInfo", "this.compactionOptions.getUsageModelInfo?.",
@@ -222,10 +218,8 @@ interface Harness {
   modelRequestRecords: ModelRequestMetrics[];
   activeConfig: AgentConfig;
   recorder: unknown;
-  recentEmotionMessages: () => Promise<unknown[]>;
   rewriteQuery(query: string): Promise<string>;
   summary(): Promise<unknown>;
-  analyzeContextEmotion(sessionId: string, signal: AbortSignal): Promise<unknown>;
   refreshDailyDiary(dateKey: string): Promise<unknown>;
   memoryModelFor(field: string): AgentModel;
   toolModel(): AgentModel | undefined;
@@ -275,8 +269,6 @@ function fixture(options: { alias?: string; sameId?: boolean; unpriced?: boolean
     providerAdapter, createHash, createSessionUsage, effectiveThinkingSelection: () => "off",
     modelContextBudget: () => ({ contextWindow: 8192, maxInputTokens: 4096 }), errorMessage: String,
     console: { warn: () => undefined },
-    recentMessageLimit: 10, recentMessageMaxChars: 150, autoEmotionSystemPrompt: "Analyze.",
-    autoEmotionResultSchema: z.object({ mood: z.string(), valence: z.number(), reason: z.string() }).strict(),
     dailyDiaryMaxSourceChars: 24000, dailyDiaryMaxOutputTokens: 800, dailyDiaryModelTimeoutMs: 30000,
     backfillDailyChatDiaryEntries: async () => 0,
     readDailyMemoryNote: async () => "Synthetic completed turn.",
@@ -310,7 +302,6 @@ function fixture(options: { alias?: string; sameId?: boolean; unpriced?: boolean
   const agent = new bindings.InertSession({ config, model: chat, ...(options.noManager ? {} : { modelManager }) });
   agent.recorder = { sessionId: "session-a", filePath: "/inert/session", flush: async () => undefined,
     runtimeContextSnapshot: () => ({ runId: "run-a", turnId: "turn-a" }) };
-  agent.recentEmotionMessages = async () => [{ role: "user", text: "Synthetic emotion." }];
   return { agent, called, config, chat, auxiliary, modelSelected, replay: bindings.sessionUsage,
     defer() { pending = new Promise<void>(resolve => { release = resolve; }); },
     release() { release?.(); },
@@ -403,13 +394,12 @@ test("current-model and injected fallback do not inherit a newer configuration's
   }
 });
 
-for (const helper of ["rewrite", "emotion", "diary", "summary"] as const) {
+for (const helper of ["rewrite", "diary", "summary"] as const) {
   test(helper + " request boundary retains selected-model identity and pricing", async () => {
     const f = fixture({ alias: "memory" });
     f.config.toolModel = "memory";
     f.defer();
     const request = helper === "rewrite" ? f.agent.rewriteQuery("Find synthetic fact")
-      : helper === "emotion" ? f.agent.analyzeContextEmotion("session-a", new AbortController().signal)
       : helper === "diary" ? f.agent.refreshDailyDiary("2026-10-22") : f.agent.summary();
     await f.modelSelected;
     f.config.models.memory!.pricing!.inputPerMillionTokens = 999;

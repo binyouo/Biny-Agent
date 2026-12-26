@@ -110,7 +110,7 @@ function view(snapshot: InteractiveRuntimeSnapshot): RemoteView {
   // 待授权的 diff 和排队消息没有长度上限，整体收进单条加密消息的预算。
   return fitRemoteValue(redactSensitiveValue({ sessionId: snapshot.info.sessionId, model: snapshot.info.modelLabel, modelAlias: snapshot.info.modelAlias,
     state: state.kind === "runs" ? { kind: state.kind, activeRun: { runId: state.activeRun.runId }, pendingPermission: state.pendingPermission } : { kind: state.kind },
-    queued: snapshot.queuedMessages?.length ? snapshot.queuedMessages.map(item => ({ messageId: item.messageId, content: item.content })) : undefined }) as RemoteView);
+    queued: snapshot.queuedMessages?.some(item => !item.answered) ? snapshot.queuedMessages.filter(item => !item.answered).map(item => ({ messageId: item.messageId, content: item.content })) : undefined }) as RemoteView);
 }
 
 /** 个人助手的后台会话不进手机的会话列表，置顶后照常显示。 */

@@ -4,10 +4,9 @@ import path from "node:path";
 import { withGlobalConfigWriteLock } from "../../config/versioned.js";
 import { globalConfigDir } from "../../config/paths.js";
 import { moveIntoPlace } from "../../utils/fs.js";
-import { blendEmotion, DEFAULT_EMOTION_STATE, type BlendedEmotion, type EmotionState } from "./emotionTypes.js";
+import { currentEmotion, type EmotionState } from "./emotionTypes.js";
 
 const baseFileName = "base.md";
-const contextDirectoryName = "context";
 
 export interface EmotionStorageOptions {
   configDir?: string;
@@ -28,63 +27,28 @@ export class EmotionStorage {
   }
 
   async readBase(): Promise<EmotionState | undefined> {
-    return await this.readState(path.join(this.root, baseFileName), DEFAULT_EMOTION_STATE.energy, true);
+    return await this.readState(path.join(this.root, baseFileName));
   }
 
   async writeBase(state: EmotionState): Promise<void> {
     await withGlobalConfigWriteLock(this.root, async () => await this.writeState(path.join(this.root, baseFileName), state));
   }
 
-  async readContext(sessionId: string): Promise<EmotionState | undefined> {
-    return await this.readState(path.join(this.root, contextDirectoryName, `${safeFileName(sessionId)}.md`), DEFAULT_EMOTION_STATE.energy, false);
+  async readCurrent(now = this.now()): Promise<EmotionState> {
+    return currentEmotion(await this.readBase(), now);
   }
 
-  async writeContext(sessionId: string, state: EmotionState, signal?: AbortSignal): Promise<void> {
-    await this.writeState(
-      path.join(this.root, contextDirectoryName, `${safeFileName(sessionId)}.md`),
-      state,
-      false,
-      signal
-    );
-  }
-
-  async readBlended(sessionId: string | undefined, fatigue: number, now = this.now()): Promise<BlendedEmotion> {
-    const base = await this.readBase();
-    const context = sessionId === undefined
-      ? undefined
-      : await this.readState(
-        path.join(this.root, contextDirectoryName, `${safeFileName(sessionId)}.md`),
-        base?.energy ?? DEFAULT_EMOTION_STATE.energy,
-        false
-      );
-    return blendEmotion(base, context, fatigue, now);
-  }
-
-  async listContexts(): Promise<Array<{ sessionId: string; state: EmotionState }>> {
+  private async readState(filePath: string): Promise<EmotionState | undefined> {
     try {
-      const names = await fs.readdir(path.join(this.root, contextDirectoryName));
-      const contexts: Array<{ sessionId: string; state: EmotionState }> = [];
-      for (const name of names.filter((value) => value.endsWith(".md")).sort()) {
-        const state = await this.readState(path.join(this.root, contextDirectoryName, name), DEFAULT_EMOTION_STATE.energy, false);
-        if (state) contexts.push({ sessionId: name.slice(0, -3), state });
-      }
-      return contexts;
-    } catch {
-      return [];
-    }
-  }
-
-  private async readState(filePath: string, fallbackEnergy: number, requireEnergy: boolean): Promise<EmotionState | undefined> {
-    try {
-      return parseEmotionDocument(await fs.readFile(filePath, "utf8"), fallbackEnergy, requireEnergy);
+      return parseEmotionDocument(await fs.readFile(filePath, "utf8"));
     } catch {
       return undefined;
     }
   }
 
-  private async writeState(filePath: string, state: EmotionState, includeEnergy = true, signal?: AbortSignal): Promise<void> {
-    const document = renderEmotionDocument(state, includeEnergy);
-    if (!parseEmotionDocument(document, DEFAULT_EMOTION_STATE.energy, includeEnergy)) {
+  private async writeState(filePath: string, state: EmotionState): Promise<void> {
+    const document = renderEmotionDocument(state);
+    if (!parseEmotionDocument(document)) {
       throw new Error("Invalid emotion state: mood must be nonempty and numeric/time fields must be valid.");
     }
     const directory = path.dirname(filePath);
@@ -98,7 +62,6 @@ export class EmotionStorage {
       await handle.sync();
       await handle.close();
       handle = undefined;
-      signal?.throwIfAborted();
       await moveIntoPlace(temporary, filePath);
     } finally {
       await handle?.close().catch(() => undefined);
@@ -107,20 +70,20 @@ export class EmotionStorage {
   }
 }
 
-function renderEmotionDocument(state: EmotionState, includeEnergy: boolean): string {
+function renderEmotionDocument(state: EmotionState): string {
   const trigger = state.trigger?.trim();
   const frontmatter = [
     "---",
     `mood: ${state.mood.trim()}`,
     `valence: ${String(state.valence)}`,
-    ...(includeEnergy ? [`energy: ${String(state.energy)}`] : []),
+    `energy: ${String(state.energy)}`,
     `updated: ${state.updatedAt}`,
     "---"
   ].join("\n");
   return trigger ? `${frontmatter}\n\n${trigger}\n` : `${frontmatter}\n`;
 }
 
-function parseEmotionDocument(content: string, fallbackEnergy: number, requireEnergy: boolean): EmotionState | undefined {
+function parseEmotionDocument(content: string): EmotionState | undefined {
   const normalized = content.replace(/\r\n?/gu, "\n");
   const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n([\s\S]*))?$/u);
   if (!match) return undefined;
@@ -135,12 +98,12 @@ function parseEmotionDocument(content: string, fallbackEnergy: number, requireEn
 
   const mood = fields.mood;
   const valence = Number(fields.valence);
-  const energy = fields.energy === undefined ? fallbackEnergy : Number(fields.energy);
+  const energy = Number(fields.energy);
   const updatedAt = fields.updated;
   if (
     !mood
     || !Number.isFinite(valence)
-    || (requireEnergy && fields.energy === undefined)
+    || fields.energy === undefined
     || !Number.isFinite(energy)
     || valence < 0
     || valence > 10
@@ -152,9 +115,4 @@ function parseEmotionDocument(content: string, fallbackEnergy: number, requireEn
 
   const trigger = match[2]?.trim() || undefined;
   return { mood, valence, energy, updatedAt, trigger };
-}
-
-function safeFileName(value: string): string {
-  const safe = value.replace(/[^a-zA-Z0-9._-]/gu, "-").slice(0, 180);
-  return safe || randomUUID();
 }

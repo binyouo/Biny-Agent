@@ -53,7 +53,6 @@ test("model requests retain complete personality and both mood causes when a cus
     const emotions = new EmotionStorage();
     const updatedAt = new Date().toISOString();
     await emotions.writeBase({ mood: "牵挂", energy: 7, valence: 5, updatedAt, trigger: "BASE_CAUSE：一件悬着的事" });
-    await emotions.writeContext(recorder.sessionId, { mood: "宽慰", energy: 7, valence: 7, updatedAt, trigger: "CHAT_CAUSE：收到了好消息" });
     await new FatigueService().change("sleep");
     await agent.runTask("聊两句。", { emotionAnalysis: false });
     const first = requests.at(-1)!;
@@ -62,10 +61,9 @@ test("model requests retain complete personality and both mood causes when a cus
     assert.match(first.systemPrompt ?? "", /If the joke isn't funny, don't force it/u);
     assert.match(first.systemPrompt ?? "", /do you think React or Vue is better/u);
     const initialContext = JSON.stringify(first.messages);
-    assert.match(initialContext, /BASE_CAUSE/u, "the base mood cause must survive alongside the current conversation cause");
-    assert.match(initialContext, /CHAT_CAUSE/u);
+    assert.match(initialContext, /BASE_CAUSE/u, "the mood cause must reach the conversation");
     assert.match(initialContext, /SLEEPING/u);
-    assert.doesNotMatch(first.systemPrompt ?? "", /BASE_CAUSE|CHAT_CAUSE|SLEEPING/u);
+    assert.doesNotMatch(first.systemPrompt ?? "", /BASE_CAUSE|SLEEPING/u);
 
     await new TravelStorage().change("go", "京都");
     const identity = new IdentityStorage();
@@ -87,7 +85,6 @@ test("model requests retain complete personality and both mood causes when a cus
     }
     assert.match(second.systemPrompt ?? "", /biny soul append-trait/u);
     assert.match(JSON.stringify(second.messages), /BASE_CAUSE/u);
-    assert.match(JSON.stringify(second.messages), /CHAT_CAUSE/u);
   } finally {
     await agent?.close();
     if (!agent) await recorder?.close();
@@ -98,15 +95,16 @@ test("model requests retain complete personality and both mood causes when a cus
 });
 
 test("fatigue instructions retain recovery commands, separate emotional energy and fatigue, and allow sleepy conversation", () => {
-  const state = { mood: "cheerful", energy: 7, valence: 7, updatedAt: "", source: "base" as const, fatigue: 0 };
-  const awake = renderEmotionPrompt(state);
+  const state = { mood: "cheerful", energy: 7, valence: 7, updatedAt: "" };
+  const status = { messageCount: 0, isNight: false, manualSleep: false, manualWake: false, lastRestTime: "" };
+  const awake = renderEmotionPrompt(state, { ...status, fatigue: 0, level: "awake" });
   for (const command of ["biny sleep", "biny wake", "biny rest", "biny fatigue", "biny emotion set-base"]) {
     assert.ok(awake.includes(command), `awake guidance must expose ${command}`);
   }
   assert.match(awake, /emotion energy should match your fatigue/u);
   assert.match(awake, /Keep them in sync/u);
   assert.doesNotMatch(awake, /Emotional energy is your subjective feeling and is independent of fatigue/u);
-  const sleepy = renderEmotionPrompt({ ...state, fatigue: 55 });
+  const sleepy = renderEmotionPrompt(state, { ...status, fatigue: 55, level: "sleepy" });
   assert.match(sleepy, /Simple conversation is fine but you're clearly low energy/u);
   assert.doesNotMatch(sleepy, /SLEEPING/u);
 });

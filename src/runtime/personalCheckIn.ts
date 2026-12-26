@@ -3,8 +3,8 @@
  * 带给它（只进本轮提示，不写进检查会话的用户消息）；更早的内容由它用 history search --session 自己查。
  */
 import { readSessionHistoryPage } from "../session/events.js";
-import { publicAssistantMessage, publicUserMessage } from "../session/publicMessage.js";
 import { redactSecrets } from "../utils/secrets.js";
+import { localTime, personalConversationLines } from "./personalConversation.js";
 import { readPersonalMainPointer } from "./personalMain.js";
 import { listPersonalPreferences, personalPreferencesPrompt } from "./personalPreferences.js";
 import { readPersonalRoutineSources, type PersonalRoutineSource } from "./personalRoutines.js";
@@ -29,22 +29,7 @@ export async function personalCheckInContext(persistenceRoot: string, sources: P
   const sessionId = await readPersonalMainPointer(persistenceRoot);
   if (!sessionId) return undefined;
   const { events } = await readSessionHistoryPage(persistenceRoot, sessionId);
-  const messages = events.flatMap(event => {
-    if ((event.type !== "user_message" && event.type !== "assistant_message") || event.auditOnly) return [];
-    // 旧版例行检查和后台回报的提示词也记成了用户消息，它们不是用户说的话。
-    if (event.type === "user_message" && event.metadata?.source === "auto") return [];
-    const text = (event.type === "user_message" ? publicUserMessage(event.content) : publicAssistantMessage(event.content)).trim();
-    if (!text) return [];
-    const clipped = text.length > perMessageLimit ? `${text.slice(0, perMessageLimit)}…` : text;
-    return [`[${localTime(event.time)}] ${event.type === "user_message" ? "user" : "you"}: ${redactSecrets(clipped)}`];
-  });
-  const kept: string[] = [];
-  let used = 0;
-  for (const line of messages.slice(-messageLimit).reverse()) {
-    if (used + line.length > characterLimit) break;
-    kept.unshift(line);
-    used += line.length;
-  }
+  const kept = personalConversationLines(events, { messages: messageLimit, characters: characterLimit, perMessage: perMessageLimit });
   const tasks = sources.listTasks(sessionId, taskLimit).map(task => {
     const definition = task.task as { description?: unknown; name?: unknown; prompt?: unknown } | undefined;
     const label = [definition?.description, definition?.name, definition?.prompt].find((value): value is string => typeof value === "string") ?? task.taskRunId;
@@ -85,12 +70,4 @@ export async function personalRoutineContext(persistenceRoot: string, automation
     limits ? `Schedule limits: ${limits}.` : "",
     preferences
   ].filter(Boolean).join("\n");
-}
-
-function localTime(value: string | undefined): string {
-  if (!value) return "unknown time";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "unknown time";
-  const pad = (part: number): string => String(part).padStart(2, "0");
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

@@ -117,10 +117,16 @@ export class SoulStorage {
     });
   }
 
-  async appendTrait(description: string): Promise<SoulSnapshot> {
+  async traits(): Promise<Array<{ date?: string; description: string }>> {
+    const { traits, lines } = soulTraitSection(await getSoulMarkdownParser(), (await this.read()).content);
+    return traits.map(({ start, description }) => ({ date: /^\s*-\s+\[(\d{4}-\d{2}-\d{2})\]/u.exec(lines[start] ?? "")?.[1], description }));
+  }
+
+  /** replaces 是被这条取代的旧特质原文；已经不在了就当作新增。 */
+  async appendTrait(description: string, replaces?: string): Promise<SoulSnapshot> {
     return await this.withLock(async () => {
       const current = normalizeSoulContent(await readOptional(this.filePath));
-      const next = await appendTrait(current, description, this.now());
+      const next = await appendTrait(current, description, this.now(), replaces);
       if (next !== current) await this.writeFile(this.filePath, validateSoulContent(next) + "\n");
       return await this.read();
     });
@@ -224,7 +230,7 @@ function soulTraitSection(parser: SoulMarkdownParser, content: string) {
   return { lines, start, end, traits, markers };
 }
 
-async function appendTrait(content: string, description: string, now: Date): Promise<string> {
+async function appendTrait(content: string, description: string, now: Date, replaces?: string): Promise<string> {
   const parser = await getSoulMarkdownParser();
   const trait = validateTrait(description);
   let section = soulTraitSection(parser, content);
@@ -234,7 +240,9 @@ async function appendTrait(content: string, description: string, now: Date): Pro
   }
   const duplicate = section.traits.some((item) => item.description === trait);
   const removed = new Set(section.markers);
-  if (!duplicate) for (const item of section.traits.slice(0, Math.max(0, section.traits.length - maxSoulTraits + 1))) {
+  const replaced = duplicate || replaces === undefined ? undefined : section.traits.find((item) => item.description === replaces);
+  const kept = section.traits.filter((item) => item !== replaced);
+  if (!duplicate) for (const item of [...(replaced ? [replaced] : []), ...kept.slice(0, Math.max(0, kept.length - maxSoulTraits + 1))]) {
     for (let index = item.start; index < item.end; index += 1) removed.add(index);
   }
   const body = section.lines.slice(section.start + 1, section.end).filter((_line, index) => !removed.has(section.start + 1 + index));

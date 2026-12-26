@@ -735,23 +735,10 @@ if (userArgs.length === 1 && (userArgs[0] === "-V" || userArgs[0] === "--version
       const { emotionSetBaseCommand } = await import("./commands/emotion.js");
       await emotionSetBaseCommand(mood, energy, valence, description);
     })());
-  emotion
-    .command("set-context")
-    .argument("<sessionId>", "session or chat id")
-    .argument("<mood>", "context mood")
-    .argument("<valence>", "valence from 0 to 10")
-    .argument("[trigger...]", "reason")
-    .action((sessionId: string, mood: string, valence: string, trigger: string[]) => wrap(async () => {
-      const { emotionSetContextCommand } = await import("./commands/emotion.js");
-      await emotionSetContextCommand(sessionId, mood, valence, trigger);
-    })());
-  emotion
-    .command("get")
-    .argument("[sessionId]", "session or chat id")
-    .action((sessionId?: string) => wrap(async () => {
-      const { emotionGetCommand } = await import("./commands/emotion.js");
-      await emotionGetCommand(sessionId);
-    })());
+  emotion.command("get").description("Print the current emotion state as JSON").action(wrap(async () => {
+    const { emotionGetCommand } = await import("./commands/emotion.js");
+    await emotionGetCommand();
+  }));
 
   program
     .command("run")
