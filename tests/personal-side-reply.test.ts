@@ -104,7 +104,7 @@ test("small talk is answered at once, and joins the conversation after the turn 
   assert.equal(h.turns.length, 1, "the answered message costs the main model nothing");
   assert.equal(h.runtime.getSnapshot().queuedMessages?.length, 0);
   assert.deepEqual(h.outline(await h.saved(), []), ["你:帮我看看机票", "机票我在看，最便宜 800。", "你:你好慢啊", "哈哈，快了"]);
-  assert.equal(h.outline([], h.live).filter(line => line === "哈哈，快了").length, 1, "not shown twice once it is a turn of its own");
+  assert.deepEqual(h.outline([], h.live), ["你:帮我看看机票", "机票我在看，最便宜 800。", "你:你好慢啊", "哈哈，快了"], "the sentence it interrupted stays whole, and nothing is shown twice");
 
   await h.runtime.submitPrompt("刚才说到哪了").completion;
   assert.match(h.turns.at(-1)!, /你好慢啊.*哈哈，快了.*刚才说到哪了/u, "later turns remember the exchange");

@@ -1029,8 +1029,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: Timel
         turn.pendingSteering = [...(turn.pendingSteering ?? []), { messageId: event.messageId, content: event.content }];
       }
     } else if (event.type === "message.aside") {
-      finishReasoning(event.runId, event.timestamp);
-      activeAssistant.delete(event.runId);
+      // 正在写的那段话接着写在它原来的位置：从中间截断的话，这一段写完时会重复，或在断开处丢掉空格。
       turn.steps.push({ kind: "user", id: `${event.runId}:user:${event.messageId}`, messageId: event.messageId, content: publicUserMessage(event.content), delivery: "queue" },
         asideStep(event.messageId, event.reply));
     } else if (event.type === "message.user") {
@@ -1038,7 +1037,9 @@ function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: Timel
       const content = publicUserMessage(event.content);
       if (!event.delivery) dropAsides(event.messageId);
       if (event.delivery && turn.steps.some(step => step.kind === "user" && step.messageId === event.messageId)) {
-        // 忙时已经先回过、当时就显示了的消息，插进本轮时不再显示一遍。
+        // 忙时已经先回过、当时就显示了的消息，插进本轮时不再显示一遍；之后的回复另起一段。
+        finishReasoning(event.runId, event.timestamp);
+        activeAssistant.delete(event.runId);
       } else if (event.delivery && (turn.user || turn.userMessageId || turn.retryOfMessageId)) {
         finishReasoning(event.runId, event.timestamp);
         activeAssistant.delete(event.runId);
