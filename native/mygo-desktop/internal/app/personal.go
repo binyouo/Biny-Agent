@@ -58,6 +58,7 @@ type personalUI struct {
 	data     *ui.Signal[*personalOverview]
 	failure  *ui.Signal[string]
 	busy     *ui.Signal[bool]
+	routine  string // 打开「例行任务」页时直接显示的那一项
 	seq      int
 	schedule func()
 }
@@ -148,6 +149,14 @@ func (p *personalUI) act(action params, done func()) {
 		}
 		p.refresh()
 	}, "personalAction", action)
+}
+
+// openSource 从对话里的一条后台结论打开「例行任务」页；例行任务直接显示它的详情，已删除的留在列表。
+func (p *personalUI) openSource(source, id string) {
+	if source == "routine" {
+		p.routine = id
+	}
+	p.tab.Set("例行任务")
 }
 
 func (p *personalUI) chat() { p.tab.Set("对话") }

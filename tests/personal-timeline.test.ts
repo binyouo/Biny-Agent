@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildSessionTimeline, checkpointPageStart, createSessionTimelineProjector, type TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
 import { readSessionHistoryPage, readStoredSessionEvents, type SessionEvent } from "../src/session/events.js";
 import { ensureAgentDirs, sessionFilePath } from "../src/session/store.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -33,6 +34,30 @@ test("后台结论不并进上一轮的回复", () => {
   assert.equal(notice.automated, true);
   assert.deepEqual(notice.notice, { kind: "task", title: "比价", replyTo: { messageId: "u1", text: "帮我比一下两家的价格" } });
   assert.deepEqual(createSessionTimelineProjector().update({ sessionId: "main", events, liveEvents: [] }), turns);
+});
+
+test("后台结论的来源行只写是哪件事，不带用时；以前贴进来的「无输出」不显示", () => {
+  let parentMessageId: string | undefined;
+  const notice = (messageId: string, kind: string, title: string, content: string, sourceId?: string): SessionEvent[] => {
+    const parent = parentMessageId;
+    parentMessageId = messageId;
+    return [
+      { type: "agent_message", messageId, parentMessageId: parent, slotId: messageId, message: { role: "assistant", content: [{ type: "text", text: content }], stopReason: "stop" } },
+      { type: "assistant_message", content, messageId, parentMessageId: parent, slotId: messageId, time: "2026-12-26T13:30:00.000Z", metadata: { notice: { kind, title, sourceId } } }
+    ];
+  };
+  const events = [
+    ...notice("n1", "routine", "主动问候", "PR 可以合并了。", "check-in"), ...notice("n2", "routine", "主动问候", "(无输出)", "check-in"),
+    ...notice("n3", "heartbeat", "心跳", "周五记得回房东。"), ...notice("n4", "message", "Telegram · 小林", "晚上一起吃饭？")
+  ];
+  const rows = buildTimelineRows(buildSessionTimeline(events, []), new WeakMap(), { sessionId: "main", readOnly: false });
+  assert.deepEqual(rows.flatMap(row => row.kind === "label" ? [[row.text, row.tip, row.source, row.sourceId]] : row.kind === "assistant" ? [row.text] : []), [
+    ["主动问候", "例行任务 · 主动问候", "routine", "check-in"], "PR 可以合并了。",
+    ["例行检查", undefined, "heartbeat", undefined], "周五记得回房东。",
+    ["Telegram · 小林", undefined, "message", undefined], "晚上一起吃饭？"
+  ]);
+  const actions = rows.flatMap(row => row.kind === "actions" ? [row.actions] : []);
+  assert.deepEqual(actions.map(({ notice: posted, duration }) => [posted, duration]), [[true, undefined], [true, undefined], [true, undefined]]);
 });
 
 test("主对话从最近一个检查点开始显示，至少 20 轮、至多 80 轮，往前按页展开", () => {
