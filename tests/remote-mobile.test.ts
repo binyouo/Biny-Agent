@@ -536,7 +536,8 @@ for (const immediate of [false, true]) {
     const socket = client.socket("/ws/threads");
     await until(() => socket.open, "not open");
     await client.request("GET", `/api/threads/${sessionId}?tail=20`);
-    const text = (row: any): string => row.message.parts.map((part: any) => part.text).join("");
+    // 同一段回复在落盘前后可能分成一段或两段，只比较文字。
+    const text = (row: any): string => row.message.parts.map((part: any) => part.text).join(" ").replace(/\s+/gu, " ").trim();
     /** 按手机的规则累积事件：重读时换成整页，删除后同一 ID 不再出现。 */
     const shown = async (): Promise<string[]> => {
       const rows = new Map<string, any>();
