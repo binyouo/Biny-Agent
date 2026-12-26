@@ -247,6 +247,9 @@ type RowData struct {
 	Text                            string         `json:"text"`
 	Time                            string         `json:"time"`
 	Tip                             string         `json:"tip"`
+	Source                          string         `json:"source"`
+	SourceID                        string         `json:"sourceId"`
+	Notice                          bool           `json:"-"`
 	MessageID                       string         `json:"messageId"`
 	Attachments                     []Attachment   `json:"attachments"`
 	Delivery                        string         `json:"delivery"`

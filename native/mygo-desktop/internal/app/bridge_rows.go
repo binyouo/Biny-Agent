@@ -40,6 +40,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			Version                                         *MessageVersion
 			Finish                                          *TurnFinish
 			Tools, Skills                                   []string
+			Notice                                          bool
 			Usage                                           []struct{ Label, Value string }
 		}
 		Status *struct {
@@ -117,6 +118,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			r.Model = a.Model
 		}
 		r.TurnTools, r.TurnSkills, r.TurnFinish, r.TurnMemory = a.Tools, a.Skills, a.Finish, a.Memory
+		r.Notice = a.Notice
 		r.TurnUsage = nil
 		var lines []string
 		for _, u := range a.Usage {

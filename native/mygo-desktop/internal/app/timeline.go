@@ -130,10 +130,10 @@ func (v *timelineView) row(row *Row) {
 		frame = st.Of(rowFrame, st.PaddingTop(9))
 	}
 	if row.Kind == "reply" {
-		frame = st.Of(rowFrame, st.PaddingTop(0), st.PaddingBottom(5))
+		frame = st.Of(rowFrame, st.PaddingTop(4), st.PaddingBottom(5))
 	}
 	if row.Kind == "label" {
-		frame = st.Of(rowFrame, st.PaddingTop(7), st.PaddingBottom(16))
+		frame = st.Of(rowFrame, st.PaddingTop(7), st.PaddingBottom(0))
 	}
 	if row.Kind == "reactions" {
 		frame = st.Of(rowFrame, st.Padding(0, 16))
@@ -197,15 +197,7 @@ func (v *timelineView) row(row *Row) {
 		case "versions":
 			ui.Row().Style(st.Align(st.Center), st.Gap(5)).Children(func() { v.versions(row) })
 		case "label":
-			ui.Row().Role(ui.RoleGroup).Label("消息来源").Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
-				ui.Text(func() string {
-					if stamp := clockTime(row.data.Get().Time); stamp != "" {
-						return row.text.Get() + " · " + stamp
-					}
-					return row.text.Get()
-				}).Tooltip(func() string { return row.data.Get().Tip }).Style(kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Secondary), st.MinWidth(0))
-				v.bulkToggle(row)
-			})
+			v.source(row)
 		case "reply":
 			ui.Row().Style(st.Width(st.Fill)).Children(func() { v.replyTo(row) })
 		case "compaction":
@@ -1112,7 +1104,7 @@ func (v *timelineView) versions(row *Row) {
 
 func (v *timelineView) footer(row *Row) {
 	s := v.s
-	ui.Column().Group().Style(st.Gap(8), st.PaddingBottom(14)).Children(func() {
+	ui.Column().Group().Style(st.Gap(8), st.PaddingBottom(14), st.When(func() bool { return row.data.Get().Notice }, st.PaddingBottom(0))).Children(func() {
 		ui.Dynamic(func() {
 			files := row.data.Get().Files
 			for i, file := range files {
@@ -1161,7 +1153,7 @@ func (v *timelineView) footer(row *Row) {
 			})
 			v.versions(row)
 			v.replyMenu(row, menuOpen)
-			msgTime(row, tip)
+			ui.Show(func() bool { return !row.data.Get().Notice }, func() { msgTime(row, tip) })
 		})
 	})
 }

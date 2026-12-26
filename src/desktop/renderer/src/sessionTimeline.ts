@@ -124,6 +124,8 @@ export interface TimelineModelRequest extends ModelRequestMetrics {
 export interface TimelineNotice {
   kind: "task" | "routine" | "heartbeat" | "message";
   title: string;
+  /** 例行任务或后台运行的编号，点来源时据此打开它。 */
+  sourceId?: string;
   replyTo?: { messageId: string; text: string };
 }
 
@@ -1450,12 +1452,13 @@ function latestAssistantContent(turn: TimelineTurn): string | undefined {
 function timelineNotice(metadata: Record<string, unknown> | undefined): TimelineNotice | undefined {
   const notice = metadata?.notice;
   if (typeof notice !== "object" || notice === null) return undefined;
-  const { kind, title, replyTo } = notice as { kind?: unknown; title?: unknown; replyTo?: unknown };
+  const { kind, title, sourceId, replyTo } = notice as { kind?: unknown; title?: unknown; sourceId?: unknown; replyTo?: unknown };
   if (kind !== "task" && kind !== "routine" && kind !== "heartbeat" && kind !== "message") return undefined;
   const reply = typeof replyTo === "object" && replyTo !== null ? replyTo as { messageId?: unknown; text?: unknown } : undefined;
   return {
     kind,
     title: typeof title === "string" ? title : "",
+    ...(typeof sourceId === "string" && sourceId ? { sourceId } : {}),
     replyTo: typeof reply?.messageId === "string" && typeof reply.text === "string" ? { messageId: reply.messageId, text: reply.text } : undefined
   };
 }

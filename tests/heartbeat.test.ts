@@ -68,6 +68,13 @@ function testHeartbeatQuietOutput(): void {
   assert.equal(isHeartbeatQuietOutput("HEARTBEAT_OK — nothing needs attention"), true);
   assert.equal(isHeartbeatQuietOutput("Nothing needs attention. HEARTBEAT_OK"), true);
   assert.equal(isHeartbeatQuietOutput("A task needs your decision."), false);
+  // 模型会把约定的 (no output) 译成对话的语言、去掉括号，或先解释再写在末尾。
+  for (const quiet of ["(no output)", "(无输出)", "（无输出）", "无输出。", "**(No output)**", "CI 没有变化。\n\n(no output)", "(no output京)"]) {
+    assert.equal(isHeartbeatQuietOutput(quiet), true, quiet);
+  }
+  for (const spoken of ["", "构建卡住了 (no output from the linter)", "脚本无输出，我再看看", "昨晚的备份无输出，可能没跑"]) {
+    assert.equal(isHeartbeatQuietOutput(spoken), false, spoken);
+  }
 }
 
 async function testHeartbeatFileProtocol(): Promise<void> {
