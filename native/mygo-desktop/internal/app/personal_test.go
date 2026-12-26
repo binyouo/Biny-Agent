@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,4 +238,59 @@ func TestPersonalAllRunsAndStop(t *testing.T) {
 	if a["kind"] != "stop-run" || a["runId"] != "bg-000000000001" {
 		t.Fatal(a)
 	}
+}
+
+// 截图里的情形：几条例行任务的结论连着贴进主对话。
+func noticeRows() []params {
+	at := func(hour, minute int) string {
+		now := time.Now()
+		return time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location()).Format(time.RFC3339)
+	}
+	turn := func(key, source, id, title, tip, when, text string) []params {
+		return []params{
+			{"key": key + "/notice", "turn": key, "level": "turn", "kind": "label", "text": title, "tip": tip, "time": when, "source": source, "sourceId": id},
+			{"key": key + "/t0", "turn": key, "level": "part", "kind": "assistant", "text": text, "done": true, "messageId": key + "-a"},
+			{"key": key + "/reactions", "turn": key, "level": "part", "kind": "reactions", "messageId": key + "-a"},
+			{"key": key + "/actions", "turn": key, "level": "part", "kind": "actions", "actions": params{"messageId": key + "-a", "hasContent": true, "notice": true, "time": when, "usage": []params{}, "tools": []string{}, "skills": []string{}}},
+		}
+	}
+	return slices.Concat(
+		[]params{{"key": "u/user", "turn": "u", "level": "turn", "kind": "user", "user": params{"text": "PR 有动静了告诉我", "messageId": "u", "time": at(0, 1)}},
+			{"key": "u/t0", "turn": "u", "level": "part", "kind": "assistant", "text": "好，我盯着。", "done": true, "messageId": "u-a"},
+			{"key": "u/actions", "turn": "u", "level": "part", "kind": "actions", "actions": params{"messageId": "u-a", "hasContent": true, "time": at(0, 1), "duration": "Worked for 2s", "usage": []params{}, "tools": []string{}, "skills": []string{}}}},
+		turn("n1", "routine", "am", "每日提醒", "例行任务 · 每日提醒", at(0, 2), "PR #826 的 CI 已经全部通过，21 项检查都通过了，合并状态也是 CLEAN，可以合并了。"),
+		turn("n2", "heartbeat", "", "例行检查", "", at(0, 3), "周五记得回房东。"),
+		turn("n3", "task", "bg-1", "整理笔记", "后台运行 · 整理笔记", at(0, 4), "#835 和 #836 的 CI 都全部通过了，23 项检查全部通过，merge 状态 CLEAN，随时可以合并。main 上昨晚那批改动还没有提交，共 25 个文件，约 2400 行；这些改动还在工作区里，还没有 commit。"),
+	)
+}
+
+func TestPersonalNoticesInChat(t *testing.T) {
+	r := personalRig(t)
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": noticeRows()})
+	r.settle()
+	r.Advance(time.Second)
+	r.shot("personal-notices")
+	r.store.theme.Set("dark")
+	r.settle()
+	r.shot("personal-notices-dark")
+	r.store.theme.Set("light")
+	r.settle()
+	r.wantNo("来自例行任务")
+	r.want("例行检查")
+	body, ok := r.Find("PR #826 的 CI 已经全部通过，21 项检查都通过了，合并状态也是 CLEAN，可以合并了。")
+	if !ok {
+		t.Fatal("没有找到正文")
+	}
+	heading := r.bounds("查看例行任务 · 每日提醒")
+	if gap := body.Y - heading.Y - heading.H; gap < 0 || gap > 16 {
+		t.Fatalf("来源与正文相距 %v", gap)
+	}
+	r.click("查看例行任务 · 每日提醒")
+	r.want("提醒我查看今天的日程。")
+	r.click("对话")
+	r.click("例行任务")
+	r.want("1 项例行任务。")
+	r.click("对话")
+	r.click("查看后台运行 · 整理笔记")
+	r.want("1 项例行任务。")
 }

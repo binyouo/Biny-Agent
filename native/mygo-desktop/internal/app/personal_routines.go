@@ -43,6 +43,14 @@ func (p *personalUI) routineSwitch(r personalRoutine) {
 
 func (p *personalUI) routines() {
 	detail := ui.NewSignal(routineKey{})
+	if data := p.data.Peek(); data != nil && p.routine != "" {
+		for _, r := range data.Routines {
+			if r.AutomationID == p.routine {
+				detail = ui.NewSignal(routineKey{r.ProjectID, r.AutomationID})
+			}
+		}
+	}
+	p.routine = ""
 	sessions, all := ui.NewSignal(false), ui.NewSignal(false)
 	confirm := ui.NewSignal(false)
 	back := func() { detail.Set(routineKey{}); sessions.Set(false); confirm.Set(false) }

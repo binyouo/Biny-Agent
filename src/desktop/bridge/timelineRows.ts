@@ -64,6 +64,8 @@ export interface BridgeTurnActions {
   memory?: string;
   version?: { index: number; count: number };
   retry?: string;
+  /** 后台贴回来的结论：时间已经写在来源那一行，操作栏收紧。 */
+  notice?: true;
 }
 
 export interface BridgeRunStatus {
@@ -74,8 +76,11 @@ export interface BridgeRunStatus {
   suppressed: boolean;
 }
 
+/** 不是由用户消息开头的一轮从哪里来：后台贴回来的结论，或在这条会话里定时触发的一轮。 */
+export type BridgeLabelSource = TimelineNotice["kind"] | "schedule";
+
 export type BridgeRowContent =
-  | { kind: "label"; text: string; time?: string; tip?: string }
+  | { kind: "label"; text: string; time?: string; tip?: string; source: BridgeLabelSource; sourceId?: string }
   | { kind: "user"; user: BridgeUserMessage }
   | { kind: "reply"; reply: { messageId: string; text: string } }
   | { kind: "activity"; activity: BridgeActivity }
@@ -172,8 +177,8 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   }
   const running = active !== undefined || turn.status === "running" || turn.status === "waiting_permission";
   const retry = turn.user ? turn.assistantMessageId ?? turn.userMessageId : undefined;
-  if (turn.notice) writer.push("section", "notice", { kind: "label", text: noticeLabel(turn.notice), time: turn.timestamp });
-  else if (turn.automated) writer.push("section", "auto", { kind: "label", text: "定时触发", time: turn.timestamp, tip: turn.user });
+  if (turn.notice) writer.push("section", "notice", { kind: "label", ...noticeLabel(turn.notice), time: turn.timestamp, source: turn.notice.kind, sourceId: turn.notice.sourceId });
+  else if (turn.automated) writer.push("section", "auto", { kind: "label", text: "定时触发", time: turn.timestamp, tip: turn.user, source: "schedule" });
   else if (turn.user || turn.userAttachments?.length) {
     const { text, attachments } = splitAttachmentReferences(turn.user);
     writer.push("section", "user", { kind: "user", user: {
@@ -353,8 +358,10 @@ function turnActions(turn: TimelineTurn, hasContent: boolean, version: BridgeTur
   }
   const selected = turn.capabilitySelection?.skills;
   return {
-    messageId: turn.assistantMessageId, time: turn.timestamp, hasContent, usage, version, retry,
-    duration: turn.durationMs !== undefined ? `Worked for ${formatDuration(turn.durationMs)}` : metrics.llmMs === undefined ? undefined : `LLM ${formatDuration(metrics.llmMs)}`,
+    messageId: turn.assistantMessageId, hasContent, usage, version, retry,
+    time: turn.timestamp, notice: turn.notice ? true : undefined,
+    // 后台结论是现成的正文直接贴进来，没有执行过程，用时总是 0 秒。
+    duration: turn.notice ? undefined : turn.durationMs !== undefined ? `Worked for ${formatDuration(turn.durationMs)}` : metrics.llmMs === undefined ? undefined : `LLM ${formatDuration(metrics.llmMs)}`,
     finish: turn.finishReason ? { reason: turn.finishReason, tone: finishReasonTone(turn.finishReason) } : undefined,
     tools: [...new Set(turn.tools.map((tool) => tool.tool))].filter((name) => name.trim() && name !== "Skill" && name !== "skill_call"),
     skills: skillActivities(turn.skills, selected, turn.tools).map((skill) => skill.name),
@@ -362,11 +369,14 @@ function turnActions(turn: TimelineTurn, hasContent: boolean, version: BridgeTur
   };
 }
 
-function noticeLabel({ kind, title }: TimelineNotice): string {
+/** 标题只写是哪一件事，类别由图标表示，悬停时给出全称。 */
+function noticeLabel({ kind, title }: TimelineNotice): { text: string; tip?: string } {
   // 外部消息的标题就是来源和发信人（「Telegram · 某人」）。
-  if (kind === "message") return title ? `来自 ${title}` : "来自外部消息";
-  const source = kind === "task" ? "后台运行" : kind === "heartbeat" ? "例行检查" : "例行任务";
-  return title ? `来自${source} · ${title}` : `来自${source}`;
+  if (kind === "message") return { text: title || "外部消息" };
+  // 例行检查只有一项，标题「心跳」是内部叫法。
+  if (kind === "heartbeat") return { text: "例行检查" };
+  const source = kind === "task" ? "后台运行" : "例行任务";
+  return title ? { text: title, tip: `${source} · ${title}` } : { text: source };
 }
 
 function savedMessages(turn: TimelineTurn): BridgeRowContent {
