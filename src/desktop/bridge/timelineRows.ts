@@ -14,7 +14,7 @@ import {
 } from "../renderer/src/sessionTimeline.js";
 import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import {
-  buildActivity, describePermission, permissionView, questionView, type BridgeActivity, type BridgePermission, type BridgeQuestion
+  activityOf, describePermission, permissionView, questionView, type BridgeActivity, type BridgePermission, type BridgeQuestion
 } from "./activityRows.js";
 
 export interface BridgeAttachment {
@@ -247,7 +247,9 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
   for (const [index, entry] of entries.entries()) {
     const last = index === entries.length - 1;
     if (Array.isArray(entry)) {
-      writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: { ...buildActivity(entry, running && last, !readOnly, options.thinkingSeconds), summaryReady: options.summaryReady } });
+      writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: activityOf(entry, {
+        running: running && last, interactive: !readOnly, thinkingSeconds: options.thinkingSeconds, summaryReady: options.summaryReady
+      }) });
     } else if (entry.kind === "reasoning") {
       const { count, savedTokens } = entry.compaction ?? parseCompactionNotice(entry.status);
       const title = ["上下文已压缩", count !== undefined && `${String(count)} 条消息已摘要`, savedTokens !== undefined && savedTokens > 0 && `节省约 ${savedTokens.toLocaleString("en-US")} tokens`].filter(Boolean).join(" · ");
@@ -263,7 +265,7 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
     } else if (readOnly && options.taskTranscript && entry.tool.tool === "Task") {
       writer.push("step", `k:${entry.tool.id}`, { kind: "task", task: taskRow(entry, sessionId, true) });
     } else if (readOnly) {
-      writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: buildActivity([entry], false, false) });
+      writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: activityOf([entry], { running: false, interactive: false }) });
     } else if (entry.tool.tool === "AskUserQuestion") {
       writer.push("step", `q:${entry.tool.id}`, {
         kind: "question", question: questionView(entry.tool, running, options.activeRunId), permission: entry.tool.permission && permissionView(entry.tool)

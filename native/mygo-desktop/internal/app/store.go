@@ -351,31 +351,15 @@ func (s *Store) OnPhase(phase bridge.Phase, err error) {
 }
 
 // OnEvent 处理适配器推送。
-func (s *Store) OnEvent(body json.RawMessage) {
-	var head struct {
-		Type      string          `json:"type"`
-		ProjectID string          `json:"projectId"`
-		SessionID string          `json:"sessionId"`
-		ID        string          `json:"id"`
-		Action    string          `json:"action"`
-		Params    json.RawMessage `json:"params"`
-		Method    string          `json:"method"`
-		Payload   json.RawMessage `json:"payload"`
-	}
-	if json.Unmarshal(body, &head) != nil {
-		return
-	}
+func (s *Store) OnEvent(event Event) {
 	// 正在打开的会话先攒着，到齐后一次显示。
 	going := s.going
-	if going != nil && going.target != (desk.SessionRef{ProjectID: head.ProjectID, SessionID: head.SessionID}) {
+	if going != nil && going.target != event.ref() {
 		going = nil
 	}
-	switch head.Type {
+	switch event.Type {
 	case "timeline":
-		var frame TimelineFrame
-		if json.Unmarshal(body, &frame) != nil {
-			return
-		}
+		frame := *event.timeline
 		if going != nil {
 			if frame.Reset {
 				going.frames = nil
@@ -391,10 +375,7 @@ func (s *Store) OnEvent(body json.RawMessage) {
 			s.schedulePlan()
 		}
 	case "session":
-		var state SessionState
-		if json.Unmarshal(body, &state) != nil {
-			return
-		}
+		state := *event.state
 		if going != nil {
 			going.state = &state
 			return
@@ -413,23 +394,23 @@ func (s *Store) OnEvent(body json.RawMessage) {
 			s.state.Set(state)
 		}
 	case "delivery":
-		s.delivery.receive(desk.SessionRef{ProjectID: head.ProjectID, SessionID: head.SessionID}, body)
+		s.delivery.receive(event.ref(), event.body)
 	case "plan":
-		if s.isCurrent(head.ProjectID, head.SessionID) {
+		if s.isCurrent(event.ProjectID, event.SessionID) {
 			s.schedulePlan()
 		}
 	case "sidebar":
 		if p := s.personal.Peek(); p != nil {
 			p.schedule()
 		}
-		s.catalog.Refresh(head.ProjectID, "")
+		s.catalog.Refresh(event.ProjectID, "")
 	case "desktop":
-		s.client.Emit(head.Method, head.Payload)
+		s.client.Emit(event.Method, event.Payload)
 	case "window":
-		s.platform.Window(head.Action, head.Params, func(result any, err error) {
-			reply := params{"id": head.ID, "result": result}
+		s.platform.Window(event.Action, event.Params, func(result any, err error) {
+			reply := params{"id": event.ID, "result": result}
 			if err != nil {
-				reply = params{"id": head.ID, "error": err.Error()}
+				reply = params{"id": event.ID, "error": err.Error()}
 			}
 			s.run("window.reply", reply)
 		})

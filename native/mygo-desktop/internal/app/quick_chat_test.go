@@ -46,8 +46,9 @@ func frontApp(prompt string) params {
 
 func (q *quickRig) push(value any) {
 	body, _ := json.Marshal(value)
-	q.main.store.OnEvent(body)
-	q.quick.OnEvent(body)
+	event := DecodeEvent(body)
+	q.main.store.OnEvent(event)
+	q.quick.OnEvent(event)
 	q.Frame()
 	q.main.Frame()
 }

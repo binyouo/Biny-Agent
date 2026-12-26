@@ -201,7 +201,7 @@ func (r *rig) event(value any) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	r.store.OnEvent(body)
+	r.store.OnEvent(DecodeEvent(body))
 	r.Frame()
 }
 

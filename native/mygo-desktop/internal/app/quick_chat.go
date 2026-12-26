@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"net/url"
 
 	st "github.com/egoist/mygo/style"
@@ -88,10 +87,9 @@ func (s *Store) follow(main *Store) {
 func (q *QuickChat) Close() { q.chat.Close() }
 
 // OnEvent 只取会话内容。目录、通知和设置等推送由主窗口处理。
-func (q *QuickChat) OnEvent(body json.RawMessage) {
-	var head struct{ Type, ProjectID, SessionID string }
-	if json.Unmarshal(body, &head) == nil && (head.Type == "timeline" || head.Type == "session") {
-		q.chat.OnEvent(body)
+func (q *QuickChat) OnEvent(event Event) {
+	if event.Type == "timeline" || event.Type == "session" {
+		q.chat.OnEvent(event)
 	}
 }
 

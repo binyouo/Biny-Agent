@@ -31,7 +31,7 @@ func newLiveRig(t *testing.T, width, height float32) *rig {
 	r := &rig{t: t, posts: make(chan func(), 10_000), backend: &fakeBackend{}}
 	supervisor := bridge.NewSupervisor(bridge.Command{Node: layout.Node, Entry: layout.Entry, Env: variables, Log: os.Stderr},
 		func(phase bridge.Phase, err error) { r.posts <- func() { r.store.OnPhase(phase, err) } },
-		func(event json.RawMessage) { r.posts <- func() { r.store.OnEvent(event) } })
+		func(body json.RawMessage) { event := DecodeEvent(body); r.posts <- func() { r.store.OnEvent(event) } })
 	platform := Platform{
 		ChooseFiles: func(func([]string)) {}, OpenURL: func(url string) { r.opened = append(r.opened, url) }, RevealPath: func(string) {},
 		Window: func(_ string, _ json.RawMessage, done func(any, error)) { done(nil, nil) },
