@@ -119,7 +119,6 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
     session.options = {permissionManager: {resetSession() {log.push('reset');}}};
     session.persistenceRoot = () => '/synthetic'; session.closeActivityContext = async () => {if (activityPending) await activity;};
     session.sessionSearchIndex = {close: async () => undefined}; session.titleAbort = new AbortController();
-    session.emotionAnalysisScheduler = {close: async () => undefined, cancelAndDrain: async () => undefined};
     session.pendingMemoryTasks = new Set(); session.closed = false;
     session.parentSessionCache = new Map(); session.recordedTerminals = new Map(); session.freshlyStartedRunIds = new Set();
     session.memoryRetriever = session.localMemory = {close(){}}; session.takeRelatedUsage = () => undefined;

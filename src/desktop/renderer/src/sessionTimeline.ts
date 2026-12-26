@@ -309,6 +309,18 @@ function appendSavedMessageRecovery(turns: TimelineTurn[], saved: SavedQueuedMes
   return result;
 }
 
+const asideStepId = (messageId: string): string => `aside:${messageId}`;
+
+function asideStep(messageId: string, content: string): TimelineAssistantStep {
+  return { kind: "assistant", id: asideStepId(messageId), content, completed: true };
+}
+
+/** 插进本轮的消息如果忙时先回过一句，那句随消息保存，显示在它下面。 */
+function savedAside(event: Extract<SessionEvent, { type: "user_message" }>): TimelineAssistantStep[] {
+  const reply = event.metadata?.aside;
+  return event.messageId && typeof reply === "string" && reply.trim() ? [asideStep(event.messageId, reply)] : [];
+}
+
 function publicTimelineStep(step: TimelineStep): TimelineStep {
   if (step.kind !== "assistant") return step;
   const content = publicAssistantMessage(step.content).trimEnd();
@@ -397,7 +409,7 @@ function resumeSavedRun(events: SessionEvent[], liveEvents: AgentHostEvent[]): {
   const live = liveEvents.filter((event) => {
     if (event.runId !== runId) return true;
     if ("toolCallId" in event) return !finished.has(event.toolCallId);
-    if (event.type === "message.user" || event.type === "steering.accepted") return !messages.has(event.messageId);
+    if (event.type === "message.user" || event.type === "steering.accepted" || event.type === "message.aside") return !messages.has(event.messageId);
     return writtenAt === undefined || event.timestamp > writtenAt || !savedWithStep.has(event.type);
   });
   return { start, users: saved.filter(isTurnMessage).length, turn, live };
@@ -515,6 +527,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[], idPrefix = 
           current.automated = event.metadata?.source === "auto" || undefined;
           current.capabilitySelection = selectedCapabilities(metadataById, event.messageId);
           current.skills = loadedSkillNames(metadataById, event.messageId);
+          current.steps.push(...savedAside(event));
           userMessageIndex += 1;
           turns.push(current);
           continue;
@@ -721,6 +734,7 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
       current.automated = event.metadata?.source === "auto" || undefined;
       current.capabilitySelection = selectedCapabilities(metadataById, event.messageId);
       current.skills = loadedSkillNames(metadataById, event.messageId);
+      current.steps.push(...savedAside(event));
       activeUserIndex += 1;
       turns.push(current);
       if (event.messageId) turnsByUserId.set(event.messageId, current);
@@ -994,6 +1008,15 @@ function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: Timel
     activeAssistant.delete(runId);
   };
 
+  /** 忙时先回过的消息成了单独的一轮，原来夹在上一轮里的那份去掉。 */
+  const dropAsides = (messageId: string): void => {
+    for (const turn of turns.values()) {
+      if (!turn.steps.some(step => step.id === asideStepId(messageId))) continue;
+      turn.steps = turn.steps.filter(step => step.id !== asideStepId(messageId) && !(step.kind === "user" && step.messageId === messageId));
+      dirtyTurns.add(turn.id);
+    }
+  };
+
   const apply = (event: AgentHostEvent): void => {
     if (!isConversationLiveEvent(event)) return;
     const turn = turnFor(event);
@@ -1005,10 +1028,19 @@ function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: Timel
       if ((turn.status === "running" || turn.status === "waiting_permission" || turn.status === "idle") && !turn.steps.some(step => step.kind === "user" && step.messageId === event.messageId) && turn.userMessageId !== event.messageId && !turn.pendingSteering?.some(item => item.messageId === event.messageId)) {
         turn.pendingSteering = [...(turn.pendingSteering ?? []), { messageId: event.messageId, content: event.content }];
       }
+    } else if (event.type === "message.aside") {
+      // 正在写的那段话接着写在它原来的位置：从中间截断的话，这一段写完时会重复，或在断开处丢掉空格。
+      turn.steps.push({ kind: "user", id: `${event.runId}:user:${event.messageId}`, messageId: event.messageId, content: publicUserMessage(event.content), delivery: "queue" },
+        asideStep(event.messageId, event.reply));
     } else if (event.type === "message.user") {
       if (turn.pendingSteering?.length) turn.pendingSteering = turn.pendingSteering.filter(item => item.messageId !== event.messageId);
       const content = publicUserMessage(event.content);
-      if (event.delivery && (turn.user || turn.userMessageId || turn.retryOfMessageId)) {
+      if (!event.delivery) dropAsides(event.messageId);
+      if (event.delivery && turn.steps.some(step => step.kind === "user" && step.messageId === event.messageId)) {
+        // 忙时已经先回过、当时就显示了的消息，插进本轮时不再显示一遍；之后的回复另起一段。
+        finishReasoning(event.runId, event.timestamp);
+        activeAssistant.delete(event.runId);
+      } else if (event.delivery && (turn.user || turn.userMessageId || turn.retryOfMessageId)) {
         finishReasoning(event.runId, event.timestamp);
         activeAssistant.delete(event.runId);
         turn.steps.push({

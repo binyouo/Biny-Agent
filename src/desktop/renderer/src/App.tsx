@@ -2062,7 +2062,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const selectedThinking = selectedActiveRun?.status === "thinking";
   const runtimeCompacting = selectedRuntimeSnapshot?.state.kind === "maintenance" && selectedRuntimeSnapshot.state.operation === "compact";
   const compacting = compactionCommand.state?.status === "pending" || runtimeCompacting;
-  const queuedMessages = selectedRuntimeSnapshot?.queuedMessages ?? [];
+  const queuedMessages = selectedRuntimeSnapshot?.queuedMessages?.filter((message) => !message.answered) ?? [];
   const runtimeBusy = Boolean(
     (workspace?.runtime && workspace.runtime.state.kind !== "idle")
     || Object.values(workspace?.sessionRuntimes ?? {}).some((snapshot) => snapshot.state.kind !== "idle")

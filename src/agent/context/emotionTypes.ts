@@ -6,15 +6,7 @@ export interface EmotionState {
   trigger?: string;
 }
 
-export interface BlendedEmotion extends EmotionState {
-  fatigue: number;
-  base?: EmotionState;
-  context?: EmotionState;
-  source: "base" | "context" | "blended";
-}
-
 export const BASE_DECAY_MS = 6 * 60 * 60 * 1_000;
-export const CONTEXT_DECAY_MS = 2 * 60 * 60 * 1_000;
 export const EMOTION_RESTING_VALENCE = 6;
 
 export const DEFAULT_EMOTION_STATE: EmotionState = {
@@ -25,38 +17,9 @@ export const DEFAULT_EMOTION_STATE: EmotionState = {
   trigger: "default personality — curious, slightly sassy, warm"
 };
 
-export function blendEmotion(
-  base: EmotionState | undefined,
-  context: EmotionState | undefined,
-  fatigue: number,
-  now: Date = new Date()
-): BlendedEmotion {
-  const effectiveBase = decayState(base ?? DEFAULT_EMOTION_STATE, BASE_DECAY_MS, now);
-  const effectiveContext = context === undefined
-    ? undefined
-    : decayState(context, CONTEXT_DECAY_MS, now);
-  const normalizedFatigue = clamp(fatigue, 0, 100);
-
-  const state = effectiveContext === undefined
-    ? effectiveBase
-    : {
-      mood: effectiveContext.mood,
-      valence: Math.round(0.3 * effectiveBase.valence + 0.7 * effectiveContext.valence),
-      energy: effectiveBase.energy,
-      updatedAt: effectiveContext.updatedAt || effectiveBase.updatedAt,
-      trigger: effectiveContext.trigger ?? effectiveBase.trigger
-    };
-  const source: BlendedEmotion["source"] = effectiveContext === undefined
-    ? "base"
-    : base === undefined ? "context" : "blended";
-
-  return {
-    ...state,
-    fatigue: normalizedFatigue,
-    base: effectiveBase,
-    context: effectiveContext,
-    source
-  };
+/** 现在的心情：全局的基础心情，6 小时内逐渐回到平静偏好的状态；没写过时用默认性格。不按会话打分。 */
+export function currentEmotion(base: EmotionState | undefined, now: Date = new Date()): EmotionState {
+  return decayState(base ?? DEFAULT_EMOTION_STATE, BASE_DECAY_MS, now);
 }
 
 function decayState(

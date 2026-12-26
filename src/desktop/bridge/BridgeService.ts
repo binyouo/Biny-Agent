@@ -650,7 +650,7 @@ export class BridgeService {
       type: "session", projectId: view.projectId, sessionId: view.sessionId, view: view.view, title: this.titles.get(key),
       busy: run !== undefined || pendingPermission(snapshot) !== undefined, runId: run?.runId ?? pendingPermission(snapshot)?.runId, runStatus: run?.status,
       compacting: snapshot?.state.kind === "maintenance" && snapshot.state.operation === "compact",
-      queued: snapshot?.queuedMessages?.map(({ messageId, content, attachmentCount }) => ({ messageId, text: content, attachments: attachmentCount })),
+      queued: snapshot?.queuedMessages?.filter((message) => !message.answered).map(({ messageId, content, attachmentCount }) => ({ messageId, text: content, attachments: attachmentCount })),
       processes: snapshot?.backgroundProcesses, resources: snapshot?.resourceReadiness?.state, resourceRevision: snapshot?.resourceReadiness?.revision,
       model: snapshot?.info.modelLabel,
       externalAgent: this.usesExternalAgent(view, key), rewriting: view.rewriting || undefined, reactions: view.reactions(), limits: document?.limits,

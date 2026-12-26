@@ -4,8 +4,6 @@ import test from "node:test";
 import { streamText } from "ai";
 import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import type { AgentModel, ModelRequestMetrics } from "../src/agent/core/types.js";
-import { analyzeContextEmotion } from "../src/agent/context/emotionAnalysis.js";
-import type { EmotionStorage } from "../src/agent/context/emotionStorage.js";
 import { generateNativeText } from "../src/llm/nativeJson.js";
 
 const failures: ReadonlyArray<readonly [string, unknown]> = [
@@ -139,21 +137,6 @@ for (const route of ["prepare", "provider"] as const) {
     assertFailureMetrics(metrics, "undefined");
   });
 }
-
-test("an error after a valid pipe-delimited line cannot reach the emotion-analysis write", async () => {
-  let writes = 0;
-  let usageCallbacks = 0;
-  const storage = {
-    readBase: async () => undefined, readContext: async () => undefined, writeContext: async () => { writes++; }
-  } as unknown as EmotionStorage;
-  const source = sourceFor([...textParts("calm|5|fixture"), { type: "error", error: undefined }, finish]);
-  await assert.rejects(analyzeContextEmotion({
-    sessionId: "fixture", storage, getModel: () => modelFor(source),
-    getMessages: async () => [{ role: "user", text: "fixture" }], onUsage: () => { usageCallbacks++; }
-  }), { message: "undefined" });
-  assert.equal(writes, 0);
-  assert.equal(usageCallbacks, 0);
-});
 
 test("SDK logging stays suppressed and observer failure cannot replace provider error", async (t) => {
   const logger = t.mock.method(console, "error", () => undefined);

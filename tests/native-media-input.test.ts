@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { AgentAttachment } from "../src/attachments/store.js";
 import { ContextMemory } from "../src/agent/context/ContextMemory.js";
 import type { WorkspaceContext } from "../src/agent/context/WorkspaceContext.js";
+import { PersonalSideReplies } from "../src/runtime/personalSideReply.js";
 import { InteractiveAgentRuntime } from "../src/runtime/InteractiveAgentRuntime.js";
 import { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { RuntimeHostExecution } from "../src/runtime/host/composition.js";
@@ -62,6 +63,7 @@ function fixture(busy = false) {
   });
   const execution = Object.assign(Object.create(RuntimeHostExecution.prototype) as object, {
     host: server, oneShotSessions: new Map(),
+    businessComposition: { sideReplies: new PersonalSideReplies({ persistenceRoot: () => "/synthetic-no-io", write: async () => undefined }) },
     runtimeEntry: async () => ({ runtime, commands: {}, sessionId })
   }) as unknown as RuntimeHostExecution;
   const client = Object.assign(Object.create(RuntimeHostClient.prototype) as object, {

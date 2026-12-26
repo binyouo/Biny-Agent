@@ -112,12 +112,6 @@ import { readSecurityPolicy } from "./context/securityPolicy.js";
 import { EmotionStorage } from "./context/emotionStorage.js";
 import { renderEmotionPrompt } from "./context/emotionPrompt.js";
 import { retainEmotionHistory, withEmotionHistory, withoutEmotion, emotionSnapshotFromPrompt } from "./context/emotionHistory.js";
-import {
-  analyzeContextEmotion,
-  EmotionAnalysisScheduler,
-  type EmotionAnalysisMessage
-} from "./context/emotionAnalysis.js";
-import { recentEmotionMessagesFromEvents } from "./context/emotionMessages.js";
 import { isActivityMemory } from "../activity/modelContext.js";
 import { activityContextForTurn, type ActivityChatContext } from "../activity/chatContext.js";
 import { isBareGreeting } from "../activity/greeting.js";
@@ -161,11 +155,13 @@ import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/Sessio
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
 import { personalStateDir, readPersonalMainPointer } from "../runtime/personalMain.js";
 import {
-  parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings, type PersonalGrants
+  parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, personalVoicePrompt, readPersonalRunSettings, type PersonalGrants
 } from "../runtime/personalPolicy.js";
 import { listPersonalRuns } from "../runtime/personalRuns.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
+import { personalConversationLines } from "../runtime/personalConversation.js";
+import { parsePersonalSideReply, personalSideReplyPrompt, type PersonalSideReply } from "../runtime/personalSideReply.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
 import {
   chatPersonalizationOverrideSchema,
@@ -281,6 +277,7 @@ export interface AgentRunOptions {
   promptContext?: string;
   capabilitySelection?: AgentCapabilitySelection;
   toolAccessSelection?: AgentCapabilitySelection["tools"];
+  /** 设为 false 时这一轮不计入疲劳。名字沿用旧字段，情绪不再按消息打分。 */
   emotionAnalysis?: boolean;
 }
 
@@ -353,6 +350,8 @@ interface QueuedRunMessage {
   attachments: AgentAttachment[];
   message: AgentUserMessage;
   delivery: "steer" | "queue";
+  /** 忙时已经先回的那句；随消息一起交给模型，免得它再说一遍。 */
+  aside?: string;
   persisted: Promise<SessionEvent>;
 }
 
@@ -383,7 +382,6 @@ export class AgentSession {
   private readonly activityContextAbort = new AbortController();
   private readonly pendingActivityContextTasks = new Set<Promise<unknown>>();
   private activityContextClose: Promise<void> | undefined;
-  private readonly emotionAnalysisScheduler: EmotionAnalysisScheduler;
   private readonly pendingRecipeTasks = new Set<Promise<void>>();
   private recipeSuggestionsClosed = false;
   private readonly memoryModelFor: (field: MemoryModelField) => AgentModel;
@@ -407,6 +405,8 @@ export class AgentSession {
   private turnStore: TurnStore;
   private activeOperation: string | undefined;
   private reactionWrites = Promise.resolve();
+  /** 正在说、还没落盘的那段回复。 */
+  private liveReply = "";
   private activeRunMessageQueues: ActiveRunMessageQueues | undefined;
   private readonly unavailableLifeContext = new WeakMap<SessionRecorder, Set<string>>();
   private readonly lingeringExternalTools = new Map<Promise<unknown>, { tool: string; toolCallId: string }>();
@@ -510,9 +510,6 @@ export class AgentSession {
     this.soulStorage = new SoulStorage();
     this.emotionStorage = new EmotionStorage();
     this.fatigueService = new FatigueService();
-    this.emotionAnalysisScheduler = new EmotionAnalysisScheduler({
-      analyze: async (sessionId, signal, messageId) => await this.analyzeContextEmotion(sessionId, signal, messageId)
-    });
     const memoryIndexRoot = globalAgentDir();
     const openReadOnlyMemoryIndex = (): MemoryVectorIndex | undefined => MemoryVectorIndex.openReadOnly(memoryIndexRoot);
     this.memoryEmbeddingService = new AgentMemoryClient(memoryIndexRoot,
@@ -780,15 +777,52 @@ export class AgentSession {
     }
   }
 
-  /** 主对话里还在跑的后台运行；不是主对话或没有在跑的时返回 undefined。 */
-  private async personalBusyTurnRules(): Promise<string | undefined> {
-    try {
-      const main = await readPersonalMainPointer(this.persistenceRoot());
-      if (main !== this.recorder.sessionId) return undefined;
-      return personalBusyRules((await listPersonalRuns()).filter(run => run.parentSessionId === main));
-    } catch {
-      return undefined;
+  /** 性格成长问一次工具模型；「拟人陪伴」关着或没有工具模型时返回 undefined。 */
+  async personalSoulGrowthAnswer(system: string, prompt: string): Promise<string | undefined> {
+    const model = this.toolModel();
+    if (!model || !(await this.readPersonalizationState()).config.chat.companionEnabled) return undefined;
+    return await this.askAuxiliary(model, system, prompt, 120_000);
+  }
+
+  /** 主对话旁边的一次性小问答：不进会话消息，只记用量。 */
+  private async askAuxiliary(model: AgentModel, systemPrompt: string, prompt: string, timeoutMs: number): Promise<string> {
+    const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: prompt }] }], {
+      systemPrompt, timeoutMs, maxOutputTokens: 400, reasoning: "off",
+      requestContext: { sessionId: this.recorder.sessionId, operation: "memory" },
+      onRequestMetrics: async (metrics) => await this.recordModelRequest(metrics)
+    });
+    if (result.usage) this.recordModelUsage(result.usage, "memory", this.auxiliaryUsageModels.get(model));
+    return result.text;
+  }
+
+  /** 主对话忙时对新消息先回一句：先问工具模型，写不出来再问当前模型。不写进会话，也不碰正在跑的这一轮。 */
+  async personalSideReply(message: string): Promise<PersonalSideReply | undefined> {
+    await this.recorder.flush();
+    const lines = personalConversationLines(await readSessionEvents(this.recorder.filePath), { messages: 40, characters: 12_000, perMessage: 800 });
+    const live = redactSecrets(publicAssistantMessage(this.liveReply)).trim();
+    if (live) lines.push(`you (saying this right now): ${live.slice(-800)}`);
+    const { system, prompt } = personalSideReplyPrompt(message, lines.join("\n"));
+    for (const [model, timeoutMs] of [[this.toolModel(), 10_000], [this.currentModel(), 20_000]] as const) {
+      if (!model) continue;
+      try {
+        const side = parsePersonalSideReply(await this.askAuxiliary(model, system, prompt, timeoutMs));
+        if (side) return side;
+      } catch {
+        // 这个模型不可用或超时，换下一个。
+      }
     }
+    return undefined;
+  }
+
+  /** 主对话每轮贴在用户消息前的规则：怎么说话，以及还在跑的后台运行。不是主对话时返回空串。 */
+  private async personalMainTurnRules(): Promise<string> {
+    const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
+    if (main !== this.recorder.sessionId) return "";
+    const runs = await listPersonalRuns().catch(() => []);
+    return [
+      personalBusyRules(runs.filter(run => run.parentSessionId === main)),
+      this.activeConfig.chat.companionEnabled ? personalVoicePrompt : undefined
+    ].filter(Boolean).join("\n\n");
   }
 
   /** 重新生成也要使用和普通回合相同的稳定系统提示词，只替换消息上下文。 */
@@ -963,7 +997,7 @@ export class AgentSession {
   private async currentEmotionPrompt(now = new Date()): Promise<string | undefined> {
     if (!this.activeConfig.chat.companionEnabled) return undefined;
     const fatigue = await this.fatigueService.currentStatus();
-    const blended = await this.emotionStorage.readBlended(this.recorder.sessionId, fatigue.fatigue, now);
+    const emotion = await this.emotionStorage.readCurrent(now);
     const recorder = this.recorder;
     const album = new SelfieAlbum();
     const optional = async (source: string, read: Promise<string>): Promise<string | undefined> => {
@@ -986,67 +1020,7 @@ export class AgentSession {
       optional("自拍相册", album.list().then(files => selfiePrompt(files.length, album.directory))),
       optional("旅行", new TravelStorage().read().then(state => travelPrompt(state, now)))
     ]);
-    return [renderEmotionPrompt(blended, fatigue), selfies, travel].filter(Boolean).join("\n\n");
-  }
-
-  private async analyzeContextEmotion(sessionId: string, signal: AbortSignal, messageId?: string): Promise<void> {
-    if (this.closed || sessionId !== this.recorder.sessionId || !this.activeConfig.chat.companionEnabled) return;
-    const recorder = this.recorder;
-    await recorder.flush();
-    const runtime = recorder.runtimeContextSnapshot();
-    try {
-      await analyzeContextEmotion({
-        sessionId,
-        storage: this.emotionStorage,
-        getModel: () => {
-          try {
-            return this.toolModel();
-          } catch {
-            return undefined;
-          }
-        },
-        getMessages: async () => await this.recentEmotionMessages(recorder.filePath),
-        signal,
-        getUsageModelInfo: (model) => this.auxiliaryUsageModels.get(model),
-        onUsage: async (usage, model) => { this.recordModelUsage(usage, "memory", model); },
-        onRequestMetrics: async (metrics) => await this.recordModelRequest(metrics),
-        requestContext: {
-          sessionId,
-          runId: runtime?.runId,
-          turnId: runtime?.turnId,
-          operation: "memory"
-        },
-        onAnalyzed: async (_state, updated) => {
-          if (!messageId) return;
-          recorder.recordWithRuntimeContext({
-            type: "message_metadata",
-            messageId,
-            metadata: {
-              emotionAnalyzed: true,
-              emotionUpdated: updated,
-              ...(updated ? { emotionUpdatedAt: new Date().toISOString() } : {})
-            }
-          }, runtime);
-          await recorder.flush();
-        },
-        onFailed: async (reason) => {
-          if (!messageId) return;
-          recorder.recordWithRuntimeContext({
-            type: "message_metadata",
-            messageId,
-            metadata: { emotionAnalyzed: false, emotionError: reason }
-          }, runtime);
-          await recorder.flush();
-        }
-      });
-    } catch {
-      return;
-    }
-  }
-
-  private async recentEmotionMessages(filePath: string): Promise<EmotionAnalysisMessage[]> {
-    const events = await readSessionEvents(filePath);
-    return recentEmotionMessagesFromEvents(events);
+    return [renderEmotionPrompt(emotion, fatigue), selfies, travel].filter(Boolean).join("\n\n");
   }
 
   async interruptedTurn(): Promise<InterruptedTurn | undefined> {
@@ -1746,8 +1720,8 @@ export class AgentSession {
   }
 
   /** saved 表示这条消息排队时已经落盘，这里只改投递方式。 */
-  async queueSteering(messageId: string, input: string, attachments: AgentAttachment[] = [], saved = false): Promise<void> {
-    await this.queueRunMessage(messageId, input, attachments, "steer", saved);
+  async queueSteering(messageId: string, input: string, attachments: AgentAttachment[] = [], saved = false, aside?: string): Promise<void> {
+    await this.queueRunMessage(messageId, input, attachments, "steer", saved, aside);
   }
 
   /** 排到本轮之后的消息先落盘，后台中途退出时仍能找回原文。 */
@@ -1935,7 +1909,8 @@ export class AgentSession {
     input: string,
     attachments: AgentAttachment[],
     delivery: "steer" | "queue",
-    saved = false
+    saved = false,
+    aside?: string
   ): Promise<void> {
     const queues = this.activeRunMessageQueues;
     if (!queues?.accepting) throw new Error("The active run is no longer accepting queued messages.");
@@ -1949,8 +1924,9 @@ export class AgentSession {
       messageId,
       input,
       attachments: clonedAttachments,
-      message: queuedUserMessage(input, clonedAttachments),
+      message: queuedUserMessage(input, clonedAttachments, aside),
       delivery,
+      aside,
       persisted: this.recorder.recordAndFlush(saved
         ? { type: "message_metadata", messageId, metadata: { queuedDelivery: delivery, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } }
         : queuedMessageReceipt(messageId, input, clonedAttachments, delivery))
@@ -2173,11 +2149,6 @@ export class AgentSession {
         return;
       }
     }
-    if (ordinaryRootMessage && runOptions.emotionAnalysis !== false) {
-      this.emotionAnalysisScheduler.schedule(this.recorder.sessionId, userMessageReference?.id ?? runOptions.messageId);
-    } else if (ordinaryRootMessage) {
-      this.emotionAnalysisScheduler.cancel();
-    }
     await (rootFatiguePromise ?? recordRootFatigue());
     if (abortSignal.aborted) {
       recordUserMessage();
@@ -2349,9 +2320,8 @@ export class AgentSession {
             const personal = await readPersonalRunSettings(this.persistenceRoot(), runOptions.personalRun).catch(() => undefined);
             if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
           } else if (!runOptions.emptyTurn) {
-            // 主对话有后台运行在跑时，新消息先分流：闲聊直接回，新工作另派，同一件事转给那次运行。
-            const busy = await this.personalBusyTurnRules();
-            if (busy) prompt = appendHostTurnRules(prompt, busy);
+            // 主对话的说话方式贴着新消息放；有后台运行在跑时还要先分流。
+            prompt = appendHostTurnRules(prompt, await this.personalMainTurnRules());
           }
           return appendExternalTurnContext(prompt, runOptions.promptContext);
         });
@@ -2518,6 +2488,13 @@ export class AgentSession {
     this.recorder.setRuntimeContext({ runId: options.runId ?? randomUUID(), turnId: options.turnId ?? randomUUID() });
     try {
       const message: AgentAssistantMessage = { role: "assistant", content: [{ type: "text", text: notice.content }], stopReason: "stop" };
+      // 忙时已经回过的一问一答：用户那句在开轮时已写进会话，和回复一起补进上下文。
+      const admitted = options.runId === undefined ? undefined : this.admittedUserMessages.get(options.runId);
+      if (admitted) {
+        this.admittedUserMessages.delete(options.runId!);
+        this.contextMessageReferences.push(admitted.reference);
+        this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), { role: "user", content: admitted.input }]);
+      }
       const reference = this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
       this.contextMessageReferences.push(reference);
       this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
@@ -2714,6 +2691,7 @@ export class AgentSession {
     const runtime = this.runtimeContext({ ...runOptions, abortSignal, confirmPermission });
     const allowedToolNames = this.selectedToolNames(runOptions.capabilitySelection);
     let stepAssistantContent = "";
+    this.liveReply = "";
     let stepReasoningOutput = "";
     let stepReasoningBlocks: ReasoningBlock[] | undefined;
     type CallbackDisplayEvent = AgentToolEvent | Extract<AgentSessionEvent, {
@@ -3133,10 +3111,6 @@ export class AgentSession {
             }
           }
           await this.recorder.flush();
-          if (runOptions.emotionAnalysis !== false && args.selectionMessageId && stepAssistantContent.trim()
-            && !(runOptions.retryOrigin && finalMessage)) {
-            this.emotionAnalysisScheduler.schedule(this.recorder.sessionId, args.selectionMessageId);
-          }
           observedSteps += 1;
           lastStepReasoningOutput = stepReasoningOutput;
           lastAssistant = message;
@@ -3313,6 +3287,7 @@ export class AgentSession {
               yield { type: "tool.input", toolCallId: event.event.id, tool: event.event.name, args: event.event.arguments };
             } else if (event.event.type === "text-delta") {
               stepAssistantContent += event.event.text;
+              this.liveReply = stepAssistantContent;
               const visibleDelta = publicStream.push(event.event.text);
               if (visibleDelta) yield { type: "assistant.delta", content: visibleDelta };
             } else if (event.event.type === "reasoning-start") {
@@ -3333,6 +3308,7 @@ export class AgentSession {
             }
           } else if (event.type === "turn_start") {
             stepAssistantContent = "";
+            this.liveReply = "";
             publicStream.reset();
             stepReasoningOutput = "";
             stepReasoningBlocks = undefined;
@@ -3688,7 +3664,6 @@ export class AgentSession {
     const previousRecorder = this.recorder;
     const previousFilePath = await fs.realpath(previousRecorder.filePath).catch(() => path.resolve(previousRecorder.filePath));
     const resumingCurrent = filePath === previousFilePath;
-    await this.emotionAnalysisScheduler.cancelAndDrain();
     await this.drainRecipeSuggestions();
     let previousClosed = false;
     let replacementRecorder: SessionRecorder | undefined;
@@ -3793,7 +3768,6 @@ export class AgentSession {
     const previousRecorder = this.recorder;
     let nextRecorder: SessionRecorder | undefined;
     try {
-      await this.emotionAnalysisScheduler.cancelAndDrain();
       await this.drainRecipeSuggestions();
       await ensureAgentDirs(this.persistenceRoot());
       nextRecorder = new SessionRecorder(this.persistenceRoot(), undefined, undefined, this.options.runtimeEventSink);
@@ -4480,7 +4454,7 @@ export class AgentSession {
       const reference = this.recordCanonicalMessage({
         type: "user_message",
         time: receipt.time,
-        metadata: { sentAtTimeZone: item.message.sentAtTimeZone, queuedDelivery: delivery },
+        metadata: { sentAtTimeZone: item.message.sentAtTimeZone, queuedDelivery: delivery, ...(item.aside ? { aside: item.aside } : {}) },
         content: item.input,
         attachments: sessionAttachments(item.attachments),
         skills: this.skillPaths(),
@@ -4538,12 +4512,10 @@ export class AgentSession {
     this.activeModelOverride?.cancelCatalogRefresh();
     this.recipeSuggestionsClosed = true;
     const recipeClose = this.drainRecipeSuggestions();
-    const emotionClose = this.emotionAnalysisScheduler.close();
     await this.options.modelManager?.close();
     await this.closeActivityContext();
     await this.acpClient?.close();
     await this.sessionSearchIndex.close();
-    await emotionClose;
     await recipeClose;
     this.titleAbort.abort();
     await this.titleTask;
@@ -4855,7 +4827,10 @@ function queuedMessageReceipt(messageId: string, input: string, attachments: Age
   };
 }
 
-function queuedUserMessage(input: string, attachments: AgentAttachment[]): AgentUserMessage {
+function queuedUserMessage(input: string, attachments: AgentAttachment[], aside?: string): AgentUserMessage {
+  if (aside && !attachments.length) {
+    return { role: "user", originalContent: input, content: `[You already answered the message below in passing: ${JSON.stringify(aside)} Do not say it again; act on the message.]\n\n${input}` };
+  }
   if (!attachments.length) return { role: "user", content: input };
   return {
     role: "user",

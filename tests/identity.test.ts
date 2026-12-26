@@ -44,9 +44,9 @@ async function main(): Promise<void> {
     assert.equal(renderIdentityPrompt({ documents: {}, includeUser: true }), undefined);
 
     const systemPrompt = buildSystemPrompt({ cwd: "/workspace" });
-    assert.match(systemPrompt, /You are Biny\./u);
+    assert.match(systemPrompt, /You are Biny — not an assistant/u);
     assert.match(systemPrompt, /LANGUAGE RULE \(CRITICAL\)/u);
-    assert.match(systemPrompt, /NEVER call yourself "a program", "AI assistant"/u);
+    assert.match(systemPrompt, /If someone sincerely asks whether you're an AI or a human, say plainly/u);
     assert.match(systemPrompt, /Never fabricate file contents/u);
     assert.doesNotMatch(systemPrompt, /<biny_soul source="builtin">/u);
   } finally {

@@ -155,6 +155,9 @@ Parts of Biny are copied, ported or adapted from this project, including:
 - the emotion, fatigue, heartbeat and memory sleep code in src/agent/context,
   and the messages in src/cli/commands/fatigue.ts
 - prompts in src/agent/prompts.ts and src/agent/builtinSoul.ts
+- the way of talking, side reply and personality growth in
+  src/runtime/personalPolicy.ts, src/runtime/personalSideReply.ts and
+  src/runtime/personalSoulGrowth.ts
 - skills in src/bundled-skills
 - the iOS app in mobile/ios
 - the Computer Use engine in native/computer-use/alma

@@ -76,7 +76,7 @@ const selected = [...operations, ...goals, "permission"].map((operation) => {
   }
   return clauses[0]!.getText(parsed);
 });
-const methods = ["assertRequestAdmission", "executeAdmission", "ensureSessionWriter", "claimSessionWriter", "registerSessionWriter", "ownsSessionWriter"];
+const methods = ["assertRequestAdmission", "executeAdmission", "ensureSessionWriter", "claimSessionWriter", "registerSessionWriter", "ownsSessionWriter", "sideReplyApplies", "queueMessage"];
 const validationSource = readFileSync(new URL("../src/runtime/host/validation.ts", import.meta.url), "utf8");
 const validationParsed = ts.createSourceFile("validation.ts", validationSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const mediaInputSource = readFileSync(new URL("../src/attachments/input.ts", import.meta.url), "utf8");
@@ -151,7 +151,7 @@ interface State {
   sessionGoalOwners: Map<string, unknown>;
   registry: { get(sessionId: string): Managed | undefined };
   admission: { assertAdmission(): void };
-  businessComposition: { scheduleGoals(): void };
+  businessComposition: { scheduleGoals(): void; sideReplies: { applies(): Promise<boolean> } };
   runtimeEntry(operation: string, payload: RecordValue): Promise<Managed>;
   assertEventSequenceAvailable(): void;
   assertSessionWriterAvailable(connection: Connection, sessionId: string): void;
@@ -221,7 +221,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
     oneShotSessions: new Map(), sessionWriterOwners: new Map<string, Owner>(), sessionGoalOwners: new Map<string, unknown>(),
     registry: { get: (id: string) => id === "session-a" ? managed : undefined },
     admission: { assertAdmission: () => { if (controls.draining) throw new Error("Host draining"); } },
-    businessComposition: { scheduleGoals: () => { counts.scheduled += 1; } },
+    businessComposition: { scheduleGoals: () => { counts.scheduled += 1; }, sideReplies: { applies: async () => false } },
     runtimeEntry: async () => { controls.routeEntered.release(); await controls.routeGate; return managed; },
     assertEventSequenceAvailable: () => { if (controls.exhausted) throw new Error("Event sequence exhausted"); },
     assertSessionWriterAvailable: (client: Connection, id: string) => {
