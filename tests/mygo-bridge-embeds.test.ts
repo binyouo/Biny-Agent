@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { TimelineTool } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { buildActivity } from "../src/desktop/bridge/activityRows.js";
+import { activityOf } from "../src/desktop/bridge/activityRows.js";
 import { widgetContent, patternPreview, remoteScreenDocument, widgetPreview } from "../src/desktop/bridge/embeds.js";
 
 const html = '<button onclick="this.textContent=42">demo</button><script>document.querySelector("button").textContent="ready";parent.postMessage({type:"test-drawn",untrusted:typeof window.mygo==="undefined" && typeof window.biny==="undefined"},"*")</script>';
@@ -26,8 +26,8 @@ test("只有完整成功的 WidgetRenderer 结果允许交互", () => {
 });
 
 test("等长修改也刷新卡片、内部调用和思考详情", () => {
-  const revision = (...tools: TimelineTool[]) => buildActivity(
-    tools.map(tool => ({ kind: "tool", id: tool.id, tool })), false, true
+  const revision = (...tools: TimelineTool[]) => activityOf(
+    tools.map(tool => ({ kind: "tool", id: tool.id, tool })), { running: false, interactive: true }
   ).phases[0]?.tools?.[0]?.revision;
   const changed = { ...tool, result: { ...result, html: html.replace("demo", "test") } };
   assert.equal(revision(tool), revision(structuredClone(tool)));
@@ -35,8 +35,20 @@ test("等长修改也刷新卡片、内部调用和思考详情", () => {
   const script: TimelineTool = { id: "e", tool: "exec", updates: [], status: "running" };
   const child: TimelineTool = { id: "e:nested:1", tool: "Read", result: "a", updates: [], status: "success" };
   assert.notEqual(revision(script, child), revision(script, { ...child, result: "b" }));
-  const reasoning = (content: string) => buildActivity([{ kind: "reasoning", id: "r", completed: true, content }], false, true);
+  const reasoning = (content: string) => activityOf([{ kind: "reasoning", id: "r", completed: true, content }], { running: false, interactive: true });
   assert.notEqual(reasoning("第一步").phases[0]?.revision, reasoning("第二步").phases[0]?.revision);
+});
+
+test("步骤没有变化时沿用算好的过程行，换了步骤或状态就重算", () => {
+  const steps = [tool, { ...tool, id: "w2" }].map(item => ({ kind: "tool" as const, id: item.id, tool: item }));
+  const options = { running: true, interactive: true };
+  const first = activityOf(steps, options);
+  assert.equal(activityOf([...steps], { ...options }), first);
+  const failed = activityOf([steps[0]!, { ...steps[1]!, tool: { ...steps[1]!.tool, status: "error" } }], options);
+  assert.notEqual(failed, first);
+  assert.equal(failed.phases[0]?.tools?.[1]?.status, "error");
+  assert.equal(failed.phases[0]?.tools?.[0], first.phases[0]?.tools?.[0]);
+  assert.equal(activityOf(steps, { ...options, running: false }).running, false);
 });
 
 test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { skip: process.platform !== "darwin", timeout: 180_000 }, async () => {

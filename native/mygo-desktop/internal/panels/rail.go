@@ -56,8 +56,10 @@ func (p *Panels) railView() {
 			ui.Box().Style(st.Size(3, 28), st.Radius(3, 0, 0, 3), st.Background(kit.Secondary), st.When(func() bool { return !collapsed() }, st.Opacity(0)), kit.Colors(200*time.Millisecond))
 		})
 	})
-	rail := ui.Column().Role(ui.RoleToolbar).Label("工作区工具").Orientation(ui.Vertical).OnHover(r.point).IgnoreInput(hidden).AccessHidden(hidden).Material(kit.Glass{})
+	rail := ui.Column().Role(ui.RoleToolbar).Label("工作区工具").Orientation(ui.Vertical).OnHover(r.point).IgnoreInput(hidden).AccessHidden(hidden)
+	// 工具条一直盖在对话上，用玻璃材质会让每一帧滚动都先停下来取样、模糊下方画面，所以用实色。
 	rail.Style(
+		st.Background(kit.Raised),
 		st.Position(st.Absolute), st.Top(56), st.Right(12), st.ZIndex(2), st.Width(38), st.MaxHeight(func() float32 { return max(120, ui.Current().Size().Get().Height-68) }), st.Overflow(st.Scroll),
 		st.Align(st.Center), st.Gap(2), st.Padding(6, 4), st.Radius(13), st.BorderWidth(1), st.BorderColor(st.Transparent), kit.Float,
 		st.When(hidden, st.Opacity(0), st.X(50)),

@@ -59,20 +59,16 @@ func (c *RemoteClients) open(link string) {
 }
 
 // OnEvent 把推送交给对应的窗口。
-func (c *RemoteClients) OnEvent(body json.RawMessage) {
-	var head struct{ Type, Window, ProjectID string }
-	if len(c.windows) == 0 || json.Unmarshal(body, &head) != nil {
-		return
-	}
+func (c *RemoteClients) OnEvent(event Event) {
 	for _, window := range slices.Clone(c.windows) {
-		switch head.Type {
+		switch event.Type {
 		case "remote":
-			if window.id == head.Window {
-				window.receive(body)
+			if window.id == event.Window {
+				window.receive(event.body)
 			}
 		case "timeline", "session":
-			if strings.HasPrefix(head.ProjectID, window.projectID("")) {
-				window.chat.OnEvent(body)
+			if strings.HasPrefix(event.ProjectID, window.projectID("")) {
+				window.chat.OnEvent(event)
 			}
 		}
 	}

@@ -80,7 +80,8 @@ func main() {
 					d.remotes.OnPhase(phase)
 				})
 			},
-			func(event json.RawMessage) {
+			func(body json.RawMessage) {
+				event := app.DecodeEvent(body)
 				d.queue.PostEvent(func() {
 					d.store.OnEvent(event)
 					d.quick.OnEvent(event)

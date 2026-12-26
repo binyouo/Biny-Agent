@@ -73,7 +73,7 @@ func TestNativeWindowCapture(t *testing.T) {
 	post(func() {
 		row := RowData{Key: "a", Kind: "assistant", Turn: "t", Done: true, Text: "需要时联系 native.capture@example.org 处理。\n\n```strudel\ns(\"bd\")\n```"}
 		frame, _ := json.Marshal(map[string]any{"type": "timeline", "projectId": "p1", "sessionId": "s1", "view": 1, "seq": 1, "reset": true, "rows": []RowData{row}})
-		store.OnEvent(frame)
+		store.OnEvent(DecodeEvent(frame))
 	})
 	wait("网页卡片", func() bool { return len(e.marks.webs) > 0 })
 	// 网页首次绘制的快慢取决于机器，画出来之后再截图。
