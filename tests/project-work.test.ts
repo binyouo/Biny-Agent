@@ -54,7 +54,7 @@ class FakeSession {
 
   private snapshot(): ReturnType<InteractiveRuntimeHandle["getSnapshot"]> {
     const state = this.current
-      ? { kind: "runs", activeRun: { runId: this.current }, pendingPermission: this.waiting ? { requestId: "p1", request: { tool: "Bash", reason: "推送代码或开 PR前先问你。" } } : undefined }
+      ? { kind: "runs", activeRun: { runId: this.current }, pendingPermission: this.waiting ? { requestId: "p1", request: { tool: "Bash", reason: "要推送代码或开 PR，先问你。" } } : undefined }
       : { kind: "idle" };
     return { info: { sessionId: this.sessionId }, state, queuedMessages: [] } as unknown as ReturnType<InteractiveRuntimeHandle["getSnapshot"]>;
   }
@@ -152,13 +152,19 @@ test("follow-ups go back to the same conversation while it runs, after it finish
   await service.message(workId, "再试一次");
   await until(() => sessions[0]!.submitted.length === 3, "failed work can be continued");
   assert.deepEqual((await find(root, workId)).requests.map(({ text }) => text).slice(1), ["放在右上角", "刚才那个改成蓝色", "再试一次"]);
+
+  // 失败的事也可以不要了：不再等你处理，之后仍能接着说。
+  sessions[0]!.end("failed");
+  await until(async () => (await find(root, workId)).status === "failed", "it fails again");
+  await service.stopWork(workId);
+  assert.equal((await find(root, workId)).status, "cancelled");
 });
 
 test("at most three run at once, follow-ups do not wait for a slot, and in-place work runs one at a time", async (t) => {
   const { root, sessions, service } = await fixture(t);
   const works: ProjectWork[] = [];
   for (const title of ["一", "二", "三", "四"]) { works.push(await start(service, title)); await tick(2); }
-  await until(() => sessions.length === 3, "three start");
+  await until(() => sessions.length === 3 && sessions.every(session => session.submitted.length === 1), "three start");
   await tick(20);
   assert.equal(sessions.length, 3);
   assert.equal((await find(root, works[3]!.workId)).status, "queued");
@@ -173,7 +179,7 @@ test("at most three run at once, follow-ups do not wait for a slot, and in-place
   await tick(2);
   await start(other.service, "直接改乙", "in_place");
   await start(other.service, "看一眼", "read");
-  await until(() => other.sessions.length === 2, "one in-place job and the look-only job run");
+  await until(() => other.sessions.length === 2 && other.sessions.every(session => session.submitted.length === 1), "one in-place job and the look-only job run");
   await tick(20);
   assert.equal(other.sessions.length, 2);
   other.sessions[0]!.end("completed", "好了。");

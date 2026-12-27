@@ -72,18 +72,20 @@ test("the overview says what needs the user first, and resumes a project with un
   assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined });
 });
 
-test("dispatched work becomes a card in the project conversation; follow-ups stay ordinary steps", () => {
+test("dispatched work becomes a card in the project conversation; follow-ups name the work they went to", () => {
   const events = [
     { type: "user_message", content: "改颜色，写说明", messageId: "u1" },
     { type: "tool_call", tool: "ProjectWork", toolCallId: "t1", args: { action: "start", title: "改颜色", task: "…" } },
     { type: "tool_result", tool: "ProjectWork", toolCallId: "t1", result: { workId: "work-aaaaaaaa", title: "改颜色", status: "running" } },
     { type: "tool_call", tool: "ProjectWork", toolCallId: "t2", args: { action: "message", workId: "work-aaaaaaaa", message: "深一点" } },
     { type: "tool_result", tool: "ProjectWork", toolCallId: "t2", result: { workId: "work-aaaaaaaa", title: "改颜色", status: "running" } },
+    { type: "tool_call", tool: "ProjectWork", toolCallId: "t3", args: { action: "list" } },
+    { type: "tool_result", tool: "ProjectWork", toolCallId: "t3", result: { work: [] } },
     { type: "assistant_message", content: "安排好了。", messageId: "a1" }
   ] as SessionEvent[];
   const view = new BridgeSessionView("p1", "s1", 1, false);
   view.completeLoad({ session: { id: "s1" }, events, liveEvents: [] } as unknown as DesktopSessionDocument);
   const rows = buildTimelineRows(view.turnsOf(), new WeakMap(), { sessionId: "s1", readOnly: false });
-  assert.deepEqual(rows.flatMap((row) => row.kind === "work" ? [row.work] : []), [{ workId: "work-aaaaaaaa", title: "改颜色" }]);
+  assert.deepEqual(rows.flatMap((row) => row.kind === "work" ? [row.work] : []), [{ workId: "work-aaaaaaaa", title: "改颜色" }, { workId: "work-aaaaaaaa", title: "改颜色", followUp: true }]);
   assert.equal(rows.filter((row) => row.kind === "activity").length, 1);
 });

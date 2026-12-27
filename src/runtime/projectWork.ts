@@ -221,6 +221,12 @@ export class ProjectWorkService {
 
   async stopWork(workId: string): Promise<ProjectWork> {
     const entry = await this.require(workId);
+    // 没做完、被打断的事不想要了，从「等你」里拿掉；已经做完的不变。
+    if (entry.work.status === "failed" || entry.work.status === "interrupted") {
+      this.update(entry, { status: "cancelled" });
+      await this.save(entry);
+      return { ...entry.work };
+    }
     if (!projectWorkActive(entry.work)) return { ...entry.work };
     entry.attachments = [];
     this.update(entry, { pending: undefined });
@@ -481,6 +487,7 @@ function mergeProblem(error: unknown): unknown {
   if (error instanceof WorktreeMergeConflictError) return new Error("和项目现在的内容有冲突，没有合并。让它先解决冲突再合并。");
   if (error instanceof WorktreeBaseBranchMismatchError) return new Error("项目现在不在派出这件事时的分支上，没有合并。切回那个分支再试。");
   if (error instanceof Error && error.message.startsWith("The target checkout has uncommitted changes")) return new Error("项目目录里有没提交的改动，没有合并。先提交或收起来再试。");
+  if (error instanceof Error && /tell me who you are|unable to auto-detect email|empty ident name/iu.test(error.message)) return new Error("这台电脑的 Git 还没有设置名字和邮箱，没有合并。设置好再试。");
   return error;
 }
 
@@ -556,7 +563,7 @@ export function projectWorkGate(toolName: string, args: unknown, grants?: Projec
   const ask = steps.filter(([step, pattern]) => pattern.test(command) && !grants?.has(step)).map(([step]) => step);
   if (!ask.length) return undefined;
   return {
-    decision: "ask", reason: `${ask.map(step => stepText[step]).join("、")}前先问你。`,
+    decision: "ask", reason: `要${ask.map(step => stepText[step]).join("、")}，先问你。`,
     grant: grants ? () => { for (const step of ask) grants.add(step); } : undefined
   };
 }
