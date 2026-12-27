@@ -38,9 +38,9 @@ export type SessionIsolation = "shared" | "worktree";
  * 置顶（收藏）后照常显示；在个人助手的「例行任务」里查看。
  */
 export interface SessionBackground {
-  /** triage：外部消息分诊用的会话（Telegram 桥接）。 */
-  kind: "check-in" | "routine" | "run" | "triage";
-  /** 例行任务 ID 或后台运行 ID。 */
+  /** triage：外部消息分诊用的会话（Telegram 桥接）；work：项目对话派出的一件事（runtime/projectWork.ts）。 */
+  kind: "check-in" | "routine" | "run" | "triage" | "work";
+  /** 例行任务、后台运行或项目里那件事的 ID。 */
   sourceId?: string;
   /** 例行任务这一次触发的 ID；「例行任务」页据此找到每次运行的会话和费用。 */
   fireId?: string;
@@ -839,7 +839,7 @@ function assertCatalogMetadata(record: SessionCatalogRecord): void {
 }
 
 function isSessionBackground(value: unknown): value is SessionBackground {
-  return isRecord(value) && (value.kind === "check-in" || value.kind === "routine" || value.kind === "run" || value.kind === "triage")
+  return isRecord(value) && (value.kind === "check-in" || value.kind === "routine" || value.kind === "run" || value.kind === "triage" || value.kind === "work")
     && (value.sourceId === undefined || (typeof value.sourceId === "string" && value.sourceId.length <= 200))
     && (value.fireId === undefined || (typeof value.fireId === "string" && value.fireId.length <= 200))
     && Object.keys(value).every(key => key === "kind" || key === "sourceId" || key === "fireId");

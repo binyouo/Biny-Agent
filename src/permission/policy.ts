@@ -107,6 +107,16 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
     };
   }
 
+  if (input.toolName === "ProjectWork") {
+    const merge = (input.args as { action?: unknown } | undefined)?.action === "merge";
+    return {
+      ...base(input),
+      actionType: merge ? "git" : "read",
+      riskLevel: merge ? "medium" : "low",
+      reason: merge ? "merges finished project work into the user's checkout" : "hands project work to its own conversation"
+    };
+  }
+
   if (input.toolName === "TodoWrite") {
     return {
       ...base(input),

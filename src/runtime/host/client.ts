@@ -24,6 +24,7 @@ import { sessionIdFromFile } from "../../session/store.js";
 import type { RuntimeCommandResult } from "../commands.js";
 import type { CommandRuntime } from "../CommandRuntime.js";
 import type { AutomationCreateInput } from "../AutomationScheduler.js";
+import type { ProjectWork } from "../projectWork.js";
 import type { SessionGoalRecord, SessionGoalExpected } from "../SessionGoalStore.js";
 import type { CapabilityInvocation, CapabilityInvocationInput, CapabilityRegistration, CapabilityRegistrationInput } from "../CapabilityStore.js";
 import type { BrowserAutomationEndpoint } from "../../tools/browser.js";
@@ -700,6 +701,19 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   async personalRunStop(runId: string): Promise<HostOperationResult<unknown>> {
     return await this.request("personal.run.stop", { runId });
+  }
+
+  /** 项目里的事：补充要求（做完、失败、中断的会接着做）、停下、收下、合并回项目。 */
+  async projectWorkMessage(workId: string, message: string, attachments: AgentAttachment[] = []): Promise<HostOperationResult<unknown>> {
+    return await this.request("project.work.message", { workId, message, attachments });
+  }
+
+  async projectWorkAction(action: "stop" | "accept" | "merge", workId: string): Promise<HostOperationResult<unknown>> {
+    return await this.request(`project.work.${action}`, { workId });
+  }
+
+  async projectWorkList(): Promise<ProjectWork[]> {
+    return await this.request("project.work.list", {}) as ProjectWork[];
   }
 
   async sessionCommand(command: string, input: unknown, sessionId: string, scope?: string, revision?: number): Promise<unknown> {

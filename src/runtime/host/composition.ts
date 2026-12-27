@@ -37,7 +37,8 @@ import { recordPersonalRoutineSource } from "../personalRoutines.js";
 import { listPersonalRuns } from "../personalRuns.js";
 import type { HostRegistration, RuntimeHostFactory, RuntimeHostFactoryOptions } from "./types.js";
 import { asRecord, optionalSafeInteger, optionalString, publicError, publicErrorCode, publicErrorData, readAttachments, readAutomationCreateInput, readCapabilityOwnerType, readCapabilitySelection, readFastMode, readLocalEmbeddingModel, readModelRoute, readOptionalRunStatus, readOptionalTaskStatus, readPermissionMode, readPermissionResult, readPromptContext, readPromptInput, readRequestIds, readRuntimeIsolation, readStringArray, readSurface, readTaskRetrySafety, readThinking, requiredInteger, requiredString } from "./validation.js";
-import { WorktreeDirtyError, WorktreeManager } from "./worktree.js";
+import type { ProjectWorkRuntime } from "../projectWork.js";
+import { WorktreeDirtyError, WorktreeManager, WorktreeUnavailableError } from "./worktree.js";
 import { runReflection, type ReflectionResult } from "../reflectionOperation.js";
 import { approveTaskRun, recoverTaskRuns } from "../taskOperations.js";
 import type { HostConnection, RuntimeHostServer } from "./server.js";
@@ -199,7 +200,7 @@ export class RuntimeHostExecution {
           catch (error) { this.cleanupFailures.push(error); throw error; }
           throw new Error("Runtime Host is shutting down.");
         }
-        this.host.attachOwnerNotificationSink(host.commands);
+        this.attachHostServices(host.commands);
         return host;
       })();
       this.creations.add(creating);
@@ -212,7 +213,7 @@ export class RuntimeHostExecution {
       options.workspaceRoot ?? registration.persistenceRoot,
       registration.persistenceRoot
     );
-    this.host.attachOwnerNotificationSink(commands);
+    this.attachHostServices(commands);
     host.detachInitialRuntimeSubscription();
     this.registry = new SessionRuntimeRegistry({ runtime, commands }, {
       createRuntime: this.createRuntime,
@@ -241,6 +242,27 @@ export class RuntimeHostExecution {
           }
           return (await this.registry.createFresh({ isolation: "shared", resourceRegistry: this.resourceRegistry })).runtime;
         },
+      projectWork: {
+        createRuntime: async (isolated) => await this.createWorkRuntime(isolated),
+        resolveRuntime: async (sessionId) => {
+          const { runtime } = this.registry.get(sessionId) ?? await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
+          return { runtime, branch: (await this.worktrees.get(sessionId))?.branch };
+        },
+        merge: async (sessionId) => {
+          // 首个会话的工作树不能在 Host 里拆掉，合并后留着。
+          const deleteAfter = !this.registry.get(sessionId)?.primary;
+          if (deleteAfter) await this.closeIdleSession(sessionId);
+          await this.worktrees.merge(sessionId, { deleteAfter });
+        },
+        release: async (sessionId) => {
+          if (this.registry.get(sessionId)?.primary) return false;
+          const [status] = await this.worktrees.status(sessionId);
+          if (!status || status.dirty || !status.mergedIntoBase || status.problem) return false;
+          await this.closeIdleSession(sessionId);
+          await this.worktrees.remove(sessionId, true);
+          return true;
+        }
+      },
       resolveSessionRuntime: async (sessionId) => {
           const existing = this.registry.get(sessionId);
           if (existing) return existing.runtime;
@@ -264,6 +286,38 @@ export class RuntimeHostExecution {
     });
 
   }
+
+  private attachHostServices(commands: CommandRuntime): void {
+    this.host.attachOwnerNotificationSink(commands);
+    commands.setProjectWork?.(() => this.businessComposition.projectWork);
+  }
+
+  /** 新建一条做事的会话；项目用不了工作树（不是 Git 仓库、还没有提交）时在项目目录里做。 */
+  private async createWorkRuntime(isolated: boolean): Promise<ProjectWorkRuntime> {
+    if (isolated) {
+      const sessionId = randomUUID();
+      let options: RuntimeHostFactoryOptions | undefined;
+      try {
+        options = await this.prepareWorktreeSession(sessionId, undefined, true);
+      } catch (error) {
+        if (!(error instanceof WorktreeUnavailableError)) throw error;
+      }
+      if (options) {
+        const { runtime } = await this.registry.createFresh({ ...options, resourceRegistry: this.resourceRegistry });
+        return { runtime, branch: (await this.worktrees.get(sessionId))?.branch };
+      }
+    }
+    return { runtime: (await this.registry.createFresh({ isolation: "shared", resourceRegistry: this.resourceRegistry })).runtime };
+  }
+
+  private async closeIdleSession(sessionId: string): Promise<void> {
+    const managed = this.registry.get(sessionId);
+    if (!managed) return;
+    if (runtimeIsBusy(managed.runtime.getSnapshot())) throw new Error(`Session ${sessionId} is still busy.`);
+    await this.registry.closeSession(sessionId);
+    this.host.forgetClosedSessionWriter(sessionId);
+  }
+
   private readonly oneShotSessions = new Map<string, { options: RunCommandOptions; started: boolean; clientId: string }>();
 
   private readonly sessionGoalOwners = new Map<string, { clientId: string; goalId: string }>();
@@ -961,6 +1015,17 @@ export class RuntimeHostExecution {
           requiredString(payload.runId, "runId"), requiredString(payload.message, "message")), runtime);
       case "personal.run.stop":
         return await this.host.executeControl(async () => await this.businessComposition.personalRuns.stopRun(requiredString(payload.runId, "runId")), runtime);
+      case "project.work.list":
+        return await this.businessComposition.projectWork.list();
+      case "project.work.message":
+        return await this.host.executeControl(async () => await this.businessComposition.projectWork.message(
+          requiredString(payload.workId, "workId"), optionalString(payload.message) ?? "", readAttachments(payload.attachments)), runtime);
+      case "project.work.stop":
+        return await this.host.executeControl(async () => await this.businessComposition.projectWork.stopWork(requiredString(payload.workId, "workId")), runtime);
+      case "project.work.accept":
+        return await this.host.executeControl(async () => await this.businessComposition.projectWork.accept(requiredString(payload.workId, "workId")), runtime);
+      case "project.work.merge":
+        return await this.host.executeControl(async () => await this.businessComposition.projectWork.merge(requiredString(payload.workId, "workId")), runtime);
       case "graph.pause":
         return await this.host.executeControl(async () => commands.graphs.pauseGraph(requiredString(payload.graphId, "graphId")), runtime);
       case "graph.resume":

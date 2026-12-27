@@ -26,7 +26,7 @@ export interface CapabilityPreselectionInput {
 
 const toolsResponseSchema = z.object({ tools: z.array(z.string()) });
 const skillsResponseSchema = z.object({ skillIds: z.array(z.string()) });
-export const stableCodingToolNames = new Set(["Read", "Write", "Edit", "Bash"]);
+export const stableCodingToolNames = new Set(["Read", "Write", "Edit", "Bash", "ProjectWork"]);
 
 export async function preselectCapabilities(options: CapabilityPreselectionInput & {
   models?: readonly ToolModelCandidate[];

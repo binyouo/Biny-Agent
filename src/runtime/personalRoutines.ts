@@ -89,13 +89,13 @@ async function prune(): Promise<void> {
 }
 
 /** 那条会话里用户最近亲自说的一句（截短并脱敏）；读不到会话时返回 undefined，不影响调用方继续。 */
-export async function latestPersonalUserMessage(persistenceRoot: string, sessionId: string): Promise<{ messageId?: string; text: string } | undefined> {
+export async function latestPersonalUserMessage(persistenceRoot: string, sessionId: string, limit = textLimit): Promise<{ messageId?: string; text: string } | undefined> {
   try {
     const events = await readSessionEvents(sessionFilePath(persistenceRoot, sessionId));
     for (let index = events.length - 1; index >= 0; index -= 1) {
       const event = events[index]!;
       if (event.type !== "user_message" || event.auditOnly || event.metadata?.source === "auto" || event.metadata?.source === "subagent") continue;
-      const text = clip(redactSecrets(publicUserMessage(event.content)).replace(/\s+/gu, " ").trim());
+      const text = clip(redactSecrets(publicUserMessage(event.content)).replace(/\s+/gu, " ").trim(), limit);
       if (text) return { messageId: event.messageId, text };
     }
   } catch {
@@ -104,6 +104,6 @@ export async function latestPersonalUserMessage(persistenceRoot: string, session
   return undefined;
 }
 
-function clip(text: string): string {
-  return text.length > textLimit ? `${text.slice(0, textLimit)}…` : text;
+function clip(text: string, limit = textLimit): string {
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
