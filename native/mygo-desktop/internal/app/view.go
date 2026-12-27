@@ -21,6 +21,7 @@ func (s *Store) View() {
 	c := ui.Current()
 	s.mountTheme()
 	s.mountPersonal()
+	s.work.mount()
 	s.mountPresence()
 	s.shortcuts()
 	layout := &s.side.layout
@@ -41,6 +42,7 @@ func (s *Store) View() {
 		ui.Row().Style(fill()).Children(func() {
 			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
 			s.mainColumn()
+			s.work.rail()
 			s.panels.View()
 		})
 		s.side.view()
@@ -203,12 +205,16 @@ func (s *Store) mainColumn() {
 	})
 }
 
-// emptyChat 是项目内新建任务后的空白对话，输入区留在底部。
+// emptyChat 是还没说过话的项目对话，输入区留在底部。
 func (s *Store) emptyChat() bool {
-	return s.session.Get() == "" && len(s.rows.Get()) == 0 && !s.loading.Get()
+	return (s.session.Get() == "" || s.viewingProjectMain()) && len(s.rows.Get()) == 0 && !s.loading.Get()
 }
 
 func (s *Store) emptyView() {
+	ui.Show(s.viewingProjectMain, s.work.welcome, s.emptyDraft)
+}
+
+func (s *Store) emptyDraft() {
 	ui.Row().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.TextColor(kit.Secondary)).Children(func() {
 		kit.Icon("message", 20)
 		ui.Text(func() string {
@@ -341,10 +347,16 @@ func (s *Store) sessionLimitBanner() {
 						if s.viewingMain() {
 							return "接近上限后可能无法继续，请在个人助手设置中新建主对话。"
 						}
+						if s.viewingProjectMain() {
+							return "接近上限后可能无法继续，建议开始新的对话。项目里的事都还在，这段对话会收进「以前的会话」。"
+						}
 						return "接近上限后可能无法继续，越大打开和回放越慢，建议分叉出新会话继续。"
 					}).Style(kit.Font(11), st.TextColor(kit.Secondary))
 				})
-				ui.Show(func() bool { return !s.viewingMain() }, func() {
+				ui.Show(s.viewingProjectMain, func() {
+					kit.Button("开始新的对话", func() { s.OpenProjectMain(s.project.Peek(), true) }).Disabled(func() bool { return s.state.Get().Busy })
+				})
+				ui.Show(func() bool { return !s.viewingMain() && !s.viewingProjectMain() }, func() {
 					kit.Button("分叉新会话", func() { s.BranchSession(s.here()) }).Disabled(func() bool { return s.state.Get().Busy })
 				})
 				kit.FilledIconButton("close", 24, 14, "忽略会话大小提示", func() { s.limitDismissed.Set(state.SessionID) })

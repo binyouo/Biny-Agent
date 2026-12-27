@@ -1,6 +1,9 @@
 package app
 
 import (
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -200,9 +203,18 @@ func (d *sidebar) sections() {
 			})
 		})
 	})
-	ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
-		d.sectionView("对话", d.dialogue, nil, func() {
-			d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
+	ui.Show(func() bool { return len(d.past()) > 0 || len(d.tree.Get().loose) > 0 }, func() {
+		// 收起时仍要知道里面有会话在跑。
+		running := func() bool {
+			return !d.history.Get() && slices.ContainsFunc(slices.Collect(maps.Values(d.tree.Get().sessions)), desk.Session.Running)
+		}
+		d.sectionView("以前的会话", d.history, func() {
+			ui.Show(running, func() { kit.WorkingIndicator(false).Style(st.MarginRight(8)) })
+		}, func() {
+			ui.For(d.past, func(id string) string { return id }, d.pastProject)
+			ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
+				d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
+			})
 		})
 	})
 }
@@ -248,13 +260,12 @@ func (d *sidebar) projectActions() {
 }
 
 func (d *sidebar) projectList(section string) {
-	ui.For(func() []string { return d.section(section == "pinned") }, func(id string) string { return id }, func(id string) { d.projectGroup(id, section) })
+	ui.For(func() []string { return d.section(section == "pinned") }, func(id string) string { return id }, func(id string) { d.projectItem(id, section) })
 }
 
-func (d *sidebar) projectGroup(id, section string) {
+// projectItem 是一个项目：可以拖动换位置，点开就是它的对话。
+func (d *sidebar) projectItem(id, section string) {
 	project := ui.NewMemo(func() desk.Project { return d.tree.Get().projects[id] })
-	open := func() bool { return d.openProjects.Has(id) }
-	roots := func() []desk.SessionRef { return d.tree.Get().roots[id] }
 	mark := func(after bool) func() bool {
 		return func() bool { return d.drop.Get() == dropMark{ID: id, After: after} }
 	}
@@ -286,24 +297,22 @@ func (d *sidebar) projectGroup(id, section string) {
 			}
 		})
 	group.Children(func() {
-		d.projectRow(project, section, open)
-		kit.Collapse(open, func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Left(15.5), st.Top(2), st.Bottom(4), st.Width(1), st.Background(kit.SidebarBorder))
-			ui.Show(func() bool { return len(roots()) == 0 && !d.canLoadRoots(id) }, func() {
-				emptyRow(func() string { return "没有聊天" }).Style(st.MarginLeft(24))
-			}, func() { d.collapsibleList(id, projectSessionLimit, roots) })
-		})
+		d.projectRow(project, section)
 		line(false)
 		line(true)
 	})
 }
 
-func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, open func() bool) {
+func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string) {
 	s, id := d.s, project.Peek().ID
 	menu := ui.NewSignal(false)
-	active := func() bool { at := s.active(); return at.ProjectID == id && at.SessionID == "" }
-	lit := st.Of(st.GroupHover(st.TextColor(kit.Text)), st.When(active, st.TextColor(kit.Text)), hoverFade)
-	row := ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(8))
+	name := func() string { return project.Get().Name }
+	work := func() projectSummary { return s.work.overview.Get()[id] }
+	active := func() bool {
+		at := s.active()
+		return at.ProjectID == id && (at.SessionID == "" || s.isProjectMain(at) || s.work.ofSession(at.SessionID) != nil)
+	}
+	row := ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(9))
 	d.scrollTo(row, desk.SessionRef{ProjectID: id})
 	row.Drag(draggedProject{id, section}).OnDragging(func(on bool) {
 		if on {
@@ -314,38 +323,83 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, ope
 		d.dragging.Set("")
 		d.drop.Set(dropMark{})
 	}).Children(func() {
-		ui.ButtonBase().Label(func() string { return project.Get().Name }).Expanded(open).FocusRing(false).
-			OnClick(func() { d.openProjects.Toggle(id) }).Style(
-			kit.Grow, st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
-			st.GroupHover(st.PaddingRight(58)), st.GroupFocusWithin(st.PaddingRight(58)), st.When(menu, st.PaddingRight(58)), lit, kit.FocusRing,
+		ui.ButtonBase().Label(name).AccessSelected(active).FocusRing(false).OnClick(func() { s.OpenProjectMain(id, false) }).Style(
+			kit.Grow, st.Height(func() float32 { return kit.Dense(44) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(9), st.Padding(0, 8), st.Radius(9), st.Overflow(st.Clip), st.TextColor(kit.Secondary),
+			st.Hover(st.Background(kit.Hover)), st.When(active, st.Background(kit.SelectedTint), st.Hover(st.Background(kit.SelectedTint))), kit.FocusRing, kit.Interactive(hoverTime),
 		).Children(func() {
-			ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
-				if bitmap := dataImage(icon); bitmap != nil {
-					ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(16), st.NoShrink(true)).AccessHidden(true)
-					return
-				}
-				kit.IconOf(func() string {
-					if open() {
-						return "folder-open"
-					}
-					return "folder"
-				}, 16)
+			d.projectTile(project, active)
+			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
+				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeSidebar), st.LineHeight(1.35), st.FontWeight(st.Medium), st.When(active, st.TextColor(kit.Text)), st.GroupHover(st.TextColor(kit.Text)), hoverFade)
+				ui.Show(func() bool { return work().Line != "" }, func() {
+					ui.Text(func() string { return work().Line }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11.5), st.LineHeight(1.3), st.TextColor(kit.Tertiary)).TooltipTruncated()
+				})
 			})
-			ui.Text(func() string { return project.Get().Name }).Style(st.SingleLine(true), st.MinWidth(0))
-			ui.Box().Style(st.Size(12), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Tertiary), st.Rotate(-90), st.When(open, st.Rotate(0), st.Opacity(0)),
-				st.GroupHover(st.Opacity(1), st.TextColor(kit.Secondary)), st.GroupFocusWithin(st.Opacity(1)), st.When(active, st.TextColor(kit.Secondary)), turn).Children(func() { kit.Icon("chevron", 12) })
-			ui.Spacer()
 			ui.Show(func() bool { return project.Get().Missing }, func() {
 				ui.Box().Label("路径不可用").Tooltip("路径不可用").Style(st.Size(5), st.Radius(2.5), st.NoShrink(true), st.Background(kit.Red))
 			})
-			count := func() string { return countLabel(len(d.tree.Get().roots[id]), d.canLoadRoots(id)) }
-			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), kit.Font(kit.SizeCaption), st.FontWeight(st.Regular), st.FontFeatures("tnum"),
-				st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade)
+			ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade).Children(func() {
+				ui.Show(func() bool { return work().Attention > 0 }, func() {
+					count := func() string { return countLabel(work().Attention, false) }
+					ui.Text(count).Label(func() string { return count() + " 件事等你处理" }).Style(
+						st.MinWidth(18), st.Height(18), st.Padding(0, 5), st.Radius(9), st.TextAlign(st.Center), st.FixedLineHeight(func() float32 { return 18 }),
+						st.Background(kit.AmberBg), st.TextColor(kit.Amber), kit.Font(11), st.FontWeight(st.Semibold), kit.Tabular)
+				}, func() {
+					ui.Show(func() bool { return work().Working > 0 }, func() { kit.WorkingIndicator(false) })
+				})
+			})
 		})
-		ui.Row().Style(st.Position(st.Absolute), st.Top(4), st.Right(4), st.Align(st.Center), st.Gap(1), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
-			kit.IconButton("compose", 24, 14, "新建任务 "+project.Peek().Name, func() { s.NewTask(id, false, false) }).Tooltip("新建任务")
+		ui.Row().Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Right(6), st.Align(st.Center), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
 			more := kit.IconButton("more", 24, 14, project.Peek().Name+" 项目操作", nil).Tooltip("项目操作")
 			kit.DropMenu(more, menu, kit.MenuOption{Label: "项目操作菜单"}, func(m *kit.Menu) { d.projectMenu(m, project.Peek()) })
+		})
+	})
+}
+
+// projectTile 是项目自己的图标，没有时用名称的首字。
+func (d *sidebar) projectTile(project *ui.Memo[desk.Project], active func() bool) {
+	ui.Box().AccessHidden(true).Style(
+		st.Size(28), st.NoShrink(true), st.Radius(8), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft), st.TextColor(kit.Secondary),
+		st.When(active, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)), kit.Colors(kit.Quick),
+	).Children(func() {
+		ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
+			if bitmap := dataImage(icon); bitmap != nil {
+				ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(18))
+				return
+			}
+			ui.Text(func() string {
+				for _, letter := range strings.TrimSpace(project.Get().Name) {
+					return strings.ToUpper(string(letter))
+				}
+				return ""
+			}).Style(kit.Font(13), st.FontWeight(st.Semibold), st.LineHeight(1))
+		})
+	})
+}
+
+// pastProject 是「以前的会话」里一个项目的旧会话。
+func (d *sidebar) pastProject(id string) {
+	name := func() string { return d.tree.Get().projects[id].Name }
+	open := func() bool { return d.openProjects.Has(id) }
+	roots := func() []desk.SessionRef { return d.tree.Get().roots[id] }
+	ui.Column().Style(st.Width(st.Fill), st.Padding(1, 8), st.NoShrink(true), d.reflow()).Children(func() {
+		ui.ButtonBase().Group().Label(func() string { return name() + " 以前的会话" }).Expanded(open).FocusRing(false).OnClick(func() { d.openProjects.Toggle(id) }).Style(
+			st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(30) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary),
+			st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
+		).Children(func() {
+			kit.IconOf(func() string {
+				if open() {
+					return "folder-open"
+				}
+				return "folder"
+			}, 15)
+			ui.Text(name).AccessHidden(true).Style(st.SingleLine(true), st.MinWidth(0))
+			ui.Spacer()
+			count := func() string { return countLabel(len(roots()), d.canLoadRoots(id)) }
+			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), kit.Font(kit.SizeCaption), kit.Tabular)
+		})
+		kit.Collapse(open, func() {
+			ui.Box().Style(st.Position(st.Absolute), st.Left(15.5), st.Top(2), st.Bottom(4), st.Width(1), st.Background(kit.SidebarBorder))
+			d.collapsibleList(id, projectSessionLimit, roots)
 		})
 	})
 }
@@ -356,7 +410,7 @@ func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project) {
 	if project.Pinned {
 		pin = "取消置顶项目"
 	}
-	m.Item("compose", "新建隔离任务", func() { s.NewTask(id, false, true) }).Tooltip("在独立 Git 工作树中修改文件").Disabled(project.Missing)
+	m.Item("compose", "开始新的对话", func() { s.OpenProjectMain(id, true) }).Tooltip("现在这段收进「以前的会话」，项目里的事都还在").Disabled(project.Missing)
 	m.Item("pin", pin, func() { d.arm(); s.PinProject(id, !project.Pinned) })
 	m.Item("download", "导入会话…", func() { s.ImportSession(id) })
 	m.Item("refresh", "刷新项目状态", func() { s.RefreshProject(id) })

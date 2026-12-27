@@ -166,8 +166,7 @@ func TestStripFollowsBranchChangedOutside(t *testing.T) {
 	r.shot("refine-light")
 
 	r.backend.set("git.changes", params{"changes": branchChanges(params{"branch": "other"})})
-	r.store.NewTopLevelTask()
-	r.settle()
+	r.newTask()
 	r.bounds("分支 other")
 	r.store.theme.Set("dark")
 	r.shot("refine-hero")

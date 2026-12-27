@@ -1,0 +1,367 @@
+package app
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+)
+
+const (
+	workPollActive = 2 * time.Second
+	workPollIdle   = 30 * time.Second
+	workSettle     = 400 * time.Millisecond
+)
+
+// projectSummary 是侧栏里一个项目那一行的内容，与 DesktopProjectWork.ts 一致。
+type projectSummary struct {
+	ProjectID, MainSessionID, Line string
+	Working, Attention             int
+}
+
+// workItem 是项目里的一件事，字段含义见 runtime/projectWork.ts。
+type workItem struct {
+	WorkID, Title, Mode, Status, SessionID, Branch, Progress, Result, Reason string
+	Requests                                                                 []workRequest
+	CreatedAt, UpdatedAt, EndedAt, MergedAt                                  time.Time
+}
+
+type workRequest struct {
+	Text string
+	At   time.Time
+}
+
+func (w workItem) active() bool {
+	return slices.Contains([]string{"queued", "running", "waiting"}, w.Status)
+}
+
+// needsYou 表示这件事停在你这里。
+func (w workItem) needsYou() bool {
+	return slices.Contains([]string{"waiting", "failed", "interrupted", "review"}, w.Status)
+}
+
+// state 是卡片右侧的状态。
+func (w workItem) state() string {
+	switch w.Status {
+	case "queued":
+		return "排队"
+	case "running":
+		return "在做"
+	case "waiting":
+		return "等你同意"
+	case "review":
+		return "等你看"
+	case "failed":
+		return "没做完"
+	case "interrupted":
+		return "中断了"
+	case "cancelled":
+		return "停下了"
+	}
+	if !w.MergedAt.IsZero() {
+		return "已合并"
+	}
+	return "做完了"
+}
+
+// now 是卡片上的一句话：正在做什么、在等什么，或者结果的第一句。
+func (w workItem) now() string {
+	switch w.Status {
+	case "queued":
+		return "前面的做完就开始"
+	case "running":
+		return firstOf(w.Progress, "刚开始")
+	case "waiting":
+		return firstOf(w.Progress, "有一步要你同意")
+	case "failed", "interrupted":
+		return firstLine(firstOf(w.Reason, w.Result))
+	}
+	return firstLine(w.Result)
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(strings.NewReplacer("**", "", "`", "").Replace(strings.TrimLeft(line, "#>-* ")))
+}
+
+// projectWork 是各项目的概况和当前项目里的事。记录由后台写，这里只读取和转交动作。
+type projectWork struct {
+	s        *Store
+	overview *ui.Signal[map[string]projectSummary]
+	items    *ui.Signal[[]workItem]
+	// scope 是 items 所属的项目。
+	scope string
+	// selected 是右侧展开的那件事，输入框里的话直接交给它。
+	selected *ui.Signal[string]
+	failure  *ui.Signal[string]
+	acting   *ui.Signal[bool]
+	loading  bool
+	again    bool
+	schedule func()
+}
+
+func newProjectWork(s *Store) *projectWork {
+	return &projectWork{
+		s:        s,
+		overview: ui.NewSignalFunc(map[string]projectSummary{}, func(a, b map[string]projectSummary) bool { return reflect.DeepEqual(a, b) }),
+		items:    ui.NewSignalFunc[[]workItem](nil, func(a, b []workItem) bool { return reflect.DeepEqual(a, b) }),
+		selected: ui.NewSignal(""), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {},
+	}
+}
+
+// mount 随主窗口读取进展：有事在做时每两秒一次，平时靠侧栏推送，外加较慢的兜底。
+func (w *projectWork) mount() {
+	c := ui.Current()
+	var settle, poll func()
+	var tick func(wait time.Duration)
+	tick = func(wait time.Duration) {
+		stop(&poll)
+		poll = c.After(wait, func() { w.refresh(); tick(wait) })
+	}
+	ui.Watch(w.busy, func(busy, _ bool) {
+		if busy {
+			tick(workPollActive)
+		} else {
+			tick(workPollIdle)
+		}
+	})
+	// 侧栏推送包含后台回合的开始和结束，连续推送只读一次。
+	w.schedule = func() {
+		stop(&settle)
+		settle = c.After(workSettle, func() { settle = nil; w.refresh() })
+	}
+	ui.Watch(w.s.project.Get, func(project, _ string) {
+		if project != w.scope {
+			w.scope = project
+			w.items.Set(nil)
+			w.selected.Set("")
+			w.failure.Set("")
+		}
+		w.refresh()
+	})
+	ui.OnCleanup(func() {
+		stop(&settle)
+		stop(&poll)
+		w.schedule = func() {}
+	})
+}
+
+func (w *projectWork) busy() bool {
+	for _, project := range w.overview.Get() {
+		if project.Working > 0 {
+			return true
+		}
+	}
+	return slices.ContainsFunc(w.items.Get(), workItem.active)
+}
+
+func (w *projectWork) refresh() {
+	s := w.s
+	if s.phase.Peek() != bridge.Ready {
+		return
+	}
+	if w.loading {
+		w.again = true
+		return
+	}
+	w.loading = true
+	waiting := 1
+	done := func() {
+		if waiting--; waiting > 0 {
+			return
+		}
+		w.loading = false
+		if w.again {
+			w.again = false
+			w.refresh()
+		}
+	}
+	project := w.scope
+	if project != "" {
+		waiting++
+		s.client.Invoke(func(result struct {
+			MainSessionID string
+			Items         []workItem
+		}, err error) {
+			if err == nil && project == w.scope {
+				w.items.Set(result.Items)
+			}
+			done()
+		}, "projectWork", project)
+	}
+	s.client.Invoke(func(list []projectSummary, err error) {
+		// 读不到时保留上次的内容，下一次轮询再试。
+		if err == nil {
+			next := map[string]projectSummary{}
+			for _, project := range list {
+				next[project.ProjectID] = project
+			}
+			w.overview.Set(next)
+		}
+		done()
+	}, "projectWorkOverview")
+}
+
+func (w *projectWork) item(id string) *workItem {
+	return w.find(func(item workItem) bool { return id != "" && item.WorkID == id })
+}
+
+// ofSession 是当前项目里在这个会话中做的事。
+func (w *projectWork) ofSession(session string) *workItem {
+	return w.find(func(item workItem) bool { return session != "" && item.SessionID == session })
+}
+
+func (w *projectWork) find(match func(workItem) bool) *workItem {
+	items := w.items.Get()
+	if at := slices.IndexFunc(items, match); at >= 0 {
+		return &items[at]
+	}
+	return nil
+}
+
+// target 是项目对话里的话要直接交给的那件事。
+func (w *projectWork) target() *workItem {
+	if !w.s.viewingProjectMain() {
+		return nil
+	}
+	return w.item(w.selected.Get())
+}
+
+func (w *projectWork) toggle(id string) {
+	w.failure.Set("")
+	if w.selected.Peek() == id {
+		w.selected.Set("")
+		return
+	}
+	w.selected.Set(id)
+	w.s.panels.Close()
+	w.s.focusComposer()
+}
+
+// act 停下、收下或合并一件事。
+func (w *projectWork) act(item workItem, action string) {
+	w.run(func(done func(any, error)) { w.s.client.Invoke(done, "projectWorkAct", w.scope, item.WorkID, action) })
+}
+
+// resume 让停下来的事接着做。
+func (w *projectWork) resume(item workItem) {
+	w.run(func(done func(any, error)) {
+		w.s.client.Invoke(done, "projectWorkMessage", w.scope, item.WorkID, "接着做。", []Attachment{})
+	})
+}
+
+func (w *projectWork) run(call func(done func(any, error))) {
+	if w.acting.Peek() {
+		return
+	}
+	selected := w.selected.Peek()
+	w.acting.Set(true)
+	w.failure.Set("")
+	call(func(_ any, err error) {
+		w.acting.Set(false)
+		if err != nil {
+			if w.selected.Peek() == selected {
+				w.failure.Set(err.Error())
+			} else {
+				w.s.fail(err)
+			}
+		}
+		w.refresh()
+	})
+}
+
+// open 打开做这件事的完整对话。
+func (w *projectWork) open(item workItem) {
+	if item.SessionID != "" {
+		w.s.OpenSession(desk.SessionRef{ProjectID: w.scope, SessionID: item.SessionID})
+	}
+}
+
+// isProjectMain 表示这个会话是某个项目的固定对话。
+func (s *Store) isProjectMain(ref desk.SessionRef) bool {
+	return ref.SessionID != "" && s.work.overview.Get()[ref.ProjectID].MainSessionID == ref.SessionID
+}
+
+func (s *Store) viewingProjectMain() bool {
+	return s.isProjectMain(desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()})
+}
+
+func (s *Store) isPersonalProject(id string) bool {
+	project, ok := s.catalog.project(id)
+	return ok && project.Path == s.personalPath && project.Path != ""
+}
+
+// OpenProjectMain 打开项目的固定对话，没有时由后台创建；fresh 时另起一个，原来的留在「以前的会话」里。
+func (s *Store) OpenProjectMain(id string, fresh bool) {
+	if s.isPersonalProject(id) {
+		s.OpenPersonal()
+		return
+	}
+	if project, ok := s.catalog.project(id); ok && project.Missing {
+		s.selectProject(id, nil, nil)
+		return
+	}
+	// 切换期间继续显示原来的内容；没有内容可显示时提示正在恢复。
+	nav := s.begin(desk.SessionRef{ProjectID: id})
+	s.loading.Set(len(s.rows.Peek()) == 0)
+	s.client.Invoke(func(main desk.SessionRef, err error) {
+		if nav != s.nav {
+			return
+		}
+		s.finish(nav)
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		if main.SessionID == "" {
+			return
+		}
+		overview := map[string]projectSummary{}
+		for project, summary := range s.work.overview.Peek() {
+			overview[project] = summary
+		}
+		summary := overview[id]
+		summary.ProjectID, summary.MainSessionID = id, main.SessionID
+		overview[id] = summary
+		s.work.overview.Set(overview)
+		// 新任务页里没发出去的内容跟到项目对话里。
+		if draft := s.composers[draftKey(id, "")]; draft != nil && ui.Untrack(draft.filled) {
+			draft.isolated.Set(false)
+			draft.move(main.SessionID)
+		}
+		s.OpenSession(main)
+		s.work.refresh()
+		s.catalog.Refresh(id, "", main.SessionID)
+		s.FocusInput()
+	}, "projectMain", id, fresh)
+}
+
+// sendToWork 把项目对话里的话直接交给选中的那件事，它回到自己的会话里接着做。
+func (c *Composer) sendToWork(work workItem, item outgoing) {
+	s := c.s
+	switch {
+	case s.phase.Peek() != bridge.Ready:
+		s.warn("后台尚未就绪，内容已保留。")
+		return
+	case item.Text == "" || c.working.Peek() || len(c.uploads.Peek()) > 0:
+		return
+	}
+	c.working.Set(true)
+	c.failure.Set("")
+	c.draft.reset(draftText{})
+	c.files.Set(nil)
+	s.client.Invoke(func(_ any, err error) {
+		c.working.Set(false)
+		if err != nil {
+			c.reject(item)
+			c.fail(err)
+		}
+		s.work.refresh()
+		s.refocus()
+	}, "projectWorkMessage", c.projectID, work.WorkID, item.Text, append([]Attachment{}, item.Attachments...))
+}

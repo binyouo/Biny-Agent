@@ -1,0 +1,224 @@
+package app
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+)
+
+var projectMainRef = desk.SessionRef{ProjectID: "p1", SessionID: "main"}
+
+func workFixture(id, title, status string, extra params) params {
+	at := time.Now().Add(-6 * time.Minute)
+	item := params{"workId": "work-" + strings.Repeat(id, 8), "title": title, "mode": "isolated", "status": status, "sessionId": "w" + id,
+		"requests": []params{{"text": "把" + title + "做了", "at": at}}, "createdAt": at, "updatedAt": at.Add(5 * time.Minute)}
+	for key, value := range extra {
+		item[key] = value
+	}
+	return item
+}
+
+func workRow(id, title string) map[string]any {
+	return map[string]any{"key": "work-" + id, "kind": "work", "turn": "t1", "work": params{"workId": "work-" + strings.Repeat(id, 8), "title": title}}
+}
+
+// projectRig 停在项目对话里：一句话派出的几件事各一张卡片，两条旧会话留在「以前的会话」。
+func projectRig(t *testing.T, width, height float32) *rig {
+	t.Helper()
+	r := newRig(t, width, height)
+	r.ready(sessionOne, sessionTwo)
+	r.keepSessions()
+	r.backend.set("projectMain", projectMainRef)
+	r.setWork(
+		workFixture("a", "登录按钮改成深蓝", "running", params{"progress": "正在跑登录页的测试", "branch": "biny/login-blue"}),
+		workFixture("b", "导出文件名带上日期", "review", params{"branch": "biny/export-date", "result": "导出的文件名现在带日期，例如 `账本-2026-12-27.csv`。\n\n- 文件名带日期：做到了，中文和空格都试过。\n- 旧的导出链接不变：做到了。\n- 设置里可以关掉：没有做，你没说要不要。"}),
+		workFixture("c", "查清楚为什么启动慢", "queued", params{"mode": "read", "sessionId": ""}),
+		workFixture("d", "补上导入失败的提示", "waiting", params{"branch": "biny/import-error", "progress": "要推送代码或开 PR，先问你。"}),
+		workFixture("e", "去掉没用的依赖", "done", params{"mergedAt": time.Now().Add(-2 * time.Hour), "result": "删掉了 3 个没用到的依赖。"}),
+	)
+	r.clickSide("示例项目")
+	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{
+		map[string]any{"key": "u1", "kind": "user", "turn": "t1", "user": params{"text": "登录按钮改成深蓝，导出的文件名带上日期，再查一下为什么启动这么慢", "messageId": "m1"}},
+		workRow("a", "登录按钮改成深蓝"), workRow("b", "导出文件名带上日期"), workRow("c", "查清楚为什么启动慢"),
+		map[string]any{"key": "a1", "kind": "assistant", "turn": "t1", "text": "三件事分开做，启动慢那件排在后面。", "done": true},
+	}})
+	r.state("main", func(state *SessionState) { state.Title = "示例项目" })
+	r.Advance(time.Second)
+	r.settle()
+	return r
+}
+
+// clickSide 点侧栏里的按钮；首页的项目选择按钮和项目同名。
+func (r *rig) clickSide(name string) {
+	r.t.Helper()
+	for _, info := range r.AccessAll() {
+		if info.Name == name && info.Role == ui.RoleButton && info.Bounds.X < r.store.side.layout.width.Peek() {
+			r.ClickAt(info.Bounds.Center())
+			r.settle()
+			return
+		}
+	}
+	r.t.Fatalf("侧栏里没有「%s」", name)
+}
+
+// listed 表示侧栏里看得到这条会话，收起的不算。
+func (r *rig) listed(title string) bool {
+	info, ok := r.AccessByRole(ui.RoleButton, title)
+	return ok && !info.Offscreen
+}
+
+// keepSessions 让目录刷新返回启动时的会话。
+func (r *rig) keepSessions() {
+	r.backend.set("listSessionTreePage", desk.SessionPage{ProjectID: "p1", Revision: "2", Sessions: r.store.catalog.sessions.Peek()})
+}
+
+func (r *rig) setWork(items ...params) {
+	working, attention, line := 0, 0, ""
+	for _, item := range items {
+		switch item["status"] {
+		case "queued", "running":
+			working++
+			line = firstOf(line, "在做："+item["title"].(string))
+		case "waiting", "review", "failed", "interrupted":
+			attention++
+			line = "等你：" + item["title"].(string)
+		}
+	}
+	r.backend.set("projectWork", params{"mainSessionId": "main", "items": items})
+	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "mainSessionId": "main", "working": working, "attention": attention, "line": line}})
+}
+
+func TestProjectConversation(t *testing.T) {
+	r := projectRig(t, 1480, 920)
+	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" || calls[0].Params["paged"] != true {
+		t.Fatalf("没有打开项目对话 %+v", calls)
+	}
+	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "2 件事等你处理", "等你 2", "在做 2", "由 Biny 安排", "以前的会话")
+	// 旧会话收起在最下面，项目对话本身不列进去。
+	if r.listed("会话一") {
+		t.Fatal("旧会话应当先收起")
+	}
+	r.shot("project-main")
+	r.clickSide("以前的会话")
+	r.Advance(time.Second)
+	if !r.listed("会话一") || !r.listed("会话二") {
+		t.Fatal("展开后应当找得到每一条旧会话")
+	}
+	r.shot("project-history")
+
+	// 右侧平时是列表；点开卡片看经过和结果，对话还在。
+	r.clickSide("以前的会话")
+	r.click("导出文件名带上日期，等你看")
+	r.Advance(time.Second)
+	r.want("结果", "你说的", "biny/export-date", "合并到项目", "没问题", "打开完整对话", "交给「导出文件名带上日期」", "三件事分开做")
+	r.shot("project-detail")
+
+	// 这时说的话直接交给那件事，不经过项目对话。
+	r.typeMessage("把开关也加上")
+	r.click("发送消息")
+	if sent := r.backend.named("projectWorkMessage"); len(sent) != 1 || sent[0].Args[1] != "work-bbbbbbbb" || sent[0].Args[2] != "把开关也加上" {
+		t.Fatalf("没有交给选中的那件事 %+v", sent)
+	}
+	if len(r.backend.named("send")) != 0 {
+		t.Fatal("同一句话又发进了项目对话")
+	}
+	r.click("合并到项目")
+	if calls := r.backend.named("projectWorkAct"); len(calls) != 1 || calls[0].Args[1] != "work-bbbbbbbb" || calls[0].Args[2] != "merge" {
+		t.Fatalf("合并的不是这件事 %+v", calls)
+	}
+	r.click("改由 Biny 安排")
+	r.typeMessage("再加一个深色模式")
+	r.click("发送消息")
+	if sent := r.backend.named("send"); len(sent) != 1 || sent[0].Params["sessionId"] != "main" {
+		t.Fatalf("取消选中后应当回到项目对话 %+v", sent)
+	}
+}
+
+func TestProjectWorkFailuresKeepWhatWasTyped(t *testing.T) {
+	r := projectRig(t, 1480, 920)
+	r.click("登录按钮改成深蓝，在做")
+	r.backend.set("projectWorkMessage", errors.New("后台没有响应"))
+	r.typeMessage("浅一点")
+	r.click("发送消息")
+	r.want("后台没有响应", "交给「登录按钮改成深蓝」")
+	if got := r.store.currentComposer().draft.text.Peek(); got != "浅一点" {
+		t.Fatalf("没有送出的话应当放回输入框：%q", got)
+	}
+	r.click("停下")
+	r.setWork(workFixture("a", "登录按钮改成深蓝", "failed", params{"reason": "测试没有通过，改了两次还是不行。"}))
+	r.store.OnEvent(DecodeEvent([]byte(`{"type":"sidebar","projectId":"p1"}`)))
+	r.Advance(time.Second)
+	r.settle()
+	r.want("登录按钮改成深蓝，没做完", "测试没有通过，改了两次还是不行。", "接着做", "不用做了")
+	r.shot("project-failed")
+	r.backend.set("projectWorkMessage", nil)
+	r.click("接着做")
+	if sent := r.backend.named("projectWorkMessage"); len(sent) != 2 || sent[1].Args[2] != "接着做。" {
+		t.Fatalf("没有接着做 %+v", sent)
+	}
+}
+
+func TestProjectWorkSessionLeadsBackToTheConversation(t *testing.T) {
+	r := projectRig(t, 1480, 920)
+	r.click("查看 补上导入失败的提示")
+	r.click("去看看要同意什么")
+	r.timeline("wd", 1, 1, params{"reset": true, "rows": demoRows()})
+	r.settle()
+	if here := r.store.here(); here.SessionID != "wd" {
+		t.Fatalf("没有打开做这件事的对话：%v", here)
+	}
+	r.click("回到项目对话 示例项目")
+	r.timeline("main", 2, 1, params{"reset": true, "rows": []any{workRow("a", "登录按钮改成深蓝")}})
+	r.settle()
+	if here := r.store.here(); here != projectMainRef {
+		t.Fatalf("没有回到项目对话：%v", here)
+	}
+}
+
+func TestProjectConversationStates(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready()
+	r.backend.set("projectMain", projectMainRef)
+	r.setWork()
+	r.clickSide("示例项目")
+	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{}})
+	r.state("main", func(*SessionState) {})
+	r.settle()
+	r.want("每件一张卡片", "由 Biny 安排")
+	r.wantNo("以前的会话")
+	r.shot("project-empty")
+
+	narrow := projectRig(t, 900, 700)
+	narrow.wantNo("等你 2")
+	narrow.shot("project-narrow")
+	narrow.click("登录按钮改成深蓝，在做")
+	narrow.Advance(time.Second)
+	narrow.want("你说的")
+	narrow.shot("project-narrow-detail")
+}
+
+func TestProjectConversationDark(t *testing.T) {
+	r := projectRig(t, 1480, 920)
+	r.store.theme.Set("dark")
+	r.click("导出文件名带上日期，等你看")
+	r.Advance(time.Second)
+	r.shot("project-dark")
+}
+
+// 说「刚才那个」时不再出一张卡片，只写明交给了哪件事，点它打开那件事。
+func TestProjectFollowUpNamesItsWork(t *testing.T) {
+	r := projectRig(t, 1480, 920)
+	row := workRow("b", "导出文件名带上日期")
+	row["key"] = "follow"
+	row["work"].(params)["followUp"] = true
+	r.timeline("main", 1, 2, map[string]any{"reset": true, "rows": []any{row}})
+	r.want("交给「导出文件名带上日期」")
+	r.click("交给「导出文件名带上日期」")
+	r.Advance(time.Second)
+	r.want("结果", "合并到项目")
+}

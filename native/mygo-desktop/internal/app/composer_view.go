@@ -264,6 +264,9 @@ func focusKeys() {
 
 func (c *Composer) placeholder() string {
 	state := c.state()
+	if work := c.s.work.target(); work != nil && c.isTarget() {
+		return "对「" + work.Title + "」说点什么，它会接着做"
+	}
 	switch {
 	case state.ExternalAgent && state.Busy:
 		return "Agent 正在运行，可以先写下一条"
@@ -271,6 +274,8 @@ func (c *Composer) placeholder() string {
 		return "任务已暂停，按 Enter 继续，或输入新要求"
 	case state.Busy:
 		return "继续输入，Enter 排队，" + kit.Shortcut("Enter") + " 补充本轮"
+	case c.s.viewingProjectMain():
+		return "说说要做什么，/ 使用命令和技能，@ 引用文件或会话"
 	case c.sessionID == "":
 		return "描述任务，/ 使用命令和技能，@ 引用文件或会话"
 	}

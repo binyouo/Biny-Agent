@@ -60,7 +60,11 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		}
 		Compaction *struct{ Title, Summary string }
 		Reply      *struct{ MessageID, Text string }
-		Saved      *struct {
+		Work       *struct {
+			WorkID, Title string
+			FollowUp      bool
+		}
+		Saved *struct {
 			Messages []struct {
 				Label, Text string
 				Attachments []Attachment
@@ -111,6 +115,9 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 				r.Title = fmt.Sprintf("用了 %d 个工具", a.ToolCount)
 			}
 		}
+	}
+	if w := wire.Work; w != nil {
+		r.WorkID, r.Title, r.WorkFollowUp = w.WorkID, w.Title, w.FollowUp
 	}
 	if a := wire.Actions; a != nil {
 		if a.MessageID != "" {

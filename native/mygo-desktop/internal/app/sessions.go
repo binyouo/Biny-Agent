@@ -61,12 +61,15 @@ func (s *Store) OpenPersonal() {
 	}, "personalMain")
 }
 
-// leaveSession 在当前会话被删除时回到同一项目的新任务页。
+// leaveSession 在当前会话被删除时回到项目的对话。
 func (s *Store) leaveSession() {
 	s.nav++
 	s.finish(s.nav)
 	s.heroStart.Set(false)
 	s.showDraft()
+	if s.quick == nil && !s.remote {
+		s.OpenProjectMain(s.project.Peek(), false)
+	}
 }
 
 func (s *Store) sessionsDeleted(sessions []desk.Session, result desk.DeleteResult) {
@@ -186,7 +189,7 @@ func (s *Store) RemoveProject(id string) {
 			s.finish(s.nav)
 		}
 		if boot.Workspace != nil && boot.Workspace.Project.ID != id {
-			s.adoptWorkspace(*boot.Workspace)
+			s.openAdopted(*boot.Workspace)
 			return
 		}
 		s.resetTimeline()

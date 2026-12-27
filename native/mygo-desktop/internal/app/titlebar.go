@@ -148,16 +148,34 @@ func (s *Store) breadcrumb() {
 		if s.session.Get() == "" {
 			return "新任务"
 		}
+		if s.viewingProjectMain() {
+			return ""
+		}
 		return s.title()
 	}
 	ui.Show(func() bool { return project.Get().ID != "" && !s.hero() }, func() {
 		ui.Row().Role(ui.RoleGroup).Label("当前位置").Style(st.MinWidth(0), st.MaxWidth(st.Fill), st.Align(st.Center), st.Gap(2), kit.Font(kit.SizeBody)).Children(func() {
-			ui.ButtonBase().Label(func() string { return "在项目中显示 " + project.Get().Name }).Tooltip(func() string {
+			inWork := func() bool { return s.work.ofSession(s.session.Get()) != nil }
+			ui.ButtonBase().Label(func() string {
+				if inWork() {
+					return "回到项目对话 " + project.Get().Name
+				}
+				return "在项目中显示 " + project.Get().Name
+			}).Tooltip(func() string {
+				if inWork() {
+					return "回到项目对话"
+				}
 				if project.Get().Missing {
 					return "在项目中显示（路径不可用：" + project.Get().Path + "）"
 				}
 				return "在项目中显示"
-			}).FocusRing(false).OnClick(func() { s.side.reveal(desk.SessionRef{ProjectID: project.Peek().ID, SessionID: s.session.Peek()}) }).Style(
+			}).FocusRing(false).OnClick(func() {
+				if ui.Untrack(inWork) {
+					s.OpenProjectMain(project.Peek().ID, false)
+					return
+				}
+				s.side.reveal(desk.SessionRef{ProjectID: project.Peek().ID, SessionID: s.session.Peek()})
+			}).Style(
 				st.Height(24), st.MaxWidth(200), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 6), st.Radius(7), st.TextColor(kit.Secondary),
 				st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
 			).Children(func() {
@@ -190,13 +208,14 @@ func (s *Store) contextStrip() {
 	d.mount()
 	d.dialog()
 	ui.Show(func() bool {
-		return s.personal.Get() == nil && target.Get().ID != "" && (drafting() || onBranch() || s.inWorktree())
+		return s.personal.Get() == nil && target.Get().ID != "" && (drafting() || onBranch() || s.inWorktree() || s.viewingProjectMain())
 	}, func() {
 		ui.Row().Role(ui.RoleGroup).Label("执行位置").Style(
 			// 只用浅底色区分，不画边框：紧挨着输入框再描一圈会显得重。左边距让图标和输入框里的文字对齐。
 			st.Width(st.Fill), st.MinWidth(0), st.Height(34), st.NoShrink(true), st.Align(st.Center), st.Gap(2), st.Padding(0, 6, 0, 9),
 			st.Radius(12), st.Background(stripFill),
 		).Children(func() {
+			ui.Show(s.viewingProjectMain, s.work.recipient)
 			ui.Show(drafting, func() { s.projectTrigger(target) }, d.pullChips)
 			ui.Show(func() bool { return onBranch() && !s.inWorktree() }, func() { s.branchTrigger(target) })
 			ui.Show(func() bool { return drafting() && (onBranch() || isolated()) }, func() { s.placeTrigger(target, isolated) })

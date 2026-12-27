@@ -123,7 +123,7 @@ var rowFrame = st.Of(st.Width(st.Fill), st.MaxWidth(func() float32 { return kit.
 
 func (v *timelineView) row(row *Row) {
 	frame := rowFrame
-	if row.Kind == "task" {
+	if row.Kind == "task" || row.Kind == "work" {
 		frame = st.Of(rowFrame, st.Padding(3, 16))
 	}
 	if row.Kind == "assistant" {
@@ -184,6 +184,12 @@ func (v *timelineView) row(row *Row) {
 		case "task":
 			v.s.taskCard(row, nil)
 			v.permission(row)
+		case "work":
+			if row.data.Peek().WorkFollowUp {
+				v.s.work.handoff(row)
+			} else {
+				v.s.work.card(row)
+			}
 		case "question":
 			v.permission(row)
 			v.question(row)
@@ -1236,7 +1242,7 @@ func (s *Store) workedFor(turn string) (text, before string) {
 			continue
 		}
 		switch other.Kind {
-		case "activity", "task":
+		case "activity", "task", "work":
 			worked, answer = true, ""
 		case "assistant":
 			if answer == "" {

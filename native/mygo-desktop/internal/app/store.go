@@ -146,6 +146,7 @@ type Store struct {
 	nav int
 
 	personal     *ui.Signal[*personalUI]
+	work         *projectWork
 	personalPath string
 	personalMain *ui.Signal[desk.SessionRef]
 	presence     presence
@@ -262,6 +263,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.model.pending = ui.NewSignal[*desk.ModelSelection](nil)
 	s.fastDefault = ui.NewSignal(prefs.Bool(fastModePref))
 	s.catalog = newCatalog(s)
+	s.work = newProjectWork(s)
 	s.side = newSidebar(s)
 	s.settings = s.newSettings()
 	s.panels = s.newPanels()
@@ -407,6 +409,7 @@ func (s *Store) OnEvent(event Event) {
 		if p := s.personal.Peek(); p != nil {
 			p.schedule()
 		}
+		s.work.schedule()
 		s.catalog.Refresh(event.ProjectID, "")
 	case "desktop":
 		s.client.Emit(event.Method, event.Payload)
@@ -570,6 +573,7 @@ func (s *Store) bootstrap() {
 		s.projects.load()
 		s.loadActivityState()
 		s.loadPresence()
+		s.work.refresh()
 		if !first {
 			// 适配器重启：保留当前选择和草稿，重新读取事实。
 			s.reconnect(boot.Bootstrap)
@@ -591,6 +595,7 @@ func (s *Store) bootstrap() {
 		if boot.SelectedSessionID == "" {
 			s.loading.Set(false)
 			s.claimStray()
+			s.OpenProjectMain(boot.Workspace.Project.ID, false)
 			return
 		}
 		s.OpenSession(desk.SessionRef{ProjectID: boot.Workspace.Project.ID, SessionID: boot.SelectedSessionID})

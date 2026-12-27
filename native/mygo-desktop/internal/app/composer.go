@@ -475,6 +475,10 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 	if item.Text == "" && len(item.Attachments) > 0 {
 		item.Text = "请分析这些附件。"
 	}
+	if work := ui.Untrack(s.work.target); work != nil && suggestion == nil && c.isTarget() && commandOf(item.Text) == "" {
+		c.sendToWork(*work, item)
+		return
+	}
 	if state.Busy {
 		delivery = firstOf(delivery, "queue")
 	} else {
