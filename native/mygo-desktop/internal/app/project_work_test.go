@@ -222,3 +222,24 @@ func TestProjectFollowUpNamesItsWork(t *testing.T) {
 	r.Advance(time.Second)
 	r.want("结果", "合并到项目")
 }
+
+// 启动数据还没到时就点开了某个会话（例如从通知进来），启动完成后要留在那里。
+func TestProjectConversationKeepsEarlyNavigation(t *testing.T) {
+	r := newRig(t, 1000, 700)
+	r.backend.set("projectMain", projectMainRef)
+	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
+	r.ready(sessionOne)
+	r.timeline("s1", 1, 1, params{"reset": true, "rows": []RowData{{Key: "a", Kind: "assistant", Turn: "t", Done: true, Text: "原来的内容"}}})
+	r.want("原来的内容")
+	if calls := r.backend.named("projectMain"); len(calls) != 0 {
+		t.Fatalf("又被拉回了项目对话 %+v", calls)
+	}
+
+	// 没去别处时照常进入项目对话。
+	r = newRig(t, 1000, 700)
+	r.backend.set("projectMain", projectMainRef)
+	r.ready(sessionOne)
+	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" {
+		t.Fatalf("启动后没有进入项目对话 %+v", calls)
+	}
+}
