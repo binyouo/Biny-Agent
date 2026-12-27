@@ -5,7 +5,6 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
@@ -13,75 +12,9 @@ import (
 )
 
 const (
-	hoverTime      = 120 * time.Millisecond
-	rowTime        = 160 * time.Millisecond
-	hoverSweepTime = 1800 * time.Millisecond
-	hoverSweepMove = 1500 * time.Millisecond
-	hoverBandWide  = float32(28)
+	hoverTime = 120 * time.Millisecond
+	rowTime   = 160 * time.Millisecond
 )
-
-// sessionHoverPeak 是悬停标题亮带的峰值颜色，浅色往墨黑压深，深色往近白提亮。
-var sessionHoverPeak = st.LightDark(st.Hex("#0a0a0a"), st.Hex("#f8f8f8"))
-
-var (
-	titleShimmerShader = shader.MustCompile(`package main
-
-var Center float
-var Radius float
-var Strength float
-var Peak vec4
-
-func ColorEffect(pos vec2, color vec4) vec4 {
-	if color.a <= 0 || Strength <= 0 {
-		return color
-	}
-	// 图层像素为预乘色，还原后再混合亮带，避免字形抗锯齿边缘发暗。
-	rgb := color.rgb / color.a
-	d := (pos.x - Center) / Radius
-	lit := mix(rgb, Peak.rgb, exp(-d*d)*Strength)
-	return vec4(lit * color.a, color.a)
-}
-`)
-	shimmerCenter   = titleShimmerShader.Uniform("Center")
-	shimmerRadius   = titleShimmerShader.Uniform("Radius")
-	shimmerStrength = titleShimmerShader.Uniform("Strength")
-	shimmerPeak     = titleShimmerShader.Uniform("Peak")
-)
-
-type titleShimmer struct {
-	values   *shader.Values
-	fx       shader.Effect
-	started  time.Time
-	progress func() float32
-}
-
-func (h *titleShimmer) EffectMargin() ui.Point { return ui.Point{} }
-
-func (h *titleShimmer) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
-	radius := max(hoverBandWide, 1)
-	center := box.W * 0.5
-	strength := float32(0.85)
-	if p.ReduceMotion() {
-		// 减弱动态效果时改为整段均匀提亮，不播放移动扫光。
-		radius = max(box.W, 1) * 10
-	} else {
-		if h.started.IsZero() {
-			h.started = p.Now()
-		}
-		elapsed := p.Now().Sub(h.started)
-		strength = min(max(float32(elapsed)/float32(hoverTime), 0), 1)
-		cycle := h.progress() * float32(hoverSweepTime)
-		if cycle >= float32(hoverSweepMove) {
-			strength = 0
-		} else {
-			margin := hoverBandWide * 1.8
-			t := cycle / float32(hoverSweepMove)
-			center = -margin + (box.W+margin*2)*t
-		}
-	}
-	h.values.Float(shimmerCenter, center).Float(shimmerRadius, radius).Float(shimmerStrength, strength).Color(shimmerPeak, sessionHoverPeak)
-	h.fx.PaintEffect(p, box, content, inset)
-}
 
 // hoverFade 是侧栏文字和图标的悬停过渡。
 var hoverFade = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverTime, Ease: kit.EaseHover}, Colors: true, Opacity: true})
@@ -445,8 +378,17 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 	s := d.s
 	current := func() bool { return s.active() == ref }
 	selected := func() bool { return current() && !d.selecting.Get() }
-	hovered := ui.NewSignal(false)
-	lit := func() bool { return hovered.Get() && !d.selecting.Get() && !current() }
+	menu := ui.NewSignal(false)
+	// 按下时底色就滑向这一行，松开在行外再滑回当前会话。
+	grounded := func() bool {
+		if d.selecting.Get() {
+			return false
+		}
+		if pressed := d.pressed.Get(); pressed.SessionID != "" {
+			return pressed == ref
+		}
+		return current()
+	}
 	phase := func() deletion { return d.deletions.Get()[ref] }
 	running := func() bool { return session.Get().Running() }
 	title := func() string { return sessionTitle(session.Get()) }
@@ -461,11 +403,12 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 	if !flat {
 		d.scrollTo(row, ref)
 	}
-	row.Group().OnHover(hovered.Set).Busy(func() bool { return phase() != 0 }).IgnoreInput(func() bool { return phase() != 0 }).Style(
-		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), st.When(func() bool { return d.selecting.Get() && d.selected.Has(ref) }, st.Background(kit.SelectedTint)),
+	row.Group().Busy(func() bool { return phase() != 0 }).IgnoreInput(func() bool { return phase() != 0 }).Style(
+		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), st.When(func() bool { return d.selecting.Get() && d.selected.Has(ref) }, st.Background(kit.Selected)),
 		st.When(func() bool { return phase() == deleteExiting }, st.Opacity(0), st.Scale(0.98), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Pose: true})),
 		enter, d.reflow(),
 	).Children(func() {
+		ui.Show(grounded, sessionGround)
 		ui.Show(expandable, func() {
 			ui.ButtonBase().Label(func() string {
 				if open() {
@@ -496,32 +439,39 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 				return
 			}
 			s.OpenSession(ref)
+		}).OnPress(func(down bool) {
+			switch {
+			case down:
+				d.pressed.Set(ref)
+			case d.pressed.Peek() == ref:
+				d.pressed.Set(desk.SessionRef{})
+			}
 		}).Style(kit.Grow, st.MinHeight(func() float32 { return kit.Dense(31) }), st.Padding(func() st.Edges { return st.Pad(kit.Dense(4), 8) }), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
-			// 悬停不换底色，只让右侧操作出现并在标题上扫过亮带；选中行保留圆角底。
+			// 悬停不换底色，只让右侧操作出现并照亮鼠标附近的标题；底色由 sessionGround 绘制。
 			st.When(deletable, st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50))),
-			st.When(selected, st.Background(kit.SelectedTint)), hoverFade,
+			st.When(func() bool { return menu.Get() && !grounded() }, st.Background(sessionTint)), hoverFade,
 			st.When(func() bool { return session.Get().Archived }, st.Opacity(0.72))).Children(func() {
-			ui.DynamicOn(func() string {
-				switch {
-				case session.Get().Pinned:
-					return "pin"
-				case session.Get().Unread:
-					return "unread"
-				}
-				return ""
-			}, func(mark string) {
-				switch mark {
-				case "pin":
-					kit.Icon("pin", 12).Style(st.TextColor(kit.Secondary))
-				case "unread":
-					ui.Box().Label("未读").Style(st.Size(6), st.Radius(3), st.NoShrink(true), st.Background(kit.Accent))
-				}
-			})
-			// 外层负责占满剩余宽度，内层标题按字形实际宽度收拢，确保扫光长度贴合文本。
-			ui.Row().Style(kit.Grow, st.MinWidth(0), st.Align(st.Center), st.Overflow(st.Clip)).Children(func() {
-				label = ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), st.Shrink(1), kit.Font(kit.SizeSidebar),
-					st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), hoverFade)
-				s.markTitle(label)
+			label = ui.Row().Style(kit.Grow, st.MinWidth(0), st.Gap(8), st.Align(st.Center), st.Overflow(st.Clip)).Children(func() {
+				ui.DynamicOn(func() string {
+					switch {
+					case session.Get().Pinned:
+						return "pin"
+					case session.Get().Unread:
+						return "unread"
+					}
+					return ""
+				}, func(mark string) {
+					switch mark {
+					case "pin":
+						kit.Icon("pin", 12).Style(st.TextColor(kit.Secondary))
+					case "unread":
+						ui.Box().Label("未读").Style(st.Size(6), st.Radius(3), st.NoShrink(true), st.Background(kit.Accent))
+					}
+				})
+				text := ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), st.Shrink(1), kit.Font(kit.SizeSidebar),
+					// 常态颜色必须写明：只靠继承时，颜色过渡会先淡到透明再跳回来。
+					st.TextColor(kit.Secondary), st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), hoverFade)
+				s.markTitle(text)
 			})
 			ui.DynamicOn(func() string {
 				if running() {
@@ -539,22 +489,8 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 					st.When(deletable, st.GroupHover(st.Opacity(0), st.Width(0), st.Overflow(st.Clip)), st.GroupFocusWithin(st.Opacity(0), st.Width(0), st.Overflow(st.Clip))))
 			})
 		})
-		ui.Show(lit, func() {
-			turn := ui.Loop(hoverSweepTime, ui.Linear)
-			values := titleShimmerShader.NewValues()
-			shimmer := &titleShimmer{
-				values:   values,
-				fx:       titleShimmerShader.Effect(shader.Options{Values: values}),
-				progress: turn.Peek,
-			}
-			label.Effect(shimmer)
-			ui.OnCleanup(func() { label.Effect(nil) })
-			ui.Effect(func() {
-				turn.Get()
-				label.Repaint()
-			})
-		})
-		kit.ContextMenu(item, ui.NewSignal(false), kit.MenuOption{Label: "会话操作菜单", Width: 208, Session: true}, func(m *kit.Menu) { d.sessionMenu(m, session.Peek()) })
+		lampOn(row, label, func() bool { return !d.selecting.Get() && !current() && !menu.Get() })
+		kit.ContextMenu(item, menu, kit.MenuOption{Label: "会话操作菜单", Width: 208, Session: true}, func(m *kit.Menu) { d.sessionMenu(m, session.Peek()) })
 		ui.Show(deletable, func() { d.sessionActions(session, title) })
 	})
 }

@@ -52,6 +52,7 @@ type sidebar struct {
 	showAll                    *ui.Set[string]
 	selecting                  *ui.Signal[bool]
 	selected                   *ui.Set[desk.SessionRef]
+	pressed                    *ui.Signal[desk.SessionRef]
 	deletions                  *ui.Signal[map[desk.SessionRef]deletion]
 	deleteError                *ui.Signal[string]
 	dragging                   *ui.Signal[string]
@@ -73,7 +74,7 @@ func newSidebar(s *Store) *sidebar {
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
 		pinned: ui.NewSignal(true), projects: ui.NewSignal(true), dialogue: ui.NewSignal(true),
 		openProjects: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
-		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](),
+		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
 		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),
 	}
