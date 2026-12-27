@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   await testExtractionPreservesOriginalMessageTime();
   await testRecallFormatsSourceTimeWithoutConflatingSaveTime();
   await testExtractionUsesOnlyConversationText();
-  await testAutomaticSummarySkipsWithoutSemanticEmbedding();
+  await testAutomaticSummarySavesWithoutSemanticEmbedding();
   await testDirectExtractionWritesFlatEntries();
   await testSingleRootSafetyBoundary();
   await testListEntriesPagination();
@@ -466,12 +466,12 @@ async function testAutomaticNonDuplicateKeepsDistinctSourceTimes(): Promise<void
       const content = "The release is scheduled for Friday.";
       const first = await memory.writeAutoEntry({ content, originAnchors: [
         { messageId: "source-one", sentAt: "2026-08-01T09:00:00.000Z", timeZone: "Asia/Shanghai" }
-      ] }, { requireSemantic: true });
+      ] });
       assert.ok(first.entry);
       candidates.push(first.entry);
       const second = await memory.writeAutoEntry({ content, originAnchors: [
         { messageId: "source-two", sentAt: "2026-08-08T09:00:00.000Z", timeZone: "Asia/Shanghai" }
-      ] }, { requireSemantic: true });
+      ] });
       assert.equal(second.written, true, "模型确认来源时间不同后，SQLite 不得再次按正文压掉事实");
       assert.notEqual(second.entry?.id, first.entry.id);
       assert.equal((await memory.listMemoryEntries()).total, 2);
@@ -538,7 +538,7 @@ async function testAutomaticSemanticSearchRecordsScopedCandidateAccess(): Promis
     try {
       const written = await memory.writeAutoEntry({
         content: "User A also prefers release summaries with a short checklist.", userId: "user-a"
-      }, { requireSemantic: true });
+      });
       assert.equal(written.written, true);
       const entries = (await memory.listMemoryEntries()).entries;
       assert.equal(entries.find((entry) => entry.id === own.id)?.accessCount, 1);
@@ -560,7 +560,7 @@ async function testAutomaticSemanticSearchRecordsScopedCandidateAccess(): Promis
       try {
         await assert.rejects(cancelledMemory.writeAutoEntry({
           content: "User A considers a different release checklist item.", userId: "user-a"
-        }, { requireSemantic: true, signal: cancelled.signal }), /Cancelled after candidate search/u);
+        }, { signal: cancelled.signal }), /Cancelled after candidate search/u);
         assert.equal((await memory.listMemoryEntries()).entries.find((entry) => entry.id === own.id)?.accessCount, 1);
       } finally {
         cancelledMemory.close();
@@ -584,10 +584,10 @@ async function testAutomaticSemanticDedupRespectsUserId(): Promise<void> {
     try {
       const forB = await memory.writeAutoEntry({
         content: "User B prefers compact release summaries for long-term work.", userId: "user-b"
-      }, { requireSemantic: true });
+      });
       const global = await memory.writeAutoEntry({
         content: "The global workflow favors concise release summaries."
-      }, { requireSemantic: true });
+      });
       assert.equal(forB.written, true, "A 的语义候选不能阻止 B 写入");
       assert.equal(global.written, true, "显式用户的语义候选不能阻止全局事实写入");
       assert.deepEqual(scopes, ["user-b", null], "候选检索必须在 top-K 前收到明确命名空间");
@@ -623,7 +623,7 @@ async function testAutomaticDedupFailureContract(): Promise<void> {
     try {
       const malformed = await memory.writeAutoEntry(projectEntry(
         "The release checklist also requires reviewing the package manifest."
-      ), { requireSemantic: true });
+      ));
       assert.equal(malformed.written, true);
       assert.equal(malformed.deferred, undefined);
       assert.equal((await memory.getOverview()).entryCount, 2);
@@ -631,7 +631,7 @@ async function testAutomaticDedupFailureContract(): Promise<void> {
       response = "throw";
       const disconnected = await memory.writeAutoEntry(projectEntry(
         "The release checklist additionally requires reviewing the license file."
-      ), { requireSemantic: true });
+      ));
       assert.equal(disconnected.written, true);
       assert.equal(disconnected.deferred, undefined);
       assert.equal((await memory.getOverview()).entryCount, 3);
@@ -639,15 +639,15 @@ async function testAutomaticDedupFailureContract(): Promise<void> {
       response = "abort";
       await assert.rejects(memory.writeAutoEntry(projectEntry(
         "A cancelled release note must never be saved as a memory."
-      ), { requireSemantic: true, signal: controller.signal }));
+      ), { signal: controller.signal }));
       assert.equal((await memory.getOverview()).entryCount, 3);
 
-      const deferred = await unavailable.writeAutoEntry(projectEntry(
-        "A missing semantic runtime defers this automatic memory candidate."
-      ), { requireSemantic: true });
-      assert.equal(deferred.written, false);
-      assert.equal(deferred.deferred, true);
-      assert.equal((await memory.getOverview()).entryCount, 3);
+      const withoutVectors = await unavailable.writeAutoEntry(projectEntry(
+        "Kittens nap beside warm windows."
+      ));
+      assert.equal(withoutVectors.written, true, "saving does not wait for an embedding model");
+      assert.equal(withoutVectors.deferred, undefined);
+      assert.equal((await memory.getOverview()).entryCount, 4);
     } finally {
       unavailable.close();
       memory.close();
@@ -877,7 +877,7 @@ async function testTemporaryCleanupFailureKeepsMemories(): Promise<void> {
       assert.deepEqual(await runCleanup(), { created: [], deleted: [] });
       assert.equal((await memory.getOverview()).entryCount, 2);
     }
-    assert.equal(cleanupCalls, 1);
+    assert.equal(cleanupCalls, 2, "without vectors the temporary memory is still found by words");
     mode = "abort";
     await assert.rejects(runCleanup(), { name: "AbortError" });
     assert.equal((await memory.getOverview()).entryCount, 2);
@@ -1090,9 +1090,9 @@ async function testExtractionPreservesOriginalMessageTime(): Promise<void> {
   });
 }
 
-async function testAutomaticSummarySkipsWithoutSemanticEmbedding(): Promise<void> {
+async function testAutomaticSummarySavesWithoutSemanticEmbedding(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
-    const model = jsonMemoryModel(() => JSON.stringify([{ operation: "add", content: "Automatic memory writes require a semantic embedding before they enter the durable store.", durability: "permanent" }]));
+    const model = jsonMemoryModel(() => JSON.stringify([{ operation: "add", content: "The user reviews release notes every Friday.", durability: "permanent" }]));
     const memory = new LocalMemory(
       workspaceRoot,
       () => model,
@@ -1104,15 +1104,15 @@ async function testAutomaticSummarySkipsWithoutSemanticEmbedding(): Promise<void
       async () => undefined
     );
     const result = await memory.summarizeAndStoreMemories([
-      { role: "user", content: "Only store this automatic fact when semantic deduplication is available." },
-      { role: "assistant", content: "I will apply the semantic write gate." }
+      { role: "user", content: "I review release notes every Friday." },
+      { role: "assistant", content: "Noted." }
     ], {
       sessionId: "semantic-gate-session",
       turnId: "semantic-gate-turn",
       runId: "semantic-gate-run",
       });
-    assert.deepEqual(result.created, []);
-    assert.equal((await memory.getOverview()).entryCount, 0);
+    assert.deepEqual(result.created.map(({ content }) => content), ["The user reviews release notes every Friday."]);
+    assert.equal((await memory.getOverview()).entryCount, 1);
     memory.close();
   });
 }
@@ -3079,7 +3079,9 @@ function jsonMemoryModel(response: (prompt: string) => string, prompts: string[]
         assert.equal(options?.maxOutputTokens, undefined);
       }
       if (prompt.startsWith("Extract memories from this conversation:")) {
-        assert.equal(context.systemPrompt, memoryExtractionPrompt);
+        // 中日韩对话会在提示词后面多一段语言要求。
+        assert.match(context.systemPrompt!.slice(memoryExtractionPrompt.length), /^(?:\n\nLANGUAGE: [^\n]+)?$/u);
+        assert.ok(context.systemPrompt!.startsWith(memoryExtractionPrompt));
         assert.equal(context.messages.length, 1);
         assert.equal(context.messages[0]?.role, "user");
         assert.equal(options?.maxOutputTokens, undefined);

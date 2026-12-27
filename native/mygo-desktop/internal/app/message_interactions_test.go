@@ -378,3 +378,35 @@ func TestWorkedForSeparatesWorkFromAnswer(t *testing.T) {
 	r.SetDark(true)
 	r.shot("chat-user-hover-dark")
 }
+
+func TestReplyMemories(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{
+		{"key": "u/text", "turn": "u", "kind": "assistant", "text": "以后都用中文回复。", "done": true, "messageId": "a1"},
+		{"key": "u/actions", "turn": "u", "kind": "actions", "actions": params{"messageId": "a1", "hasContent": true, "usedMemories": []string{"项目使用 pnpm"}}},
+		{"key": "v/text", "turn": "v", "kind": "assistant", "text": "好的。", "done": true, "messageId": "a2"},
+		{"key": "v/actions", "turn": "v", "kind": "actions", "actions": params{"messageId": "a2", "hasContent": true}},
+	}})
+	r.settle()
+	button, ok := r.AccessNamed("记忆")
+	if !ok {
+		t.Fatal("用到记忆的回复缺少记忆按钮")
+	}
+	r.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
+	r.Advance(time.Second)
+	r.settle()
+	r.want("使用的记忆", "项目使用 pnpm")
+	r.wantNo("创建的记忆")
+	// 提取在回复结束后才完成，打开着的卡片接着补上。
+	r.state("s1", func(s *SessionState) {
+		s.Memories = map[string]MessageMemories{"a1": {Created: []string{"偏好中文回复"}, Deleted: []string{"偏好英文回复"}}}
+	})
+	r.settle()
+	r.want("创建的记忆", "偏好中文回复", "删除的记忆", "偏好英文回复")
+	r.shot("reply-memories")
+	r.MoveTo(ui.Point{X: 2, Y: 2})
+	r.Advance(time.Second)
+	r.settle()
+	r.wantNo("使用的记忆")
+}

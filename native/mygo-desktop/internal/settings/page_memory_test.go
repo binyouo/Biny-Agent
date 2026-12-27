@@ -22,7 +22,7 @@ func memoryRig(t *testing.T, total int) *rig {
 		offset, limit := int(args[1].(float64)), int(args[2].(float64))
 		entries := []any{}
 		for i := offset; i < min(total, offset+limit); i++ {
-			entries = append(entries, doc{"id": fmt.Sprint("m", i), "content": fmt.Sprintf("记忆 %02d：偏好简洁的中文回复。", i), "source": "manual", "durability": "temporary", "updatedAt": "2026-12-15T02:00:00Z", "accessCount": i})
+			entries = append(entries, doc{"id": fmt.Sprint("m", i), "content": fmt.Sprintf("记忆 %02d：偏好简洁的中文回复。", i), "source": "manual", "durability": "temporary", "createdAt": "2026-12-15T02:00:00Z", "accessCount": i, "threadId": "thread-ab12cd"})
 		}
 		return doc{"entries": entries, "total": total, "offset": offset}
 	})
@@ -33,30 +33,18 @@ func memoryRig(t *testing.T, total int) *rig {
 func TestMemoryPage(t *testing.T) {
 	r := memoryRig(t, 45)
 	r.open("记忆")
-	r.want("记忆 00：偏好简洁的中文回复。", "管理全部", "记忆睡眠", "归档记忆", "上次：已完成（定时）", "下载模型")
-	r.wantNo("记忆 02：")
-	r.wantNo("查询重写")
-	r.wantNo("最大检索记忆数")
-	r.wantNo("相似度阈值")
+	r.want("记忆 00：偏好简洁的中文回复。", "记忆检索", "记忆总结", "记忆睡眠", "归档记忆", "上次：已完成（定时）", "下载模型", "记忆列表", "第 1–20 条，共 45 条", "1 / 3", "来自对话 #ab12cd")
+	r.wantNo("按来源筛选")
 	r.shot("memory-default")
-	r.click("管理全部")
-	r.want("第 1–20 条，共 45 条", "1 / 3", "记忆 02：")
 	r.click("下一页")
 	r.want("记忆 20：偏好简洁的中文回复。", "第 21–40 条，共 45 条")
-	r.click("返回记忆概览")
-	r.want("记忆 00：偏好简洁的中文回复。", "管理全部")
-	r.wantNo("记忆 20：")
-	r.click("编辑记忆")
-	r.want("保存记忆")
-	r.click("取消")
-	r.click("下一页")
 	// 翻页失败时停在当前页，可以重试。
 	r.backend.set("memoryEntries", errors.New("读取失败"))
 	r.click("下一页")
 	r.want("读取失败", "第 21–40 条，共 45 条")
 
 	r.enter("搜索记忆", "回复")
-	r.backend.set("searchMemory", []any{doc{"id": "m1", "excerpt": "偏好简洁", "score": 0.874}})
+	r.backend.set("searchMemory", []any{doc{"id": "m1", "excerpt": "偏好简洁", "score": 0.874, "durability": "temporary"}})
 	r.press(ui.KeyEnter)
 	r.want("搜索结果 (1)", "87% 匹配")
 	r.enter("搜索记忆", "别的")
@@ -69,15 +57,21 @@ func TestMemoryPage(t *testing.T) {
 
 func TestMemoryPolicy(t *testing.T) {
 	r := memoryRig(t, 0)
-	hidden := doc{"maxRecalled": 7.0, "similarityThreshold": 0.63, "queryRewrite": false, "useMemories": false, "similarityMergeThreshold": 0.93, "llmMergeLow": 0.72, "llmBatchSize": 8.0, "useLlm": false}
+	hidden := doc{"maxRecalled": 7.0, "similarityThreshold": 0.63, "queryRewrite": false, "useMemories": false, "similarityMergeThreshold": 0.93, "llmMergeLow": 0.72, "llmBatchSize": 8.0, "useLlm": true}
 	for k, v := range hidden {
 		fields(r.snapshot, "memory")[k] = v
 	}
 	r.open("记忆")
 	r.want("暂无记忆", "自动检索记忆")
+	// 从旧版本带来的取值原样保留。自动检索关闭时收起它的选项，合并参数平时也收起。
 	for _, label := range []string{"查询重写", "最大检索记忆数", "相似度阈值", "相似度合并阈值", "LLM 合并下界", "LLM 单次批量大小"} {
 		r.wantNo(label)
 	}
+	r.click("相似度与 LLM 合并参数")
+	r.want("相似度合并阈值", "93%", "LLM 合并下界", "72%", "LLM 单次批量大小")
+	r.click("使用 LLM 合并模糊相似的条目")
+	r.wantNo("LLM 合并下界")
+	hidden["useLlm"] = false
 	r.click("自动总结对话")
 	r.enter("触发时间", "25:00")
 	// 超出范围时先说明不能保存，回车后收回到范围内接着自动保存。
@@ -107,21 +101,32 @@ func TestMemoryPolicy(t *testing.T) {
 	if !yes(r.saved(), "memory", "useMemories") {
 		t.Error("没有恢复已关闭的自动检索")
 	}
+	r.want("查询重写", "最大检索记忆数", "7", "相似度阈值", "63%", "宽松 (0%)", "严格 (100%)")
+	r.click("查询重写")
+	r.slide("最大检索记忆数", 8)
+	r.slide("相似度阈值", 6)
+	input = fields(r.saved(), "memory")
+	for key, want := range (doc{"queryRewrite": true, "maxRecalled": 9.0, "similarityThreshold": 0.06}) {
+		if input[key] != want {
+			t.Errorf("%s = %v，应为 %v", key, input[key], want)
+		}
+	}
 	r.click("启用记忆")
 	r.wantNo("自动总结对话")
-	r.want("管理全部", "归档记忆", "导出记忆快照")
+	r.want("记忆列表", "归档记忆", "导出记忆快照")
 }
 
 func TestMemoryEntries(t *testing.T) {
 	r := memoryRig(t, 1)
 	r.open("记忆")
-	r.click("管理全部")
 	r.enter("输入您希望 AI 记住的内容...", "  常用 pnpm ")
 	r.click("添加记忆")
 	if args := r.last("addMemoryEntry"); !same(args[1], any(doc{"content": "常用 pnpm", "importance": 0.5})) && str(args[1], "content") != "常用 pnpm" {
 		t.Errorf("添加的内容不对：%v", args)
 	}
 	r.want("记忆已添加")
+	// 列表在页面底部，提示会暂时盖住最后一条。
+	r.click("关闭提示")
 	r.click("编辑记忆")
 	r.enter("编辑记忆", "改过的内容")
 	r.backend.set("updateMemoryEntry", errors.New("写入冲突"))
@@ -172,7 +177,7 @@ func TestMemoryEmbedding(t *testing.T) {
 	installed := doc{"pendingEntries": 2, "indexedEntries": 1, "localModels": []any{doc{"descriptor": doc{"ref": doc{"model": "all-MiniLM-L6-v2"}}, "installed": true}}}
 	r.backend.set("memoryEmbeddingStatus", installed)
 	r.click("重试")
-	r.want("2 条记忆尚未索引，未索引条目暂不能被语义搜索或自动召回命中。已索引条目仍可检索。")
+	r.want("2 条记忆尚未索引，建立索引前可能查找不到。已索引条目仍可检索。")
 	r.backend.set("rebuildMemoryEmbeddingIndex", put(installed, 0, "pendingEntries"))
 	r.click("重建嵌入向量")
 	r.want("嵌入向量重建完成！")
@@ -308,4 +313,96 @@ func TestAutomaticRecallSwitch(t *testing.T) {
 	}
 	r.click("启用记忆")
 	r.wantNo("自动检索记忆")
+}
+
+func TestMemoryDurabilityAndConversation(t *testing.T) {
+	r := memoryRig(t, 1)
+	r.open("记忆")
+	r.click("临时")
+	if args := r.last("updateMemoryEntry"); args[1] != "m0" || !same(args[2], any(doc{"durability": "permanent"})) {
+		t.Errorf("切换期限的参数不对：%v", args)
+	}
+	r.click("来自对话")
+	if len(r.opened) != 1 || r.opened[0] != "session thread-ab12cd" {
+		t.Errorf("没有打开来源会话：%v", r.opened)
+	}
+}
+
+func TestMemoryOriginFilter(t *testing.T) {
+	r := memoryRig(t, 45)
+	stats := func(activity int) {
+		r.backend.set("memoryStats", doc{"memoryStats": doc{"total": 45, "autoGenerated": 44, "manualAdded": 1, "fromActivity": activity}})
+	}
+	stats(1)
+	page := []any{doc{"id": "a", "content": "最近在整理旅行照片。", "source": "auto", "activitySource": "activity-recorder", "durability": "temporary", "createdAt": "2026-12-15T02:00:00Z"}}
+	r.open("记忆")
+	r.click("下一页")
+	r.backend.set("memoryEntries", func(args []any) any {
+		if args[4] == "activity" {
+			return doc{"entries": page, "total": 1, "offset": args[1]}
+		}
+		return doc{"entries": []any{}, "total": 0, "offset": args[1]}
+	})
+	r.click("屏幕活动")
+	if args := r.last("memoryEntries"); args[1] != 0.0 || args[4] != "activity" {
+		t.Errorf("筛选后应从第一页读取屏幕活动的记忆：%v", args)
+	}
+	r.want("最近在整理旅行照片。")
+	r.shot("memory-activity")
+	// 只看一部分时，清空也只删除这一部分。
+	r.click("清空全部")
+	r.want("其他记忆会保留。此操作无法撤销。")
+	r.clickIn("确定要删除所有来自屏幕活动的记忆吗？", "清空全部")
+	if args := r.last("clearMemory"); len(args) != 2 || args[1] != "activity" {
+		t.Errorf("应只清空屏幕活动的记忆：%v", args)
+	}
+	stats(0)
+	r.click("刷新记忆")
+	if args := r.last("memoryEntries"); args[4] != "" {
+		t.Errorf("屏幕活动的记忆没有了，应回到全部：%v", args)
+	}
+	r.want("清空全部")
+}
+
+func TestMemorySource(t *testing.T) {
+	r := memoryRig(t, 3)
+	r.backend.set("mcpSnapshot", doc{"servers": []any{
+		doc{"name": "files", "toolNames": []any{"mcp__files_read"}},
+		doc{"name": "notes", "memorySearch": true},
+	}})
+	r.open("记忆")
+	r.want("查询重写", "相似度阈值", "自动总结对话")
+	r.clickIn("记忆来源", "MCP 服务器")
+	r.settle()
+	if got := fields(r.saved(), "memory"); str(got, "source") != "mcp" || str(got, "mcpServer") != "notes" {
+		t.Errorf("应选用能检索记忆的服务器：%v", got)
+	}
+	r.want("最大检索记忆数", "包含屏幕活动记忆")
+	r.wantNo("查询重写")
+	r.wantNo("自动总结对话")
+	r.shot("memory-source-mcp")
+	r.clickIn("记忆来源", "Biny")
+	if got := str(r.saved(), "memory", "source"); got != "builtin" {
+		t.Errorf("没有切回 Biny 的记忆：%v", got)
+	}
+	r.want("查询重写")
+}
+
+func TestMemorySourceWithoutServers(t *testing.T) {
+	r := memoryRig(t, 3)
+	r.backend.set("mcpSnapshot", doc{"servers": []any{doc{"name": "files"}}})
+	r.open("记忆")
+	r.clickIn("记忆来源", "MCP 服务器")
+	r.want("还没有已连接、带记忆搜索工具的 MCP 服务器，请先在「MCP 服务器」页面添加。")
+}
+
+func TestMemoryExtractionFailure(t *testing.T) {
+	r := memoryRig(t, 3)
+	r.backend.set("memoryStats", doc{"memoryStats": doc{"total": 3}, "extractionFailure": doc{"model": "demo-mini", "error": "403 model not available", "stoodIn": "demo-large"}})
+	r.open("记忆")
+	r.want("记忆工具模型用不了，这次改用了 demo-large", "demo-mini：403 model not available")
+	r.shot("memory-extraction-failure")
+	r.backend.set("memoryStats", doc{"memoryStats": doc{"total": 3}})
+	r.click("刷新记忆")
+	r.wantNo("demo-mini：403 model not available")
 }

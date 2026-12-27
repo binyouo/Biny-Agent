@@ -57,7 +57,7 @@ await test("deleting an older updated archive leaves the current fact and automa
     assert.equal(remaining.length, 1);
     assert.equal(remaining[0]?.content, currentFact);
     f.respond = () => JSON.stringify({ isDuplicate: true, duplicateOf: 1 });
-    const retained = await f.memory.writeAutoEntry({ content: latestContent }, { requireSemantic: true });
+    const retained = await f.memory.writeAutoEntry({ content: latestContent });
     assert.equal(retained.deferred, undefined,
       "removing history cannot create an indexing gap that defers otherwise valid automatic contributions");
     assert.equal(retained.written, false);

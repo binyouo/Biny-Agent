@@ -825,7 +825,7 @@ export function SettingsMemory({
               setQuery(event.target.value);
               setSearchResults([]);
               setSearching(false);
-            }} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) void search(); }} placeholder="按语义相似度搜索..." type="search" value={query} />
+            }} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) void search(); }} placeholder="搜索记忆内容..." type="search" value={query} />
             {searching ? <p className="activity-memory-empty-hint">搜索中…</p> : null}
             {searchResults.length > 0 ? <div className="activity-memory-search-results">
               <h4>搜索结果 ({searchResults.length})</h4>
@@ -920,11 +920,11 @@ export function SettingsMemory({
             {loadingEmbeddingModels ? <small role="status">正在读取服务商模型…</small> : null}
             {embeddingCatalogError ? <div role="alert" className="activity-memory-embedding-error">{embeddingCatalogError}</div> : null}
             {embeddingStatus?.needsRebuild ? <div aria-live="polite" className="activity-memory-embedding-error" role="alert">
-              <span>{embeddingStatus.degradedReason ?? "嵌入索引与当前模型不匹配，自动记忆召回已暂停。"}</span>
+              <span>{embeddingStatus.degradedReason ?? "嵌入索引与当前模型不匹配，暂时按文字查找记忆。"}</span>
               <button className="settings-action settings-text-action text-button" disabled={!canRebuild || embeddingWorking !== undefined || sessionRunning} onClick={() => { void rebuildEmbedding(); }} type="button">立即重建</button>
             </div> : null}
             {embeddingStatus && !embeddingStatus.needsRebuild && embeddingStatus.pendingEntries > 0 ? <div aria-live="polite" className="activity-memory-embedding-error" role="status">
-              <span>{embeddingStatus.pendingEntries} 条记忆尚未索引，未索引条目暂不能被语义搜索或自动召回命中。{embeddingStatus.indexedEntries > 0 ? "已索引条目仍可检索。" : ""}</span>
+              <span>{embeddingStatus.pendingEntries} 条记忆尚未索引，建立索引前可能查找不到。{embeddingStatus.indexedEntries > 0 ? "已索引条目仍可检索。" : ""}</span>
               <button className="settings-action settings-text-action text-button" disabled={!canRebuild || embeddingWorking !== undefined || sessionRunning} onClick={() => { void rebuildEmbedding(); }} type="button">立即重建</button>
             </div> : null}
             {embeddingOperation?.kind === "download" && embeddingOperation.progress?.progress !== undefined ? <div className="activity-memory-embedding-progress" role="status">正在下载模型… {Math.round(embeddingOperation.progress.progress * 100)}%</div> : null}
@@ -1090,7 +1090,7 @@ export function SettingsMemory({
         {pendingEmbeddingModel ? <SettingsDetailLayer onClose={() => setPendingEmbeddingModel(undefined)}>
           <section aria-describedby="memory-embedding-change-description" aria-labelledby="memory-embedding-change-title" aria-modal="true" className="settings-confirm-panel" role="dialog">
             <h3 id="memory-embedding-change-title">切换嵌入模型？</h3>
-            <p id="memory-embedding-change-description">现有记忆会保留，但旧向量不能用于新模型的自动召回。保存设置后需要重建嵌入向量；重建完成前自动召回会暂停。</p>
+            <p id="memory-embedding-change-description">现有记忆会保留，但旧向量不能用于新模型。保存设置后需要重建嵌入向量；重建完成前按文字查找记忆。</p>
             <div className="settings-confirm-actions">
               <button className="settings-action settings-secondary-button ghost-button" onClick={() => setPendingEmbeddingModel(undefined)} type="button">取消</button>
               <button className="settings-action settings-secondary-button ghost-button" onClick={() => { setMemory({ ...policy, embeddingModel: pendingEmbeddingModel }); setPendingEmbeddingModel(undefined); }} type="button">确认切换</button>

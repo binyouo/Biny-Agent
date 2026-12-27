@@ -3,6 +3,8 @@ import { redactSecrets } from "../../utils/secrets.js";
 import { perfNow, recordPerfPhase } from "../../observability/perfTiming.js";
 import { type MemoryVectorIndexStatus, type MemoryVectorSearchResult } from "./MemoryVectorIndex.js";
 import { entryMatchesMemorySearchScope } from "./memoryFormat.js";
+import { isActivityMemory } from "../../activity/modelContext.js";
+import { rankByWords } from "./memoryWords.js";
 import type {
   MemoryEntriesResult,
   MemoryEntry,
@@ -13,7 +15,20 @@ import type {
 
 export type MemoryRecallDegraded = NonNullable<MemoryRecallReport["degraded"]>;
 
-const queryRewriteTimeoutMs = 3_000;
+/** 回复要等查询重写结束，超过这个时间就用原文查找。 */
+const queryRewriteTimeoutMs = 1_500;
+/** 同一个模型连续超时这么多次后，停用一段时间再试。 */
+const rewriteRestAfter = 3;
+const rewriteRestMs = 30 * 60_000;
+const rewriteOverruns = new Map<string, { count: number; until: number }>();
+
+/** 自动召回时按项目调整排序：当前项目的靠前，其他项目的靠后。显示的分数不变。 */
+const sameProjectBoost = 0.05;
+const otherProjectPenalty = 0.15;
+/** 调整排序前多取一些候选。 */
+const projectCandidateFactor = 4;
+/** MCP 服务器作为记忆来源时，本地只补充屏幕活动记忆，最多等这么久。 */
+const besideWaitMs = 2_000;
 const defaultRecallMaxChars = 12_000;
 
 export interface MemorySearchStore {
@@ -44,8 +59,33 @@ export interface SemanticMemoryRetrieverOptions {
   getThreshold: (fingerprint: string, recommended: number) => number;
   rewriteQuery?: (query: string, signal?: AbortSignal, options?: { awaitModelSettlementOnAbort: boolean }) => Promise<string>;
   queryRewriteEnabled?: () => boolean;
+  /** 重写所用模型的标识，连续超时按模型计数。 */
+  rewriteModelKey?: () => string | undefined;
+  /** 当前项目；自动召回据此排序并标注其他项目的记忆。 */
+  projectId?: string;
+  /** 用户选作记忆来源的 MCP 服务器；没有时使用本地记忆。 */
+  memoryServer?: () => MemoryServerSource | undefined;
   allowEntry?: (entry: MemoryEntry) => boolean;
   closeVectorIndex?: boolean;
+}
+
+export interface MemoryServerSource {
+  name: string;
+  search(query: string, limit: number, signal?: AbortSignal): Promise<string[]>;
+}
+
+interface MemoryRetrieveOptions {
+  limit: number;
+  threshold?: number;
+  rewriteQuery?: boolean;
+  maxChars?: number;
+  signal?: AbortSignal;
+  automatic?: boolean;
+  allowEntry?: (entry: MemoryEntry) => boolean;
+  tags?: string[];
+  threadId?: string;
+  userId?: string;
+  userIds?: string[];
 }
 
 export interface SemanticMemoryRankingInput {
@@ -57,6 +97,7 @@ export interface SemanticMemoryRankingInput {
   paths?: ReadonlyMap<string, string>;
   limit: number;
   maxChars: number;
+  projectId?: string;
 }
 
 export class SemanticMemoryRetriever {
@@ -64,23 +105,53 @@ export class SemanticMemoryRetriever {
 
   constructor(private readonly options: SemanticMemoryRetrieverOptions) {}
 
-  async retrieve(
-    query: string,
-    _paths: string[],
-    options: {
-      limit: number;
-      threshold?: number;
-      rewriteQuery?: boolean;
-      maxChars?: number;
-      signal?: AbortSignal;
-      automatic?: boolean;
-      allowEntry?: (entry: MemoryEntry) => boolean;
-      tags?: string[];
-      threadId?: string;
-      userId?: string;
-      userIds?: string[];
-    }
+  async retrieve(query: string, paths: string[], options: MemoryRetrieveOptions): Promise<MemorySearchResult> {
+    const server = options.automatic && options.limit > 0 ? this.options.memoryServer?.() : undefined;
+    return server ? await this.retrieveFromServer(server, query, paths, options) : await this.retrieveLocal(query, options);
+  }
+
+  /** 向选定的 MCP 服务器查找；本地只补充屏幕活动记忆，那是服务器不会有的。 */
+  private async retrieveFromServer(
+    server: MemoryServerSource, query: string, _paths: string[], options: MemoryRetrieveOptions
   ): Promise<MemorySearchResult> {
+    options.signal?.throwIfAborted();
+    const safeQuery = redactSecrets(query).trim();
+    const wait = AbortSignal.timeout(besideWaitMs);
+    const besideSignal = options.signal ? AbortSignal.any([options.signal, wait]) : wait;
+    const [asked, beside] = await Promise.allSettled([
+      safeQuery ? server.search(safeQuery, options.limit, options.signal) : Promise.resolve([]),
+      raceWithAbort(this.retrieveLocal(query, {
+        ...options, limit: Math.ceil(options.limit / 2), signal: besideSignal,
+        allowEntry: (entry) => isActivityMemory(entry) && (options.allowEntry?.(entry) ?? true)
+      }), besideSignal)
+    ]);
+    options.signal?.throwIfAborted();
+    const now = new Date().toISOString();
+    const maxChars = options.maxChars ?? defaultRecallMaxChars;
+    let usedChars = 0;
+    const matches: MemoryMatch[] = [];
+    for (const [index, content] of (asked.status === "fulfilled" ? asked.value : []).entries()) {
+      // 有的服务器把全部结果写成一段文字，太长时截短，不整段丢掉。
+      const excerpt = redactSecrets(content).slice(0, Math.max(0, maxChars - usedChars));
+      if (!excerpt) break;
+      usedChars += excerpt.length + 5;
+      const id = `mcp-${String(index)}`;
+      matches.push({
+        entry: { id, content: excerpt, source: "auto", tags: [], importance: 0.5, durability: "permanent", accessCount: 0, revision: 0, createdAt: now, updatedAt: now },
+        path: `mcp://${server.name}/${id}`, excerpt, score: 1, server: server.name
+      });
+    }
+    const local = beside.status === "fulfilled" ? beside.value : undefined;
+    return {
+      matches: [...matches, ...local?.matches ?? []],
+      storeRevision: local?.storeRevision ?? 0,
+      report: { omitted: local?.report.omitted ?? [], budgetOmission: local?.report.budgetOmission,
+        degraded: asked.status === "rejected" ? "memory_server_failed" : undefined },
+      originalQuery: safeQuery
+    };
+  }
+
+  private async retrieveLocal(query: string, options: MemoryRetrieveOptions): Promise<MemorySearchResult> {
     options.signal?.throwIfAborted();
     const listPerfStartedAt = perfNow();
     const snapshot = await this.options.localMemory.listMemoryEntries({ signal: options.signal });
@@ -90,26 +161,29 @@ export class SemanticMemoryRetriever {
     if (!snapshot.entries.length || options.limit < 1) return {
       ...emptySearchResult(snapshot), originalQuery: safeQuery
     };
-    const eligibleEntryIds = new Set(snapshot.entries.filter((entry) => entryMatchesMemorySearchScope(entry, options)
-        && (this.options.allowEntry?.(entry) ?? true)
-        && (options.allowEntry?.(entry) ?? true)).map((entry) => entry.id));
+    const eligibleEntries = snapshot.entries.filter((entry) => entryMatchesMemorySearchScope(entry, options)
+      && (this.options.allowEntry?.(entry) ?? true)
+      && (options.allowEntry?.(entry) ?? true));
+    const eligibleEntryIds = new Set(eligibleEntries.map((entry) => entry.id));
+    const projectId = options.automatic ? this.options.projectId : undefined;
+    const candidateLimit = projectId === undefined ? options.limit : options.limit * projectCandidateFactor;
     options.signal?.throwIfAborted();
     if (eligibleEntryIds.size === 0) return {
       ...emptySearchResult(snapshot), originalQuery: safeQuery
     };
     const semanticPerfStartedAt = perfNow();
-    const semantic = await this.semanticSearch(safeQuery, options.limit, options.signal, options.threshold, options.rewriteQuery,
+    const semantic = await this.semanticSearch(safeQuery, candidateLimit, options.signal, options.threshold, options.rewriteQuery,
       eligibleEntryIds, options.automatic !== true);
     recordPerfPhase("memory.semantic", semanticPerfStartedAt, { available: semantic.available }, this.options.workspaceRoot);
     options.signal?.throwIfAborted();
     const byId = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
-    let selected = semantic.results.filter(({ entryId }) => {
-      const entry = byId.get(entryId);
-      return entry !== undefined
-        && entryMatchesMemorySearchScope(entry, options)
-        && (this.options.allowEntry?.(entry) ?? true)
-        && (options.allowEntry?.(entry) ?? true);
-    });
+    // 不能按意思查找时，用户的原话按文字查找；相似度阈值是余弦值，这里不适用。
+    let selected = semantic.available
+      ? semantic.results.filter(({ entryId }) => eligibleEntryIds.has(entryId))
+      : rankByWords(safeQuery, eligibleEntries).map(({ entry, score }) => ({ entryId: entry.id, similarity: score }));
+    selected = selected.map((item) => ({ ...item, rank: item.similarity + projectAdjustment(byId.get(item.entryId)!, projectId) }))
+      .sort((left, right) => right.rank - left.rank).slice(0, options.limit)
+      .map(({ entryId, similarity }) => ({ entryId, similarity }));
     options.signal?.throwIfAborted();
     if (selected.length) {
       const memory = this.options.localMemory;
@@ -131,7 +205,8 @@ export class SemanticMemoryRetriever {
       ...rankSemanticMemory({
         entries: selected.map(({ entryId }) => byId.get(entryId)!),
         vectorRanking: selected,
-        semanticAvailable: semantic.available,
+        semanticAvailable: semantic.available || selected.length > 0,
+        projectId,
         automatic: options.automatic,
         degraded: !semantic.available && safeQuery.length > 0
           ? semantic.degraded ?? "no_vector_index"
@@ -148,6 +223,8 @@ export class SemanticMemoryRetriever {
   private async rewrite(query: string, signal?: AbortSignal, awaitModelSettlementOnAbort = true): Promise<string> {
     signal?.throwIfAborted();
     if (!query || !this.options.rewriteQuery) return query;
+    const model = this.options.rewriteModelKey?.() ?? "";
+    if (Date.now() < (rewriteOverruns.get(model)?.until ?? 0)) return query;
     const timeout = AbortSignal.timeout(queryRewriteTimeoutMs);
     const rewriteSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
     const startedAt = perfNow();
@@ -157,9 +234,16 @@ export class SemanticMemoryRetriever {
         .trim().replace(/\s+/gu, " ").slice(0, 1_000);
       rewriteSignal.throwIfAborted();
       signal?.throwIfAborted();
+      rewriteOverruns.delete(model);
       return rewritten || query;
     } catch {
       signal?.throwIfAborted();
+      if (timeout.aborted) {
+        const count = (rewriteOverruns.get(model)?.count ?? 0) + 1;
+        rewriteOverruns.set(model, { count, until: count >= rewriteRestAfter ? Date.now() + rewriteRestMs : 0 });
+      } else {
+        rewriteOverruns.delete(model);
+      }
       return query;
     } finally {
       recordPerfPhase("memory.rewrite", startedAt, undefined, this.options.workspaceRoot);
@@ -252,7 +336,7 @@ export function rankSemanticMemory(input: SemanticMemoryRankingInput, storeRevis
   }
 
   const ranked = [...scores].map(([id, score]) => ({ entry: entries.get(id)!, score })).sort((left, right) => (
-    right.score - left.score
+    right.score + projectAdjustment(right.entry, input.projectId) - left.score - projectAdjustment(left.entry, input.projectId)
     || (input.automatic === true
       ? left.entry.id.localeCompare(right.entry.id)
       : right.entry.importance - left.entry.importance
@@ -282,7 +366,9 @@ export function rankSemanticMemory(input: SemanticMemoryRankingInput, storeRevis
       entry,
       path: input.paths?.get(entry.id) ?? "memory://" + entry.id,
       excerpt,
-      score
+      score,
+      ...(input.projectId === undefined || entry.workspaceId === undefined ? {}
+        : { project: entry.workspaceId === input.projectId ? "same" as const : "other" as const })
     });
   }
 
@@ -297,6 +383,11 @@ export function rankSemanticMemory(input: SemanticMemoryRankingInput, storeRevis
       degraded: input.degraded
     }
   };
+}
+
+function projectAdjustment(entry: MemoryEntry, projectId: string | undefined): number {
+  if (projectId === undefined || entry.workspaceId === undefined) return 0;
+  return entry.workspaceId === projectId ? sameProjectBoost : -otherProjectPenalty;
 }
 
 function emptyRankedMemoryResult(storeRevision: number, degraded?: MemoryRecallDegraded): MemorySearchResult {

@@ -67,6 +67,10 @@ export type AgentHostEvent =
   | (AgentEventBase & { type: "session.title"; title: string })
   /** 消息上的表情变了；reactions 是这条消息现在的完整列表。 */
   | (AgentEventBase & { type: "message.reactions"; messageId: string; reactions: import("../session/reactions.js").MessageReaction[] })
+  /** 提取记忆的模型出错；同一段连续失败只发一次。 */
+  | (AgentEventBase & { type: "memory.extraction_failing"; failure: import("../agent/context/memoryExtractionHealth.js").MemoryExtractionFailure })
+  /** 回复结束后才提取完的记忆改动。 */
+  | (AgentEventBase & { type: "message.memories"; messageId: string; memories: import("../session/messageMemories.js").MessageMemories })
   | (AgentEventBase & { type: "message.user"; messageId: string; content: string; attachments?: AttachmentReference[]; delivery?: "steer" | "queue"; source?: "auto"; queuedMessageIds?: string[] })
   | (AgentEventBase & AgentSessionUpdate)
   | (AgentEventBase & { type: "permission.requested"; requestId: string; toolCallId: string; request: AgentPermissionEventRequest })

@@ -135,3 +135,10 @@ func TestSavedMessagesExplainThatNothingWasSent(t *testing.T) {
 	r.want("以下消息已保存，但没有发出")
 	r.want("不会自动执行，需要时请复制后重新发送。\n排队消息\n第二步\n附件 图.png @attachments/图.png")
 }
+
+func TestMemoryExtractionFailingNotice(t *testing.T) {
+	r := started(t)
+	r.event(params{"type": "desktop", "method": "memoryExtractionFailing", "payload": params{"model": "demo-mini", "error": "403 model not available", "stoodIn": "demo-large"}})
+	r.settle()
+	r.want("记忆工具模型用不了，这次改用了 demo-large。demo-mini：403 model not available。可在「设置 → 记忆」里更换模型。")
+}

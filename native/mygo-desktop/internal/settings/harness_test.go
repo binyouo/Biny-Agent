@@ -173,10 +173,11 @@ func newRig(t *testing.T, width, height float32) *rig {
 		Committed: func(_ json.RawMessage, scope string, applied []string) {
 			r.committed = append(r.committed, scope+":"+strings.Join(applied, ","))
 		},
-		Edited:      func(edited bool) { r.edited = append(r.edited, edited) },
-		OpenProject: func() { r.opened = append(r.opened, "project") },
-		OpenSession: func(ref desk.SessionRef) { r.opened = append(r.opened, ref.ProjectID+"/"+ref.SessionID) },
-		OpenAtLogin: func() bool { return r.login },
+		Edited:          func(edited bool) { r.edited = append(r.edited, edited) },
+		OpenProject:     func() { r.opened = append(r.opened, "project") },
+		OpenSession:     func(ref desk.SessionRef) { r.opened = append(r.opened, ref.ProjectID+"/"+ref.SessionID) },
+		OpenSessionByID: func(id string) { r.opened = append(r.opened, "session "+id) },
+		OpenAtLogin:     func() bool { return r.login },
 		SetOpenAtLogin: func(on bool) error {
 			if r.loginErr != nil {
 				return r.loginErr

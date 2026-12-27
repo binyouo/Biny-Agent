@@ -727,6 +727,7 @@ async function initializeCommandRuntime(
       return { pending: result.pending, timedOut: result.timedOut };
     },
     mcpPrompt: () => mcpHost.instructionsPrompt(),
+    memoryServers: mcpHost,
     todoStore: todos,
     sessionGoals,
     taskCommunication,
@@ -793,6 +794,7 @@ async function initializeCommandRuntime(
           return { pending: result.pending, timedOut: result.timedOut };
         },
         mcpPrompt: () => mcpHost.instructionsPrompt(),
+        memoryServers: mcpHost,
         todoStore: new TodoStore(persistenceRoot, sessionId),
         sessionGoals,
         taskCommunication: heartbeatCommunication,

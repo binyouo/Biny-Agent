@@ -37,7 +37,7 @@ for (const response of ["{broken", new Error("dedup model unavailable")]) {
       const old = (await f.memory.writeEntry({ content: "User prefers Go." })).entry!;
       f.candidates = [old];
       f.respond = () => { if (response instanceof Error) throw response; return response; };
-      const result = await f.memory.writeAutoEntry({ content: "User prefers Rust." }, { requireSemantic: true });
+      const result = await f.memory.writeAutoEntry({ content: "User prefers Rust." });
       assert.equal(result.written, true);
       assert.notEqual(result.entry?.id, old.id);
       assert.equal((await f.memory.getEntry(old.id))?.content, "User prefers Go.");
@@ -52,7 +52,7 @@ await test("automatic duplicate judgment skips the candidate without rewriting t
     const old = (await f.memory.writeEntry({ content: "User prefers Go." })).entry!;
     f.candidates = [old];
     f.respond = () => JSON.stringify({ isDuplicate: true, duplicateOf: 1 });
-    const result = await f.memory.writeAutoEntry({ content: "Go is the user's preferred language." }, { requireSemantic: true });
+    const result = await f.memory.writeAutoEntry({ content: "Go is the user's preferred language." });
     assert.equal(result.written, false);
     assert.equal(result.entry?.id, old.id);
     assert.equal((await f.memory.getEntry(old.id))?.content, "User prefers Go.");

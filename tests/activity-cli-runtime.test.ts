@@ -129,7 +129,7 @@ try {
       "--force 只刷新日报，不分析新建的会话");}
     finally {await verified.close();}
     const after = new MemoryStorage(root, { agentDir: path.join(root, "agent") });
-    try {assert.equal((await after.listEntries()).entries.length,0,"分析成功仍不能绕过缺失的 Activity 语义门禁");}
+    try {assert.equal((await after.listEntries()).entries.length,1,"没有嵌入模型时照常保存活动记忆");}
     finally {after.close();}
   } finally {await new Promise<void>((resolve,reject)=>provider.close(error=>error?reject(error):resolve()));}
 } finally {

@@ -79,6 +79,8 @@ function planReply(input) {
   if (!input.tools?.length) {
     const system = contentText(messages.find((message) => message.role === "system")?.content);
     const request = contentText(messages.at(-1)?.content);
+    // 回复里没有值得记住的内容；普通文字会被当成记忆存下，再混进后面对话的消息。
+    if (request.startsWith("Extract memories from this conversation:")) return reply('["NO_MEMORY"]', { delay: 0, size: 200 });
     if (system.includes('{"tools"')) return reply(JSON.stringify({ tools: [["[[ask", "AskUserQuestion"], ["[[task", "Task"], ["[[tour", "Grep"]].flatMap(([mark, name]) => request.includes(mark) ? [name] : []) }), { delay: 0, size: 200 });
     return reply(`测试：${(/user: (.*)/u.exec(request)?.[1] ?? "对话").replace(/\[\[|\]\]/gu, "").slice(0, 16)}`, { delay: 0, size: 200 });
   }

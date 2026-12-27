@@ -75,6 +75,7 @@ class ContextTestModel {
           durability: "permanent"
          }]);
     }
+    if (prompt.includes("New memory to add:")) return JSON.stringify({ isDuplicate: true, duplicateOf: 1 });
     if (systemPrompt?.includes("durable context checkpoint")) {
       return citeCheckpoint([
         "## Goal",
@@ -185,7 +186,7 @@ async function main(): Promise<void> {
     await testMemoryExactDurableContentAndWriter();
     await testMemoryLifecycleAndUsagePersistence();
     await testMemoryMetadataDetailsFromCompletedExtraction();
-    await testAutomaticMemoryRecallRequiresEmbedding();
+    await testAutomaticMemoryRecallFallsBackToWords();
     await testMemoryStorageBoundaries();
     await testMemoryEntryManagement();
     await testCredentialAndSymlinkBoundaries();
@@ -1924,6 +1925,7 @@ async function testMemoryLifecycleAndUsagePersistence(): Promise<void> {
     await agent.initialize();
     const baseline = await agent.getLocalMemory().getOverview();
     await agent.runTask(`Remember this successful context workflow: ${"grounded details ".repeat(20)}`);
+    while (agent.hasPendingExtraction()) await new Promise((resolve) => setTimeout(resolve, 10));
     await agent.runTask("Remember that this workflow also applies to the next completed answer.");
     await agent.close();
     const overview = await agent.getLocalMemory().getOverview();
@@ -1935,17 +1937,20 @@ async function testMemoryLifecycleAndUsagePersistence(): Promise<void> {
     "canonical user messages preserve their original timezone for later date parsing");
     assert.equal(assistantIds.length, 2);
     assert.equal(new Set(assistantIds).size, 2);
-    assert.equal(provider.memoryExtractionCalls, 0, "无 embedding 时不应启动抽取模型");
-    for (const id of assistantIds) {
+    assert.equal(provider.memoryExtractionCalls, 2, "没有嵌入模型时每轮仍照常提取");
+    for (const [turn, id] of assistantIds.entries()) {
       const metadata = sessionMessageMetadata(recordedEvents, id);
       assert.equal(metadata.memoryExtracted, true);
       assert.equal(typeof metadata.memoryExtractedAt, "string");
       assert.ok(Number.isFinite(Date.parse(String(metadata.memoryExtractedAt))));
-      assert.equal(metadata.createdMemories, undefined);
+      const created = metadata.createdMemories as Array<{ content: string }> | undefined;
+      assert.deepEqual(created?.map(({ content }) => content), turn === 0
+        ? ["Refresh the workspace snapshot and RepoMap after a successful workspace write before the next turn."]
+        : undefined, "the same fact is saved once");
       assert.equal(metadata.deletedMemories, undefined);
     }
     assert.equal(userIds.length, 2);
-    assert.equal(overview.entryCount, baseline.entryCount);
+    assert.equal(overview.entryCount, baseline.entryCount + 1);
 
     const shortProvider = new ContextTestModel();
     const shortAgent = new AgentSession({
@@ -1960,7 +1965,7 @@ async function testMemoryLifecycleAndUsagePersistence(): Promise<void> {
     await shortAgent.runTask("hi");
     await shortAgent.close();
     const afterShortTurn = await shortAgent.getLocalMemory().getOverview();
-    assert.equal(shortProvider.memoryExtractionCalls, 0);
+    assert.equal(shortProvider.memoryExtractionCalls, 1);
     assert.equal(afterShortTurn.entryCount, overview.entryCount);
 
     const automaticRecorder = new SessionRecorder(workspaceRoot, "temporal-automatic-source");
@@ -2044,7 +2049,7 @@ async function testMemoryMetadataDetailsFromCompletedExtraction(): Promise<void>
   });
 }
 
-async function testAutomaticMemoryRecallRequiresEmbedding(): Promise<void> {
+async function testAutomaticMemoryRecallFallsBackToWords(): Promise<void> {
   await withTempWorkspace(async (workspaceRoot) => {
     const config = testConfig();
     config.context.memory.enabled = true;
@@ -2076,7 +2081,7 @@ async function testAutomaticMemoryRecallRequiresEmbedding(): Promise<void> {
 
       await agent.runTask("Find the recall-limit-token markers.");
       const systemPrompt = provider.systemPrompts.at(-1) ?? "";
-      assert.doesNotMatch(systemPrompt, /recall-limit-token marker/u, "embedding 不可用时自动召回必须 fail-closed，不注入任何记忆");
+      assert.match(provider.requests.map((messages) => messages.map(messageText).join("\n")).join("\n") + systemPrompt, /The recall-limit-token marker \d is available/u, "没有嵌入模型时自动召回按文字查找");
     } finally {
       await agent.close();
     }

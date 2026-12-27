@@ -583,16 +583,16 @@ function degradedReason(
   totalEntries: number,
   needsRebuild: boolean
 ): string | undefined {
-  if (!activeModel) return "没有可用的 Embedding 模型，记忆语义搜索暂不可用。";
-  if (!descriptor) return "当前 Embedding 模型不可用，记忆语义搜索暂不可用。";
-  if (descriptor.source === "local" && descriptor.installed !== true) return "本地 Embedding 模型尚未下载，记忆语义搜索暂不可用。";
-  if (descriptor.available === false) return "云端 Embedding 模型当前不可用，记忆语义搜索暂不可用。";
+  if (!activeModel) return "没有可用的嵌入模型。记忆照常保存，按文字查找。";
+  if (!descriptor) return "当前嵌入模型不可用，暂时按文字查找记忆。";
+  if (descriptor.source === "local" && descriptor.installed !== true) return "本地嵌入模型尚未下载。记忆照常保存，按文字查找。";
+  if (descriptor.available === false) return "云端嵌入模型当前不可用，暂时按文字查找记忆。";
   if (totalEntries === 0) return undefined;
-  if (needsRebuild) return "Embedding 模型已变化，需要重建记忆向量索引。";
-  if (!index.active) return totalEntries ? "记忆向量索引尚未建立，语义搜索暂不可用。" : undefined;
-  if (index.active.modelFingerprint !== descriptor.fingerprint) return "索引模型与当前设置不一致，需要重建。";
-  if (pendingEntries > 0) return `${String(pendingEntries)} 条记忆等待索引，未索引条目暂不能被搜索。`;
-  if (indexedEntries < totalEntries) return "部分记忆尚未索引，未索引条目暂不能被搜索。";
+  if (needsRebuild) return "嵌入模型已变化，重建向量索引之前按文字查找记忆。";
+  if (!index.active) return totalEntries ? "记忆的向量索引尚未建立，暂时按文字查找。" : undefined;
+  if (index.active.modelFingerprint !== descriptor.fingerprint) return "索引模型与当前设置不一致，重建之前按文字查找记忆。";
+  if (pendingEntries > 0) return `${String(pendingEntries)} 条记忆等待索引，建立索引前可能查找不到。`;
+  if (indexedEntries < totalEntries) return "部分记忆尚未索引，建立索引前可能查找不到。";
   return undefined;
 }
 

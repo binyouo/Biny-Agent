@@ -154,6 +154,8 @@ Parts of Biny are copied, ported or adapted from this project, including:
   src/desktop/renderer
 - the emotion, fatigue, heartbeat and memory sleep code in src/agent/context,
   and the messages in src/cli/commands/fatigue.ts
+- the memory word search, extraction health, query rewrite rest, project ranking
+  and MCP memory source in src/agent/context and src/extensions/mcpMemory.ts
 - prompts in src/agent/prompts.ts and src/agent/builtinSoul.ts
 - the way of talking, side reply and personality growth in
   src/runtime/personalPolicy.ts, src/runtime/personalSideReply.ts and

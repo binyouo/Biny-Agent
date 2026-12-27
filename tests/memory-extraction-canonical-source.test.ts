@@ -139,7 +139,7 @@ try {
         assert.equal(foreground.length, externalTool ? 2 : 1);
         assert.equal(toolExecutions, externalTool ? 1 : 0);
         assert.equal(extraction.length, 1, "the real completed-turn path must request actual LocalMemory extraction");
-        assert.equal(runtimeFactory.mock.callCount(), 1, "the session resolves the global embedding runtime");
+        assert.equal(runtimeFactory.mock.callCount(), 0, "extraction does not depend on an embedding model");
         assert.equal(embedCalls, 0, "an empty fact store does not need embedding inference");
         for (const sentinel of ["LONG_REFERENCE_ONLY_7461", "TODAY_REFERENCE_ONLY_7461", "YESTERDAY_REFERENCE_ONLY_7461"]) {
           assert.ok(foreground[0]!.text.includes(sentinel), `foreground injection must contain ${sentinel}`);

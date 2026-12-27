@@ -14,7 +14,6 @@ export interface ActivityMemoryPipelineOptions {
   skipUnknownWorkspace?: boolean;
   indexEntry?: (entry: MemoryEntry) => Promise<void>;
   findSimilarEntries?: NonNullable<ConstructorParameters<typeof LocalMemory>[7]>;
-  requireSemantic?: boolean;
 }
 
 export interface ActivityMemoryPipeline {
@@ -58,8 +57,7 @@ export async function createActivityMemoryPipeline(options: ActivityMemoryPipeli
         const result = await memory.writeAutoEntry(input, {
           signal: context.signal,
           checkpoint: context.checkpoint,
-          now: new Date(context.analyzedAt),
-          requireSemantic: options.requireSemantic !== false
+          now: new Date(context.analyzedAt)
         });
         deferred = result.deferred === true;
       } catch (error) {
@@ -73,7 +71,7 @@ export async function createActivityMemoryPipeline(options: ActivityMemoryPipeli
       }
       if (deferred) hadFailedCandidate = true;
     }
-    if (hadFailedCandidate) throw new Error("语义检索暂不可用、写入判断或存储失败，部分活动记忆未写入。");
+    if (hadFailedCandidate) throw new Error("写入判断或存储失败，部分活动记忆未写入。");
   };
 
   return { writeMemories };

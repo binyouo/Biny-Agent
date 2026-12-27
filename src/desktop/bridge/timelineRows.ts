@@ -62,6 +62,8 @@ export interface BridgeTurnActions {
   tools: string[];
   skills: string[];
   memory?: string;
+  /** 这一轮实际放进上下文的长期记忆。 */
+  usedMemories?: string[];
   version?: { index: number; count: number };
   retry?: string;
   /** 后台贴回来的结论：时间已经写在来源那一行，操作栏收紧。 */
@@ -355,9 +357,10 @@ function outcomeNotice(turn: TimelineTurn): string | undefined {
 }
 
 const memoryRecallDetails: Record<string, string> = {
-  no_vector_index: "未执行：向量索引尚未建立。请在设置 → 记忆中配置嵌入模型并重建索引。",
-  no_embedding_runtime: "未执行：当前嵌入模型不可用。请检查记忆设置中的模型与凭据。",
-  model_mismatch: "未执行：索引与当前嵌入模型不匹配。请在记忆设置中重建索引。"
+  no_vector_index: "记忆的向量索引尚未建立，这次按文字查找。可在设置 → 记忆中重建索引。",
+  no_embedding_runtime: "记忆的嵌入模型不可用，这次按文字查找。可在设置 → 记忆中检查模型。",
+  model_mismatch: "索引与当前嵌入模型不匹配，这次按文字查找。可在设置 → 记忆中重建索引。",
+  memory_server_failed: "作为记忆来源的 MCP 服务器没有返回结果。可在设置 → 记忆中检查记忆来源。"
 };
 
 function turnActions(turn: TimelineTurn, hasContent: boolean, version: BridgeTurnActions["version"], retry: string | undefined): BridgeTurnActions {
@@ -380,7 +383,8 @@ function turnActions(turn: TimelineTurn, hasContent: boolean, version: BridgeTur
     finish: turn.finishReason ? { reason: turn.finishReason, tone: finishReasonTone(turn.finishReason) } : undefined,
     tools: [...new Set(turn.tools.map((tool) => tool.tool))].filter((name) => name.trim() && name !== "Skill" && name !== "skill_call"),
     skills: skillActivities(turn.skills, selected, turn.tools).map((skill) => skill.name),
-    memory: turn.memoryRecallDegraded && (memoryRecallDetails[turn.memoryRecallDegraded] ?? `未执行：${turn.memoryRecallDegraded}`)
+    memory: turn.memoryRecallDegraded && (memoryRecallDetails[turn.memoryRecallDegraded] ?? `未执行：${turn.memoryRecallDegraded}`),
+    usedMemories: turn.memoryInjectedSummaries
   };
 }
 

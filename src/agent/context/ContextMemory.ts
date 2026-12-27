@@ -19,7 +19,6 @@ import type { AgentAttachment } from "../AgentSession.js";
 import type { PersonalizationMetadata } from "../../session/metadata.js";
 import { canonicalToolSchemaHash, type PromptEpochReason } from "../../llm/promptCache.js";
 import type { MemoryRecallReport } from "./memoryTypes.js";
-import { memoryVisibleInWorkspace } from "./memoryFormat.js";
 import { preparedFileChange } from "../../tools/file/fileChange.js";
 import { slashedPath } from "../../workspace/resolvePath.js";
 import type { SemanticMemoryRetriever } from "./SemanticMemoryRetriever.js";
@@ -107,8 +106,7 @@ export class ContextMemory {
     private readonly getModelRequestContext: () => ModelRequestContext | undefined = () => undefined,
     private readonly memoryRetriever?: SemanticMemoryRetriever,
     private readonly allowActivity: () => boolean = () => true,
-    private readonly perfTimingRoot?: string,
-    private readonly memoryWorkspaceId?: string
+    private readonly perfTimingRoot?: string
   ) {
     this.resolveBudget = getBudgetLimits ?? (() => ({
       contextWindow: maxTokens,
@@ -814,15 +812,16 @@ export class ContextMemory {
         maxChars: memoryRecallMaxChars,
         signal,
         automatic: true,
-        allowEntry: (entry) => entry.userId === undefined && memoryVisibleInWorkspace(entry, this.memoryWorkspaceId)
-          && (this.allowActivity() || !isActivityMemory(entry))
+        allowEntry: (entry) => entry.userId === undefined && (this.allowActivity() || !isActivityMemory(entry))
       });
       return {
         matches: result.matches.map((match) => ({
           entry: match.entry,
           path: match.path,
           excerpt: match.excerpt,
-          score: match.score
+          score: match.score,
+          project: match.project,
+          server: match.server
         })),
         report: result.report,
         entries: result.matches.map((match) => match.entry.id)

@@ -1126,12 +1126,13 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.agents.memoryStats(idSchema.parse(projectId));
   });
 
-  handleRecoveryGated(desktopIpc.memoryEntries, async (_event, projectId: unknown, offset: unknown, limit: unknown, includeArchived: unknown) => {
+  handleRecoveryGated(desktopIpc.memoryEntries, async (_event, projectId: unknown, offset: unknown, limit: unknown, includeArchived: unknown, origin: unknown) => {
     return await context.agents.memoryEntries(
       idSchema.parse(projectId),
       typeof offset === "number" && Number.isInteger(offset) && offset >= 0 ? offset : 0,
       typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? limit : 20,
-      includeArchived === true
+      includeArchived === true,
+      origin === "activity" || origin === "other" ? origin : undefined
     );
   });
 
@@ -1438,9 +1439,10 @@ export function registerDesktopIpc(context: IpcContext): void {
     );
   });
 
-  handleRecoveryGated(desktopIpc.clearMemory, async (_event, projectId: unknown) => {
+  handleRecoveryGated(desktopIpc.clearMemory, async (_event, projectId: unknown, origin: unknown) => {
     return await context.agents.clearMemory(
-      idSchema.parse(projectId)
+      idSchema.parse(projectId),
+      z.enum(["activity", "other"]).optional().parse(origin ?? undefined)
     );
   });
 

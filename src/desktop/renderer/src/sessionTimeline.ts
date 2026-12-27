@@ -450,7 +450,7 @@ function historicalPrefix(events: SessionEvent[], liveEvents: AgentHostEvent[]):
 }
 
 function isConversationLiveEvent(event: AgentHostEvent): boolean {
-  return event.type !== "skill_extraction.updated" && event.type !== "recipe.ready";
+  return event.type !== "skill_extraction.updated" && event.type !== "recipe.ready" && event.type !== "memory.extraction_failing";
 }
 
 function buildHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {

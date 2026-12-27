@@ -39,7 +39,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			Retry, Duration, Time, MessageID, Model, Memory string
 			Version                                         *MessageVersion
 			Finish                                          *TurnFinish
-			Tools, Skills                                   []string
+			Tools, Skills, UsedMemories                     []string
 			Notice                                          bool
 			Usage                                           []struct{ Label, Value string }
 		}
@@ -121,6 +121,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			r.Model = a.Model
 		}
 		r.TurnTools, r.TurnSkills, r.TurnFinish, r.TurnMemory = a.Tools, a.Skills, a.Finish, a.Memory
+		r.UsedMemories = a.UsedMemories
 		r.Notice = a.Notice
 		r.TurnUsage = nil
 		var lines []string

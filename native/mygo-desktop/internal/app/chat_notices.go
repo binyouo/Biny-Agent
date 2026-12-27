@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -38,6 +39,18 @@ func (s *Store) listenChatNotices() {
 			}
 		}
 		s.recipeNotices.Set(append(append([]recipeNotice{}, notices...), value))
+	})
+	s.client.On("memoryExtractionFailing", func(value struct{ Model, Error, StoodIn string }) {
+		// 提取在回复结束后进行，和当前打开的是哪个会话无关。
+		title := "记忆提取失败"
+		if value.StoodIn != "" {
+			title = "记忆工具模型用不了，这次改用了 " + value.StoodIn
+		}
+		reason := value.Error
+		if value.Model != "" {
+			reason = value.Model + "：" + reason
+		}
+		s.shell.Fail(errors.New(title + "。" + reason + "。可在「设置 → 记忆」里更换模型。"))
 	})
 	s.client.On("skillExtraction", func(value skillExtractionState) {
 		if value.SessionID == "" || value.SessionID != s.session.Peek() {

@@ -41,6 +41,8 @@ type Hooks struct {
 	OpenProject   func()
 	OpenSession   func(desk.SessionRef)
 	OpenWorkspace func(desk.Workspace)
+	// OpenSessionByID 打开只知道编号的会话，在各项目里查找。
+	OpenSessionByID func(string)
 	// Show 打开设置窗口或把它移到最前，Hide 关闭窗口，Edited 告诉窗口有没有未保存的更改。
 	Show, Hide func()
 	Edited     func(bool)
