@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { defaultConfig } from "../src/config/schema.js";
+import { waitForHostRegistration } from "../src/runtime/host/lifecycle.js";
 import { requestBrowser } from "../src/tools/browser.js";
 import { startMockModel } from "./fixtures/mygo-mock-model.mjs";
 import { BridgeClient } from "./fixtures/mygo-bridge-client.mjs";
@@ -19,7 +21,7 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
   const root = mkdtempSync("/tmp/biny-shared-");
   mkdirSync(path.join(root, "Library/Application Support/Biny"), { recursive: true });
   const env = { HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8", BINY_MYGO_SHARED: "1" };
-  const launch = () => new BridgeClient(path.join(runtime!, "shared"), { root, env }, { node: electron });
+  const launch = (extra = {}) => new BridgeClient(path.join(runtime!, "shared"), { root, env }, { node: electron, env: extra });
   const model = await startMockModel();
   const config = path.join(root, ".config/biny/config.json");
   const registration = path.join(root, ".config/biny/desktop-host.json");
@@ -168,6 +170,21 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
       assert.ok(Array.isArray(overview[key]), key);
     }
     assert.equal(model.requests.length, requests);
+
+    // 安装好的应用启动后登记自己，命令行版据此唤起后台服务，不带共享标记也能启动。
+    await active.close();
+    await stopWorkers();
+    active = launch({ BINY_MYGO_APP: electron });
+    await active.call("hello", { protocol: 2 });
+    const registered = JSON.parse(readFileSync(registration, "utf8"));
+    assert.deepEqual(registered, { executable: electron, appPath: path.resolve(runtime!, "shared"), window: electron });
+    await active.close();
+    const workspace = path.join(root, "cli-project");
+    mkdirSync(workspace);
+    const { BINY_MYGO_SHARED: _shared, ...plain } = env;
+    const host = spawn(registered.executable, [registered.appPath, "--biny-runtime-host", "--workspace-root", workspace, "--persistence-root", workspace, "--lifecycle-mode", "service"], { env: { ...plain, TMPDIR: os.tmpdir() }, stdio: ["ignore", "ignore", "pipe"] });
+    host.stderr.resume();
+    assert.equal((await waitForHostRegistration(workspace, host)).pid, host.pid, "没有共享标记时后台服务也应启动");
   } finally {
     await active.close();
     await model.close();

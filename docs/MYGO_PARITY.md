@@ -1,6 +1,6 @@
 # MyGo 日常替代审计
 
-2026-12-23，macOS arm64。对照同一份代码里的 Electron 主进程、preload、React 界面和 MyGo Beta，不代表已发布版本。
+2026-12-23，macOS arm64。对照同一份代码里的 Electron 主进程、preload、React 界面和 MyGo 版，不代表已发布版本。
 
 **结论**　已有默认档案的用户可以退出 Electron 主应用后，单独用 MyGo 试跑本地项目、对话、工具审批、终端、Git 提交、项目预览、扩展管理、跨应用导入、远程主机与基础远程配对；原版界面上的入口在 MyGo 里都有对应的原生界面，已知差异见[与原版的差异](#与原版的差异)。快速对话、全局快捷键、菜单栏图标、通知、终端接力、远程客户端窗口、窗口截图和手机看电脑画面还没有在真机上点过，验收之前建议保留原版。
 
@@ -88,8 +88,8 @@ Apple M4 上对同一份 `BenchmarkTimelineAppend` 运行三次，每次 200 ms�
 ```sh
 node scripts/audit-mygo-parity.mjs --check
 CC=/usr/bin/clang pnpm mygo:build
-codesign --verify --deep --strict 'out/mygo/Biny MyGo Beta.app'
-BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny MyGo Beta.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge
+codesign --verify --deep --strict 'out/mygo/Biny.app'
+BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge
 cd native/mygo-desktop
 CC=/usr/bin/clang go tool mygo vet .
 BINY_MYGO_TEST_PTY=1 CC=/usr/bin/clang go test -race -p 1 ./...
@@ -109,7 +109,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
   - 「聊天偏好」的温度。
   - 「记忆」的查询重写、最大检索记忆数、相似度阈值、相似度合并阈值、LLM 合并下界和 LLM 单次批量大小。
 - 全局快捷键、登录时打开、菜单栏图标、浏览器环境和桌面命令只在共享模式提供。
-- 只支持 macOS 的功能在 Windows 上隐藏或提示不支持，见[开发规范](DEVELOPMENT.md#mygo-桌面-beta)。
+- 只支持 macOS 的功能在 Windows 上隐藏或提示不支持，见[开发规范](DEVELOPMENT.md#mygo-桌面版)。
 
 还做不到或没有验收的部分：
 
@@ -122,7 +122,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 ## 自动检查
 
 - macOS CI 用相同事件现场渲染 Electron 和 MyGo，检查普通对话、深色思考、窄屏工具调用、长提问和四阶段执行、数学公式、日期引用、重复定位、后台结论、脚本折叠与展开、交互卡片，以及子代理成功和失败各三种状态，共二十二组截图。交互卡片使用生产组件与原生 WebKit 的内容区截图，单独检查标题、进度和按钮。宿主按钮另用交互测试覆盖。内容、标题、折叠状态和控件是否存在与 Electron 核对。消息列宽、正文字号、标题栏和输入区有意不同，版面以 `tests/fixtures/mygo-ui/layout.json` 里确认过的 MyGo 结果为准：控件偏差超过 3px，或与 Electron 的像素差偏离确认值超过 2 个百分点都会失败；用户气泡左侧和宽度允许 12px，右边缘须与正文对齐。有意改版后先看截图，再运行 `node scripts/compare-mygo-ui.mjs --update`（设置页另加 `--pages`）更新。
-- CI 构建并验签 Beta，使用模拟模型和隔离钥匙串回放落盘会话，检查引用、版本切换、工具输出及检查器，运行终端和 Go 竞态测试。下载 `mygo-parity` 后打开 `index.html`，可以并排查看两端截图、测量结果和原生引用操作。
+- CI 构建并验签应用，使用模拟模型和隔离钥匙串回放落盘会话，检查引用、版本切换、工具输出及检查器，运行终端和 Go 竞态测试。下载 `mygo-parity` 后打开 `index.html`，可以并排查看两端截图、测量结果和原生引用操作。
 
 复验命令（在仓库根目录运行，本机 `PATH` 的 `clang` 不可用时加 `CC=/usr/bin/clang`）：
 

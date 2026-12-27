@@ -15,7 +15,7 @@ const { identifier } = read("../native/mygo-desktop/mygo.json");
 const setup = path.resolve(process.argv[2] ?? "");
 assert.equal(path.basename(setup), `biny-mygo-beta-setup-${version}-${process.arch === "x64" ? "amd64" : process.arch}.exe`, "安装包名称必须带当前版本和架构");
 const registered = () => spawnSync("reg", ["query", `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${identifier}`]).status === 0;
-assert.ok(!registered(), "本机已安装 Biny MyGo Beta，请先卸载");
+assert.ok(!registered(), "本机已安装 Biny，请先卸载");
 
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "biny-setup-")));
 // 路径带空格和中文，与真实的用户目录接近。
@@ -54,7 +54,7 @@ async function removeDirectory(directory) {
 try {
   // /D 必须在最后，并且不能加引号。
   execFileSync(setup, ["/S", `/D=${install}`], { windowsVerbatimArguments: true, stdio: "inherit", timeout: 600_000 });
-  const app = path.join(install, "Biny MyGo Beta.exe");
+  const app = path.join(install, "Biny.exe");
   const runtime = path.join(install, "runtime"), electron = path.join(install, "electron", "electron.exe");
   const node = path.join(runtime, "bin", "node.exe");
   for (const file of [app, electron, node, path.join(install, "ghostty-vt.dll")]) assert.ok(existsSync(file), `安装后缺少 ${file}`);
@@ -71,7 +71,7 @@ try {
   const data = path.join(root, "data"), log = path.join(data, "logs", "adapter.log");
   mkdirSync(data);
   const child = spawn(app, {
-    env: { ...uiEnv, BINY_MYGO_DATA_DIR: data, BINY_MYGO_MODE: "isolated", BINY_MYGO_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test" },
+    env: { ...uiEnv, BINY_MYGO_DATA_DIR: data, BINY_MYGO_MODE: "isolated", BINY_MYGO_KEYCHAIN_SERVICE: "com.biny.isolated.test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   let stderr = "";

@@ -169,7 +169,7 @@ test("凭据只进入测试 Keychain 服务，不落明文也不回传", { timeo
   const calls = sandbox.keychainCalls();
   assert.ok(calls.some((call: { action: string }) => call.action === "add-generic-password"));
   assert.ok(calls.some((call: { action: string }) => call.action === "find-generic-password"));
-  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.mygo-beta.test"]);
+  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.isolated.test"]);
   // grep 以 1 退出表示一处都没找到。
   const leaks = spawnSync("/usr/bin/grep", ["-rlF", secret, path.join(sandbox.root, "data"), sandbox.project, path.join(sandbox.root, "home")], { encoding: "utf8" });
   assert.equal(leaks.status, 1, leaks.stdout);
@@ -183,7 +183,7 @@ test("与日常应用同名的服务商：保存、替换、删除都只动 Beta
   await client.call("provider.save", { projectId, provider: { ...provider, apiKey: "sk-beta-first" } });
   const [key] = Object.entries(read()).find(([, value]) => value.includes("sk-beta-first"))!;
   // 日常应用用相同账号名保存过密钥；Beta 的任何操作都不能碰到它。
-  const daily = key.replace("com.biny.mygo-beta.test|", "com.biny.agent|");
+  const daily = key.replace("com.biny.isolated.test|", "com.biny.agent|");
   writeFileSync(items, JSON.stringify({ ...read(), [daily]: "daily-secret" }));
   await client.call("provider.save", { projectId, provider: { ...provider, apiKey: "sk-beta-second" } });
   assert.match(read()[key], /sk-beta-second/u);
@@ -192,13 +192,13 @@ test("与日常应用同名的服务商：保存、替换、删除都只动 Beta
   assert.equal(key in read(), false, "删除服务商后 Beta 的密钥也被清除");
   const calls = sandbox.keychainCalls().slice(seen);
   assert.ok(calls.some((call: { action: string }) => call.action === "delete-generic-password"));
-  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.mygo-beta.test"]);
+  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.isolated.test"]);
 });
 
-test("Host 与 Memory Owner 由适配器启动，数据都在 Beta 目录，项目里不产生文件", { timeout: 60_000 }, async () => {
+test("Host 与 Memory Owner 由适配器启动，数据都在隔离目录，项目里不产生文件", { timeout: 60_000 }, async () => {
   const commands = processes().join("\n");
   assert.ok(commands.includes(`${entry} --biny-runtime-host`), "Host 使用同一入口与运行目录");
-  assert.doesNotMatch(commands, /Electron|Biny\.app/u);
+  assert.doesNotMatch(commands, /Electron|app\.asar|Contents\/MacOS\/Biny/u);
   assert.deepEqual(readdirSync(sandbox.project).sort(), ["README.md"]);
   assert.deepEqual(readdirSync(path.join(sandbox.root, "home")), [], "主目录下的日常数据位置没有被创建");
 });

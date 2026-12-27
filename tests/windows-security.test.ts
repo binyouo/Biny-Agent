@@ -7,7 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import { test } from "node:test";
 import { restrictWindowsPathAccess } from "../src/utils/windowsSecurity.js";
-import { registerDesktopRuntimeHost, runtimeHostLaunchPlan } from "../src/runtime/host/lifecycle.js";
+import { desktopApplicationLaunch, registerDesktopRuntimeHost, runtimeHostLaunchPlan } from "../src/runtime/host/lifecycle.js";
 import { localIpcEndpoint, secureLocalIpcEndpoint } from "../src/utils/localIpc.js";
 import { withLocalFileWriteLock } from "../src/utils/localFileLock.js";
 
@@ -101,6 +101,10 @@ test("CLI cold launch reuses the registered Desktop installation for encrypted c
     assert.equal(launch.executable, executable);
     assert.deepEqual(launch.args.slice(0, 2), [appPath, "--biny-runtime-host"]);
     assert.equal(launch.env.ELECTRON_RUN_AS_NODE, undefined);
+    assert.deepEqual(desktopApplicationLaunch(root), { executable, appPath });
+    // 原生界面与后台是两个程序，打开窗口时用登记里的界面程序。
+    await registerDesktopRuntimeHost({ executable, appPath, window: executable, configDir: root });
+    assert.deepEqual(desktopApplicationLaunch(root), { executable, appPath, window: executable });
     await rm(executable);
     assert.throws(() => runtimeHostLaunchPlan(root, { workspaceRoot: root, configDir: root }), /启动位置已失效/u);
   } finally { await rm(root, { recursive: true, force: true }); }

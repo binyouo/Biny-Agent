@@ -43,7 +43,7 @@ func (s *Store) openLink(target string) {
 		s.PreviewFile(path)
 		return
 	}
-	s.warn("这个链接不能在 Beta 中打开：" + target)
+	s.warn("这个链接不能在 Biny 中打开：" + target)
 }
 
 var deepReferenceKinds = map[string]bool{
@@ -61,7 +61,7 @@ func (s *Store) openBinyLink(target string) {
 	request, nav := s.referenceRequest, s.nav
 	parsed, err := url.Parse(target)
 	if err != nil || parsed.Scheme != "biny" || parsed.Host == "" {
-		s.warn("这个链接不能在 Beta 中打开：" + target)
+		s.warn("这个链接不能在 Biny 中打开：" + target)
 		return
 	}
 	switch parsed.Host {
@@ -105,7 +105,7 @@ func (s *Store) openBinyLink(target string) {
 		return
 	}
 	if !deepReferenceKinds[parsed.Host] {
-		s.warn("这个链接不能在 Beta 中打开：" + target)
+		s.warn("这个链接不能在 Biny 中打开：" + target)
 		return
 	}
 	project := s.project.Peek()

@@ -9,7 +9,7 @@ const execFileAsync = promisify(execFile);
 export async function openDesktopSession(workspaceRoot: string, sessionId: string): Promise<void> {
   if (process.platform === "win32") {
     const desktop = desktopApplicationLaunch();
-    await launchDetached(desktop.executable, [desktop.appPath, "--biny-workspace", path.resolve(workspaceRoot), "--biny-session", sessionId]);
+    await launchDetached(desktop.window ?? desktop.executable, [...desktop.window ? [] : [desktop.appPath], "--biny-workspace", path.resolve(workspaceRoot), "--biny-session", sessionId]);
     return;
   }
   if (process.platform !== "darwin") throw new Error("`/app` requires an installed Biny Desktop on macOS or Windows.");

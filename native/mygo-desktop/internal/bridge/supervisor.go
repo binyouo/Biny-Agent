@@ -175,7 +175,7 @@ func (s *Supervisor) session() error {
 	handshake, cancel := context.WithTimeout(s.ctx, handshakeTimeout)
 	conn, err := link.connect(handshake, gone, s.onEvent)
 	if err == nil {
-		err = conn.Call(handshake, "hello", map[string]any{"protocol": ProtocolVersion, "client": "mygo-beta"}, nil)
+		err = conn.Call(handshake, "hello", map[string]any{"protocol": ProtocolVersion, "client": "mygo"}, nil)
 	}
 	cancel()
 	if err != nil {

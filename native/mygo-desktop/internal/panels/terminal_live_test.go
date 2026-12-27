@@ -66,7 +66,7 @@ func TestLiveTerminalProjectSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := bridge.Command{Node: node, Entry: filepath.Join(root, "src/desktop/bridge/main.ts"), Log: os.Stderr, Env: []string{
-		"SHELL=/bin/sh", "HOME=" + home, "BINY_AGENT_DIR=" + filepath.Join(data, "agent"), "BINY_KEYCHAIN_SERVICE=com.biny.mygo-beta.test",
+		"SHELL=/bin/sh", "HOME=" + home, "BINY_AGENT_DIR=" + filepath.Join(data, "agent"), "BINY_KEYCHAIN_SERVICE=com.biny.isolated.test",
 		"LANG=zh_CN.UTF-8", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "NODE_OPTIONS=--import=file://" + filepath.Join(root, "node_modules/tsx/dist/loader.mjs"),
 	}}
 	if runtime := os.Getenv("BINY_MYGO_TEST_RUNTIME"); runtime != "" {
