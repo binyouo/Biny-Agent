@@ -193,16 +193,14 @@ func (v *composerView) unsureBar() {
 
 func (v *composerView) form() {
 	chatting := func() bool { return !v.s.hero() }
-	box := ui.Column().Style(
+	ui.Column().Style(
 		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)),
 		st.BorderWidth(1), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
-		// 聚焦时边框只加深一级，不带颜色也不加外圈。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
+		// 聚焦时只把边框提亮一点。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
 		st.BorderColor(kit.BorderSubtle), kit.Lift,
-		st.FocusWithin(st.BorderColor(kit.BorderStrong)),
+		st.FocusWithin(st.BorderColor(kit.Border)),
 		kit.Interactive(kit.Quick),
-	)
-	kit.RunningEdge(box, 16, v.running)
-	box.Children(func() {
+	).Children(func() {
 		ui.Show(func() bool { return v.attachments() > 0 }, v.attachmentList)
 		ui.DynamicOn(v.field, v.editor)
 		v.toolbar()

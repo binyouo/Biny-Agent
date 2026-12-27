@@ -113,7 +113,7 @@ func (d *sidebar) sections() {
 		st.Size(80), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(4, 0, 0, 0), st.Padding(4), st.Radius(40),
 		st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.SidebarBorder}), st.Hover(st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Border})),
 		st.Pressed(st.Scale(0.96)),
-		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Accent}, st.BoxShadow{Y: 2, Blur: 14, Color: kit.Fade(kit.Accent, 0.30)})), kit.FocusRing, kit.Interactive(kit.Quick),
+		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Secondary})), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() { biny.View() })
 
 	ui.Show(func() bool { return len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0 }, func() {
