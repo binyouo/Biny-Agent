@@ -36,7 +36,7 @@ import { deleteSessionArtifacts } from "../../../session/cleanup.js";
 import { rebaseForkedSessionEvents } from "../../../session/fork.js";
 import { createSessionId, type SessionTurnStatus } from "../../../session/recorder.js";
 import { RuntimeEventAuthority, type RuntimeRunRecord } from "../../../runtime/RuntimeAuthority.js";
-import { createSessionFile, ensureAgentDirs, isHeartbeatSessionId, SessionNotFoundError, sessionFilePath } from "../../../session/store.js";
+import { createSessionFile, ensureAgentDirs, isHeartbeatSessionId, SessionNotFoundError } from "../../../session/store.js";
 import { TurnStore } from "../../../session/turnStore.js";
 import { replaySessionEvents } from "../../../session/replay.js";
 import { pausedTurnAvailable, resolveContinuationPlan } from "../../../session/recoveryPlan.js";
@@ -798,20 +798,6 @@ export class DesktopProjectService {
       seen += 1;
     }
     throw new Error("要编辑的消息已不在当前会话中。");
-  }
-
-  /** 会话记录是否还在。数据目录暂时读不到时报错，不当作已删除。 */
-  async hasSession(projectId: string, sessionId: string): Promise<boolean> {
-    const project = this.state.projects().find((item) => item.id === projectId);
-    if (!project) return false;
-    const file = sessionFilePath(await this.dataRoot(project), sessionId);
-    try {
-      await fs.access(file);
-      return true;
-    } catch (error) {
-      if (isNotFound(error)) return false;
-      throw error;
-    }
   }
 
   async deleteSession(project: DesktopProject, sessionId: string): Promise<void> {

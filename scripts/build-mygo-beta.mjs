@@ -1,4 +1,4 @@
-// 构建可独立运行的 Biny MyGo Beta。产物只写入 out/mygo，不影响 Electron 版的 out/main、out/renderer 和 dist。
+// 构建可独立运行的 Biny 桌面版。产物只写入 out/mygo，不影响 Electron 版的 out/main、out/renderer 和 dist。
 // 用法：node scripts/build-mygo-beta.mjs [--runtime-only | --dmg | --installer]
 // 运行时含本机架构的原生模块，macOS 版和 Windows 版各自在对应系统上构建。
 // --installer 用于 Windows，额外生成 out/mygo/release/*-setup-*.exe，不签名。
@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const output = path.join(root, "out/mygo");
 const runtime = path.join(output, "runtime");
 const modules = path.join(runtime, "node_modules");
-const appName = "Biny MyGo Beta";
+const appName = "Biny";
 const platform = `${process.platform}-${process.arch}`;
 const windows = process.platform === "win32";
 
@@ -174,7 +174,7 @@ function bundleHelper() {
 }
 
 async function buildRuntime() {
-  if (process.platform !== "darwin" && !windows) throw new Error("Beta 只支持在 macOS 或 Windows 上构建。");
+  if (process.platform !== "darwin" && !windows) throw new Error("桌面版只支持在 macOS 或 Windows 上构建。");
   const [major] = process.versions.node.split(".").map(Number);
   if (major < 22) throw new Error("需要 Node.js 22 或更高版本。");
   removeTree(runtime);
@@ -266,7 +266,7 @@ function buildWindows() {
     const release = path.join(output, "release");
     removeTree(release);
     mkdirSync(release, { recursive: true });
-    cpSync(path.join(directory, setup), path.join(release, setup));
+    cpSync(path.join(directory, setup), path.join(release, `biny-mygo-beta-setup-${manifest(root).version}-${arch}.exe`));
   }
   console.log(`\n${path.join(directory, `${appName}.exe`)}`);
 }
@@ -291,10 +291,11 @@ function buildApp() {
     const image = files.find((file) => file.endsWith(".dmg"));
     if (!image) throw new Error("没有找到构建出的磁盘映像。");
     if (identity !== "-") notarize(path.join(output, "app", image));
+    // 发布流程仍同时上传 Electron 版的 Biny-*.dmg，这里沿用原来的文件名，避免互相覆盖。
     const release = path.join(output, "release");
     removeTree(release);
     mkdirSync(release, { recursive: true });
-    run("ditto", [path.join(output, "app", image), path.join(release, path.basename(image))]);
+    run("ditto", [path.join(output, "app", image), path.join(release, `biny-mygo-beta-${manifest(root).version}-${process.arch}.dmg`)]);
   }
   console.log(`\n${target}`);
 }

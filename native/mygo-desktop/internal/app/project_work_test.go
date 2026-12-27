@@ -106,7 +106,7 @@ func TestProjectConversation(t *testing.T) {
 	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" || calls[0].Params["paged"] != true {
 		t.Fatalf("没有打开项目对话 %+v", calls)
 	}
-	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "2 件事等你处理", "等你 2", "在做 2", "由 Biny 安排", "以前的会话")
+	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "2 件事等你处理", "等你 2", "在做 2", "以前的会话")
 	// 旧会话收起在最下面，项目对话本身不列进去。
 	if r.listed("会话一") {
 		t.Fatal("旧会话应当先收起")
@@ -144,6 +144,7 @@ func TestProjectConversation(t *testing.T) {
 		t.Fatalf("合并的不是这件事 %+v", calls)
 	}
 	r.click("改由 Biny 安排")
+	r.wantNo("交给「")
 	r.typeMessage("再加一个深色模式")
 	r.click("发送消息")
 	if sent := r.backend.named("send"); len(sent) != 1 || sent[0].Params["sessionId"] != "main" {
@@ -201,7 +202,7 @@ func TestProjectConversationStates(t *testing.T) {
 	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{}})
 	r.state("main", func(*SessionState) {})
 	r.settle()
-	r.want("每件一张卡片", "由 Biny 安排")
+	r.want("每件一张卡片")
 	r.wantNo("以前的会话")
 	r.shot("project-empty")
 

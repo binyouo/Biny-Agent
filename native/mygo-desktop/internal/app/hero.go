@@ -56,7 +56,6 @@ func (s *Store) heroView() {
 		}
 	})
 	ui.Column().Style(st.NoShrink(true), st.Width(st.Fill), st.MaxWidth(kit.Scaled(546)), st.Align(st.Center), st.Padding(24, 0, 28, 0)).Children(func() {
-		kit.Aurora().Style(st.Position(st.Absolute), st.Top(-64), st.Left(0), st.Right(0), st.Height(260))
 		ui.Image(kit.AppIcon()).Style(st.Size(64), st.Radius(16), st.MarginBottom(14), kit.Lift, ui.Animate(&ui.Transition{Animation: kit.Lively, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(14), st.Scale(0.8))).AccessHidden(true)
 		ui.Text("今天聊点什么？").Role(ui.RoleHeading).Style(
 			st.FontSize(func() float32 { return clamp(c.Size().Get().Width*0.028, 26, 34) }), st.FontWeight(st.Medium), st.LetterSpacing(-0.6), st.LineHeight(1.4), st.TextAlign(st.Center), appear(60*time.Millisecond, 360*time.Millisecond))
@@ -74,7 +73,7 @@ func (s *Store) heroView() {
 					pop := kit.Lively
 					ui.ButtonBase().Label(text).Tooltip(text).OnClick(func() { s.sendText(text) }).Style(
 						st.Padding(4, 12), st.Radius(999), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.Border, 0.7)), st.Background(kit.Raised), kit.Lift, st.TextColor(kit.Fade(kit.Text, 0.8)), kit.Font(12), st.FontWeight(st.Medium),
-						st.Hover(st.BorderColor(kit.Fade(kit.Accent, 0.5)), st.Background(kit.AccentSoft), st.TextColor(kit.Accent), st.Y(-1)), st.Pressed(st.Scale(0.96)), kit.FocusRing,
+						st.Hover(st.BorderColor(kit.Border), st.Background(kit.Soft), st.TextColor(kit.Text), st.Y(-1)), st.Pressed(st.Scale(0.96)), kit.FocusRing,
 						ui.Animate(&ui.Transition{Animation: pop, Colors: true, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(6), st.Scale(0.85)),
 					).Children(func() { ui.Text(text).Style(st.TextAlign(st.Center)) })
 				})

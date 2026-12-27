@@ -85,5 +85,5 @@ func (s *Store) openReferenceIn(project, ref string) {
 		s.openBinyLink(ref)
 		return
 	}
-	s.selectProject(project, func() { s.openBinyLink(ref) }, nil)
+	s.selectProject(project, func() { s.openBinyLink(ref) })
 }

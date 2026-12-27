@@ -80,7 +80,7 @@ func (m *Menu) Item(icon, label string, run func()) ui.Element {
 
 // Danger 是删除、移除等不可恢复的动作。
 func (m *Menu) Danger(icon, label string, run func()) ui.Element {
-	return m.Item(icon, label, run).Style(st.TextColor(Red), st.Hover(st.Background(RedBg)), st.Focused(st.Background(RedBg)))
+	return m.Item(icon, label, run).Style(st.TextColor(Red))
 }
 
 // Choice 是单选项，选中时前面有勾。

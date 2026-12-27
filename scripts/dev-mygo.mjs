@@ -30,7 +30,7 @@ execFileSync("go", ["tool", "mygo", "dev", "-sign", "-", ".mygo/preview"], {
     ...process.env,
     BINY_MYGO_RUNTIME: runtime,
     BINY_MYGO_MODE: shared ? "shared" : "isolated",
-    BINY_MYGO_DATA_DIR: process.env.BINY_MYGO_DATA_DIR || path.join(appData, "Biny MyGo Beta Dev"),
-    BINY_MYGO_KEYCHAIN_SERVICE: process.env.BINY_MYGO_KEYCHAIN_SERVICE || "com.biny.mygo-beta.dev"
+    BINY_MYGO_DATA_DIR: process.env.BINY_MYGO_DATA_DIR || path.join(appData, "Biny Dev"),
+    BINY_MYGO_KEYCHAIN_SERVICE: process.env.BINY_MYGO_KEYCHAIN_SERVICE || "com.biny.isolated.dev"
   }
 });

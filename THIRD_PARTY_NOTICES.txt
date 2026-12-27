@@ -162,6 +162,7 @@ Parts of Biny are copied, ported or adapted from this project, including:
   src/runtime/personalSoulGrowth.ts
 - skills in src/bundled-skills
 - the iOS app in mobile/ios
+- the session row highlight in native/mygo-desktop/internal/app/sidebar_highlight.go
 - the Computer Use engine in native/computer-use/alma
 - the browser extension in src/browser-extension and its connection to Biny in
   src/browser/BrowserRelay.ts

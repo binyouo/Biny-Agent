@@ -95,22 +95,19 @@ func (w *projectWork) handoff(row *Row) {
 	})
 }
 
-// recipient 写明下一句话由谁接：平时由 Biny 安排，选中一件事后直接交给它。
+// recipient 在选中一件事后写明下一句话直接交给它；没有选中时由 Biny 安排，不另外说明。
 func (w *projectWork) recipient() {
-	ui.Row().Role(ui.RoleGroup).Label("交给谁").Style(st.MinWidth(0), st.MaxWidth(320), st.Align(st.Center), st.Gap(5), st.Height(24), st.Padding(0, 6), kit.Font(kit.SizeSmall), st.TextColor(kit.Tertiary)).Children(func() {
-		ui.Show(func() bool { return w.target() != nil }, func() {
-			title := func() string {
-				if item := w.target(); item != nil {
-					return item.Title
-				}
-				return ""
-			}
-			kit.Icon("corner-down-right", 12).Style(st.TextColor(kit.Accent))
-			ui.Text(func() string { return "交给「" + title() + "」" }).Style(st.SingleLine(true), st.MinWidth(0), st.TextColor(kit.Accent), st.FontWeight(st.Medium))
+	title := func() string {
+		if item := w.target(); item != nil {
+			return item.Title
+		}
+		return ""
+	}
+	ui.Show(func() bool { return w.s.viewingProjectMain() && w.target() != nil }, func() {
+		ui.Row().Role(ui.RoleGroup).Label("交给谁").Style(st.Width(st.Fill), st.MinWidth(0), st.Height(27), st.NoShrink(true), st.Align(st.Center), st.Gap(5), st.Padding(0, 12, 3, 12), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary)).Children(func() {
+			kit.Icon("corner-down-right", 12)
+			ui.Text(func() string { return "交给「" + title() + "」" }).Style(st.SingleLine(true), st.MinWidth(0), st.FontWeight(st.Medium))
 			kit.IconButton("close", 18, 11, "改由 Biny 安排", func() { w.selected.Set("") })
-		}, func() {
-			kit.Icon("spark", 12)
-			ui.Text("由 Biny 安排").Style(st.NoWrap(true))
 		})
 	})
 }

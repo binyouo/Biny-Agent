@@ -39,7 +39,7 @@ else process.stdout.write(items[key] + "\\n");
     keychainCalls: () => existsSync(keychain) ? readFileSync(keychain, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [],
     env: {
       ...system, LANG: "zh_CN.UTF-8",
-      BINY_AGENT_DIR: path.join(root, "data", "agent"), BINY_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test"
+      BINY_AGENT_DIR: path.join(root, "data", "agent"), BINY_KEYCHAIN_SERVICE: "com.biny.isolated.test"
     }
   };
 }

@@ -101,7 +101,6 @@ func (s *Store) arrive(going *navigation) {
 		})
 	}
 	s.heroStart.Set(false)
-	s.setDraftProject("")
 	s.finish(s.nav)
 	if going.state != nil {
 		s.state.Set(*going.state)
@@ -186,7 +185,6 @@ func (s *Store) showDraft() {
 	}
 	s.resetTimeline()
 	s.session.Set("")
-	s.setDraftProject("")
 	s.loading.Set(false)
 }
 
@@ -253,23 +251,17 @@ func (s *Store) NewTopLevelTask() {
 // SelectProject 打开项目的对话。
 func (s *Store) SelectProject(projectID string) { s.OpenProjectMain(projectID, false) }
 
-// selectProject 切换项目，then 在切换完成后执行。没有切换成功时执行 failed，中途改去别处时错误为空。
-func (s *Store) selectProject(projectID string, then func(), failed func(error)) {
+// selectProject 切换项目，then 在切换完成后执行。
+func (s *Store) selectProject(projectID string, then func()) {
 	nav := s.begin(desk.SessionRef{ProjectID: projectID})
 	s.loading.Set(s.project.Peek() == "")
 	s.client.Invoke(func(workspace desk.Workspace, err error) {
 		if nav != s.nav {
-			if failed != nil {
-				failed(nil)
-			}
 			return
 		}
 		s.finish(nav)
 		if err != nil {
-			if failed == nil {
-				failed = s.fail
-			}
-			failed(err)
+			s.fail(err)
 			return
 		}
 		s.adoptWorkspace(workspace)

@@ -63,13 +63,13 @@
       },
       "expandedCard": {
         "X": 316,
-        "Y": 154,
+        "Y": 165.7,
         "W": 760,
         "H": 264.9
       },
       "expandedAnswer": {
         "X": 316,
-        "Y": 464.3,
+        "Y": 476,
         "W": 760,
         "H": 26.7
       },
@@ -87,9 +87,9 @@
       }
     },
     "pixels": {
-      "agentFailure": 0.0488,
-      "agentFailure-expanded": 0.0539,
-      "agentFailure-collapsed": 0.0432
+      "agentFailure": 0.0429,
+      "agentFailure-expanded": 0.0461,
+      "agentFailure-collapsed": 0.038
     }
   },
   "agent": {
@@ -104,7 +104,7 @@
         "X": 316,
         "Y": 165.7,
         "W": 760,
-        "H": 162.1
+        "H": 160.1
       },
       "header": {
         "X": 317,
@@ -116,11 +116,11 @@
         "X": 317,
         "Y": 211.7,
         "W": 758,
-        "H": 115.1
+        "H": 113.1
       },
       "answer": {
         "X": 316,
-        "Y": 373.2,
+        "Y": 371.2,
         "W": 760,
         "H": 26.7
       },
@@ -192,9 +192,9 @@
       }
     },
     "pixels": {
-      "agent": 0.0303,
-      "agent-expanded": 0.0398,
-      "agent-collapsed": 0.027
+      "agent": 0.0258,
+      "agent-expanded": 0.0426,
+      "agent-collapsed": 0.0236
     }
   },
   "script": {
@@ -207,7 +207,7 @@
       },
       "answer": {
         "X": 316,
-        "Y": 229.1,
+        "Y": 227.1,
         "W": 760,
         "H": 26.7
       },
@@ -276,8 +276,8 @@
       }
     },
     "pixels": {
-      "script": 0.0287,
-      "script-expanded": 0.0392
+      "script": 0.0236,
+      "script-expanded": 0.0393
     }
   },
   "widget": {
@@ -288,7 +288,7 @@
       }
     },
     "pixels": {
-      "widget": 0.0227
+      "widget": 0.0184
     }
   },
   "reply": {
@@ -354,7 +354,7 @@
       }
     },
     "pixels": {
-      "reply": 0.0443
+      "reply": 0.0369
     }
   },
   "mixed": {
@@ -367,7 +367,7 @@
       },
       "answer": {
         "X": 276,
-        "Y": 282.6,
+        "Y": 280.6,
         "W": 620,
         "H": 26.7
       },
@@ -430,8 +430,8 @@
       }
     },
     "pixels": {
-      "mixed": 0.0632,
-      "mixed-expanded": 0.0773
+      "mixed": 0.0554,
+      "mixed-expanded": 0.0759
     }
   },
   "source": {
@@ -480,7 +480,7 @@
       }
     },
     "pixels": {
-      "source": 0.0367
+      "source": 0.0299
     }
   },
   "math": {
@@ -495,7 +495,7 @@
         "X": 316,
         "Y": 161.7,
         "W": 760,
-        "H": 98.1
+        "H": 97.1
       },
       "主导航": {
         "X": 0,
@@ -529,7 +529,7 @@
       }
     },
     "pixels": {
-      "math": 0.0382
+      "math": 0.0314
     }
   },
   "date": {
@@ -584,27 +584,27 @@
       }
     },
     "pixels": {
-      "date": 0.0375,
-      "date-expanded": 0.2212
+      "date": 0.0306,
+      "date-expanded": 0.22
     }
   },
   "chat": {
     "boxes": {
       "user": {
         "X": 775.8,
-        "Y": 68.6,
+        "Y": 72,
         "W": 300.2,
         "H": 44.7
       },
       "answer": {
         "X": 316,
-        "Y": 158.3,
+        "Y": 161.7,
         "W": 760,
         "H": 301.3
       },
       "table": {
         "X": 316,
-        "Y": 344.2,
+        "Y": 347.7,
         "W": 760,
         "H": 115.4
       },
@@ -640,7 +640,7 @@
       }
     },
     "pixels": {
-      "chat": 0.0508
+      "chat": 0.045
     }
   },
   "thinking": {
@@ -653,7 +653,7 @@
       },
       "answer": {
         "X": 446,
-        "Y": 235.6,
+        "Y": 233.6,
         "W": 760,
         "H": 30.8
       },
@@ -698,7 +698,7 @@
       },
       "toolbar": {
         "X": 440,
-        "Y": 276.5,
+        "Y": 274.5,
         "W": 142,
         "H": 26
       },
@@ -722,9 +722,9 @@
       }
     },
     "pixels": {
-      "thinking": 0.0399,
-      "thinking-expanded": 0.0436,
-      "thinking-hover": 0.0403
+      "thinking": 0.0341,
+      "thinking-expanded": 0.04,
+      "thinking-hover": 0.035
     }
   },
   "tools": {
@@ -737,7 +737,7 @@
       },
       "answer": {
         "X": 276,
-        "Y": 229.1,
+        "Y": 227.1,
         "W": 480,
         "H": 26.7
       },
@@ -800,8 +800,8 @@
       }
     },
     "pixels": {
-      "tools": 0.0534,
-      "tools-expanded": 0.0713
+      "tools": 0.0444,
+      "tools-expanded": 0.061
     }
   },
   "routines": {

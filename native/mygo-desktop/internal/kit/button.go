@@ -27,7 +27,7 @@ func Colors(duration time.Duration) st.Attr {
 }
 
 // FocusRing 是键盘焦点的描边。
-var FocusRing = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 2, Color: Fade(Accent, 0.62)}))
+var FocusRing = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 1, Color: Accent}))
 
 // IconButton 是只有图标的圆形按钮，悬停只提亮图标。名称同时是提示和无障碍名称。
 func IconButton(name string, size, icon float32, label string, run func()) ui.Element {

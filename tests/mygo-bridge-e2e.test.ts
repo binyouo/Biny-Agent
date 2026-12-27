@@ -115,42 +115,6 @@ test("桌面接口与 Electron 版共用处理函数，窗口动作转成反向�
   await opening;
 });
 
-test("自动交付读取工作区的 PR，在会话里发出请求并跟随回合结束", { timeout: 60_000 }, async () => {
-  assert.deepEqual(await client.call("git.changes", { projectId }), {}, "不是 Git 仓库时没有改动信息");
-  const { sessionId } = await client.send(projectId, "先聊一句") as { sessionId: string };
-  await client.call("session.open", { projectId, sessionId });
-  await idle(sessionId);
-  const options = { fixCi: true, resolveConflicts: true, merge: true, method: "auto" };
-  await assert.rejects(client.call("delivery.start", { projectId, sessionId, options }), /不在任何分支/u);
-
-  const gitDirectory = path.join(sandbox.project, ".git");
-  const git = (...args: string[]): void => { execFileSync("/usr/bin/git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: sandbox.project, stdio: "ignore" }); };
-  const gh = path.join(sandbox.root, "bin", "gh");
-  const pull = {
-    number: 7, title: "示例", url: "https://github.com/o/r/pull/7", state: "OPEN", isDraft: false, headRefOid: "a".repeat(40), headRefName: "feature",
-    mergeable: "MERGEABLE", mergeStateStatus: "UNSTABLE", reviewDecision: "", statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }]
-  };
-  try {
-    git("init", "-b", "feature"); git("add", "."); git("commit", "-m", "init");
-    git("update-ref", "refs/remotes/origin/feature", "HEAD"); git("remote", "add", "origin", "https://github.com/o/r.git");
-    writeFileSync(gh, `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(pull)}\nJSON\n`, { mode: 0o755 });
-    const found: any = await client.call("git.pull", { projectId, sessionId });
-    assert.deepEqual([found.status, found.pull.ci, found.pull.checks[0].name], ["found", "failed", "unit"]);
-    await client.call("delivery.start", { projectId, sessionId, options });
-    await client.until(() => client.timeline(sessionId).some((item: any) => item.kind === "user" && JSON.stringify(item).includes("修复 o/r PR #7 未通过的 CI 检查")), "请求出现在会话里");
-    await client.until(() => client.events.findLast((event: any) => event.type === "delivery")?.delivery?.steps[0]?.state === "settled", "回合结束后记为完成");
-    const { delivery }: any = await client.call("delivery.read", { projectId, sessionId });
-    assert.deepEqual([delivery.pull, delivery.status], [7, { state: "waiting", for: "github" }]);
-    await client.call("delivery.stop", { projectId, sessionId });
-    assert.deepEqual(await client.call("delivery.read", { projectId, sessionId }), {});
-  } finally {
-    await client.call("delivery.stop", { projectId, sessionId });
-    await idle(sessionId);
-    rmSync(gitDirectory, { recursive: true, force: true });
-    rmSync(gh, { force: true });
-  }
-});
-
 test("输入区目录按菜单分组返回，发送带上能力选择和用量", { timeout: 60_000 }, async () => {
   const catalog: any = await client.call("composer.catalog", { projectId });
   const names = catalog.tools.map((tool: any) => tool.name);
@@ -205,7 +169,7 @@ test("凭据只进入测试 Keychain 服务，不落明文也不回传", { timeo
   const calls = sandbox.keychainCalls();
   assert.ok(calls.some((call: { action: string }) => call.action === "add-generic-password"));
   assert.ok(calls.some((call: { action: string }) => call.action === "find-generic-password"));
-  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.mygo-beta.test"]);
+  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.isolated.test"]);
   // grep 以 1 退出表示一处都没找到。
   const leaks = spawnSync("/usr/bin/grep", ["-rlF", secret, path.join(sandbox.root, "data"), sandbox.project, path.join(sandbox.root, "home")], { encoding: "utf8" });
   assert.equal(leaks.status, 1, leaks.stdout);
@@ -219,7 +183,7 @@ test("与日常应用同名的服务商：保存、替换、删除都只动 Beta
   await client.call("provider.save", { projectId, provider: { ...provider, apiKey: "sk-beta-first" } });
   const [key] = Object.entries(read()).find(([, value]) => value.includes("sk-beta-first"))!;
   // 日常应用用相同账号名保存过密钥；Beta 的任何操作都不能碰到它。
-  const daily = key.replace("com.biny.mygo-beta.test|", "com.biny.agent|");
+  const daily = key.replace("com.biny.isolated.test|", "com.biny.agent|");
   writeFileSync(items, JSON.stringify({ ...read(), [daily]: "daily-secret" }));
   await client.call("provider.save", { projectId, provider: { ...provider, apiKey: "sk-beta-second" } });
   assert.match(read()[key], /sk-beta-second/u);
@@ -228,13 +192,13 @@ test("与日常应用同名的服务商：保存、替换、删除都只动 Beta
   assert.equal(key in read(), false, "删除服务商后 Beta 的密钥也被清除");
   const calls = sandbox.keychainCalls().slice(seen);
   assert.ok(calls.some((call: { action: string }) => call.action === "delete-generic-password"));
-  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.mygo-beta.test"]);
+  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.isolated.test"]);
 });
 
-test("Host 与 Memory Owner 由适配器启动，数据都在 Beta 目录，项目里不产生文件", { timeout: 60_000 }, async () => {
+test("Host 与 Memory Owner 由适配器启动，数据都在隔离目录，项目里不产生文件", { timeout: 60_000 }, async () => {
   const commands = processes().join("\n");
   assert.ok(commands.includes(`${entry} --biny-runtime-host`), "Host 使用同一入口与运行目录");
-  assert.doesNotMatch(commands, /Electron|Biny\.app/u);
+  assert.doesNotMatch(commands, /Electron|app\.asar|Contents\/MacOS\/Biny/u);
   assert.deepEqual(readdirSync(sandbox.project).sort(), ["README.md"]);
   assert.deepEqual(readdirSync(path.join(sandbox.root, "home")), [], "主目录下的日常数据位置没有被创建");
 });

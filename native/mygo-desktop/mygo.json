@@ -1,7 +1,7 @@
 {
-  "name": "Biny MyGo Beta",
-  "slug": "biny-mygo-beta",
-  "identifier": "com.biny.mygo-beta",
+  "name": "Biny",
+  "slug": "biny",
+  "identifier": "com.biny.desktop",
   "version": "0.1.0",
   "icon": "resources/icon.png",
   "urlSchemes": ["biny"],

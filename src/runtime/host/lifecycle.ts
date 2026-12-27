@@ -160,7 +160,14 @@ export function runtimeHostLaunchPlan(
   return { executable: environment.execPath, args: [...nodeArgs, ...hostArgs], env };
 }
 
-export function desktopApplicationLaunch(configDir = globalConfigDir(), platform: NodeJS.Platform = process.platform): { executable: string; appPath: string } {
+export interface DesktopLaunch {
+  executable: string;
+  appPath: string;
+  /** 界面程序与后台程序不是同一个文件时，单独记下界面程序。 */
+  window?: string;
+}
+
+export function desktopApplicationLaunch(configDir = globalConfigDir(), platform: NodeJS.Platform = process.platform): DesktopLaunch {
   const remembered = path.join(configDir, "desktop-host.json");
   if (existsSync(remembered)) {
     const launch = asRecord(JSON.parse(readFileSync(remembered, "utf8")));
@@ -169,7 +176,7 @@ export function desktopApplicationLaunch(configDir = globalConfigDir(), platform
       || !existsSync(launch.executable) || !existsSync(launch.appPath)) {
       throw new Error("保存的 Biny Desktop 启动位置已失效，请重新打开已安装的 Biny Desktop。");
     }
-    return { executable: launch.executable, appPath: launch.appPath };
+    return { executable: launch.executable, appPath: launch.appPath, ...typeof launch.window === "string" && existsSync(launch.window) ? { window: launch.window } : {} };
   }
   const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   if (existsSync(path.join(moduleRoot, "out/main/index.js"))) {
@@ -181,19 +188,21 @@ export function desktopApplicationLaunch(configDir = globalConfigDir(), platform
     }
   }
   for (const app of platform === "darwin" ? [path.join("/Applications", "Biny.app"), path.join(os.homedir(), "Applications", "Biny.app")] : []) {
-    const executable = path.join(app, "Contents/MacOS/Biny");
-    const appPath = path.join(app, "Contents/Resources/app.asar");
-    if (existsSync(executable) && existsSync(appPath)) return { executable, appPath };
+    // 后面一组是 0.1.3 及更早的 Electron 版，仍可能装在同一位置。
+    for (const [helper, entry] of [["electron/Electron.app/Contents/MacOS/Electron", "runtime/shared"], ["../MacOS/Biny", "app.asar"]] as const) {
+      const executable = path.join(app, "Contents/Resources", helper), appPath = path.join(app, "Contents/Resources", entry);
+      if (existsSync(executable) && existsSync(appPath)) return { executable, appPath };
+    }
   }
   throw new Error("模型凭据保存在 Desktop 加密存储中，需要可启动的 Biny Desktop。开发工作区请先运行 pnpm build；安装后请打开一次 Biny Desktop 以登记启动位置。");
 }
 
-export async function registerDesktopRuntimeHost(launch: { executable: string; appPath: string; configDir: string }): Promise<void> {
+export async function registerDesktopRuntimeHost(launch: DesktopLaunch & { configDir: string }): Promise<void> {
   await fs.mkdir(launch.configDir, { recursive: true });
   const target = path.join(launch.configDir, "desktop-host.json");
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
-    await fs.writeFile(temporary, JSON.stringify({ executable: launch.executable, appPath: launch.appPath }), { mode: 0o600 });
+    await fs.writeFile(temporary, JSON.stringify({ executable: launch.executable, appPath: launch.appPath, window: launch.window }), { mode: 0o600 });
     await moveIntoPlace(temporary, target);
   } finally {
     await fs.rm(temporary, { force: true });

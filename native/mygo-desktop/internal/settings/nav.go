@@ -187,7 +187,7 @@ func (c *Center) results() {
 					c.chosen.Set(ui.Untrack(at))
 				}
 			}).Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(8, 12), st.Radius(8), st.Direction(st.Vertical), st.Gap(2), st.Align(st.Start), st.When(active, st.Background(kit.Hover)), st.Hover(st.Background(kit.Hover)),
-				st.When(opened, st.Background(kit.SelectedTint), st.Hover(st.Background(kit.SelectedTint))), focusOutline).Children(func() {
+				st.When(opened, st.Background(actionHover), st.Hover(st.Background(actionHover))), focusOutline).Children(func() {
 				ui.Text(h.name()).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium))
 				ui.Text(h.where()).Style(kit.Font(kit.SizeLabel), st.LineHeight(1.4), st.TextColor(kit.Tertiary), st.MaxLines(2))
 			})
@@ -216,7 +216,7 @@ func (c *Center) tabs() {
 			row := ui.ButtonBase().Group().Label(p.name()).AccessSelected(selected).FocusRing(false).OnClick(func() { c.choose(p.tab) }).Style(
 				st.Width(st.Fill), st.MinHeight(kit.Scaled(34)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(9), st.Padding(6, 10), st.Radius(8),
 				st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Fade(kit.Text, 0.05)), st.TextColor(kit.Text)),
-				st.When(selected, st.Background(kit.SelectedTint), st.Hover(st.Background(kit.SelectedTint)), st.TextColor(kit.Text), st.FontWeight(st.Medium)),
+				st.When(selected, st.Background(actionHover), st.Hover(st.Background(actionHover)), st.TextColor(kit.Text), st.FontWeight(st.Medium)),
 				st.Pressed(st.Background(actionActive)), focusOutline, kit.Colors(instant),
 			).Children(func() {
 				ui.Row().Style(

@@ -243,14 +243,14 @@ func TestGitPanelUpdatesProjectBranchAndDirtyFlag(t *testing.T) {
 	project.Branch = "next"
 	r.backend.set("switchProjectBranch", desk.Workspace{Project: project})
 	r.backend.set("projectGitStatus", params{"branch": "next"})
-	r.store.branches.change("switchProjectBranch", "p1", "next", "已切换到分支", func(err error) {
+	r.store.changeBranch("switchProjectBranch", "p1", "next", "已切换到分支", func(err error) {
 		if err != nil {
 			t.Fatal(err)
 		}
 	})
 	r.settle()
 	if len(r.backend.named("projectGitStatus")) != 2 || r.store.workspace.Peek().Project.Dirty {
-		t.Fatal("从标题栏切换分支后，提交面板没有重新读取变更")
+		t.Fatal("切换分支后，提交面板没有重新读取变更")
 	}
 }
 

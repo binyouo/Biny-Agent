@@ -60,7 +60,8 @@ func (s *Store) composerArea(hero func() bool) {
 				})
 			})
 			s.work.needs.dock()
-			s.contextStrip()
+			s.work.recipient()
+			s.worktreeBar()
 			// 以草稿对象为准重建：新会话拿到正式 ID 后仍是同一份草稿，输入区不会中断。
 			ui.DynamicOn(func() *Composer { return s.composer(s.composerKey()) }, (*Composer).view)
 		})
@@ -73,6 +74,7 @@ type composerView struct {
 	thinking, models, tools, usageMenu *hoverMenu
 	dragging                           *ui.Signal[bool]
 	complete                           *completion
+	marks                              *decorations
 }
 
 func (c *Composer) view() {
@@ -193,16 +195,14 @@ func (v *composerView) unsureBar() {
 
 func (v *composerView) form() {
 	chatting := func() bool { return !v.s.hero() }
-	box := ui.Column().Style(
+	ui.Column().Style(
 		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)),
 		st.BorderWidth(1), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
-		// 聚焦时边框只加深一级，不带颜色也不加外圈。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
+		// 聚焦时只把边框提亮一点。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
 		st.BorderColor(kit.BorderSubtle), kit.Lift,
-		st.FocusWithin(st.BorderColor(kit.BorderStrong)),
+		st.FocusWithin(st.BorderColor(kit.Border)),
 		kit.Interactive(kit.Quick),
-	)
-	kit.RunningEdge(box, 16, v.running)
-	box.Children(func() {
+	).Children(func() {
 		ui.Show(func() bool { return v.attachments() > 0 }, v.attachmentList)
 		ui.DynamicOn(v.field, v.editor)
 		v.toolbar()
@@ -239,16 +239,19 @@ func (v *composerView) editor(f *field) {
 				v.complete.typed()
 			}
 		})
+		// 组字时占位文字已经让开，快捷键提示也一起收起。
+		empty := func() bool { return f.text.Get() == "" && !input.Composing() }
 		input.Label("任务输入").AccessDisabled(c.locked).FocusRing(false)
 		input.Style(
 			st.Width(st.Fill), st.Padding(0), st.MinHeight(64), st.MaxHeight(176),
 			kit.Font(composerFontSize), st.FixedLineHeight(kit.Scaled(composerLineHeight)),
 			st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary), st.When(c.locked, st.Opacity(0.68)),
 			// 空输入框右上角显示快捷键，占位文字让开它的宽度。
-			st.When(func() bool { return f.text.Get() == "" }, st.PaddingRight(52)),
+			st.When(empty, st.PaddingRight(52)),
 		)
-		ui.Show(func() bool { return f.text.Get() == "" }, focusKeys)
-		newDecorations(v, f, input).attach()
+		ui.Show(empty, focusKeys)
+		v.marks = newDecorations(v, f, input)
+		v.marks.attach()
 		v.complete.attach(box, input)
 		if s.project.Peek() != "" {
 			input.AutoFocus()
@@ -323,6 +326,7 @@ func (v *composerView) onKey(k ui.TextKey) bool {
 		c.cancelEdit()
 		return true
 	}
+	v.marks.key(k)
 	return false
 }
 

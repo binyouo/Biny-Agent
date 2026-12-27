@@ -17,13 +17,17 @@ func layoutAt(t *testing.T, env map[string]string) (Layout, error) {
 	return resolve(false, func(name string) string { return env[name] }, "/Applications/示例/Contents/MacOS/app", "/Users/someone")
 }
 
-func TestDefaultsStayInsideTheBundleAndBetaDirectory(t *testing.T) {
+func TestDefaultsUseTheBundleAndDailyData(t *testing.T) {
 	layout, err := layoutAt(t, nil)
-	if err == nil || !strings.Contains(err.Error(), "应用内缺少运行文件") {
+	if err == nil || !strings.Contains(err.Error(), "缺少共享模式入口") {
 		t.Fatalf("缺少运行文件时应明确报错，得到 %v", err)
 	}
-	if layout.AgentDir != "/Users/someone/Library/Application Support/Biny MyGo Beta/agent" {
-		t.Errorf("数据目录 %q", layout.AgentDir)
+	if !layout.Shared || layout.AgentDir != "/Users/someone/.biny/agent" || layout.DataDir != "/Users/someone/Library/Application Support/Biny/native" {
+		t.Errorf("没有旧数据的新用户也应使用日常数据目录：%+v", layout)
+	}
+	layout, _ = layoutAt(t, map[string]string{"BINY_MYGO_MODE": "isolated"})
+	if layout.Shared || layout.AgentDir != "/Users/someone/Library/Application Support/Biny Isolated/agent" {
+		t.Errorf("隔离模式的数据目录 %q", layout.AgentDir)
 	}
 	if layout.Node != "/Applications/示例/Contents/Resources/runtime/bin/node" {
 		t.Errorf("Node 路径 %q", layout.Node)
@@ -41,7 +45,7 @@ func TestEnvironmentDropsFormalSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	layout, err := layoutAt(t, map[string]string{"BINY_MYGO_RUNTIME": root, "BINY_MYGO_DATA_DIR": "/tmp/beta"})
+	layout, err := layoutAt(t, map[string]string{"BINY_MYGO_RUNTIME": root, "BINY_MYGO_DATA_DIR": "/tmp/isolated"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +53,14 @@ func TestEnvironmentDropsFormalSettings(t *testing.T) {
 		"PATH=/usr/bin:/custom", "HOME=/Users/someone", "BINY_AGENT_DIR=/Users/someone/.biny/agent", "BINY_KEYCHAIN_SERVICE=com.biny.agent",
 		"NODE_OPTIONS=--require evil", "ELECTRON_RUN_AS_NODE=1", "NODE_PATH=/dev", "MYGO_FRAME_STATS=1",
 	})
-	for _, want := range []string{"BINY_AGENT_DIR=/tmp/beta/agent", "BINY_KEYCHAIN_SERVICE=" + KeychainService, "HOME=/Users/someone"} {
+	for _, want := range []string{"BINY_AGENT_DIR=/tmp/isolated/agent", "BINY_KEYCHAIN_SERVICE=" + KeychainService, "HOME=/Users/someone"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("缺少 %s：%v", want, env)
 		}
 	}
 	for _, entry := range env {
 		for _, banned := range []string{"NODE_", "ELECTRON_", "MYGO_", "com.biny.agent", ".biny/agent"} {
-			if strings.Contains(entry, banned) && !strings.HasPrefix(entry, "BINY_KEYCHAIN_SERVICE=com.biny.mygo") {
+			if strings.Contains(entry, banned) && !strings.HasPrefix(entry, "BINY_KEYCHAIN_SERVICE=com.biny.isolated") {
 				t.Errorf("不应继承 %s", entry)
 			}
 		}
@@ -96,9 +100,8 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 	electron := filepath.Join(home, "electron/Electron.app/Contents/MacOS/Electron")
 	for name, contents := range map[string]string{
 		"runtime/bin/node": "", "runtime/dist/desktop/bridge/main.js": "", "runtime/shared/main.mjs": "",
-		"Library/Application Support/Biny/workspaces/default/desktop-state.json": "{}",
-		"electron/Electron.app/Contents/MacOS/Electron":                          "",
-		".config/biny/desktop-host.json":                                         `{"executable":"/old/uninstalled/Electron.app/Contents/MacOS/Electron"}`,
+		"electron/Electron.app/Contents/MacOS/Electron": "",
+		".config/biny/desktop-host.json":                `{"executable":"/old/uninstalled/Electron.app/Contents/MacOS/Electron"}`,
 	} {
 		file := filepath.Join(home, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
@@ -124,6 +127,9 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 	if !slices.Contains(env, "BINY_MYGO_SHARED=1") || strings.Contains(strings.Join(env, " "), "=test") || slices.Contains(env, "ELECTRON_RUN_AS_NODE=1") {
 		t.Fatal(env)
 	}
+	if l.App != "" || strings.Contains(strings.Join(env, " "), "BINY_MYGO_APP=") {
+		t.Fatal("开发运行时不应登记启动位置")
+	}
 	vars["BINY_MYGO_MODE"] = "isolated"
 	if at().Shared {
 		t.Fatal("未优先采用隔离模式")
@@ -146,7 +152,7 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 // Windows 的规则在每个平台上都检查：数据目录、程序名、默认模式和环境变量。
 func TestWindowsLayout(t *testing.T) {
 	home := t.TempDir()
-	appData, install := filepath.Join(home, "AppData", "Roaming"), filepath.Join(home, "Programs", "Biny MyGo Beta")
+	appData, install := filepath.Join(home, "AppData", "Roaming"), filepath.Join(home, "Programs", "Biny")
 	for _, name := range []string{"runtime/bin/node.exe", "runtime/dist/desktop/bridge/main.js", "runtime/shared/main.mjs", "electron/electron.exe"} {
 		file := filepath.Join(install, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -158,7 +164,7 @@ func TestWindowsLayout(t *testing.T) {
 	}
 	vars := map[string]string{}
 	at := func() Layout {
-		l, err := resolve(true, func(name string) string { return vars[name] }, filepath.Join(install, "Biny MyGo Beta.exe"), home)
+		l, err := resolve(true, func(name string) string { return vars[name] }, filepath.Join(install, "Biny.exe"), home)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,18 +172,18 @@ func TestWindowsLayout(t *testing.T) {
 	}
 	l := at()
 	if !l.Shared || l.Node != filepath.Join(install, "electron", "electron.exe") || l.Entry != filepath.Join(install, "runtime", "shared") {
-		t.Fatalf("没有钥匙串，新用户也应使用共享模式：%+v", l)
+		t.Fatalf("新用户也应使用共享模式：%+v", l)
 	}
-	if l.DataDir != filepath.Join(appData, "Biny MyGo Beta") {
+	if l.DataDir != filepath.Join(appData, "Biny", "native") {
 		t.Fatalf("数据目录 %q", l.DataDir)
 	}
 	env := l.Environment([]string{`Path=C:\Windows;C:\Tools`, "Biny_Agent_Dir=x", "Node_Options=--require evil", "npm_config_x=1", "NODE_EXTRA_CA_CERTS=ca.pem", `=C:=C:\work`})
-	if want := []string{`Path=C:\Windows;C:\Tools`, "NODE_EXTRA_CA_CERTS=ca.pem", `=C:=C:\work`, "BINY_MYGO_SHARED=1"}; !slices.Equal(env, want) {
+	if want := []string{`Path=C:\Windows;C:\Tools`, "NODE_EXTRA_CA_CERTS=ca.pem", `=C:=C:\work`, "BINY_MYGO_APP=" + filepath.Join(install, "Biny.exe"), "BINY_MYGO_SHARED=1"}; !slices.Equal(env, want) {
 		t.Fatalf("环境变量 %q", env)
 	}
 	vars["APPDATA"], vars["BINY_MYGO_MODE"] = filepath.Join(home, "漫游"), "isolated"
 	l = at()
-	if l.Shared || l.DataDir != filepath.Join(home, "漫游", "Biny MyGo Beta") || l.Node != filepath.Join(install, "runtime", "bin", "node.exe") {
+	if l.Shared || l.DataDir != filepath.Join(home, "漫游", "Biny Isolated") || l.Node != filepath.Join(install, "runtime", "bin", "node.exe") {
 		t.Fatalf("隔离模式 %+v", l)
 	}
 }

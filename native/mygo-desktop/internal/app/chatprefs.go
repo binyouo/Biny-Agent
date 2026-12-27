@@ -174,16 +174,16 @@ func (s *Store) saveTools(ref desk.SessionRef, value toolSelection, done func())
 	}, "setSessionToolSelection", ref.ProjectID, ref.SessionID, value.saved())
 }
 
-// loadTools 读取工具和技能目录，项目或资源版本变化后重读。新任务页选了别的项目时读那个项目的。
+// loadTools 读取工具和技能目录，项目或资源版本变化后重读。
 func (s *Store) loadTools() {
-	project := s.targetProject()
+	project := s.project.Peek()
 	if project == "" {
 		return
 	}
 	var catalog composerCatalog
 	s.call("composer.catalog", params{"projectId": project}, &catalog, func(err error) {
 		switch {
-		case project != s.targetProject():
+		case project != s.project.Peek():
 		case err != nil:
 			s.warn("无法加载工具与技能：" + err.Error())
 		default:

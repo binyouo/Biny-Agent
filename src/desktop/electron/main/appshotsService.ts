@@ -40,7 +40,7 @@ export async function createAppshotsService(store: AgentConfigStore, projects: D
       } catch (error) { console.error("Appshot delivery failed", error instanceof Error ? error.name : "Error"); }
       finally { if (job.timer) clearTimeout(job.timer); deliveries.delete(job); }
     })();
-  }, native ? ["com.biny.mygo-beta"] : []);
+  }, native ? ["com.biny.desktop.dev"] : []);
   const assertSender = (event: Electron.IpcMainInvokeEvent): void => {
     if (!closed && native && event === native.event) return;
     const contents = getWindow()?.webContents;

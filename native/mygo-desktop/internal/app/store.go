@@ -113,7 +113,6 @@ type Store struct {
 	handledRecipes                           map[string]bool
 	projects                                 *projectSuggestions
 	runtime                                  *runtimeView
-	delivery                                 *deliveryView
 	capture                                  *captureEditor
 	// launches 是启动参数和系统链接要打开的内容，首次读取完成后依次执行。
 	booted   bool
@@ -136,12 +135,10 @@ type Store struct {
 	project   *ui.Signal[string]
 	workspace *ui.Signal[desk.Workspace]
 	// session 为空表示新任务页。
-	session *ui.Signal[string]
-	// draftProject 是新任务页选中的目标项目，空值表示当前项目。
-	draftProject *ui.Signal[string]
-	heroStart    *ui.Signal[bool]
-	pending      *ui.Signal[desk.SessionRef]
-	going        *navigation
+	session   *ui.Signal[string]
+	heroStart *ui.Signal[bool]
+	pending   *ui.Signal[desk.SessionRef]
+	going     *navigation
 	// nav 随每次导航递增，迟到的结果据此丢弃。
 	nav int
 
@@ -208,7 +205,6 @@ type Store struct {
 	search                    *search
 	pointer                   *ui.Signal[kit.PointerAt]
 	dialogs                   *dialogs
-	branches                  *branches
 	suggest                   suggestions
 	systemDark                bool
 	plan                      *ui.Signal[*PlanProjection]
@@ -238,7 +234,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		client: desk.NewClient(backend, post), prefs: prefs, platform: platform, post: post, speakingKey: ui.NewSignal(""),
 		recipeNotices: ui.NewSignalFunc[[]recipeNotice](nil, nil), skillExtraction: ui.NewSignal[*skillExtractionState](nil), limitDismissed: ui.NewSignal(""),
 		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), connecting: ui.NewSignal(""), notices: kit.NewNotices(),
-		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""), draftProject: ui.NewSignal(""),
+		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""),
 		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}), personal: ui.NewSignal[*personalUI](nil),
 		referenceTarget: ui.NewSignal(sourceLocation{}), showTokens: ui.NewSignal(true), toolDetailExpansion: ui.NewSignal("auto"), showEditDiffPreview: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
 		state: ui.NewSignalFunc(SessionState{}, nil), rows: ui.NewSignalFunc[[]*Row](nil, slices.Equal),
@@ -268,14 +264,12 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.settings = s.newSettings()
 	s.panels = s.newPanels()
 	s.search = newSearch(s)
-	s.branches = newBranches(s)
 	s.suggest.list = ui.NewSignalFunc[[]string](nil, slices.Equal)
 	s.client.On("appearanceChanged", s.useAppearance)
 	s.listenNativeServices()
 	s.listenChatNotices()
 	s.listenPresence()
 	s.handledRecipes, s.projects, s.runtime = map[string]bool{}, newProjectSuggestions(s), newRuntimeView(s)
-	s.delivery = newDeliveryView(s)
 	s.capture = newCaptureEditor(s)
 	s.math = newMathPress(s)
 	s.remoteImages, s.imageSizes = map[string]chatPicture{}, map[string]ui.Size{}
@@ -399,8 +393,6 @@ func (s *Store) OnEvent(event Event) {
 			}
 			s.state.Set(state)
 		}
-	case "delivery":
-		s.delivery.receive(event.ref(), event.body)
 	case "plan":
 		if s.isCurrent(event.ProjectID, event.SessionID) {
 			s.schedulePlan()
@@ -669,7 +661,6 @@ func (s *Store) adoptSession(projectID, sessionID string) {
 	s.clearPlan()
 	s.session.Set(sessionID)
 	s.heroStart.Set(false)
-	s.setDraftProject("")
 	s.reopen()
 	s.catalog.Refresh(projectID, "", sessionID)
 }

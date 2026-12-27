@@ -327,7 +327,7 @@ func (s *Store) OpenProjectMain(id string, fresh bool) {
 		return
 	}
 	if project, ok := s.catalog.project(id); ok && project.Missing {
-		s.selectProject(id, nil, nil)
+		s.selectProject(id, nil)
 		return
 	}
 	// 切换期间继续显示原来的内容；没有内容可显示时提示正在恢复。
