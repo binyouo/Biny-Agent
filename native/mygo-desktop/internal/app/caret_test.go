@@ -8,7 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// caretDrawn 判断自绘光标是否画在输入框的真实光标位置：竖条明显比两侧的底色亮或暗。
+// caretDrawn 判断自绘光标是否画在输入框的真实光标位置：竖条明显比底色亮或暗。
+// 底色取自输入框左侧的留白：光标旁边可能正好是文字的笔画，位置随字体变化。
 func (r *rig) caretDrawn() bool {
 	at, ok := r.TextCaret()
 	if !ok {
@@ -20,9 +21,9 @@ func (r *rig) caretDrawn() bool {
 		c := img.RGBAAt(int(x*scale), int(y*scale))
 		return int(c.R) + int(c.G) + int(c.B)
 	}
-	middle := at.Y + at.H/2
+	middle, blank := at.Y+at.H/2, r.bounds("任务输入").X-6
 	for _, y := range []float32{middle - 6, middle, middle + 6} {
-		if diff := level(at.X+1.2, y) - level(at.X+8, y); diff < 200 && diff > -200 {
+		if diff := level(at.X+1.2, y) - level(blank, y); diff < 200 && diff > -200 {
 			return false
 		}
 	}
