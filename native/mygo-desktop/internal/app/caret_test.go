@@ -49,7 +49,8 @@ func TestCaretFollowsWrapsScrollAndComposition(t *testing.T) {
 	r.typeMessage(strings.Repeat("中", 80))
 	rest()
 	r.wantCaret("自动换行后")
-	press("移到行首", ui.Cmd, ui.KeyLeft)
+	// Home 和 Ctrl+End 在 macOS、Linux 上都有效，⌘ 加方向键只在 macOS 上有效。
+	press("移到行首", 0, ui.KeyHome)
 	row, _ := r.TextCaret()
 	press("向左越过自动换行", 0, ui.KeyLeft)
 	if at, _ := r.TextCaret(); at.Y >= row.Y {
@@ -59,7 +60,7 @@ func TestCaretFollowsWrapsScrollAndComposition(t *testing.T) {
 	press("向右", 0, ui.KeyRight)
 	press("向右越过自动换行", 0, ui.KeyRight)
 
-	press("移到末尾", ui.Cmd, ui.KeyDown)
+	press("移到末尾", ui.Ctrl, ui.KeyEnd)
 	// 超过最大高度后开始滚动，换行的第一帧就要到位。
 	for range 10 {
 		r.Key(ui.Shift, ui.KeyEnter)

@@ -41,6 +41,7 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
       await new Promise(resolve => setTimeout(resolve, 150));
     }
   };
+  const agentDir = process.env.BINY_AGENT_DIR;
   let active = launch();
   try {
     const hello = await active.call("hello", { protocol: 2 });
@@ -184,8 +185,11 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     const { BINY_MYGO_SHARED: _shared, ...plain } = env;
     const host = spawn(registered.executable, [registered.appPath, "--biny-runtime-host", "--workspace-root", workspace, "--persistence-root", workspace, "--lifecycle-mode", "service"], { env: { ...plain, TMPDIR: os.tmpdir() }, stdio: ["ignore", "ignore", "pipe"] });
     host.stderr.resume();
+    // 等待登记时也会读取数据目录的位置，测试进程要指向临时档案。
+    process.env.BINY_AGENT_DIR = path.join(root, ".biny/agent");
     assert.equal((await waitForHostRegistration(workspace, host)).pid, host.pid, "没有共享标记时后台服务也应启动");
   } finally {
+    if (agentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = agentDir;
     await active.close();
     await model.close();
     // 只清理临时档案派生出的后台服务，避免它们稍后重新创建测试目录。
