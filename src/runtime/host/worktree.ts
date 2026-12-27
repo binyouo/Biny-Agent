@@ -252,8 +252,11 @@ export class WorktreeManager {
         } else {
           await this.git(["merge", "--no-ff", sourceCommit, "-m", `Merge ${record.branch}`], targetRoot, 30_000);
         }
-      } catch (_error) {
+      } catch (error) {
+        // 没有冲突文件时是别的原因（例如 Git 没设置名字和邮箱），照实报出来，不当成冲突。
+        const conflicted = await this.git(["ls-files", "--unmerged"], targetRoot).then((files) => files.trim() !== "", () => true);
         await this.git(["merge", "--abort"], targetRoot, 10_000).catch(() => undefined);
+        if (!conflicted) throw error;
         record.status = "conflicted";
         await this.writeRecords(records);
         throw new WorktreeMergeConflictError(sessionId, record.worktreePath);
