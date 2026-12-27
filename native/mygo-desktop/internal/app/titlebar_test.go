@@ -154,6 +154,8 @@ func TestContextStripHidesWithoutBranchAndMarksWorktree(t *testing.T) {
 		t.Fatal("工作树会话不应显示项目分支")
 	}
 	// 刚建好的工作树不算合并过；需要处理的状态在任务结束后直接写出来。
+	// 请求在后台发出，等它到了再数。
+	r.request("worktree.read", 0)
 	reads := len(r.backend.named("worktree.read"))
 	for _, step := range []struct {
 		status params
