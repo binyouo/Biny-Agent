@@ -77,6 +77,14 @@ func (r *rig) keepSessions() {
 	r.backend.set("listSessionTreePage", desk.SessionPage{ProjectID: "p1", Revision: "2", Sessions: r.store.catalog.sessions.Peek()})
 }
 
+// showPast 展开「以前的会话」和其中的示例项目。
+func (r *rig) showPast() {
+	r.store.side.history.Set(true)
+	r.store.side.openProjects.Add("p1")
+	r.settle()
+	r.Advance(time.Second)
+}
+
 func (r *rig) setWork(items ...params) {
 	working, attention, line := 0, 0, ""
 	for _, item := range items {
@@ -116,6 +124,10 @@ func TestProjectConversation(t *testing.T) {
 	r.click("导出文件名带上日期，等你看")
 	r.Advance(time.Second)
 	r.want("结果", "你说的", "biny/export-date", "合并到项目", "没问题", "打开完整对话", "交给「导出文件名带上日期」", "三件事分开做")
+	// 右侧和侧栏里写着正在做什么的文字，隐私截图时一并遮住。
+	if marks := len(r.store.capture.marks.titles); marks != 2 {
+		t.Fatalf("应当遮住侧栏和详情里的两处标题，实际 %d 处", marks)
+	}
 	r.shot("project-detail")
 
 	// 这时说的话直接交给那件事，不经过项目对话。

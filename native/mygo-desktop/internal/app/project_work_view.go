@@ -208,7 +208,7 @@ func (w *projectWork) row(id string) {
 		ui.Box().Style(st.Height(19), st.Justify(st.Center)).Children(func() { workMark(item) })
 		ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
 			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-				ui.Text(func() string { return item().Title }).Style(kit.Grow, st.SingleLine(true), kit.Font(13), st.TextColor(kit.Text))
+				w.s.markTitle(ui.Text(func() string { return item().Title }).Style(kit.Grow, st.SingleLine(true), kit.Font(13), st.TextColor(kit.Text)))
 				ui.Show(func() bool { return item().needsYou() || !item().MergedAt.IsZero() }, func() { workState(item) })
 			})
 			ui.Show(func() bool { return item().now() != "" }, func() {
@@ -234,7 +234,7 @@ func (w *projectWork) detail() {
 	item := w.live(id)
 	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(8), st.Padding(6, 12, 10, 18)).Children(func() {
 		ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
-			ui.Text(func() string { return item().Title }).Role(ui.RoleHeading).Style(kit.Font(15), st.FontWeight(st.Semibold), st.LineHeight(1.4), st.MaxLines(2))
+			w.s.markTitle(ui.Text(func() string { return item().Title }).Role(ui.RoleHeading).Style(kit.Font(15), st.FontWeight(st.Semibold), st.LineHeight(1.4), st.MaxLines(2)))
 			ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinWidth(0)).Children(func() {
 				workMark(item)
 				workState(item)

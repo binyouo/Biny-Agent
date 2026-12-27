@@ -270,6 +270,10 @@ func captureRig(t *testing.T) (*rig, *int) {
 func TestWindowCaptureEditor(t *testing.T) {
 	r, taken := captureRig(t)
 	e := r.store.capture
+	if len(e.marks.titles) != 0 {
+		t.Fatal("收起的旧会话看不见，不应遮盖它的位置")
+	}
+	r.showPast()
 	r.store.CaptureWindow(false)
 	r.until("截图预览", func() bool { return e.shown.Peek() != nil && len(e.shot.private) > 0 })
 	r.want("截取窗口")

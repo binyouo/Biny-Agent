@@ -237,7 +237,8 @@ func (d *sidebar) sectionView(label string, open *ui.Signal[bool], actions func(
 				ui.Row().Style(st.Align(st.Center), st.Gap(1), st.Opacity(0.65), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(actions)
 			}
 		})
-		kit.Collapse(open.Get, content)
+		// 收起时不挂载：看不见的标题不该参与隐私截图的打码，旧会话多时也不用全部建出来。
+		kit.Reveal(open.Get, content)
 	})
 }
 
@@ -331,7 +332,7 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string) {
 			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
 				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeSidebar), st.LineHeight(1.35), st.FontWeight(st.Medium), st.When(active, st.TextColor(kit.Text)), st.GroupHover(st.TextColor(kit.Text)), hoverFade)
 				ui.Show(func() bool { return work().Line != "" }, func() {
-					ui.Text(func() string { return work().Line }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11.5), st.LineHeight(1.3), st.TextColor(kit.Tertiary)).TooltipTruncated()
+					s.markTitle(ui.Text(func() string { return work().Line }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11.5), st.LineHeight(1.3), st.TextColor(kit.Tertiary)).TooltipTruncated())
 				})
 			})
 			ui.Show(func() bool { return project.Get().Missing }, func() {
@@ -397,7 +398,7 @@ func (d *sidebar) pastProject(id string) {
 			count := func() string { return countLabel(len(roots()), d.canLoadRoots(id)) }
 			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), kit.Font(kit.SizeCaption), kit.Tabular)
 		})
-		kit.Collapse(open, func() {
+		kit.Reveal(open, func() {
 			ui.Box().Style(st.Position(st.Absolute), st.Left(15.5), st.Top(2), st.Bottom(4), st.Width(1), st.Background(kit.SidebarBorder))
 			d.collapsibleList(id, projectSessionLimit, roots)
 		})
