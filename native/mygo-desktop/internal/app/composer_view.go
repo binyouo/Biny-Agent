@@ -59,6 +59,7 @@ func (s *Store) composerArea(hero func() bool) {
 					}
 				})
 			})
+			s.work.needs.dock()
 			s.contextStrip()
 			// 以草稿对象为准重建：新会话拿到正式 ID 后仍是同一份草稿，输入区不会中断。
 			ui.DynamicOn(func() *Composer { return s.composer(s.composerKey()) }, (*Composer).view)
@@ -225,6 +226,12 @@ func (v *composerView) editor(f *field) {
 			v.complete.typed()
 			c.s.typedTo(desk.SessionRef{ProjectID: c.projectID, SessionID: c.sessionID})
 		}).OnPaste(c.paste).OnTextKey(v.onKey)
+		// 输入框空着时，数字键处理上面那件等你的事。会打出字的键不经过 OnTextKey。
+		input.OnKey(func(e ui.KeyEvent) bool {
+			n := int(e.Key - ui.Key0)
+			return e.Mods == 0 && !e.Repeat && n >= 1 && n <= 9 && f.text.Peek() == "" && !input.Composing() &&
+				!ui.Untrack(func() bool { return c.locked() || c.editing() || c.attachments() > 0 }) && c.s.work.needs.press(n)
+		})
 		// 撤销和重做不触发 OnChange，从内容本身得知。
 		ui.Watch(f.text.Get, func(value, _ string) {
 			if value != f.last.Value {

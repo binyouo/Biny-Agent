@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -247,9 +248,15 @@ func (w *projectWork) detail() {
 		heading := func(label string) {
 			ui.Text(label).Role(ui.RoleHeading).Style(st.Margin(12, 0, 6, 0), kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))
 		}
-		ui.Show(func() bool { return item().active() }, func() {
+		ui.Show(func() bool { return item().active() && !item().asking() }, func() {
 			heading("现在")
 			ui.Text(func() string { return item().now() }).Selectable().Style(kit.Font(13), st.LineHeight(1.55), st.TextColor(kit.Text))
+		})
+		ui.DynamicOn(func() string { return item().ask() }, func(ask string) {
+			if ask != "" {
+				heading(ui.Untrack(item).state())
+				w.ask(ui.Untrack(item), false)
+			}
 		})
 		ui.Show(func() bool { return !item().active() && item().Reason != "" }, func() {
 			heading("停下的原因")
@@ -285,49 +292,65 @@ func (w *projectWork) detail() {
 	w.actions(item)
 }
 
+// workShape 决定一件事现在有哪些按钮。
+type workShape struct {
+	status                 string
+	branch, opened, asking bool
+}
+
+func (w workItem) shape() workShape {
+	return workShape{w.Status, w.Branch != "", w.SessionID != "", w.asking()}
+}
+
+func (now workShape) primary() bool {
+	return !slices.Contains([]string{"queued", "running", "done"}, now.status) && !now.asking
+}
+
+type workChoice struct {
+	label string
+	run   func(workItem)
+}
+
+// choices 是这时能做的，第一个是最可能要点的。请求本身的按钮在 ask 里。
+func (w *projectWork) choices(now workShape) []workChoice {
+	act := func(label, action string) workChoice {
+		return workChoice{label, func(item workItem) { w.act(item, action) }}
+	}
+	switch now.status {
+	case "waiting":
+		if now.asking {
+			return []workChoice{act("停下", "stop")}
+		}
+		return []workChoice{{"去看看要同意什么", w.open}, act("停下", "stop")}
+	case "queued", "running":
+		return []workChoice{act("停下", "stop")}
+	case "failed", "interrupted":
+		return []workChoice{{"接着做", w.resume}, act("不用做了", "stop")}
+	case "cancelled":
+		return []workChoice{{"接着做", w.resume}}
+	case "review":
+		if now.branch {
+			return []workChoice{act("合并到项目", "merge"), act("没问题", "accept")}
+		}
+		return []workChoice{act("没问题", "accept")}
+	case "done":
+		if now.branch {
+			return []workChoice{act("合并到项目", "merge")}
+		}
+	}
+	return nil
+}
+
 // actions 只放这时用得上的按钮，第一个是最可能要点的。
 func (w *projectWork) actions(item func() workItem) {
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8), st.Padding(10, 18, 14, 18), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
 		ui.Show(func() bool { return w.failure.Get() != "" }, func() {
 			ui.Text(w.failure).Role(ui.RoleAlert).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Red))
 		})
-		type shape struct {
-			status         string
-			branch, opened bool
-		}
-		ui.DynamicOn(func() shape {
-			now := item()
-			return shape{now.Status, now.Branch != "", now.SessionID != ""}
-		}, func(now shape) {
-			run := func(label string, primary bool, action func(workItem)) {
-				button := kit.Button
-				if primary {
-					button = kit.PrimaryButton
-				}
-				button(label, func() { action(ui.Untrack(item)) }).Disabled(w.acting)
-			}
-			act := func(action string) func(workItem) { return func(item workItem) { w.act(item, action) } }
+		ui.DynamicOn(func() workShape { return item().shape() }, func(now workShape) {
 			ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Gap(8), st.Align(st.Center)).Children(func() {
-				switch now.status {
-				case "waiting":
-					run("去看看要同意什么", true, w.open)
-					run("停下", false, act("stop"))
-				case "queued", "running":
-					run("停下", false, act("stop"))
-				case "failed", "interrupted", "cancelled":
-					run("接着做", true, w.resume)
-					if now.status != "cancelled" {
-						run("不用做了", false, act("stop"))
-					}
-				case "review":
-					if now.branch {
-						run("合并到项目", true, act("merge"))
-					}
-					run("没问题", !now.branch, act("accept"))
-				case "done":
-					if now.branch {
-						run("合并到项目", false, act("merge"))
-					}
+				for i, choice := range w.choices(now) {
+					kit.KeyButton(choice.label, 0, i == 0 && now.primary(), func() { choice.run(ui.Untrack(item)) }).Disabled(w.acting)
 				}
 				if now.opened && now.status != "waiting" {
 					kit.GhostButton("打开完整对话", func() { w.open(ui.Untrack(item)) })

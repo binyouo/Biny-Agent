@@ -22,13 +22,27 @@ const (
 type projectSummary struct {
 	ProjectID, MainSessionID, Line string
 	Working, Attention             int
+	Needs                          []workNeed
 }
+
+// workNeed 是停在你这里的一件事；Key 不变就是同一次，只提醒一回。
+type workNeed struct{ Key, WorkID, Title, Status string }
 
 // workItem 是项目里的一件事，字段含义见 runtime/projectWork.ts。
 type workItem struct {
 	WorkID, Title, Mode, Status, SessionID, Branch, Progress, Result, Reason string
 	Requests                                                                 []workRequest
 	CreatedAt, UpdatedAt, EndedAt, MergedAt                                  time.Time
+	// Key 是这一次停在你这里的编号，不等你时为空。
+	Key string
+	// Approval 和 Question 是正在等的请求。
+	Approval *Permission
+	Question *workQuestion
+}
+
+type workQuestion struct {
+	RunID, ToolCallID string
+	Input             struct{ Questions []QuestionItem }
 }
 
 type workRequest struct {
@@ -53,6 +67,9 @@ func (w workItem) state() string {
 	case "running":
 		return "在做"
 	case "waiting":
+		if w.Question != nil && w.Approval == nil {
+			return "等你选"
+		}
 		return "等你同意"
 	case "review":
 		return "等你看"
@@ -100,18 +117,21 @@ type projectWork struct {
 	selected *ui.Signal[string]
 	failure  *ui.Signal[string]
 	acting   *ui.Signal[bool]
+	needs    *workNeeds
 	loading  bool
 	again    bool
 	schedule func()
 }
 
 func newProjectWork(s *Store) *projectWork {
-	return &projectWork{
+	w := &projectWork{
 		s:        s,
 		overview: ui.NewSignalFunc(map[string]projectSummary{}, func(a, b map[string]projectSummary) bool { return reflect.DeepEqual(a, b) }),
 		items:    ui.NewSignalFunc[[]workItem](nil, func(a, b []workItem) bool { return reflect.DeepEqual(a, b) }),
 		selected: ui.NewSignal(""), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {},
 	}
+	w.needs = newWorkNeeds(w)
+	return w
 }
 
 // mount 随主窗口读取进展：有事在做时每两秒一次，平时靠侧栏推送，外加较慢的兜底。
@@ -144,6 +164,7 @@ func (w *projectWork) mount() {
 		}
 		w.refresh()
 	})
+	w.needs.mount()
 	ui.OnCleanup(func() {
 		stop(&settle)
 		stop(&poll)
@@ -202,6 +223,7 @@ func (w *projectWork) refresh() {
 				next[project.ProjectID] = project
 			}
 			w.overview.Set(next)
+			w.needs.remind(list)
 		}
 		done()
 	}, "projectWorkOverview")
@@ -245,17 +267,17 @@ func (w *projectWork) toggle(id string) {
 
 // act 停下、收下或合并一件事。
 func (w *projectWork) act(item workItem, action string) {
-	w.run(func(done func(any, error)) { w.s.client.Invoke(done, "projectWorkAct", w.scope, item.WorkID, action) })
+	w.run(item, func(done func(any, error)) { w.s.client.Invoke(done, "projectWorkAct", w.scope, item.WorkID, action) })
 }
 
 // resume 让停下来的事接着做。
 func (w *projectWork) resume(item workItem) {
-	w.run(func(done func(any, error)) {
+	w.run(item, func(done func(any, error)) {
 		w.s.client.Invoke(done, "projectWorkMessage", w.scope, item.WorkID, "接着做。", []Attachment{})
 	})
 }
 
-func (w *projectWork) run(call func(done func(any, error))) {
+func (w *projectWork) run(item workItem, call func(done func(any, error))) {
 	if w.acting.Peek() {
 		return
 	}
@@ -270,6 +292,8 @@ func (w *projectWork) run(call func(done func(any, error))) {
 			} else {
 				w.s.fail(err)
 			}
+		} else {
+			w.needs.settle(item.Key)
 		}
 		w.refresh()
 	})

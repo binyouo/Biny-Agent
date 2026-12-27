@@ -454,7 +454,7 @@ func TestQuestionAnswersSkipsAndRetries(t *testing.T) {
 	r.settle()
 	r.backend.holdOp("question.answer")
 	r.click("提交回答")
-	r.store.Answer(*question, true)
+	r.store.Answer(r.store.here(), *question, true)
 	r.settle()
 	calls := r.backend.named("question.answer")
 	if len(calls) != 1 || calls[0].Params["runId"] != "run-1" || calls[0].Params["toolCallId"] != "call-1" {
