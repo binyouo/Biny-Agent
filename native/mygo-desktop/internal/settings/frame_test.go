@@ -518,3 +518,27 @@ func TestToast(t *testing.T) {
 	r.Advance(300 * time.Millisecond)
 	r.wantNo("已复制链接")
 }
+
+// 设置窗口顶部整行都能拖动窗口，标题文字上也一样；标题仍能接收焦点供读屏朗读。
+func TestTitlebarDragsWindow(t *testing.T) {
+	r := newRig(t, 980, 740)
+	r.open("外观")
+	r.settle()
+	heading, ok := r.AccessByRole(ui.RoleHeading, "外观")
+	if !ok || !heading.Focusable {
+		t.Fatalf("找不到可接收焦点的页面标题：%+v", heading)
+	}
+	for _, spot := range []struct {
+		name string
+		x    float32
+	}{{"左侧栏", 120}, {"标题文字", heading.Bounds.X + 40}, {"标题右侧空白", 700}, {"最右侧", 970}} {
+		before, at := r.WindowDrags(), ui.Point{X: spot.x, Y: heading.Bounds.Center().Y}
+		r.MoveTo(at)
+		r.Press(at, 0)
+		r.Release(at)
+		r.Advance(time.Second)
+		if r.WindowDrags() != before+1 {
+			t.Errorf("按住%s不能拖动窗口", spot.name)
+		}
+	}
+}
