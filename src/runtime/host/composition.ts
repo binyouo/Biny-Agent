@@ -261,6 +261,9 @@ export class RuntimeHostExecution {
           await this.closeIdleSession(sessionId);
           await this.worktrees.remove(sessionId, true);
           return true;
+        },
+        skipQuestion: (sessionId, runId, toolCallId) => {
+          this.registry.get(sessionId)?.commands.userInput?.answer(sessionId, runId, toolCallId, { status: "skipped" });
         }
       },
       resolveSessionRuntime: async (sessionId) => {

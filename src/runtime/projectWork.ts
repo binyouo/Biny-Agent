@@ -5,6 +5,8 @@
  *   一次只做一件，免得几件事同时改同一份文件。
  * - 同时最多做三件，多的排队。对已有的事补充要求不占名额：它回到原来的会话接着做，做完、失败或中断过的也一样。
  * - 进展只写进记录，由界面显示在卡片上，不往项目对话里发消息；项目对话每轮开始时会看到这份清单（projectWorkRules）。
+ * - 改过东西的事做完后，先在原会话里对照你的要求检查一遍，漏掉的补上，再标成等你看；每次交代只检查一遍。
+ * - 只有你能定的，用提问（AskUserQuestion）停下来等你选；你不选、直接补一句话也算回答。
  * - 推送、开 PR、合并、发布和删分支先问你（projectWorkGate），用的是普通的授权请求。
  *
  * 记录一件事一个文件，放在项目的数据目录里：只有这个项目的 Host 改写，Desktop 直接读。
@@ -26,6 +28,7 @@ import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 import type { PersonalToolDecision } from "./personalPolicy.js";
 import { latestPersonalUserMessage } from "./personalRoutines.js";
 import { markBackgroundSession } from "./personalRuns.js";
+import { userInputQuestionsSchema } from "./userInput.js";
 
 /** read：只看不改；isolated：在自己的工作树里改；in_place：直接改项目目录。 */
 export const projectWorkModes = ["read", "isolated", "in_place"] as const;
@@ -51,6 +54,10 @@ const workSchema = z.object({
   pending: z.string().max(40_000).optional(),
   /** 正在做什么，或在等你同意什么。 */
   progress: z.string().max(300).optional(),
+  /** 等你处理的那个请求：授权的 requestId 或提问的 toolCallId；换了一个就是另一次等待。 */
+  waitingFor: z.string().max(200).optional(),
+  /** 正在等你回答的提问；授权请求由 Host 的快照提供。 */
+  question: z.object({ runId: z.string().max(200), toolCallId: z.string().max(200), input: userInputQuestionsSchema }).strict().optional(),
   /** 最近一轮的回复。 */
   result: z.string().max(8_100).optional(),
   reason: z.string().max(1_000).optional(),
@@ -69,6 +76,11 @@ const settledLimit = 300;
 
 const workDir = (persistenceRoot: string): string => path.join(agentDir(persistenceRoot), "work");
 export const projectWorkActive = (work: Pick<ProjectWork, "status">): boolean => work.status === "queued" || work.status === "running" || work.status === "waiting";
+/** 停在你这里的事，以及这一次停下的编号：同一次只提醒一回，处理过又停下算新的一次。 */
+export function attentionKey(work: ProjectWork): string | undefined {
+  if (work.status !== "waiting" && work.status !== "review" && work.status !== "failed" && work.status !== "interrupted") return undefined;
+  return `${work.workId}:${work.status}:${work.status === "waiting" ? work.waitingFor ?? "" : work.endedAt ?? ""}`;
+}
 const clip = (text: string, limit: number): string => text.length > limit ? `${text.slice(0, limit)}…` : text;
 const line = (text: string, limit: number): string => clip(redactSecrets(text).replace(/\s+/gu, " ").trim(), limit);
 
@@ -120,6 +132,8 @@ export interface ProjectWorkServiceOptions {
   merge(sessionId: string): Promise<void>;
   /** 清理没有留下改动、或已经合并过的工作树；还有东西时返回 false。 */
   release?(sessionId: string): Promise<boolean>;
+  /** 跳过正在等的提问：你没有选，而是直接说了别的。 */
+  skipQuestion?(sessionId: string, runId: string, toolCallId: string): void;
   canStart(): boolean;
   onActivity?(): void;
   now?(): number;
@@ -138,6 +152,12 @@ interface Entry {
   stopRequested?: boolean;
   /** 补充要求不占同时进行的名额。 */
   followUp?: boolean;
+  /** 有新要求交进来，做完要先对照检查一遍再给你看。 */
+  toCheck?: boolean;
+  /** 这一轮动过东西；只回答了问题的不用检查。 */
+  changed?: boolean;
+  /** 正在检查；里面是检查之前的回复，检查没跑成时照旧用它。 */
+  checking?: { output?: string };
   saving: Promise<void>;
   progressTimer?: ReturnType<typeof setTimeout>;
 }
@@ -186,7 +206,7 @@ export class ProjectWorkService {
       workId: `work-${randomUUID().replace(/-/gu, "").slice(0, 8)}`, title, mode: input.mode, status: "queued", parentSessionId: input.parentSessionId,
       requests: [{ text: clip(redactSecrets(asked?.text ?? task), 1_900), at: now }], pending: task, createdAt: now, updatedAt: now
     };
-    const entry: Entry = { work, attachments: [], saving: Promise.resolve() };
+    const entry: Entry = { work, attachments: [], toCheck: true, saving: Promise.resolve() };
     this.entries.set(work.workId, entry);
     await this.save(entry);
     this.pump();
@@ -200,11 +220,14 @@ export class ProjectWorkService {
     if (!content && !attachments.length) throw new Error("The message is empty.");
     if (content.length > taskLimit) throw new Error(`The message is longer than ${taskLimit} characters.`);
     this.update(entry, { requests: [...entry.work.requests, { text: clip(redactSecrets(content || "（附件）"), 1_900), at: this.timestamp() }].slice(-requestLimit) });
-    const { status } = entry.work;
+    entry.toCheck = true;
+    const { status, question, sessionId } = entry.work;
     if ((status === "running" || status === "waiting") && entry.runId && !entry.stopRequested) {
       try {
         // 正在做：插进当前回合，来不及插的由运行时排成下一轮。刚好结束时会抛错，改为接着再开一轮。
         await (await this.live(entry)).steer(content, attachments, { continuationSource: source(workId) });
+        // 它停在一个提问上时，你说的话就是回答。
+        if (question && sessionId) this.options.skipQuestion?.(sessionId, question.runId, question.toolCallId);
         await this.save(entry);
         return { ...entry.work };
       } catch { /* 当前没有进行中的回合。 */ }
@@ -281,12 +304,15 @@ export class ProjectWorkService {
     if (!entry) return;
     const event = update.event;
     if (event) this.receive(entry, event);
-    const waiting = pendingPermission(update.snapshot);
-    if (waiting && entry.work.status === "running") {
-      this.update(entry, { status: "waiting", progress: line(waiting.request.reason ?? waiting.request.title ?? waiting.request.tool, 280) });
+    const permission = pendingPermission(update.snapshot);
+    const { status, question } = entry.work;
+    const waiting = permission ? { id: permission.requestId, text: permission.request.reason ?? permission.request.title ?? permission.request.tool }
+      : question && { id: question.toolCallId, text: question.input.questions[0]!.question };
+    if (waiting && (status === "running" || status === "waiting") && entry.work.waitingFor !== waiting.id) {
+      this.update(entry, { status: "waiting", waitingFor: waiting.id, progress: line(waiting.text, 280) });
       void this.save(entry);
-    } else if (!waiting && entry.work.status === "waiting") {
-      this.update(entry, { status: "running", progress: undefined });
+    } else if (!waiting && status === "waiting") {
+      this.update(entry, { status: "running", waitingFor: undefined, progress: entry.checking && checkingText });
       void this.save(entry);
     }
     this.check(entry, update.snapshot);
@@ -298,14 +324,23 @@ export class ProjectWorkService {
       entry.last = undefined;
       entry.output = undefined;
       if (entry.work.status !== "running") {
-        this.update(entry, { status: "running", progress: undefined, reason: undefined, endedAt: undefined });
+        this.update(entry, { status: "running", ...idle, reason: undefined, endedAt: undefined });
         void this.save(entry);
       }
+    } else if (event.type === "tool.started" && event.tool === askTool) {
+      const input = userInputQuestionsSchema.safeParse(event.args);
+      if (input.success) this.update(entry, { question: { runId: event.runId, toolCallId: event.toolCallId, input: input.data } });
     } else if (event.type === "tool.started") {
-      this.progress(entry, event.description ?? displayText(event.display) ?? event.tool);
+      entry.changed ||= event.tool === "Bash" || event.tool === "run_script";
+      if (!entry.checking) this.progress(entry, event.description ?? displayText(event.display) ?? event.tool);
+    } else if (event.type === "tool.change_committed") {
+      entry.changed = true;
+    } else if ((event.type === "tool.completed" || event.type === "tool.failed") && event.toolCallId === entry.work.question?.toolCallId) {
+      this.update(entry, { question: undefined });
     } else if (event.type === "assistant.completed") {
       entry.output = event.content;
     } else if (isTerminalRunEvent(event)) {
+      if (entry.work.question) this.update(entry, { question: undefined });
       entry.last = event.type === "run.completed" ? { status: "completed" }
         : event.type === "run.cancelled" || event.type === "run.aborted" ? { status: "cancelled", reason: event.reason }
           : { status: "failed", reason: event.type === "run.failed" ? event.error : event.type === "run.blocked" ? event.summary : event.reason };
@@ -321,28 +356,62 @@ export class ProjectWorkService {
     if (this.stopped && last.status !== "completed" && !entry.stopRequested) return;
     // 停下时会清掉没交出去的内容，所以这里还有的都是之后又补充的。
     if (entry.work.pending) {
-      this.update(entry, { status: "queued", progress: undefined });
+      this.update(entry, { status: "queued", ...idle });
       entry.followUp = true;
       entry.stopRequested = undefined;
       entry.runId = undefined;
+      entry.checking = undefined;
       void this.save(entry);
       this.pump();
       return;
     }
+    if (last.status === "completed" && entry.toCheck && entry.changed && entry.work.mode !== "read" && !entry.stopRequested && !this.stopped && this.options.canStart()) {
+      void this.verify(entry);
+      return;
+    }
+    if (entry.checking && last.status === "failed" && !entry.stopRequested) {
+      // 事情已经做完，只是检查没跑成。
+      entry.output = entry.checking.output;
+      this.settle(entry, { status: "completed" });
+      return;
+    }
     this.settle(entry, entry.stopRequested ? { status: "cancelled" } : last);
+  }
+
+  /** 给你看之前，让它在同一个会话里对照要求检查一遍，漏掉的当场补上。每次交代只检查一遍。 */
+  private async verify(entry: Entry): Promise<void> {
+    const { workId } = entry.work;
+    const output = entry.output;
+    entry.toCheck = undefined;
+    entry.runId = undefined;
+    entry.checking = { output };
+    this.update(entry, { progress: checkingText });
+    void this.save(entry);
+    try {
+      const runtime = await this.live(entry);
+      if (entry.stopRequested) { this.settle(entry, { status: "cancelled" }); return; }
+      // 你正好在这个会话里开始说话：等那一轮结束再收尾。
+      if (runtimeIsBusy(runtime.getSnapshot())) { entry.checking = undefined; return; }
+      entry.runId = runtime.submitPrompt(projectWorkCheckInput, [], { continuationSource: `${projectWorkCheckSource}${workId}`, allowUserInput: true }, checkContext(entry.work)).runId;
+    } catch (error) {
+      warn(`「${entry.work.title}」没有检查`, error);
+      entry.output = output;
+      this.settle(entry, { status: "completed" });
+    }
   }
 
   private settle(entry: Entry, last: NonNullable<Entry["last"]>): void {
     const now = this.timestamp();
     const output = publicAssistantMessage(entry.output ?? "").trim();
     this.update(entry, {
-      status: last.status === "completed" ? "review" : last.status, endedAt: now, progress: undefined,
+      status: last.status === "completed" ? "review" : last.status, endedAt: now, ...idle,
       result: output ? clip(redactSecrets(output), 8_000) : last.status === "completed" ? undefined : entry.work.result,
       reason: last.status === "completed" || !last.reason ? undefined : clip(redactSecrets(last.reason), 900)
     });
     entry.runId = undefined;
     entry.stopRequested = undefined;
     entry.followUp = undefined;
+    entry.checking = undefined;
     void this.save(entry);
     this.pump();
   }
@@ -377,8 +446,9 @@ export class ProjectWorkService {
         this.update(entry, { pending: undefined });
       } else {
         entry.last = undefined;
+        entry.changed = undefined;
         this.update(entry, { pending: undefined });
-        entry.runId = runtime.submitPrompt(text, attachments, { continuationSource: source(workId) }, workContext(entry.work)).runId;
+        entry.runId = runtime.submitPrompt(text, attachments, { continuationSource: source(workId), allowUserInput: true }, workContext(entry.work)).runId;
       }
       await this.save(entry);
     } catch (error) {
@@ -411,13 +481,13 @@ export class ProjectWorkService {
   private async load(): Promise<void> {
     for (const work of await listProjectWork(this.options.persistenceRoot())) {
       if (this.entries.has(work.workId)) continue;
-      const entry: Entry = { work, attachments: [], saving: Promise.resolve() };
+      const entry: Entry = { work, attachments: [], toCheck: work.status === "queued", saving: Promise.resolve() };
       this.entries.set(work.workId, entry);
       if (work.sessionId) this.bySession.set(work.sessionId, entry);
       if (work.status !== "running" && work.status !== "waiting") continue;
       // 会话还没建好就重启的，内容都在，重新排队即可；做到一半的等你说接着做。
-      if (!work.sessionId) this.update(entry, { status: "queued", progress: undefined });
-      else this.update(entry, { status: "interrupted", progress: undefined, endedAt: this.timestamp(), reason: "Biny 重启时还没做完。" });
+      if (!work.sessionId) this.update(entry, { status: "queued", ...idle });
+      else this.update(entry, { status: "interrupted", ...idle, endedAt: this.timestamp(), reason: "Biny 重启时还没做完。" });
       await this.save(entry);
     }
   }
@@ -470,6 +540,14 @@ export class ProjectWorkService {
   }
 }
 
+/** 离开「在做」或「等你」时一起清掉的内容。 */
+const idle = { progress: undefined, waitingFor: undefined, question: undefined } as const;
+const askTool = "AskUserQuestion";
+const checkingText = "在对照你的要求检查";
+/** 检查那一轮的来源和输入：记录里标成自动触发，不算你说的话。 */
+export const projectWorkCheckSource = "project-work-check:";
+export const projectWorkCheckInput = "对照要求检查一遍";
+
 const source = (workId: string): string => `project-work:${workId}`;
 
 function displayText(display: unknown): string | undefined {
@@ -499,8 +577,18 @@ function workContext(work: ProjectWork): string {
       : work.mode === "read" ? "- This is a look-only job in the user's project folder: do not change files."
         : "- You are working directly in the user's project folder. Keep to the files this work needs, leave other changes alone, and do not commit unless asked.",
     "- Pushing, opening or merging a pull request, merging into the user's checkout, publishing a release and deleting branches wait for the user's approval. Do them only when this work asks for them.",
-    "- Work until it is done; the user is not watching. If something only they can decide blocks you, finish what does not depend on it and end with that one question.",
+    "- Work until it is done; the user is not watching. If something only they can decide would materially change the result, first finish what does not depend on it, then ask with AskUserQuestion: one question, two to four concrete choices, your recommendation first. Decide everything else yourself.",
     "- Your final reply is what they read on the card. First sentence: the outcome. Then go through what they asked for point by point: done, or not done and why, and how you checked it. No headings, no file-by-file log."
+  ].join("\n");
+}
+
+/** 检查那一轮的说明：要求逐条列出来，漏掉的补上再交回。 */
+function checkContext(work: ProjectWork): string {
+  return [
+    "PROJECT WORK CHECK — Nobody has seen your result yet. This turn was started automatically, not by the user. Before they look, compare what they asked for with what is actually there:",
+    ...work.requests.map(({ text }) => `- ${line(text, 600)}`),
+    "Look at the real changes (the diff, the files, the checks that apply), not at your memory of them. Fix what is missing or wrong and commit it the same way as before. Do not add anything they did not ask for, and do not repeat checks that already passed on unchanged files.",
+    "Then write the final reply again, complete on its own, in the same form as before: the outcome first, then each thing they asked for. Do not mention this check."
   ].join("\n");
 }
 
@@ -521,7 +609,7 @@ export function projectMainPrompt(): string {
 }
 
 const statusText: Record<ProjectWorkStatus, string> = {
-  queued: "queued", running: "running", waiting: "waiting for the user's approval", review: "finished, waiting for the user to look",
+  queued: "queued", running: "running", waiting: "waiting for the user's approval or answer", review: "finished, waiting for the user to look",
   done: "done", failed: "failed", interrupted: "interrupted by a restart, can be continued", cancelled: "stopped"
 };
 
@@ -537,6 +625,7 @@ export function projectWorkRules(works: readonly ProjectWork[]): string | undefi
     ...shown.map(work => [
       `- ${work.workId} 「${work.title}」 ${statusText[work.status]}, updated ${work.updatedAt}${work.branch ? `, branch ${work.branch}` : ""}${work.mergedAt ? ", merged" : ""}`,
       work.requests.length ? `  user said: ${line(work.requests.at(-1)!.text, 160)}` : undefined,
+      work.status === "waiting" && work.progress ? `  waiting for: ${line(work.progress, 160)}` : undefined,
       work.reason ? `  problem: ${line(work.reason, 160)}` : undefined,
       work.result && !projectWorkActive(work) ? `  result: ${line(work.result, 400)}` : undefined
     ].filter(Boolean).join("\n")),

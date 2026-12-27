@@ -107,6 +107,11 @@ function isUserWritten(continuationSource: string | undefined): boolean {
   return /^(?:goal:|auto:message_queue$)/u.test(continuationSource ?? "");
 }
 
+/** 不是用户写的输入：不在场的回合，以及项目里的事交给你看之前的那遍检查（用户在场，工具规则不变）。 */
+function isAutomaticMessage(continuationSource: string | undefined): boolean {
+  return isUnattendedContinuation(continuationSource) && !isUserWritten(continuationSource) || /^project-work-check:/u.test(continuationSource ?? "");
+}
+
 export interface InteractiveRuntimeHandle {
   submitPrompt(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   submitUserPrompt?(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
@@ -685,7 +690,7 @@ export class InteractiveAgentRuntime {
       notice,
       // 后台任务回报的回合没有用户消息，标成 auto 只用于按「用户不在场」执行。
       source: isUnattendedContinuation(requestIds?.continuationSource) ? "auto" : undefined,
-      messageSource: isUnattendedContinuation(requestIds?.continuationSource) && !isUserWritten(requestIds?.continuationSource) ? "auto" : undefined
+      messageSource: isAutomaticMessage(requestIds?.continuationSource) ? "auto" : undefined
     };
     const controller = new AbortController();
     try {

@@ -40,6 +40,7 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   const itemPrompts: string[] = [];
   let toolNames: string[] = [];
   let sequence = 0;
+  let checks = 0;
   const provider = createServer((request, response) => { void (async () => {
     let source = "";
     for await (const chunk of request) source += String(chunk);
@@ -65,7 +66,13 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
       const command = lastUser.includes("红色") ? "echo red > button.txt && git commit -qam red"
         : lastUser.includes("TASK-BUTTON") ? "echo blue > button.txt && git commit -qam blue"
           : "echo notes > notes.txt && git add -A && git commit -qm notes";
-      delta = afterTool ? { content: "做好了。" } : { tool_calls: [call(id, "Bash", { command, description: "改文件" })] };
+      const checking = textOf(body.messages).includes("PROJECT WORK CHECK") && lastUser.includes("对照要求检查一遍");
+      if (checking) checks += 1;
+      const instead = textOf(body.messages.at(-1)?.content ?? "").includes("保持原样");
+      const ask = !checking && !instead && lastUser.includes("TASK-ASK");
+      delta = instead ? { content: "没有改。" } : checking ? { content: "做好了，对照过了。" } : afterTool ? { content: ask ? `收到：${textOf(body.messages.at(-1)!.content)}` : "做好了。" } : ask ? { tool_calls: [call(id, "AskUserQuestion", {
+        questions: [{ id: "tone", question: "用哪种蓝？", options: [{ label: "深蓝" }, { label: "浅蓝" }] }]
+      })] } : { tool_calls: [call(id, "Bash", { command, description: "改文件" })] };
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end([{ choices: [{ index: 0, delta, finish_reason: null }] },
@@ -130,7 +137,8 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   assert.notEqual(button.sessionId, named(all, "写说明").sessionId);
   assert.ok(button.branch && named(all, "写说明").branch && button.branch !== named(all, "写说明").branch);
   assert.equal(button.requests[0]?.text, "按钮改成蓝色，再写一份说明", "the card quotes the user, not the rewritten task");
-  assert.equal(button.result, "做好了。");
+  assert.equal(button.result, "做好了，对照过了。", "the result is compared with the request before the user sees it");
+  assert.equal(checks, 2);
   assert.match(itemPrompts[0]!, /PROJECT WORK/u);
   assert.ok(!itemPrompts[0]!.includes("PROJECT CONVERSATION"), "work sessions do not dispatch");
   assert.equal(await readFile(path.join(root, "button.txt"), "utf8"), "green\n", "the user's folder is untouched");
@@ -155,6 +163,19 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   await live.client.projectWorkMessage(button.workId, "TASK-BUTTON 再来一次");
   all = await until((entries) => named(entries, "把按钮改成蓝色").status === "review", "merged work can be continued");
   assert.ok(named(all, "把按钮改成蓝色").branch, "it gets a fresh branch");
+
+  // 只有你能定的：停下来等你选；不选、直接说一句也行。
+  await live.client.projectWorkMessage(button.workId, "TASK-ASK 换个蓝");
+  let asking = named(await until((entries) => named(entries, "把按钮改成蓝色").status === "waiting", "it asks"), "把按钮改成蓝色");
+  assert.equal(asking.question?.input.questions[0]?.question, "用哪种蓝？");
+  await live.client.answerUserInput(asking.sessionId!, asking.question!.runId, asking.question!.toolCallId, { status: "answered", answers: [{ id: "tone", selected: ["深蓝"] }] });
+  all = await until((entries) => named(entries, "把按钮改成蓝色").status === "review", "the answer lets it finish");
+  assert.match(named(all, "把按钮改成蓝色").result ?? "", /深蓝/u);
+  await live.client.projectWorkMessage(button.workId, "TASK-ASK 再换一个");
+  asking = named(await until((entries) => named(entries, "把按钮改成蓝色").status === "waiting", "it asks again"), "把按钮改成蓝色");
+  await live.client.projectWorkMessage(button.workId, "算了，保持原样");
+  all = await until((entries) => named(entries, "把按钮改成蓝色").status === "review", "saying something else moves it on");
+  assert.equal(named(all, "把按钮改成蓝色").result, "没有改。");
   assert.equal((await listSessionFiles(root)).filter((name) => name.includes(button.sessionId!)).length, 1);
   assert.equal(existsSync(path.join(root, "notes.txt")), false);
 });

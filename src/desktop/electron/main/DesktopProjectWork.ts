@@ -3,7 +3,7 @@
  * 补充要求、停下、收下和合并交给这个项目的 Host。
  */
 import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
-import { projectWorkActive, listProjectWork, type ProjectWork } from "../../../runtime/projectWork.js";
+import { attentionKey, projectWorkActive, listProjectWork, type ProjectWork } from "../../../runtime/projectWork.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../../../session/catalog.js";
 import { createSessionId } from "../../../session/recorder.js";
@@ -22,6 +22,15 @@ export interface DesktopProjectWorkSummary {
   attention: number;
   /** 最该让你知道的一句。 */
   line?: string;
+  /** 每件停在你这里的事；key 不变就是同一次，界面据此只提醒一回。 */
+  needs: Array<{ key: string; workId: string; title: string; status: ProjectWork["status"] }>;
+}
+
+/** 界面看到的一件事。 */
+export interface DesktopProjectWorkItem extends Omit<ProjectWork, "pending"> {
+  key?: string;
+  /** 正在等你同意的请求，内容和会话里的审批卡片一样；Host 没连上时为空。 */
+  approval?: unknown;
 }
 
 interface Projects {
@@ -34,9 +43,10 @@ interface Hosts {
   connect(projectId: string): Promise<void>;
   message(projectId: string, workId: string, text: string, attachments: DesktopAttachment[]): Promise<unknown>;
   act(projectId: string, action: ProjectWorkAction, workId: string): Promise<unknown>;
+  approval(projectId: string, sessionId: string): unknown;
 }
 
-const attentionText: Partial<Record<ProjectWork["status"], string>> = { waiting: "等你同意", failed: "没做完", interrupted: "中断了", review: "等你看" };
+const attentionText: Partial<Record<ProjectWork["status"], string>> = { waiting: "等你定", failed: "没做完", interrupted: "中断了", review: "等你看" };
 const attentionOrder = ["waiting", "failed", "interrupted", "review"] as const;
 
 export class DesktopProjectWork {
@@ -64,15 +74,17 @@ export class DesktopProjectWork {
         return { projectId, mainSessionId, ...summarize(works) };
       } catch {
         // 一个项目的磁盘没接上，不影响其它项目。
-        return { projectId, working: 0, attention: 0 };
+        return { projectId, working: 0, attention: 0, needs: [] };
       }
     }));
   }
 
-  async work(projectId: string): Promise<{ mainSessionId?: string; items: ProjectWork[] }> {
+  async work(projectId: string): Promise<{ mainSessionId?: string; items: DesktopProjectWorkItem[] }> {
     const dataRoot = await this.projects.dataRoot(projectId);
     const [mainSessionId, items] = await Promise.all([readProjectMainPointer(dataRoot), listProjectWork(dataRoot)]);
-    return { mainSessionId, items: items.map(({ pending: _pending, ...item }) => item) };
+    return { mainSessionId, items: items.map(({ pending: _pending, ...item }) => ({
+      ...item, key: attentionKey(item), approval: item.status === "waiting" && item.sessionId ? this.hosts.approval(projectId, item.sessionId) : undefined
+    })) };
   }
 
   async message(projectId: string, workId: string, text: string, attachments: DesktopAttachment[]): Promise<void> {
@@ -119,10 +131,10 @@ export class DesktopProjectWork {
   }
 }
 
-export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWorkSummary, "working" | "attention" | "line"> {
+export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWorkSummary, "working" | "attention" | "line" | "needs"> {
   const working = works.filter(projectWorkActive).filter(({ status }) => status !== "waiting");
   const attention = attentionOrder.flatMap((status) => works.filter((work) => work.status === status));
   const [first] = attention;
   const line = first ? `${attentionText[first.status] ?? ""}：${first.title}` : working[0] && `在做：${working.find(({ status }) => status === "running")?.title ?? working[0].title}`;
-  return { working: working.length, attention: attention.length, line };
+  return { working: working.length, attention: attention.length, line, needs: attention.map((work) => ({ key: attentionKey(work)!, workId: work.workId, title: work.title, status: work.status })) };
 }

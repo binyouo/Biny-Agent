@@ -433,6 +433,8 @@ export class AgentSession {
   private checkpointPersistenceError: Error | undefined;
   /** 个人助手用户不在场的回合里批准过的「先问我」类别：本会话内 30 分钟不再问（例如后台运行批准付款后接着订）。 */
   private readonly personalGrants: PersonalGrants = new Map();
+  /** 这个会话在做项目对话派出的一件事。 */
+  private doingProjectWork = false;
   private readonly projectWorkGrants: ProjectWorkGrants = new Set();
   /** 与 ContextMemory history 一一对应；内部 steering 消息没有持久化引用。 */
   private contextMessageReferences: Array<SessionMessageReference | undefined> = [];
@@ -936,6 +938,8 @@ export class AgentSession {
       ? ["Bash"] : [];
     // 项目对话靠它分派，不受手动名单影响；只有项目对话里注册了它。
     if (this.options.toolRegistry.list().some((tool) => tool.name === "ProjectWork")) goalTools.push("ProjectWork");
+    // 用户不盯着项目里的事，需要定的只能靠提问停下来，也不受名单影响。
+    if (this.doingProjectWork && this.options.toolRegistry.list().some((tool) => tool.name === "AskUserQuestion")) goalTools.push("AskUserQuestion");
     // 手动名单只列出菜单里的工具；附带工具搜索，菜单外的工具（浏览器、电脑操作等）仍可按需找到并放行。
     // 空名单（全不选）表示不用任何工具，不附带。
     const discovery = resolved?.size && effectiveToolExecutionMode(this.activeConfig) === "direct" ? [toolSearchToolName] : [];
@@ -2019,7 +2023,8 @@ export class AgentSession {
     // 「快速」和工具选择一样随会话生效，没有单独指定时按会话保存的执行。
     runOptions = { ...runOptions, fastMode: runOptions.fastMode ?? catalog?.fastMode };
     if (runOptions.source === "auto" && catalog?.background && catalog.background.kind !== "triage" && catalog.background.kind !== "work") runOptions = { ...runOptions, personalRun: true };
-    if (catalog?.background?.kind === "work") runOptions = { ...runOptions, projectWork: true };
+    this.doingProjectWork = catalog?.background?.kind === "work";
+    if (this.doingProjectWork) runOptions = { ...runOptions, projectWork: true };
     const executionEvents = await readSessionEvents(this.recorder.filePath);
     const acpProviders = executionEvents.flatMap((event) => (event.type === "message_metadata" || event.type === "user_message")
       && typeof event.metadata?.acpProvider === "string" ? [event.metadata.acpProvider] : []);

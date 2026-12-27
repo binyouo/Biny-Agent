@@ -10,7 +10,7 @@ import type { AgentRuntimeUpdate } from "../src/runtime/agentEvents.js";
 import { WorktreeDirtyError } from "../src/runtime/host/worktree.js";
 import type { InteractiveRuntimeHandle } from "../src/runtime/InteractiveAgentRuntime.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../src/runtime/projectMain.js";
-import { listProjectWork, projectWorkGate, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
+import { attentionKey, listProjectWork, projectWorkGate, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
 
 /** 只记录调用、由测试推动回合的会话；事件和真实 Host 一样交给 service.handle。 */
 class FakeSession {
@@ -125,6 +125,8 @@ test("two things said in one sentence become two hidden conversations, each on i
 
   sessions[0]!.emit({ type: "tool.started", tool: "Bash", description: "跑测试" });
   await until(async () => (await find(root, button.workId)).progress === "跑测试", "the card follows the current step");
+  sessions[0]!.end("completed", "改好了。");
+  await until(() => sessions[0]!.submitted.length === 2, "work that changed something is checked before the user sees it");
   sessions[0]!.end("completed", "按钮改成蓝色了，测试通过。");
   await until(async () => (await find(root, button.workId)).status === "review", "finished work waits for the user to look");
   assert.equal((await find(root, button.workId)).result, "按钮改成蓝色了，测试通过。");
@@ -218,9 +220,12 @@ test("approvals, stopping, and turns the user starts inside the conversation all
   sessions[0]!.emit({ type: "permission.requested" });
   await until(async () => (await find(root, workId)).status === "waiting", "the card waits for the user");
   assert.match((await find(root, workId)).progress ?? "", /先问你/u);
+  const first = attentionKey(await find(root, workId));
+  assert.ok(first);
   sessions[0]!.waiting = false;
   sessions[0]!.emit({ type: "permission.answered" });
   await until(async () => (await find(root, workId)).status === "running", "and goes on");
+  assert.equal(attentionKey(await find(root, workId)), undefined);
 
   await service.stopWork(workId);
   assert.equal(sessions[0]!.cancelled.length, 1);
@@ -230,6 +235,70 @@ test("approvals, stopping, and turns the user starts inside the conversation all
   await until(async () => (await find(root, workId)).status === "running", "a turn started in the conversation itself counts");
   sessions[0]!.end("completed", "接着做完了。");
   await until(async () => (await find(root, workId)).status === "review", "and settles");
+});
+
+test("finished changes are compared with what the user asked once per request, and a failed check still shows the result", async (t) => {
+  const { root, sessions, service } = await fixture(t);
+  const { workId } = await start(service, "登录改版");
+  await until(() => sessions[0]?.submitted.length === 1, "it starts");
+  const session = sessions[0]!;
+  session.emit({ type: "tool.change_committed" });
+  session.end("completed", "改好了。");
+  await until(() => session.submitted.length === 2, "the check starts by itself");
+  const check = session.submitted[1]!;
+  assert.equal(check.source, `project-work-check:${workId}`);
+  assert.match(check.context ?? "", /compare what they asked for/u);
+  const checking = await find(root, workId);
+  assert.equal(checking.status, "running", "nothing is shown to the user yet");
+  assert.match(checking.progress ?? "", /对照你的要求/u);
+  assert.equal(checking.requests.length, 1, "the check is not something the user said");
+  session.emit({ type: "tool.change_committed" });
+  session.end("completed", "两处都改好了，漏掉的提示也补上了。");
+  await until(async () => (await find(root, workId)).status === "review", "then it is shown");
+  assert.equal((await find(root, workId)).result, "两处都改好了，漏掉的提示也补上了。");
+  assert.equal(session.submitted.length, 2, "one check per request");
+
+  await service.message(workId, "为什么这样改？");
+  await until(() => session.submitted.length === 3, "a question goes back");
+  session.end("completed", "因为原来的颜色看不清。");
+  await until(async () => (await find(root, workId)).status === "review", "an answer needs no check");
+  assert.equal(session.submitted.length, 3);
+
+  await service.message(workId, "换成绿色");
+  await until(() => session.submitted.length === 4, "a new request goes back");
+  session.emit({ type: "tool.change_committed" });
+  session.end("completed", "换成绿色了。");
+  await until(() => session.submitted.length === 5, "and is checked again");
+  session.end("failed");
+  await until(async () => (await find(root, workId)).status === "review", "the work itself did finish");
+  assert.equal((await find(root, workId)).result, "换成绿色了。");
+});
+
+test("a question waits for the user; saying something else instead skips it", async (t) => {
+  const skipped: string[] = [];
+  const { root, sessions, service } = await fixture(t, { skipQuestion: (sessionId, runId, toolCallId) => { skipped.push(`${sessionId}/${runId}/${toolCallId}`); } });
+  const { workId } = await start(service, "加深色模式");
+  await until(() => sessions[0]?.submitted.length === 1, "it starts");
+  const session = sessions[0]!;
+  const ask = (toolCallId: string): void => session.emit({ type: "tool.started", tool: "AskUserQuestion", toolCallId, args: { questions: [{ id: "q", question: "默认用哪个？", options: [{ label: "跟随系统" }, { label: "一直深色" }] }] } });
+  ask("c1");
+  await until(async () => (await find(root, workId)).status === "waiting", "the card waits for an answer");
+  const waiting = await find(root, workId);
+  assert.equal(waiting.progress, "默认用哪个？");
+  assert.equal(waiting.question?.input.questions[0]?.options.length, 2);
+  const key = attentionKey(waiting);
+  session.emit({ type: "tool.completed", tool: "AskUserQuestion", toolCallId: "c1", result: {} });
+  await until(async () => (await find(root, workId)).status === "running", "answered, it goes on");
+  assert.equal((await find(root, workId)).question, undefined);
+  ask("c2");
+  await until(async () => (await find(root, workId)).status === "waiting", "it asks again");
+  assert.notEqual(attentionKey(await find(root, workId)), key, "a second question is a new thing to tell the user about");
+  await service.message(workId, "先别做了，改成蓝色");
+  assert.deepEqual(session.steered, ["先别做了，改成蓝色"]);
+  assert.deepEqual(skipped, [`${session.sessionId}/${session.current}/c2`]);
+  session.end("completed", "改成蓝色了。");
+  await until(async () => (await find(root, workId)).status === "review", "and finishes");
+  assert.equal((await find(root, workId)).question, undefined);
 });
 
 test("accepting settles work; merging brings it back and a later follow-up gets a fresh branch", async (t) => {

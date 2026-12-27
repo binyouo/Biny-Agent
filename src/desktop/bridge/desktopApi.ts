@@ -24,6 +24,7 @@ import { DesktopPersonalOverview } from "../electron/main/DesktopPersonalOvervie
 import { DesktopPersonalService, personalAssistantTitle } from "../electron/main/DesktopPersonalService.js";
 import { DesktopPreviewService } from "../electron/main/DesktopPreviewService.js";
 import { DesktopRemoteClientService } from "../electron/main/DesktopRemoteClientService.js";
+import { describePermission } from "./activityRows.js";
 import { pairingCode } from "./pairingCode.js";
 import { PersonalPresenceService } from "./personalPresence.js";
 import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
@@ -257,7 +258,11 @@ export class BridgeDesktopApi {
       connected: (projectId) => agents.residentProjectIds().includes(projectId),
       connect: async (projectId) => { await agents.connectRuntime(projectId); },
       message: async (projectId, workId, text, attachments) => await agents.projectWorkMessage(projectId, workId, text, attachments),
-      act: async (projectId, action, workId) => await agents.projectWorkAction(projectId, action, workId)
+      act: async (projectId, action, workId) => await agents.projectWorkAction(projectId, action, workId),
+      approval: (projectId, sessionId) => {
+        const pending = agents.pendingPermissions(projectId).find((entry) => entry.sessionId === sessionId);
+        return pending && describePermission(pending.requestId, pending.request);
+      }
     });
     const projectIdOf = (value: unknown): string => projects.requireProject(z.string().min(1).parse(value)).id;
     const workIdOf = (value: unknown): string => z.string().regex(/^work-[a-f0-9]{8}$/u).parse(value);

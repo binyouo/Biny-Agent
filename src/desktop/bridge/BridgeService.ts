@@ -47,6 +47,7 @@ import { DesktopUserDataStore } from "../electron/main/DesktopUserDataStore.js";
 import { BridgeUserDataStore } from "./storage.js";
 import type { BridgeAttachment, BridgeRunState } from "./timelineRows.js";
 import { turnTrace } from "./turnTrace.js";
+import { readSessionCatalogRecord } from "../../session/catalog.js";
 import { BridgeWindowPort } from "./windowPort.js";
 import { PRIVACY_PREVIEW_PRESETS, previewPrivacyMask } from "../renderer/src/components/settings/privacyPreview.js";
 import { providerAliasFor, providerCatalog } from "../renderer/src/providerCatalog.js";
@@ -475,10 +476,23 @@ export class BridgeService {
       if (!this.closed) this.outbox.send({ type: "desktop", method: "notify", payload: { projectId, sessionId, title, body } });
     };
     if (event.type === "permission.requested") {
-      send("Biny 等待权限", `${permissionPresentation(event.request).title} · ${event.request.tool}`);
+      const body = `${permissionPresentation(event.request).title} · ${event.request.tool}`;
+      // 项目里的事由界面按项目提醒，点开就能处理；这里再发一次就重复了。
+      void this.isProjectWork(projectId, sessionId).then((work) => { if (!work) send("Biny 等待权限", body); });
     } else if ((event.type === "run.completed" || event.type === "run.blocked") && event.notification) {
       const body = event.notification;
-      void this.desktop.personal.isQuiet(projectId).then((quiet) => { if (!quiet) send("Biny", body); });
+      void Promise.all([this.desktop.personal.isQuiet(projectId), this.isProjectWork(projectId, sessionId)])
+        .then((silent) => { if (!silent.includes(true)) send("Biny", body); });
+    }
+  }
+
+  private async isProjectWork(projectId: string, sessionId: string | undefined): Promise<boolean> {
+    if (!sessionId) return false;
+    try {
+      const root = await this.projects.dataRoot(this.projects.requireProject(projectId));
+      return (await readSessionCatalogRecord(root, sessionId))?.background?.kind === "work";
+    } catch {
+      return false;
     }
   }
 

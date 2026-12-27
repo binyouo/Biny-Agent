@@ -1,5 +1,6 @@
 import type { AttachmentReference } from "../../attachments/store.js";
 import { splitAttachmentReferences } from "../../attachments/references.js";
+import { projectWorkCheckInput } from "../../runtime/projectWork.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
@@ -79,7 +80,7 @@ export interface BridgeRunStatus {
 }
 
 /** 不是由用户消息开头的一轮从哪里来：后台贴回来的结论，或在这条会话里定时触发的一轮。 */
-export type BridgeLabelSource = TimelineNotice["kind"] | "schedule";
+export type BridgeLabelSource = TimelineNotice["kind"] | "schedule" | "check";
 
 export type BridgeRowContent =
   | { kind: "label"; text: string; time?: string; tip?: string; source: BridgeLabelSource; sourceId?: string }
@@ -181,6 +182,7 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   const running = active !== undefined || turn.status === "running" || turn.status === "waiting_permission";
   const retry = turn.user ? turn.assistantMessageId ?? turn.userMessageId : undefined;
   if (turn.notice) writer.push("section", "notice", { kind: "label", ...noticeLabel(turn.notice), time: turn.timestamp, source: turn.notice.kind, sourceId: turn.notice.sourceId });
+  else if (turn.automated && turn.user === projectWorkCheckInput) writer.push("section", "auto", { kind: "label", text: "对照你的要求检查", time: turn.timestamp, source: "check" });
   else if (turn.automated) writer.push("section", "auto", { kind: "label", text: "定时触发", time: turn.timestamp, tip: turn.user, source: "schedule" });
   else if (turn.user || turn.userAttachments?.length) {
     const { text, attachments } = splitAttachmentReferences(turn.user);

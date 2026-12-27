@@ -27,7 +27,8 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
     list: () => [{ id: "p1", name: "账本", path: root }, { id: "gone", name: "拔掉的盘", path: "/gone" }],
     dataRoot: async (id) => { if (id === "gone") throw new Error("ENOENT"); return root; }
   }, {
-    connected: () => false, connect: async (id) => { connects.push(id); }, message: async () => undefined, act: async () => undefined
+    connected: () => false, connect: async (id) => { connects.push(id); }, message: async () => undefined, act: async () => undefined,
+    approval: (_projectId, sessionId) => sessionId === "s-d" ? { requestId: "p1" } : undefined
   });
   const save = async (item: ProjectWork): Promise<void> => {
     const dir = path.join(agentDir(root), "work");
@@ -61,15 +62,19 @@ test("the overview says what needs the user first, and resumes a project with un
   await save(work("a", "running"));
   await save(work("b", "queued", { pending: "secret task" }));
   await save(work("c", "review"));
-  await save(work("d", "waiting"));
+  await save(work("d", "waiting", { sessionId: "s-d", waitingFor: "p1" }));
   const [project, unavailable] = await service.overview();
-  assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", mainSessionId: undefined, working: 2, attention: 2, line: "等你同意：事d" });
-  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0 });
+  assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", mainSessionId: undefined, working: 2, attention: 2, line: "等你定：事d", needs: [
+    { key: "work-dddddddd:waiting:p1", workId: "work-dddddddd", title: "事d", status: "waiting" }, { key: "work-cccccccc:review:", workId: "work-cccccccc", title: "事c", status: "review" }
+  ] });
+  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0, needs: [] });
   await service.overview();
   assert.deepEqual(connects, ["p1"]);
-  assert.ok((await service.work("p1")).items.every((item) => item.pending === undefined));
-  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b" });
-  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined });
+  const { items } = await service.work("p1");
+  assert.ok(items.every((item) => !("pending" in item)));
+  assert.deepEqual(items.filter((item) => item.approval).map((item) => [item.workId, item.key]), [["work-dddddddd", "work-dddddddd:waiting:p1"]]);
+  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [] });
+  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [] });
 });
 
 test("dispatched work becomes a card in the project conversation; follow-ups name the work they went to", () => {
