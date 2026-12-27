@@ -280,9 +280,9 @@ jobs:
     name: MyGo desktop parity
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    env: &mygo_env
       CC: /usr/bin/clang
-    steps:
+    steps: &mygo_steps
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -322,9 +322,9 @@ jobs:
     name: MyGo rendering comparison
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    env: &mygo_compare_env
       CC: /usr/bin/clang
-    steps:
+    steps: &mygo_compare_steps
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -350,10 +350,10 @@ jobs:
     name: MyGo packaged replay
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    env: &mygo_replay_env
       CC: /usr/bin/clang
       BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-    steps:
+    steps: &mygo_replay_steps
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -389,9 +389,9 @@ jobs:
     name: MyGo native UI
     runs-on: macos-15
     timeout-minutes: 20
-    env:
+    env: &mygo_native_env
       CC: /usr/bin/clang
-    steps:
+    steps: &mygo_native_steps
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
         with:
@@ -405,6 +405,81 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/mygo-desktop
         run: go test -mod=readonly -p 1 -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+
+  # GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被放弃，一步都没有运行。
+  # 界面和 API 显示 cancelled，needs 里的结果是 abandoned；超时和取消在 needs 里是 cancelled。
+  # 只对这种任务重新排队，最多两次；真实失败和运行超时都不重跑，Validate 等到重试结束才给出结论。
+  mygo_retry:
+    needs: [mygo]
+    if: ${{ !cancelled() && needs.mygo.result == 'abandoned' }}
+    name: MyGo desktop parity (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_env
+    steps: *mygo_steps
+
+  mygo_compare_retry:
+    needs: [mygo_compare]
+    if: ${{ !cancelled() && needs.mygo_compare.result == 'abandoned' }}
+    name: MyGo rendering comparison (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_compare_env
+    steps: *mygo_compare_steps
+
+  mygo_replay_retry:
+    needs: [mygo_replay]
+    if: ${{ !cancelled() && needs.mygo_replay.result == 'abandoned' }}
+    name: MyGo packaged replay (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_replay_env
+    steps: *mygo_replay_steps
+
+  mygo_native_retry:
+    needs: [mygo_native]
+    if: ${{ !cancelled() && needs.mygo_native.result == 'abandoned' }}
+    name: MyGo native UI (retry 1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_native_env
+    steps: *mygo_native_steps
+
+  mygo_retry2:
+    needs: [mygo_retry]
+    if: ${{ !cancelled() && needs.mygo_retry.result == 'abandoned' }}
+    name: MyGo desktop parity (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_env
+    steps: *mygo_steps
+
+  mygo_compare_retry2:
+    needs: [mygo_compare_retry]
+    if: ${{ !cancelled() && needs.mygo_compare_retry.result == 'abandoned' }}
+    name: MyGo rendering comparison (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_compare_env
+    steps: *mygo_compare_steps
+
+  mygo_replay_retry2:
+    needs: [mygo_replay_retry]
+    if: ${{ !cancelled() && needs.mygo_replay_retry.result == 'abandoned' }}
+    name: MyGo packaged replay (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_replay_env
+    steps: *mygo_replay_steps
+
+  mygo_native_retry2:
+    needs: [mygo_native_retry]
+    if: ${{ !cancelled() && needs.mygo_native_retry.result == 'abandoned' }}
+    name: MyGo native UI (retry 2)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env: *mygo_native_env
+    steps: *mygo_native_steps
 
   mygo_race:
     needs: [plan]
@@ -585,7 +660,7 @@ jobs:
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_compare, mygo_replay, mygo_native, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
+    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_compare, mygo_replay, mygo_native, mygo_retry, mygo_compare_retry, mygo_replay_retry, mygo_native_retry, mygo_retry2, mygo_compare_retry2, mygo_replay_retry2, mygo_native_retry2, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
