@@ -1,0 +1,89 @@
+/** 桌面端的项目对话：第一次进入时建好、另起一个时旧的留着；侧栏一行要说什么；对话里派出的事单独成一张卡片。 */
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { BridgeSessionView } from "../src/desktop/bridge/sessionView.js";
+import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
+import { DesktopProjectWork, summarize } from "../src/desktop/electron/main/DesktopProjectWork.js";
+import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
+import { readProjectMainPointer } from "../src/runtime/projectMain.js";
+import type { ProjectWork } from "../src/runtime/projectWork.js";
+import { readSessionCatalogRecord } from "../src/session/catalog.js";
+import type { SessionEvent } from "../src/session/recorder.js";
+import { agentDir, listSessionFiles, sessionFilePath } from "../src/session/store.js";
+
+const work = (id: string, status: ProjectWork["status"], extra: Partial<ProjectWork> = {}): ProjectWork => ({
+  workId: `work-${id.repeat(8)}`, title: `事${id}`, mode: "isolated", status, parentSessionId: "main", requests: [{ text: "要求", at: "2026-01-01T00:00:00.000Z" }],
+  createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", ...extra
+});
+
+async function fixture(t: { after(fn: () => Promise<void>): void }) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-desktop-project-"));
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  const connects: string[] = [];
+  const service = new DesktopProjectWork({
+    list: () => [{ id: "p1", name: "账本", path: root }, { id: "gone", name: "拔掉的盘", path: "/gone" }],
+    dataRoot: async (id) => { if (id === "gone") throw new Error("ENOENT"); return root; }
+  }, {
+    connected: () => false, connect: async (id) => { connects.push(id); }, message: async () => undefined, act: async () => undefined
+  });
+  const save = async (item: ProjectWork): Promise<void> => {
+    const dir = path.join(agentDir(root), "work");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, `${item.workId}.json`), JSON.stringify(item));
+  };
+  return { root, service, connects, save };
+}
+
+test("a project has one conversation; starting over keeps the old one under a dated name", async (t) => {
+  const { root, service } = await fixture(t);
+  const [first, again] = await Promise.all([service.main("p1"), service.main("p1")]);
+  assert.equal(first.sessionId, again.sessionId, "opening twice at once does not create two");
+  assert.equal((await readSessionCatalogRecord(root, first.sessionId))?.title, "账本");
+  await writeFile(sessionFilePath(root, first.sessionId), "history\n");
+
+  const next = await service.main("p1", true);
+  assert.notEqual(next.sessionId, first.sessionId);
+  assert.equal(await readProjectMainPointer(root), next.sessionId);
+  assert.match((await readSessionCatalogRecord(root, first.sessionId))?.title ?? "", /^账本（到 \d+ 月 \d+ 日）$/u);
+  assert.equal(await readFile(sessionFilePath(root, first.sessionId), "utf8"), "history\n");
+
+  await rm(sessionFilePath(root, next.sessionId));
+  const repaired = await service.main("p1");
+  assert.ok((await listSessionFiles(root)).includes(`${repaired.sessionId}.jsonl`), "a deleted conversation is replaced");
+  await assert.rejects(service.main("unknown"), /已移除/u);
+});
+
+test("the overview says what needs the user first, and resumes a project with unfinished work once", async (t) => {
+  const { service, connects, save } = await fixture(t);
+  await save(work("a", "running"));
+  await save(work("b", "queued", { pending: "secret task" }));
+  await save(work("c", "review"));
+  await save(work("d", "waiting"));
+  const [project, unavailable] = await service.overview();
+  assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", mainSessionId: undefined, working: 2, attention: 2, line: "等你同意：事d" });
+  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0 });
+  await service.overview();
+  assert.deepEqual(connects, ["p1"]);
+  assert.ok((await service.work("p1")).items.every((item) => item.pending === undefined));
+  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b" });
+  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined });
+});
+
+test("dispatched work becomes a card in the project conversation; follow-ups stay ordinary steps", () => {
+  const events = [
+    { type: "user_message", content: "改颜色，写说明", messageId: "u1" },
+    { type: "tool_call", tool: "ProjectWork", toolCallId: "t1", args: { action: "start", title: "改颜色", task: "…" } },
+    { type: "tool_result", tool: "ProjectWork", toolCallId: "t1", result: { workId: "work-aaaaaaaa", title: "改颜色", status: "running" } },
+    { type: "tool_call", tool: "ProjectWork", toolCallId: "t2", args: { action: "message", workId: "work-aaaaaaaa", message: "深一点" } },
+    { type: "tool_result", tool: "ProjectWork", toolCallId: "t2", result: { workId: "work-aaaaaaaa", title: "改颜色", status: "running" } },
+    { type: "assistant_message", content: "安排好了。", messageId: "a1" }
+  ] as SessionEvent[];
+  const view = new BridgeSessionView("p1", "s1", 1, false);
+  view.completeLoad({ session: { id: "s1" }, events, liveEvents: [] } as unknown as DesktopSessionDocument);
+  const rows = buildTimelineRows(view.turnsOf(), new WeakMap(), { sessionId: "s1", readOnly: false });
+  assert.deepEqual(rows.flatMap((row) => row.kind === "work" ? [row.work] : []), [{ workId: "work-aaaaaaaa", title: "改颜色" }]);
+  assert.equal(rows.filter((row) => row.kind === "activity").length, 1);
+});

@@ -10,10 +10,11 @@ export function singleThinkingSeconds(steps: readonly TimelineStep[], durationMs
   return durationMs !== undefined && steps.filter(step => step.kind === "reasoning" && !step.notice).length === 1 ? durationMs / 1000 : undefined;
 }
 
-export function executionEntries(steps: readonly TimelineStep[]): (TimelineStep | ActivityStep[])[] {
+/** separate 指出还要单独成行的工具；项目对话派出的事在 MyGo 里是一张卡片。 */
+export function executionEntries(steps: readonly TimelineStep[], separate: (tool: TimelineTool) => boolean = () => false): (TimelineStep | ActivityStep[])[] {
   const entries: (TimelineStep | ActivityStep[])[] = [];
   for (const step of steps) {
-    if ((step.kind === "tool" && step.tool.tool !== "Task" && step.tool.tool !== "AskUserQuestion")
+    if ((step.kind === "tool" && step.tool.tool !== "Task" && step.tool.tool !== "AskUserQuestion" && !separate(step.tool))
       || (step.kind === "reasoning" && step.notice !== "compaction")) {
       const last = entries.at(-1);
       if (Array.isArray(last)) last.push(step);

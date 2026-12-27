@@ -10,7 +10,7 @@ import { executionEntries, singleThinkingSeconds } from "../renderer/src/activit
 import { fileResourceLocation } from "../renderer/src/fileResourceLocation.js";
 import { skillActivities } from "../renderer/src/skillActivity.js";
 import {
-  listChangedFiles, type TimelineNotice, type TimelineStep, type TimelineToolStep, type TimelineTurn
+  listChangedFiles, type TimelineNotice, type TimelineStep, type TimelineTool, type TimelineToolStep, type TimelineTurn
 } from "../renderer/src/sessionTimeline.js";
 import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import {
@@ -88,6 +88,7 @@ export type BridgeRowContent =
   | { kind: "activity"; activity: BridgeActivity }
   | { kind: "assistant"; text: string; done: boolean; messageId?: string }
   | { kind: "task"; task: BridgeTask }
+  | { kind: "work"; work: { workId: string; title: string } }
   | { kind: "question"; question: BridgeQuestion; permission?: BridgePermission }
   | { kind: "permission"; permission: BridgePermission }
   | { kind: "compaction"; compaction: { title: string; summary?: string } }
@@ -247,7 +248,7 @@ interface ExecutionOptions {
 
 export function executionRows(writer: RowWriter, steps: readonly TimelineStep[], options: ExecutionOptions): void {
   const { running, readOnly, sessionId } = options;
-  const entries = executionEntries(steps);
+  const entries = executionEntries(steps, (tool) => !readOnly && startedWork(tool) !== undefined);
   if (entries.length) writer.enter("part");
   let activities = 0;
   let texts = 0;
@@ -273,6 +274,8 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       writer.push("step", `k:${entry.tool.id}`, { kind: "task", task: taskRow(entry, sessionId, true) });
     } else if (readOnly) {
       writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: activityOf([entry], { running: false, interactive: false }) });
+    } else if (startedWork(entry.tool)) {
+      writer.push("step", `w:${entry.tool.id}`, { kind: "work", work: startedWork(entry.tool)! });
     } else if (entry.tool.tool === "AskUserQuestion") {
       writer.push("step", `q:${entry.tool.id}`, {
         kind: "question", question: questionView(entry.tool, running, options.activeRunId), permission: entry.tool.permission && permissionView(entry.tool)
@@ -299,6 +302,18 @@ export function subagentRows(base: string, steps: readonly TimelineStep[], runni
   const writer = new RowWriter(base, "step");
   executionRows(writer, steps, { running, readOnly: true, sessionId, taskTranscript: true });
   return writer.rows;
+}
+
+/** 项目对话成功派出的一件事。进展不在时间线里，界面按 workId 另外读取。 */
+function startedWork(tool: TimelineTool): { workId: string; title: string } | undefined {
+  if (tool.tool !== "ProjectWork" || tool.status !== "success" || (tool.args as { action?: unknown } | undefined)?.action !== "start") return undefined;
+  const raw = typeof tool.result === "string" ? parseJson(tool.result) : tool.result;
+  const { workId, title } = (raw ?? {}) as { workId?: unknown; title?: unknown };
+  return typeof workId === "string" && typeof title === "string" ? { workId, title } : undefined;
+}
+
+function parseJson(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 function taskRow({ tool }: TimelineToolStep, sessionId: string, readOnly = false): BridgeTask {

@@ -7,6 +7,8 @@ export const bridgeDesktopIpc = {
   ...desktopIpc,
   remotePairingQRCode: "mygo:remote:pairing-qr",
   personalPresence: "mygo:personal:presence", personalPresenceSeen: "mygo:personal:presence-seen",
+  projectMain: "mygo:project:main", projectWork: "mygo:project:work", projectWorkOverview: "mygo:project:work-overview",
+  projectWorkMessage: "mygo:project:work-message", projectWorkAct: "mygo:project:work-act",
   computerStatus: computerIpc.status, computerEnable: computerIpc.enable, computerControl: computerIpc.control,
   computerPreview: computerIpc.preview, computerLogging: computerIpc.logging, computerStrict: computerIpc.strict,
   computerApprove: computerIpc.approve, computerRevoke: computerIpc.revoke, computerDiagnostics: computerIpc.diagnostics,
