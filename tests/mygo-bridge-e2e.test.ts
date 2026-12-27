@@ -115,42 +115,6 @@ test("桌面接口与 Electron 版共用处理函数，窗口动作转成反向�
   await opening;
 });
 
-test("自动交付读取工作区的 PR，在会话里发出请求并跟随回合结束", { timeout: 60_000 }, async () => {
-  assert.deepEqual(await client.call("git.changes", { projectId }), {}, "不是 Git 仓库时没有改动信息");
-  const { sessionId } = await client.send(projectId, "先聊一句") as { sessionId: string };
-  await client.call("session.open", { projectId, sessionId });
-  await idle(sessionId);
-  const options = { fixCi: true, resolveConflicts: true, merge: true, method: "auto" };
-  await assert.rejects(client.call("delivery.start", { projectId, sessionId, options }), /不在任何分支/u);
-
-  const gitDirectory = path.join(sandbox.project, ".git");
-  const git = (...args: string[]): void => { execFileSync("/usr/bin/git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: sandbox.project, stdio: "ignore" }); };
-  const gh = path.join(sandbox.root, "bin", "gh");
-  const pull = {
-    number: 7, title: "示例", url: "https://github.com/o/r/pull/7", state: "OPEN", isDraft: false, headRefOid: "a".repeat(40), headRefName: "feature",
-    mergeable: "MERGEABLE", mergeStateStatus: "UNSTABLE", reviewDecision: "", statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }]
-  };
-  try {
-    git("init", "-b", "feature"); git("add", "."); git("commit", "-m", "init");
-    git("update-ref", "refs/remotes/origin/feature", "HEAD"); git("remote", "add", "origin", "https://github.com/o/r.git");
-    writeFileSync(gh, `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(pull)}\nJSON\n`, { mode: 0o755 });
-    const found: any = await client.call("git.pull", { projectId, sessionId });
-    assert.deepEqual([found.status, found.pull.ci, found.pull.checks[0].name], ["found", "failed", "unit"]);
-    await client.call("delivery.start", { projectId, sessionId, options });
-    await client.until(() => client.timeline(sessionId).some((item: any) => item.kind === "user" && JSON.stringify(item).includes("修复 o/r PR #7 未通过的 CI 检查")), "请求出现在会话里");
-    await client.until(() => client.events.findLast((event: any) => event.type === "delivery")?.delivery?.steps[0]?.state === "settled", "回合结束后记为完成");
-    const { delivery }: any = await client.call("delivery.read", { projectId, sessionId });
-    assert.deepEqual([delivery.pull, delivery.status], [7, { state: "waiting", for: "github" }]);
-    await client.call("delivery.stop", { projectId, sessionId });
-    assert.deepEqual(await client.call("delivery.read", { projectId, sessionId }), {});
-  } finally {
-    await client.call("delivery.stop", { projectId, sessionId });
-    await idle(sessionId);
-    rmSync(gitDirectory, { recursive: true, force: true });
-    rmSync(gh, { force: true });
-  }
-});
-
 test("输入区目录按菜单分组返回，发送带上能力选择和用量", { timeout: 60_000 }, async () => {
   const catalog: any = await client.call("composer.catalog", { projectId });
   const names = catalog.tools.map((tool: any) => tool.name);

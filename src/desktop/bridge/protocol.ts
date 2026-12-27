@@ -1,7 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
 import { agentCapabilitySelectionSchema } from "../../agent/capabilitySelection.js";
-import { deliveryOptionsSchema } from "../../git/autoDelivery.js";
 import { userInputResponseSchema } from "../../runtime/userInput.js";
 import { chatPersonalizationSchema } from "../electron/main/settingsSaveInputSchema.js";
 import { bridgeDesktopIpc as desktopIpc } from "./nativeIpc.js";
@@ -99,14 +98,7 @@ export const bridgeOperations = {
   }),
   "question.answer": session.extend({ runId: id, toolCallId: id, response: userInputResponseSchema }),
   "composer.catalog": project,
-  // 本地改动读得快，PR 要访问网络，分成两次读取，互不等待。
-  "git.changes": project.extend({ sessionId: id.optional() }),
-  "git.pull": project.extend({ sessionId: id.optional() }),
   "worktree.read": session,
-  "delivery.read": session,
-  "delivery.start": session.extend({ options: deliveryOptionsSchema }),
-  "delivery.update": session.extend({ options: deliveryOptionsSchema }),
-  "delivery.stop": session,
   "attachment.add": project.extend({ path: z.string().min(1).max(4_000), name: z.string().max(240).optional(), consume: z.boolean().optional() }),
   "attachment.thumbnail": project.extend({ path: z.string().min(1).max(2_000) }),
   "draft.save": z.object({ key: z.string().min(1).max(1_100), draft: draft.optional() }),

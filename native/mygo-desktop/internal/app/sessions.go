@@ -171,9 +171,6 @@ func (s *Store) RemoveProject(id string) {
 				delete(s.composers, key)
 			}
 		}
-		if s.draftProject.Peek() == id {
-			s.setDraftProject("")
-		}
 		if s.pending.Peek().ProjectID == id {
 			s.cancelNavigation()
 			nav = s.nav

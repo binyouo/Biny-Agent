@@ -168,34 +168,6 @@ func TestRunningTaskReadsAgainAfterFailure(t *testing.T) {
 	}
 }
 
-// 新任务换目标项目时，写好的文字跟着走，工具和技能换成那个项目的。
-func TestChoosingProjectCarriesText(t *testing.T) {
-	r := newRig(t, 1240, 820)
-	r.ready(sessionOne)
-	r.store.catalog.projects.Set(append(r.store.catalog.projects.Peek(), desk.Project{ID: "p2", Name: "另一个项目", Path: "/work/another"}))
-	r.typeMessage("换个项目做")
-	r.store.currentComposer().files.Set([]Attachment{{Name: "a.png", Path: "/tmp/a.png"}})
-	r.store.chooseProject("p2")
-	r.settle()
-	if r.input() != "换个项目做" {
-		t.Fatalf("换项目后文字丢失：%q", r.input())
-	}
-	r.want("附件属于原来的项目")
-	if reads := r.backend.named("composer.catalog"); len(reads) == 0 || reads[len(reads)-1].Params["projectId"] != "p2" {
-		t.Fatalf("应读取目标项目的工具和技能：%+v", reads)
-	}
-	// 目标项目已经有草稿时各留各的。
-	r.store.chooseProject("p1")
-	r.settle()
-	r.store.currentComposer().draft.reset(draftText{Value: "原项目的新草稿"})
-	r.store.composer(draftKey("p2", "")).draft.reset(draftText{Value: "目标项目的草稿"})
-	r.store.chooseProject("p2")
-	r.settle()
-	if r.input() != "目标项目的草稿" {
-		t.Fatalf("不应覆盖目标项目的草稿：%q", r.input())
-	}
-}
-
 // 编辑后重新生成要沿用输入框里的工具、技能和快速模式。
 func TestEditSendsCurrentCapabilities(t *testing.T) {
 	r := chatting(t, func(*SessionState) {})

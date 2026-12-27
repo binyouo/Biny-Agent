@@ -59,7 +59,7 @@ func (s *Store) composerArea(hero func() bool) {
 					}
 				})
 			})
-			s.contextStrip()
+			s.worktreeBar()
 			// 以草稿对象为准重建：新会话拿到正式 ID 后仍是同一份草稿，输入区不会中断。
 			ui.DynamicOn(func() *Composer { return s.composer(s.composerKey()) }, (*Composer).view)
 		})

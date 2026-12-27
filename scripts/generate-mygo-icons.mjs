@@ -21,8 +21,6 @@ const { version } = JSON.parse(readFileSync(path.join(library, "../package.json"
 // 只有原生界面使用的图形。输入区的两个按钮线条更粗，和正文字重相称。
 names.push(
   { name: "add-bold", glyph: "Plus", strokeWidth: 2.25 }, { name: "tools", glyph: "Settings2", strokeWidth: 2.25 },
-  { name: "pull-draft", glyph: "GitPullRequestDraft" }, { name: "pull-closed", glyph: "GitPullRequestClosed" }, { name: "merge", glyph: "GitMerge" },
-  { name: "rocket", glyph: "Rocket" }, { name: "circle-dot", glyph: "CircleDot" }, { name: "circle-slash", glyph: "CircleSlash" },
   { name: "keyboard", glyph: "Keyboard" }, { name: "palette", glyph: "Palette" }, { name: "rotate-ccw", glyph: "RotateCcw" },
   { name: "chevrons-up-down", glyph: "ChevronsUpDown" }, { name: "chevrons-down-up", glyph: "ChevronsDownUp" },
   { name: "infinity", glyph: "Infinity" }, { name: "star", glyph: "Star" }, { name: "star-filled", glyph: "Star", fill: "currentColor" }

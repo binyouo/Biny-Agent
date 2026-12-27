@@ -25,13 +25,13 @@
 | `renameProject` | `desktop:project:rename` | 同名引用 | app/dialogs.go |
 | `removeProject` | `desktop:project:remove` | 同名引用 | app/sessions.go |
 | `refreshProject` | `desktop:project:refresh` | 同名引用 | app/sessions.go |
-| `listProjectBranches` | `desktop:project:branches` | 同名引用 | app/titlebar.go |
+| `listProjectBranches` | `desktop:project:branches` | 同名引用 | panels/git.go |
 | `projectGitStatus` | `desktop:project:git:status` | 同名引用 | panels/git.go |
 | `initializeProjectGit` | `desktop:project:git:init` | 同名引用 | panels/git.go |
 | `commitProjectFiles` | `desktop:project:git:commit` | 同名引用 | panels/git.go |
 | `projectGitRemote` | `desktop:project:git:remote` | 同名引用 | panels/git.go |
 | `switchProjectBranch` | `desktop:project:branch:switch` | 同名引用 | app/inspector.go |
-| `createProjectBranch` | `desktop:project:branch:create` | 同名引用 | app/titlebar.go |
+| `createProjectBranch` | `desktop:project:branch:create` | 同名引用 | app/inspector.go |
 | `revealProject` | `desktop:project:reveal` | 同名引用 | app/sidebar_view.go |
 | `openProjectTerminal` | `desktop:project:terminal` | 同名引用 | app/sidebar_view.go |
 | `startDraft` | `desktop:session:draft` | 同名引用 | app/composer.go |

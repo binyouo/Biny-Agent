@@ -104,7 +104,7 @@ func (s *Store) ModalOpen() bool {
 		return true
 	}
 	d := s.dialogs
-	return d.date.Peek().URI != "" || d.sources.Peek().URI != "" || d.rename.Peek().Kind != "" || d.newProject.Peek() || d.project.Peek() || s.projects.open.Peek() || s.runtime.open.Peek() || s.delivery.open.Peek() || s.capture.open.Peek()
+	return d.date.Peek().URI != "" || d.sources.Peek().URI != "" || d.rename.Peek().Kind != "" || d.newProject.Peek() || d.project.Peek() || s.projects.open.Peek() || s.runtime.open.Peek() || s.capture.open.Peek()
 }
 
 // shortcuts 登记主窗口的快捷键，组合键可以在设置的「快捷键」页修改。

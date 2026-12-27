@@ -575,12 +575,6 @@ export class DesktopAgentManager {
     return managed === undefined ? [] : [managed];
   }
 
-  /** 会话正在执行，或还有用户留着没发的排队消息。会先接上项目的 Host，重启后也能看到仍在运行的回合。 */
-  async sessionBusy(projectId: string, sessionId: string): Promise<boolean> {
-    await this.ensureRuntime(projectId);
-    return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && sessionOccupied(snapshot));
-  }
-
   /** 只看已连接的 Host，不为查看启动它。 */
   isSessionRunning(projectId: string, sessionId: string): boolean {
     return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && activeRun(snapshot) !== undefined);
@@ -864,16 +858,6 @@ export class DesktopAgentManager {
       if (isSessionWriterConflictError(error)) this.recordRuntimeFailure(projectId, error);
       throw error;
     }
-  }
-
-  /** 只在会话空闲时开始一轮，否则返回空：不插进用户的回合，也不替用户发出留着的排队消息。 */
-  async sendWhenIdle(projectId: string, sessionId: string, input: string, messageId: string): Promise<DesktopRunReceipt | undefined> {
-    const { managed, snapshot } = await this.runtimeForPrompt(projectId, sessionId);
-    if (sessionOccupied(snapshot)) return undefined;
-    const accepted = await managed.runtime.submitRunForSession(sessionId, input, [], { messageId });
-    if (accepted.accepted && accepted.result) return { sessionId, runId: accepted.result.runId, messageId: accepted.result.messageId };
-    if (sessionOccupied(managed.runtime.getSnapshot(sessionId))) return undefined;
-    throw errorFromHostOperation(accepted);
   }
 
   private async sendPromptOnce(
@@ -3269,10 +3253,6 @@ export class DesktopAgentManager {
     this.liveEvents.set(projectId, events);
     return events;
   }
-}
-
-function sessionOccupied(snapshot: InteractiveRuntimeSnapshot): boolean {
-  return runtimeIsBusy(snapshot) || Boolean(snapshot.queuedMessages?.length);
 }
 
 function sessionReadKey(projectId: string, sessionId: string): string {

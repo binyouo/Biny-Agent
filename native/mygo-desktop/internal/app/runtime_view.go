@@ -230,7 +230,7 @@ func (v *runtimeView) worktreeLabel() {
 		}
 		return worktreeView{label: "独立工作树", detail: "这个会话在独立的 Git 工作树中修改文件，不受项目当前分支影响。", color: kit.Tertiary}
 	}
-	ui.ButtonBase().Tooltip(func() string { return view().detail + "单击查看状态、合并或清理" }).FocusRing(false).OnClick(s.OpenRuntime).Style(contextTrigger).Children(func() {
+	ui.ButtonBase().Tooltip(func() string { return view().detail + "单击查看状态、合并或清理" }).FocusRing(false).OnClick(s.OpenRuntime).Style(worktreeTag).Children(func() {
 		kit.Icon("folder-git", 12).Style(st.TextColor(func() st.Color { return view().color }))
 		ui.Text(func() string { return view().label }).Style(st.SingleLine(true), st.MinWidth(0))
 	})
