@@ -72,6 +72,7 @@ type composerView struct {
 	thinking, models, tools, usageMenu *hoverMenu
 	dragging                           *ui.Signal[bool]
 	complete                           *completion
+	marks                              *decorations
 }
 
 func (c *Composer) view() {
@@ -232,16 +233,19 @@ func (v *composerView) editor(f *field) {
 				v.complete.typed()
 			}
 		})
+		// 组字时占位文字已经让开，快捷键提示也一起收起。
+		empty := func() bool { return f.text.Get() == "" && !input.Composing() }
 		input.Label("任务输入").AccessDisabled(c.locked).FocusRing(false)
 		input.Style(
 			st.Width(st.Fill), st.Padding(0), st.MinHeight(64), st.MaxHeight(176),
 			kit.Font(composerFontSize), st.FixedLineHeight(kit.Scaled(composerLineHeight)),
 			st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary), st.When(c.locked, st.Opacity(0.68)),
 			// 空输入框右上角显示快捷键，占位文字让开它的宽度。
-			st.When(func() bool { return f.text.Get() == "" }, st.PaddingRight(52)),
+			st.When(empty, st.PaddingRight(52)),
 		)
-		ui.Show(func() bool { return f.text.Get() == "" }, focusKeys)
-		newDecorations(v, f, input).attach()
+		ui.Show(empty, focusKeys)
+		v.marks = newDecorations(v, f, input)
+		v.marks.attach()
 		v.complete.attach(box, input)
 		if s.project.Peek() != "" {
 			input.AutoFocus()
@@ -311,6 +315,7 @@ func (v *composerView) onKey(k ui.TextKey) bool {
 		c.cancelEdit()
 		return true
 	}
+	v.marks.key(k)
 	return false
 }
 
