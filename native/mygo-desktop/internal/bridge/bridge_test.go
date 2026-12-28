@@ -111,6 +111,26 @@ func TestConnCancelledCallIgnoresLateReply(t *testing.T) {
 }
 
 // 用 shell 脚本代替适配器，验证监管循环本身。
+// 后台发来的窗口请求自带字符串编号，不能因此断开连接。
+func TestConnKeepsReadingAfterEventWithStringID(t *testing.T) {
+	_, clientOut := io.Pipe()
+	clientIn, serverOut := io.Pipe()
+	events := make(chan json.RawMessage, 2)
+	conn := NewConn(clientIn, clientOut, func(e json.RawMessage) { events <- e })
+	defer conn.Close()
+	go func() {
+		WriteFrame(serverOut, map[string]any{"type": "window.request", "id": "5b0c", "action": "native"})
+		WriteFrame(serverOut, map[string]any{"type": "sidebar"})
+	}()
+	for range 2 {
+		select {
+		case <-events:
+		case <-time.After(2 * time.Second):
+			t.Fatal("收到字符串编号的事件后连接断开")
+		}
+	}
+}
+
 func scriptCommand(t *testing.T, script string) Command {
 	if runtime.GOOS == "windows" {
 		t.Skip("用 shell 脚本模拟适配器")
