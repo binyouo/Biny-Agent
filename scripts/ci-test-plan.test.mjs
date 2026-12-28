@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { changedFilesBetween, checkResults, createPlan, resolveComparison, documentationOnly } from "./ci-test-plan.mjs";
+import { changedFilesBetween, checkResults, createPlan, judgeRun, resolveComparison, documentationOnly } from "./ci-test-plan.mjs";
 
 function fixture(t, extra = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "biny-ci-plan-"));
@@ -526,6 +526,20 @@ test("missing history, wrong-branch success, rewritten history and API failure r
   assert.equal(diverged.base, undefined);
 });
 
+test("Validate decides whether a run is a baseline, and timings only need passing test shards", async t => {
+  const { root, base, cancelled } = history(t);
+  const job = (name, conclusion) => ({ name, conclusion });
+  const run = (id, head_sha, jobs, event = "push") => judgeRun({ id, head_sha, head_branch: "main", event, conclusion: "failure" }, jobs);
+  const tests = [job("Tests (1/2)", "success"), job("Tests (2/2)", "success")];
+  const retried = run(1, base, [...tests, job("MyGo native UI", "cancelled"), job("MyGo native UI (retry 1)", "success"), job("Validate", "success")]);
+  const unassigned = run(2, cancelled, [...tests, job("MyGo native UI", "cancelled"), job("Validate", "failure")]);
+  const broken = run(3, cancelled, [tests[0], job("Tests (2/2)", "failure"), job("Validate", "failure")]);
+  assert.deepEqual([retried, unassigned, broken].map(item => [item.conclusion, item.timed]), [["success", true], ["failure", true], ["failure", false]]);
+  const comparison = await resolveComparison(root, "push", {}, { GITHUB_REF_NAME: "main" }, async () => [broken, unassigned, retried]);
+  assert.equal(comparison.base, base);
+  assert.equal(comparison.runId, 2);
+});
+
 test("manual and scheduled runs force full while retaining timing history", async t => {
   const { root, base } = history(t);
   for (const event of ["workflow_dispatch", "schedule"]) {
@@ -662,6 +676,9 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.match(native.steps[running(native, "./internal/settings")].run, /^node scripts\/run-go-tests\.mjs --race .* \. \.\/internal\/settings$/u);
   assert.match(native.steps[running(native, rest)].run, /^node scripts\/run-go-tests\.mjs --jobs=3 /u);
   assert.match(race.steps[running(race, rest)].run, /^node scripts\/run-go-tests\.mjs --race /u);
+  assert.ok(race.steps[running(race, rest)].run.includes("--shard=${{ matrix.shard }}/${{ strategy.job-total }}"));
+  assert.deepEqual(race.strategy.matrix.shard, [1, 2]);
+  assert.equal(race.strategy["fail-fast"], false);
   for (const job of [mygo, compare, replay, native]) assert.equal(job["runs-on"], "macos-15");
   for (const lane of ["mygo", "mygo_compare", "mygo_replay", "mygo_native"]) {
     for (const [previous, retry] of [[lane, `${lane}_retry`], [`${lane}_retry`, `${lane}_retry2`]]) {

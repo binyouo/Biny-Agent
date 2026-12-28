@@ -14,8 +14,8 @@ test("every Go test lands in exactly one group", () => {
   }
 });
 
-test("missing packages and invalid job counts are rejected", () => {
-  for (const args of [[], ["--jobs=0", "."], ["--jobs=x", "."]]) {
+test("missing packages and invalid job counts or shards are rejected", () => {
+  for (const args of [[], ["--jobs=0", "."], ["--jobs=x", "."], ["--shard=3/2", "."], ["--shard=0/2", "."]]) {
     const result = spawnSync(process.execPath, [fileURLToPath(new URL("./run-go-tests.mjs", import.meta.url)), ...args], { encoding: "utf8" });
     assert.notEqual(result.status, 0, args.join(" "));
     assert.match(result.stderr, /Use run-go-tests\.mjs/u);
