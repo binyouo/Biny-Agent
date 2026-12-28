@@ -183,7 +183,7 @@ func metric(icon, tone, label string, value func() string, about string) {
 			kit.Icon(icon, 16).Style(st.TextColor(savingTones[tone]))
 			ui.Text(label).Style(kit.Font(12), st.SingleLine(true))
 		})
-		ui.Text(value).Style(kit.Font(20), st.LineHeight(1.4), st.FontWeight(st.Semibold), st.SingleLine(true), st.When(func() bool { return strings.HasPrefix(value(), "-") }, st.TextColor(kit.Red)))
+		ui.Text(value).Style(kit.Font(22), st.LineHeight(1.4), st.FontWeight(st.Semibold), st.SingleLine(true), st.When(func() bool { return strings.HasPrefix(value(), "-") }, st.TextColor(kit.Red)))
 	})
 }
 

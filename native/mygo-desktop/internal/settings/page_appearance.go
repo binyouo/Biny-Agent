@@ -240,11 +240,10 @@ func (c *Center) fontSizeStepper(font func() desk.FontPreference, locked func() 
 // fontPreview 用当前的界面字体、代码字体和字号排一段正文和代码，改动时马上看到效果。
 func (c *Center) fontPreview(font func() desk.FontPreference) {
 	ui.Row().Label("字体预览").Role(ui.RoleGroup).Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(px(20)), pad(14, 20)).Children(func() {
-		rule()
 		uiStack := func() string { return kit.UIStack(font().Family) }
-		prose := st.Of(st.LineHeight(1.62), st.FontSize(func() float32 { return kit.ProseSize(font().Size) }), st.Font(uiStack))
+		prose := st.Of(st.LineHeight(1.625), st.FontSize(func() float32 { return kit.ProseSize(font().Size) }), st.Font(uiStack))
 		bodySample := st.Of(st.LineHeight(1.5), st.FontSize(func() float32 { return kit.BodySize(font().Size) }), st.Font(uiStack))
-		codeSample := st.Of(kit.Mono, st.LineHeight(1.5), st.FontSize(func() float32 { return kit.ProseSize(font().Size) * 0.90 }))
+		codeSample := st.Of(kit.Mono, st.LineHeight(1.5), st.FontSize(func() float32 { return kit.ProseSize(font().Size) * 0.875 }))
 		codeName := func() string { return cmp.Or(kit.CodeFont.Get(), kit.MonoFamily) }
 		ui.Column().Style(kit.Grow, st.Gap(6)).Children(func() {
 			ui.Text(func() string {

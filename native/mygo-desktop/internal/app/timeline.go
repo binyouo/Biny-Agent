@@ -468,7 +468,7 @@ func (v *timelineView) bulkToggle(row *Row) {
 // 浅色下白底贴在浅灰背景上，加一圈发丝线才不会融进去。
 var userBubble = st.Of(
 	st.Background(kit.Raised), st.TextColor(kit.Text), st.Shadow(st.BoxShadow{Spread: 0.5, Color: bubbleEdge}),
-	st.Padding(9, 15), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.62),
+	st.Padding(9, 15), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.625),
 )
 
 var bubbleEdge = st.LightDark(st.RGBA(0, 0, 0, 0.08), st.RGBA(255, 255, 255, 0.05))
@@ -699,7 +699,7 @@ func (v *timelineView) activityItem(row *Row, id string) {
 				st.TextColor(kit.Tertiary), st.GroupHover(st.TextColor(kit.Secondary)), kit.Colors(120*time.Millisecond), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
 			change := func(count func() int, sign string, color st.Color) {
 				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(11.5), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)), kit.FadeRise(kit.Base, 4))
+					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(12), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)), kit.FadeRise(kit.Base, 4))
 				})
 			}
 			change(func() int { return item.Get().Plus }, "+", kit.Green)
@@ -1323,7 +1323,7 @@ func (v *timelineView) fileGroup(row *Row, files []ChangedFile) {
 func changedLines(add, del int) {
 	count := func(sign string, n int, color st.Color) {
 		if n > 0 {
-			ui.Text(fmt.Sprintf("%s%d", sign, n)).Style(kit.Font(11.5), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)))
+			ui.Text(fmt.Sprintf("%s%d", sign, n)).Style(kit.Font(12), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)))
 		}
 	}
 	count("+", add, kit.Green)
@@ -1413,7 +1413,7 @@ func (v *timelineView) assistant(row *Row) {
 					}
 				})
 			}, func() {
-				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.62)).ContextMenu(func(m *ui.Menu) {
+				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.625)).ContextMenu(func(m *ui.Menu) {
 					if v.s.renderMarkdown.Peek() {
 						m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
 					}

@@ -37,7 +37,7 @@ func (c *Composer) uploadChip(u upload) ui.Element {
 		kit.FileMarker(u.Name)
 		ui.Column().Style(st.MinWidth(0), st.Gap(1), st.LineHeight(1.1)).Children(func() {
 			ui.Text(u.Name).Style(st.SingleLine(true), st.MaxWidth(180))
-			ui.Text(note).Role(ui.RoleStatus).Tooltip(u.Error).Style(st.SingleLine(true), st.MaxWidth(180), st.TextColor(tone), kit.Font(10))
+			ui.Text(note).Role(ui.RoleStatus).Tooltip(u.Error).Style(st.SingleLine(true), st.MaxWidth(180), st.TextColor(tone), kit.Font(11))
 		})
 		if u.Error == "" {
 			kit.Ring(11, 1.5, kit.Accent, kit.Fade(kit.Accent, 0.3), 700*time.Millisecond).Label("正在添加")
@@ -107,7 +107,7 @@ func (s *Store) attachmentCard(projectID string, a Attachment, remove func()) ui
 							return fileSize(a.Size) + " · 正在打开…"
 						}
 						return fileSize(a.Size) + " · " + note()
-					}).Style(st.NoWrap(true), st.TextColor(kit.Tertiary), kit.Font(10))
+					}).Style(st.NoWrap(true), st.TextColor(kit.Tertiary), kit.Font(11))
 				})
 			})
 			if remove != nil {

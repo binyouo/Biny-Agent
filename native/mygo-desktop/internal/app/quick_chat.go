@@ -397,7 +397,7 @@ func (q *QuickChat) empty() {
 				return "先在主窗口打开一个项目"
 			}
 			return "问点什么…"
-		}).Style(kit.Font(15), st.FontWeight(st.Semibold))
+		}).Style(kit.Font(16), st.FontWeight(st.Semibold))
 		ui.Text(func() string {
 			project := s.workspace.Get().Project.Name
 			switch front := q.context.Get().FrontApp; {

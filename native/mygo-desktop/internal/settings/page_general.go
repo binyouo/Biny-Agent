@@ -97,7 +97,6 @@ func chosenModel(alias string) doc {
 // modelBlock 是模型卡片里带下拉框的一项：第一行是名称和右侧控件，下面是占满整行的内容。
 func modelBlock(label string, heading, content func()) {
 	spot(label, ui.Column()).Role(ui.RoleGroup).Label(label+"设置").Style(st.Width(st.Fill), pad(12, 20), st.Gap(px(10))).Children(func() {
-		rule()
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20))).Children(heading)
 		content()
 	})
@@ -115,8 +114,8 @@ func (c *Center) toolModel() {
 	choice.after = retest
 	missing := func() bool { return d.snapshot.Get() != nil && saved("resolvedToolModel") == "" }
 	modelBlock("工具模型", func() {
-		ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
-			ui.Text("工具模型").Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+		ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
+			ui.Text("工具模型").Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Regular), st.TextColor(kit.Text))
 			ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 				ui.Text("用于标题、记忆、活动总结等后台任务").Style(caption)
 				c.link("了解更多", "https://github.com/binyouo/Biny-Agent/blob/main/docs/CONFIGURATION.md").Style(st.TextColor(kit.Text))
@@ -162,7 +161,7 @@ func (c *Center) toolModel() {
 		test.result()
 		alert(choice.err.Get)
 		spot("工具模型思考强度", ui.Row()).Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20))).Children(func() {
-			ui.Text("工具模型思考强度").Style(kit.Grow, kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+			ui.Text("工具模型思考强度").Style(kit.Grow, kit.Font(kit.SizeSettings), st.FontWeight(st.Regular), st.TextColor(kit.Text))
 			segmented("工具模型思考强度", []option{{"least", "最低"}, {"medium", "中"}, {"high", "高"}, {"model", "模型默认"}}, func() string {
 				if thinking := saved("toolModelThinking"); thinking != "" {
 					return thinking
@@ -264,7 +263,7 @@ func (t *modelTest) result() {
 		return strings.Join(parts, " · ")
 	}
 	ui.Show(func() bool { return t.last.Get() != nil }, func() {
-		text := st.Of(kit.Font(11.5), st.LineHeight(1.6))
+		text := st.Of(kit.Font(12), st.LineHeight(1.6))
 		ui.Column().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
 			ui.Text(func() string { label, _ := verdict(); return label }).Style(text, st.TextColor(func() st.Color { _, tone := verdict(); return tone }))
 			ui.Show(func() bool { return detail() != "" }, func() { ui.Text(detail).Style(text, st.TextColor(kit.Tertiary)) })

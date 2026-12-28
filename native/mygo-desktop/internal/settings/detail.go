@@ -52,10 +52,10 @@ func detailHeader[T, D ui.StringValue](title T, about D, close func()) {
 			switch about := any(about).(type) {
 			case string:
 				if about != "" {
-					ui.Text(about).Style(kit.Font(10.5), st.LineHeight(1.667), st.TextColor(kit.Tertiary))
+					ui.Text(about).Style(kit.Font(11), st.LineHeight(1.667), st.TextColor(kit.Tertiary))
 				}
 			case func() string:
-				ui.Text(about).Style(kit.Font(10.5), st.LineHeight(1.667), st.TextColor(kit.Tertiary))
+				ui.Text(about).Style(kit.Font(11), st.LineHeight(1.667), st.TextColor(kit.Tertiary))
 			}
 		})
 		kit.FilledIconButton("close", 28, 16, "关闭", close).Style(st.Radius(999))

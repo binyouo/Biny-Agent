@@ -62,7 +62,7 @@ func (p *personalUI) routines() {
 		now := time.Now()
 		if sessions.Get() {
 			personalBack(back)
-			ui.Text("后台会话").Style(kit.Font(20), st.FontWeight(st.Semibold))
+			ui.Text("后台会话").Style(kit.Font(22), st.FontWeight(st.Semibold))
 			for _, item := range o.Sessions {
 				p.historyRow(item.ProjectID, item.SessionID, personalWhen(item.StartedAt, now), item.Title, "")
 			}
@@ -86,7 +86,7 @@ func (p *personalUI) routines() {
 				running++
 			}
 		}
-		ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Margin(4, 2), kit.Font(20), st.FontWeight(st.Semibold)).Children(func() {
+		ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Margin(4, 2), kit.Font(22), st.FontWeight(st.Semibold)).Children(func() {
 			ui.Text(fmt.Sprintf("%d 项例行任务。", len(o.Routines)))
 			ui.Text("做完会在对话里告诉你。").Style(st.TextColor(kit.Tertiary))
 		})
@@ -143,7 +143,7 @@ func (p *personalUI) routines() {
 }
 
 func personalButton(icon, label string, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).OnClick(run).Style(personalClick, st.Background(kit.Soft), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(6), st.NoShrink(true), st.Padding(6, 10), kit.Font(12.5), st.Disabled(st.Opacity(0.45))).Children(func() { kit.Icon(icon, 14); ui.Text(label) })
+	return ui.ButtonBase().Label(label).OnClick(run).Style(personalClick, st.Background(kit.Soft), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(6), st.NoShrink(true), st.Padding(6, 10), kit.Font(13), st.Disabled(st.Opacity(0.45))).Children(func() { kit.Icon(icon, 14); ui.Text(label) })
 }
 
 func personalBack(back func()) {
@@ -163,7 +163,7 @@ func (p *personalUI) historyRow(project, session, at, summary, cost string) {
 func (p *personalUI) routineDetail(r personalRoutine, now time.Time, back func(), confirm *ui.Signal[bool]) {
 	personalBack(back)
 	ui.Row().Style(personalLine).Children(func() {
-		ui.Text(r.Name).Style(kit.Grow, kit.Font(20), st.FontWeight(st.Semibold))
+		ui.Text(r.Name).Style(kit.Grow, kit.Font(22), st.FontWeight(st.Semibold))
 		p.routineSwitch(r)
 	})
 	source := ""

@@ -103,7 +103,7 @@ func personalHead(title, aside string, color st.Color) {
 
 func personalSummary(text string, lines int) {
 	if text != "" {
-		ui.Text(text).Style(kit.Font(12.5), st.LineHeight(1.5), st.TextColor(kit.Secondary), st.MaxLines(lines), st.Width(st.Fill)).TooltipTruncated()
+		ui.Text(text).Style(kit.Font(13), st.LineHeight(1.5), st.TextColor(kit.Secondary), st.MaxLines(lines), st.Width(st.Fill)).TooltipTruncated()
 	}
 }
 

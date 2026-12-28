@@ -231,11 +231,11 @@ func (s *Store) failedView() {
 	ui.Column().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(10), st.Padding(24)).Children(func() {
 		kit.Icon("circle-alert", 22).Style(st.TextColor(kit.Red))
 		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, func() {
-			ui.Text("后台没有启动").Style(kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text("后台没有启动").Style(kit.Font(16), st.FontWeight(st.Semibold))
 			ui.Text(s.phaseError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
 			kit.PrimaryButton("重新启动", s.client.Retry)
 		}, func() {
-			ui.Text("无法读取设置和项目").Style(kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text("无法读取设置和项目").Style(kit.Font(16), st.FontWeight(st.Semibold))
 			ui.Text(s.bootError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
 			kit.PrimaryButton("重试", s.bootstrap)
 		})

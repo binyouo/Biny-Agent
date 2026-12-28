@@ -205,7 +205,7 @@ func recordingPill() {
 	pulse := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.4, Ease: ui.EaseInOut}, {At: 2 * time.Second, Value: 1, Ease: ui.EaseInOut}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
 	ui.Row().Style(st.NoShrink(true), st.Height(18), st.Align(st.Center), st.Gap(4), st.Padding(0, 7), st.Radius(999), st.Background(kit.RedBg)).Children(func() {
 		ui.Box().Style(st.Size(5), st.Radius(999), st.Background(kit.Red), ui.LiveOpacity(pulse))
-		ui.Text(activityRecording).Style(kit.Font(10), st.FontWeight(st.Semibold), st.NoWrap(true), st.TextColor(kit.Red))
+		ui.Text(activityRecording).Style(kit.Font(11), st.FontWeight(st.Semibold), st.NoWrap(true), st.TextColor(kit.Red))
 	})
 }
 
@@ -342,7 +342,7 @@ func activityStats(get func() activityRuntime) {
 				kit.Icon(icon, 12)
 				ui.Text(label).Style(faint)
 			})
-			ui.Text(value).Style(st.Width(st.Fill), st.SingleLine(true), kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text(value).Style(st.Width(st.Fill), st.SingleLine(true), kit.Font(16), st.FontWeight(st.Semibold))
 		})
 	}
 	// 窄窗口或大字号时按两列换行，同一行各列等宽。
@@ -694,7 +694,6 @@ func (a *activityPage) recognition() {
 				a.numberField("每 N 张截图识别一次", "ocrEveryNFrames", 1, 20, 1, disabled)
 			})
 			spot("脱敏规则", ui.Column()).Style(st.Width(st.Fill), pad(12, 20), st.Gap(px(8))).Children(func() {
-				rule()
 				ui.Row().Style(st.Width(st.Fill)).Children(func() {
 					labels("脱敏规则", "每行一条正则表达式。匹配到的文字在保存前隐藏。密钥、令牌和银行卡号会自动隐藏。")
 				})
