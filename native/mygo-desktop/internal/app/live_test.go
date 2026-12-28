@@ -28,7 +28,7 @@ func newLiveRig(t *testing.T, width, height float32) *rig {
 	}
 	// 只给沙箱自己的环境：PATH 里的 security 是记录用的假命令，碰不到真实钥匙串。
 	variables := layout.Environment([]string{"HOME=" + filepath.Join(root, "home"), "TMPDIR=" + os.TempDir(), "LANG=zh_CN.UTF-8", "PATH=" + filepath.Join(root, "bin"), "BINY_MYGO_KEYCHAIN_SERVICE=com.biny.isolated.test"})
-	r := &rig{t: t, posts: make(chan func(), 10_000), backend: &fakeBackend{}}
+	r := &rig{t: t, live: true, posts: make(chan func(), 10_000), backend: &fakeBackend{}}
 	supervisor := bridge.NewSupervisor(bridge.Command{Node: layout.Node, Entry: layout.Entry, Env: variables, Log: os.Stderr},
 		func(phase bridge.Phase, err error) { r.posts <- func() { r.store.OnPhase(phase, err) } },
 		func(body json.RawMessage) { event := DecodeEvent(body); r.posts <- func() { r.store.OnEvent(event) } })

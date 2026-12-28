@@ -4,6 +4,7 @@ package desk
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 )
 
 // Backend 是适配器进程的最小能力，测试用内存实现代替。
@@ -19,6 +20,7 @@ type Client struct {
 	cancel    context.CancelFunc
 	post      func(func())
 	listeners map[string][]*listener
+	pending   atomic.Int64
 }
 
 type listener struct{ fn func(json.RawMessage) }
@@ -43,7 +45,9 @@ func (c *Client) Post(fn func()) {
 
 // Op 调用适配器自己的操作。
 func (c *Client) Op(op string, in, out any, done func(error)) {
+	c.pending.Add(1)
 	go func() {
+		defer c.pending.Add(-1)
 		err := c.Call(c.ctx, op, in, out)
 		if c.Closed() {
 			return
@@ -55,6 +59,9 @@ func (c *Client) Op(op string, in, out any, done func(error)) {
 		})
 	}()
 }
+
+// Pending 是已发起、结果还没有送回界面线程的调用数。
+func (c *Client) Pending() int { return int(c.pending.Load()) }
 
 // Null 表示参数确实是 null；Go 的 nil 在桌面接口里等于省略。
 var Null = map[string]bool{"$null": true}

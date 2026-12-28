@@ -35,8 +35,10 @@ async function main() {
       const tests = listed.filter(line => /^(?:Test|Example|Fuzz)\w*$/u.test(line));
       if (!tests.length) throw new Error(`${name} lists no tests.`);
       console.log(`${name}: ${tests.length} tests`);
-      for (const group of groupTests(tests, Math.min(jobs * 4, Math.ceil(tests.length / 8)))) queue.push({ name, cwd, binary, group });
+      groupTests(tests, Math.min(jobs * 4, Math.ceil(tests.length / 8))).forEach((group, order) => queue.push({ name, cwd, binary, group, order }));
     }
+    // 小包先运行，避免只剩一个较慢的包时其他进程空等。
+    queue.sort((a, b) => a.order - b.order);
     const worker = async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
         const { name, cwd, binary, group } = item;

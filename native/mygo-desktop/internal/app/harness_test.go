@@ -39,6 +39,7 @@ type fakeBackend struct {
 	results map[string]any
 	hold    map[string]bool
 	retries int
+	waiting map[*call]bool
 }
 
 func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
@@ -57,6 +58,17 @@ func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
 	value, held := b.results[op], b.hold[op]
 	b.mu.Unlock()
 	if held {
+		b.mu.Lock()
+		if b.waiting == nil {
+			b.waiting = map[*call]bool{}
+		}
+		b.waiting[c] = true
+		b.mu.Unlock()
+		defer func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			delete(b.waiting, c)
+		}()
 		select {
 		case r := <-c.reply:
 			if r.err != nil {
@@ -78,6 +90,19 @@ func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
 		return json.Unmarshal(body, out)
 	}
 	return nil
+}
+
+// held 是仍在等测试答复的请求数。
+func (b *fakeBackend) held() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	count := 0
+	for c := range b.waiting {
+		if len(c.reply) == 0 {
+			count++
+		}
+	}
+	return count
 }
 
 // set、holdOp 用互斥锁更新测试配置，避免与后台请求读取映射并发。
@@ -116,6 +141,7 @@ type rig struct {
 	posts   chan func()
 	opened  []string
 	quits   int
+	live    bool // 接着真实后台，未返回的请求可能一直等着，settle 不等它们
 }
 
 func testModel(alias, name string, efforts ...string) desk.Model {
@@ -178,13 +204,18 @@ func (r *rig) ready(sessions ...desk.Session) {
 	r.settle()
 }
 
-// settle 执行已返回的请求回调，直到一小段时间内没有新的回调。
+// settle 执行已返回的请求回调，直到请求都有了结果，并且一小段时间内没有新的回调。
+// 由测试答复的请求不等。机器忙时请求可能很久才轮到执行，只看时间会提前结束。
 func (r *rig) settle() {
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		select {
 		case fn := <-r.posts:
 			fn()
 		case <-time.After(15 * time.Millisecond):
+			if !r.live && r.store.client.Pending() > r.backend.held() && time.Now().Before(deadline) {
+				continue
+			}
 			r.Frame()
 			select {
 			case fn := <-r.posts:

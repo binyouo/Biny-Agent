@@ -240,10 +240,12 @@ func TestProjectFollowUpNamesItsWork(t *testing.T) {
 func TestProjectConversationKeepsEarlyNavigation(t *testing.T) {
 	r := newRig(t, 1000, 700)
 	r.backend.set("projectMain", projectMainRef)
+	// 打开会话的请求可能赶在 ready 之前执行，要先备好项目快照。
+	r.backend.set("selectProject", testWorkspace(sessionOne))
 	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
 	r.ready(sessionOne)
 	r.timeline("s1", 1, 1, params{"reset": true, "rows": []RowData{{Key: "a", Kind: "assistant", Turn: "t", Done: true, Text: "原来的内容"}}})
-	r.want("原来的内容")
+	r.until("打开原来的会话", func() bool { return r.has("原来的内容") })
 	if calls := r.backend.named("projectMain"); len(calls) != 0 {
 		t.Fatalf("又被拉回了项目对话 %+v", calls)
 	}
