@@ -590,6 +590,9 @@ func (v *timelineView) runStatus(row *Row) {
 			})
 			kit.Shimmer(label, kit.Font(kit.SizeBody), st.When(following, st.FontWeight(st.Medium)), st.SingleLine(true), st.MinWidth(0))
 		})
+	}, func() {
+		// 正文输出时留出操作栏的高度，回合结束换成操作栏时正文不会往上跳。
+		ui.Column().Style(st.Height(msgToolSize+14))
 	})
 }
 
