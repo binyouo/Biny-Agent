@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +69,14 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} exited with ${result.status ?? result.signal}`);
 }
 
+function runAsync(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: repository, stdio: "inherit", shell: process.platform === "win32" && command.endsWith(".cmd") });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => code === 0 ? resolve() : reject(new Error(`${command} exited with ${code ?? signal}`)));
+  });
+}
+
 async function main() {
   const target = process.argv[2];
   if (!["cli", "desktop"].includes(target)) throw new Error("Use build-project.mjs cli|desktop [--force]");
@@ -84,13 +92,18 @@ async function main() {
     Object.entries(process.env).filter(([key]) => /^(?:NODE_|VITE_|ELECTRON_|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$)/u.test(key)).sort(),
     process.platform === "darwin" ? execFileSync("xcrun", ["swiftc", "--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) : ""];
   if (target === "desktop") script("prepare-electron-background.mjs");
-  const build = () => {
+  const build = async () => {
     if (target === "desktop") {
       script("prepare-rtk.mjs");
       run(pnpm, ["build:icons"]);
-      run(pnpm, process.argv.includes("--force") ? ["build:cli", "--force"] : ["build:cli"]);
       script("build-activity-sidecar.mjs");
-      run(pnpm, ["exec", "electron-vite", "build", "--config", "config/electron.vite.config.ts"]);
+      // CLI 写 dist 和日历辅助程序，界面写 out/main、out/preload 和 out/renderer，互不读取对方的产物。两边都结束后再报告失败，避免留下仍在写文件的进程。
+      const builds = await Promise.allSettled([
+        runAsync(pnpm, process.argv.includes("--force") ? ["build:cli", "--force"] : ["build:cli"]),
+        runAsync(pnpm, ["exec", "electron-vite", "build", "--config", "config/electron.vite.config.ts"])
+      ]);
+      const failed = builds.find(result => result.status === "rejected");
+      if (failed) throw failed.reason;
       script("copy-bundled-skills.mjs", "out/main/bundled-skills");
       script("copy-browser-extension.mjs", "out/main/browser-extension");
     } else {
@@ -101,7 +114,7 @@ async function main() {
       script("copy-browser-extension.mjs", "dist/browser-extension");
     }
   };
-  if (process.env.CI === "true") build();
+  if (process.env.CI === "true") await build();
   else await cachedBuild({ root: repository, target, inputs, outputs, toolchain, force: process.argv.includes("--force"), build });
 }
 

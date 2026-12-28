@@ -17,6 +17,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # 只有每日定时和手动运行生成与发布一致的压缩包，压缩一次要 5 到 8 分钟。
+  FULL_PACKAGE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+
 jobs:
   plan:
     name: Test impact plan
@@ -123,7 +127,7 @@ jobs:
         run: pnpm lint
 
       - name: Test CI selection, runner, model metadata and release policy
-        run: node --test scripts/build-project.test.mjs scripts/ci-test-plan.test.mjs scripts/run-tests.test.mjs scripts/sync-model-metadata.test.mjs scripts/release-desktop.test.mjs
+        run: node --test scripts/build-project.test.mjs scripts/run-go-tests.test.mjs scripts/ci-test-plan.test.mjs scripts/run-tests.test.mjs scripts/sync-model-metadata.test.mjs scripts/release-desktop.test.mjs
 
   test:
     needs: [plan]
@@ -290,11 +294,6 @@ jobs:
           native: "true"
       - name: Check desktop protocol coverage
         run: node scripts/audit-mygo-parity.mjs --check
-      - name: Run MyGo static analysis
-        working-directory: native/mygo-desktop
-        run: |
-          go tool mygo vet .
-          go vet ./...
       - name: Check tool results and execution order in saved conversations
         run: node --import tsx --test tests/message-timeline-tool-results.test.ts
       - name: Test Code Mode isolation in the macOS sandbox
@@ -359,9 +358,14 @@ jobs:
         with:
           lane: replay
           native: "true"
+      # 后面的步骤会逐次调用 go test，构建时顺便编译好，到时直接用缓存。
       - name: Build MyGo runtime
         id: mygo_build
-        run: node scripts/build-mygo-beta.mjs --runtime-only
+        run: |
+          (cd native/mygo-desktop && go test -mod=readonly -run '^$' . ./internal/app && go test -mod=readonly -race -run '^$' ./internal/panels) &
+          tests=$!
+          node scripts/build-mygo-beta.mjs --runtime-only
+          wait "$tests"
       - name: Replay packaged bridge sessions in MyGo
         env:
           BINY_MYGO_TEST_UI: "1"
@@ -399,12 +403,16 @@ jobs:
           node: "false"
       # 设置页和主窗口有只在 macOS 出现的内容，在这里做竞态检测；其余包的竞态检测在 Linux 上运行。
       - name: Test settings and windows with race detection
-        working-directory: native/mygo-desktop
-        run: go test -mod=readonly -race -p 1 -count=1 . ./internal/settings
+        run: node scripts/run-go-tests.mjs --race --jobs=3 . ./internal/settings
       - name: Test the remaining packages on macOS
         if: ${{ !cancelled() }}
+        run: node scripts/run-go-tests.mjs --jobs=3 $(cd native/mygo-desktop && go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+      - name: Run MyGo static analysis
+        if: ${{ !cancelled() }}
         working-directory: native/mygo-desktop
-        run: go test -mod=readonly -p 1 -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+        run: |
+          go tool mygo vet .
+          go vet ./...
 
   # GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被放弃，一步都没有运行。
   # 界面和 API 显示 cancelled，needs 里的结果是 abandoned；超时和取消在 needs 里是 cancelled。
@@ -500,8 +508,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends fontconfig fonts-dejavu-core fonts-wqy-zenhei
       - name: Test shared packages with race detection
-        working-directory: native/mygo-desktop
-        run: go test -mod=readonly -race -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+        run: node scripts/run-go-tests.mjs --race --jobs=4 $(cd native/mygo-desktop && go list ./internal/... | grep -vE '/internal/(panels|settings)$')
 
   windows:
     needs: [plan]
@@ -577,13 +584,13 @@ jobs:
         with:
           path: ~/AppData/Local/electron-builder/Cache
           key: windows-electron-builder-v1-${{ hashFiles('pnpm-lock.yaml') }}
-      # PR 只核对安装程序，不压缩；ZIP 和压缩后的安装包由 main、定时和手动运行生成。
+      # PR 和 push 只核对安装程序，不压缩；ZIP 和压缩后的安装包由每日定时和手动运行生成。
       - name: Package Windows application
         if: needs.plan.outputs.windows_package == 'true'
-        run: pnpm exec electron-builder --config config/electron-builder.yml --win nsis ${{ github.event_name != 'pull_request' && 'zip' || '' }} --x64 --publish never
+        run: pnpm exec electron-builder --config config/electron-builder${{ env.FULL_PACKAGE != 'true' && '.ci' || '' }}.yml --win nsis ${{ env.FULL_PACKAGE == 'true' && 'zip' || '' }} --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          ELECTRON_BUILDER_COMPRESSION_LEVEL: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: ${{ env.FULL_PACKAGE == 'true' && '1' || '0' }}
       - uses: actions/upload-artifact@v7
         if: needs.plan.outputs.windows_package == 'true'
         with:
@@ -607,9 +614,9 @@ jobs:
       - uses: ./.github/actions/setup-mygo
         with:
           lane: windows-package
-      # PR 的安装包不压缩，安装、启动和卸载照常核对；main、定时和手动运行仍用发布时的 LZMA。
+      # PR 和 push 的安装包不压缩，安装、启动和卸载照常核对；每日定时和手动运行仍用发布时的 LZMA。
       - name: Skip installer compression
-        if: github.event_name == 'pull_request'
+        if: env.FULL_PACKAGE != 'true'
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nsis"

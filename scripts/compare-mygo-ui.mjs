@@ -285,7 +285,8 @@ try {
   const input = path.join(tmp, "input.json");
   writeFileSync(input, JSON.stringify(Object.fromEntries(cases.map((f) => [f.name, f]))));
   for (const f of cases) mkdirSync(path.join(output, f.name), { recursive: true });
-  const compiled = pageMode ? undefined : promisify(execFile)("go", ["test", "-mod=readonly", "-c", "-o", appTests, "./internal/app"], {
+  // 设置页的对拍稍后直接调用 go test，这里先编译好，到时使用缓存。
+  const compiled = promisify(execFile)("go", pageMode ? ["test", "-run", "^$", "./internal/app", "./internal/settings"] : ["test", "-mod=readonly", "-c", "-o", appTests, "./internal/app"], {
     cwd: path.join(root, "native/mygo-desktop"), maxBuffer: 16_000_000
   });
   await Promise.all([compiled, build({

@@ -80,8 +80,8 @@ if (shard) {
     suites = groups[shard.index - 1]?.files ?? [];
   }
 }
-// 这些文件核对真实时间：ripgrep 要在产品的 10 秒超时内算完，Code Mode 按 100 毫秒级的期限计时。并行时留到最后单独运行，核对的内容不变。
-const EXCLUSIVE = new Set(["code-mode-timing.test.ts", "grep-literal-columns.test.ts"]);
+// 这些文件核对真实时间：ripgrep 要在产品的 10 秒超时内算完，Code Mode 按 100 毫秒级的期限计时，并要求在 3 秒内返回。并行时留到最后单独运行，核对的内容不变。
+const EXCLUSIVE = new Set(["code-mode.test.ts", "code-mode-timing.test.ts", "grep-literal-columns.test.ts"]);
 const CREDENTIAL_ENV = /(?:^|_)(?:API_)?(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/iu;
 function testEnv(agentDir) {
   const env = { ...process.env, BINY_AGENT_DIR: agentDir };

@@ -637,7 +637,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const { mygo, mygo_compare: compare, mygo_replay: replay, mygo_native: native, mygo_race: race } = workflow.jobs;
   const running = (job, text) => job.steps.findIndex(step => step.run?.includes(text));
   assert.ok(running(mygo, "tests/message-timeline-tool-results.test.ts") >= 0);
-  assert.ok(running(mygo, "go tool mygo vet .\ngo vet ./...") >= 0);
+  assert.ok(running(native, "go tool mygo vet .\ngo vet ./...") >= 0);
   assert.ok(running(mygo, "pnpm mygo:build") >= 0);
   const afterBuild = "${{ !cancelled() && steps.mygo_build.outcome == 'success' }}";
   const runtimeOnly = "node scripts/build-mygo-beta.mjs --runtime-only";
@@ -653,15 +653,15 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(replay.steps[toured].env.BINY_MYGO_TEST_UI, "1");
   assert.equal(replay.steps[toured].env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-parity/tour");
   assert.ok(replay.steps[toured].run.indexOf("node scripts/check-mygo-tour.mjs") > replay.steps[toured].run.indexOf("tests/mygo-bridge-*.test.ts"));
-  const panels = replay.steps[running(replay, "./internal/panels")];
+  const panels = replay.steps[running(replay, "-count=1 ./internal/panels")];
   assert.match(panels.run, /-race/u);
   assert.equal(panels.if, afterBuild);
   assert.equal(panels.env.BINY_MYGO_TEST_PTY, "1");
   // 每个包都在 macOS 上运行，也都做一次竞态检测；两处排除的包必须在别处单独列出。
-  const rest = "$(go list ./internal/... | grep -vE '/internal/(panels|settings)$')";
-  assert.match(native.steps[running(native, "./internal/settings")].run, /-race .* \. \.\/internal\/settings$/u);
-  assert.ok(native.steps[running(native, rest)].run.startsWith("go test "));
-  assert.match(race.steps[running(race, rest)].run, /-race/u);
+  const rest = "$(cd native/mygo-desktop && go list ./internal/... | grep -vE '/internal/(panels|settings)$')";
+  assert.match(native.steps[running(native, "./internal/settings")].run, /^node scripts\/run-go-tests\.mjs --race .* \. \.\/internal\/settings$/u);
+  assert.match(native.steps[running(native, rest)].run, /^node scripts\/run-go-tests\.mjs --jobs=3 /u);
+  assert.match(race.steps[running(race, rest)].run, /^node scripts\/run-go-tests\.mjs --race /u);
   for (const job of [mygo, compare, replay, native]) assert.equal(job["runs-on"], "macos-15");
   for (const lane of ["mygo", "mygo_compare", "mygo_replay", "mygo_native"]) {
     for (const [previous, retry] of [[lane, `${lane}_retry`], [`${lane}_retry`, `${lane}_retry2`]]) {
@@ -675,7 +675,8 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const setup = workflow.jobs.mygo_windows;
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
-  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
+  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress")).if, "env.FULL_PACKAGE != 'true'", "daily and manual runs keep the shipped compression");
+  assert.equal(workflow.env.FULL_PACKAGE, "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}");
   const everyday = workflow.jobs.mygo_windows_runtime.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
   assert.equal(everyday.if, afterBuild);
   assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);
