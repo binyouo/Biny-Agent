@@ -127,6 +127,10 @@ export interface TimelineNotice {
   /** 例行任务或后台运行的编号，点来源时据此打开它。 */
   sourceId?: string;
   replyTo?: { messageId: string; text: string };
+  /** 为什么现在说这个、属于哪一类、可以直接点的回应；见 runtime/personalNote.ts。 */
+  why?: string;
+  topic?: string;
+  replies?: string[];
 }
 
 export interface TimelineTurn {
@@ -1484,14 +1488,17 @@ function latestAssistantContent(turn: TimelineTurn): string | undefined {
 function timelineNotice(metadata: Record<string, unknown> | undefined): TimelineNotice | undefined {
   const notice = metadata?.notice;
   if (typeof notice !== "object" || notice === null) return undefined;
-  const { kind, title, sourceId, replyTo } = notice as { kind?: unknown; title?: unknown; sourceId?: unknown; replyTo?: unknown };
+  const { kind, title, sourceId, replyTo, why, topic, replies } = notice as Partial<Record<"kind" | "title" | "sourceId" | "replyTo" | "why" | "topic" | "replies", unknown>>;
   if (kind !== "task" && kind !== "routine" && kind !== "heartbeat" && kind !== "message") return undefined;
   const reply = typeof replyTo === "object" && replyTo !== null ? replyTo as { messageId?: unknown; text?: unknown } : undefined;
   return {
     kind,
     title: typeof title === "string" ? title : "",
     ...(typeof sourceId === "string" && sourceId ? { sourceId } : {}),
-    replyTo: typeof reply?.messageId === "string" && typeof reply.text === "string" ? { messageId: reply.messageId, text: reply.text } : undefined
+    replyTo: typeof reply?.messageId === "string" && typeof reply.text === "string" ? { messageId: reply.messageId, text: reply.text } : undefined,
+    ...(typeof why === "string" && why ? { why } : {}),
+    ...(typeof topic === "string" && topic ? { topic } : {}),
+    ...(Array.isArray(replies) && replies.length ? { replies: replies.filter((reply): reply is string => typeof reply === "string") } : {})
   };
 }
 

@@ -43,6 +43,11 @@ func (s *Store) View() {
 			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
 			s.mainColumn()
 			s.work.rail()
+			ui.DynamicOn(s.personal.Get, func(p *personalUI) {
+				if p != nil {
+					p.rail()
+				}
+			})
 			s.panels.View()
 		})
 		s.side.view()
@@ -191,8 +196,7 @@ func (s *Store) fileArgs(project string, args ...any) []any {
 func (s *Store) mainColumn() {
 	ui.ZStack().Role(ui.RoleMain).Style(st.Grow(1), st.Basis(0), st.MinWidth(0), st.Height(st.Fill), st.Background(kit.Surface)).Children(func() {
 		ui.Show(func() bool { return s.phase.Get() == bridge.Failed || s.bootError.Get() != "" }, s.failedView, func() {
-			ui.Show(s.personalPageOpen, func() { s.personal.Peek().page() })
-			content := ui.Column().Hidden(s.personalPageOpen).Style(fill(), st.PaddingTop(titlebarHeight), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center)))
+			content := ui.Column().Style(fill(), st.PaddingTop(titlebarHeight), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center)))
 			s.markContent(content)
 			content.Children(func() {
 				s.sessionLimitBanner()
@@ -309,9 +313,6 @@ func (s *Store) HasRunningTasks() bool {
 func (s *Store) FocusInput() {
 	if s.panels.FocusAddress() {
 		return
-	}
-	if p := s.personal.Peek(); p != nil {
-		p.chat()
 	}
 	s.focusComposer()
 }
