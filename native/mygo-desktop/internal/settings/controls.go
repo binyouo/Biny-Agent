@@ -425,7 +425,7 @@ func chooseFace(label string, options func() []option, value func() string, set 
 		panel.Label(label).Material(kit.Glass{}).Style(popupPanel, st.MaxHeight(min(320, ui.Untrack(size.Get).Height*0.7)))
 		for _, item := range ui.Untrack(options) {
 			selected := item.value == ui.Untrack(value)
-			parts.Item(item.value).Label(item.label).FocusRing(false).Style(optionRow, st.Focused(st.Background(kit.HoverTint)), st.When(selected, st.Background(kit.SelectedTint))).Children(func() {
+			parts.Item(item.value).Label(item.label).FocusRing(false).Style(optionRow, st.Focused(st.Background(kit.HoverTint)), st.When(selected, st.Background(kit.Selected))).Children(func() {
 				ui.Text(item.label).Style(kit.Grow, in(item.value))
 				ui.Box().Style(st.Size(16), st.NoShrink(true)).Children(func() {
 					if selected {

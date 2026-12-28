@@ -191,7 +191,7 @@ func (c *commit) refresh() {
 	c.load()
 }
 
-// run 执行提交、拉取、推送或切换分支，成功后用返回的状态刷新面板。
+// run 执行提交、拉取、推送、切换或新建分支，成功后用返回的状态刷新面板。
 func (c *commit) run(action, branch string) {
 	if c.busy.Peek() || c.loading.Peek() {
 		return
@@ -200,7 +200,7 @@ func (c *commit) run(action, branch string) {
 	if status == nil || !c.current() {
 		return
 	}
-	if action == "branch" {
+	if create := action == "create-branch"; create || action == "branch" {
 		c.menu.Set(false)
 		if branch == "" || branch == status.Branch {
 			return
@@ -208,22 +208,26 @@ func (c *commit) run(action, branch string) {
 		c.busy.Set(true)
 		c.failure.Set("")
 		c.notice.Set("")
+		method, message := "switchProjectBranch", "已切换到分支 "
+		if create {
+			method, message = "createProjectBranch", "已创建并检出分支 "
+		}
 		done := func(err error) {
 			c.busy.Set(false)
 			if err != nil {
 				c.reload(err)
 				return
 			}
-			c.notice.Set("已切换到分支 " + branch)
+			c.notice.Set(message + branch)
 			c.load()
 		}
 		if c.p.SwitchBranch != nil {
-			c.p.SwitchBranch(c.at.project, branch, done)
+			c.p.SwitchBranch(c.at.project, branch, create, done)
 			return
 		}
 		c.p.shell.Client.Invoke(func(_ gitStatus, err error) {
 			done(err)
-		}, "switchProjectBranch", c.at.project, branch)
+		}, method, c.at.project, branch)
 		return
 	}
 	message := strings.TrimSpace(c.message.Peek())
@@ -328,31 +332,60 @@ func (c *commit) toolbar() {
 			kit.Icon("branch", 13)
 			ui.Text(branch).Style(st.SingleLine(true), st.MinWidth(0))
 		})
-		list := &kit.PickList{}
-		kit.Popover(trigger, c.menu, "选择 Git 分支", 280, ui.Placement{}, func(ui.Element) {
-			list.Options("本地分支", 280, func() {
-				branches := c.branches.Get()
-				if len(branches) == 0 {
-					kit.PickEmpty("没有本地分支")
-					return
-				}
-				for _, item := range branches {
-					item := item
-					selected := item.Name == c.branchName()
-					list.Option(item.Name, 32, func() { c.run("branch", item.Name) }, func() {
-						kit.Icon("branch", 14).Style(st.TextColor(kit.Tertiary))
-						ui.Text(item.Name).Style(kit.Grow, st.SingleLine(true))
-						if selected {
-							kit.Icon("check", 14).Style(st.TextColor(kit.Accent))
-						}
-					}).AccessSelected(selected)
-				}
-			})
-		})
+		kit.Popover(trigger, c.menu, "选择 Git 分支", 280, ui.Placement{}, func(ui.Element) { c.branchPicker() })
 		ui.Spacer()
 		toolButton("refresh", 26, 15, "刷新 Git 状态", c.refresh).Disabled(busy)
 		toolButton("arrow-down", 26, 15, "拉取（仅快进）", func() { c.run("pull", "") }).Disabled(busy)
 		toolButton("arrow-up", 26, 15, "推送", func() { c.run("push", "") }).Disabled(busy)
+	})
+}
+
+// branchPicker 切换本地分支，搜索的名称不存在时可以直接新建。
+func (c *commit) branchPicker() {
+	query, list := ui.NewSignal(""), &kit.PickList{}
+	name := func() string { return strings.TrimSpace(query.Get()) }
+	matches := func() []gitBranch {
+		text := strings.ToLower(name())
+		return slices.DeleteFunc(slices.Clone(c.branches.Get()), func(b gitBranch) bool { return !strings.Contains(strings.ToLower(b.Name), text) })
+	}
+	creatable := func() bool {
+		return name() != "" && !slices.ContainsFunc(c.branches.Get(), func(b gitBranch) bool { return b.Name == name() })
+	}
+	create := func() { c.run("create-branch", ui.Untrack(name)) }
+	list.Search(query, "搜索或新建分支", func() {
+		found, text := ui.Untrack(matches), ui.Untrack(name)
+		switch {
+		case slices.ContainsFunc(found, func(b gitBranch) bool { return b.Name == text }):
+			c.run("branch", text)
+		case len(found) > 0:
+			c.run("branch", found[0].Name)
+		case text != "":
+			create()
+		}
+	})
+	list.Options("本地分支", 280, func() {
+		found := matches()
+		for _, item := range found {
+			selected := item.Name == c.branchName()
+			list.Option(item.Name, 32, func() { c.run("branch", item.Name) }, func() {
+				kit.Icon("branch", 14).Style(st.TextColor(kit.Tertiary))
+				ui.Text(item.Name).Style(kit.Grow, st.SingleLine(true))
+				if selected {
+					kit.Icon("check", 14).Style(st.TextColor(kit.Accent))
+				}
+			}).AccessSelected(selected)
+		}
+		if len(found) == 0 && !creatable() {
+			kit.PickEmpty("没有本地分支")
+		}
+	})
+	ui.Show(creatable, func() {
+		kit.PickFooter(func() {
+			list.Option("创建并检出分支", 32, create, func() {
+				kit.Icon("add", 14).Style(st.TextColor(kit.Tertiary))
+				ui.Text(func() string { return "创建并检出「" + name() + "」" }).Style(st.SingleLine(true), st.MinWidth(0))
+			}).Style(st.TextColor(kit.Secondary))
+		})
 	})
 }
 

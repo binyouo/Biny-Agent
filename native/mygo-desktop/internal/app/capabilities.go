@@ -304,7 +304,7 @@ func (m *capabilityMenu) tile(group menuGroup, entry menuEntry) {
 	checked, toggle := m.entry(entry)
 	ui.ButtonBase().Role(ui.RoleCheckBox).Label(entry.Label).Tooltip(entry.Label+"："+entry.Detail).Checked(checked).FocusRing(false).OnClick(toggle).Style(
 		st.Size(32), st.Align(st.Center), st.Justify(st.Center), st.Radius(8), st.Background(kit.Hover), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, kit.Colors(150*time.Millisecond),
-		st.When(checked, st.Background(kit.SelectedTint), st.TextColor(kit.Accent), st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Fade(kit.Accent, 0.4)})),
+		st.When(checked, st.Background(kit.Fade(kit.Text, 0.18)), st.TextColor(kit.Text), st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Fade(kit.Text, 0.28)})),
 	).Children(func() { kit.Icon(icon, 16) })
 }
 
@@ -486,7 +486,7 @@ func (m *capabilityMenu) tab(label string, skills bool, count func() int) {
 		})
 		// 指示线在页签上边缘，盖住分隔线。
 		ui.Show(selected, func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Top(-1), st.Left(6), st.Right(6), st.Height(2), st.Radius(1), st.Background(kit.Accent), ui.Animate(&ui.Transition{Animation: kit.Snappy, Match: m}))
+			ui.Box().Style(st.Position(st.Absolute), st.Top(-1), st.Left(6), st.Right(6), st.Height(2), st.Radius(1), st.Background(kit.Text), ui.Animate(&ui.Transition{Animation: kit.Snappy, Match: m}))
 		})
 	})
 }

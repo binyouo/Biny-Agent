@@ -193,12 +193,10 @@ func (s *Store) composer(key string) *Composer {
 	return c
 }
 
-// composerKey 是当前输入区对应的草稿。新任务页可以先选别的项目，草稿跟着目标项目走。
+// composerKey 是当前输入区对应的草稿。
 func (s *Store) composerKey() string {
-	return draftKey(firstOf(s.draftProject.Get(), s.project.Get()), s.session.Get())
+	return draftKey(s.project.Get(), s.session.Get())
 }
-
-func (s *Store) targetProject() string { return firstOf(s.draftProject.Peek(), s.project.Peek()) }
 
 // claimStray 把项目加载前写下的内容接到现在显示的输入区。
 func (s *Store) claimStray() {
@@ -513,7 +511,6 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 		done(nil)
 		return false
 	}
-	deliver := func() { c.deliver(item, delivery, suggestion == nil, done) }
 	c.prepare(command == "/memories", func() {
 		switch {
 		case !unchanged():
@@ -521,11 +518,8 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 			c.runCommand(item, suggestion == nil, done)
 		case resume:
 			c.resume(done)
-		case c.sessionID == "" && c.projectID != s.project.Peek() && c.isTarget():
-			// 新任务页选了别的项目：先切过去，失败时草稿原样保留。
-			s.selectProject(c.projectID, deliver, done)
 		default:
-			deliver()
+			c.deliver(item, delivery, suggestion == nil, done)
 		}
 	}, done)
 }

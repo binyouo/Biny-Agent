@@ -88,22 +88,22 @@ test("慢消费者只收到合并后的最新状态，回执不排在状态后�
   assert.equal(outbox.pendingStates, 0);
 });
 
-test("缺少隔离条件或混入正式版文件时拒绝启动", () => {
+test("缺少隔离条件或混入日常数据时拒绝启动", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "biny-mygo-isolation-"));
   try {
     const agentDir = path.join(root, "agent");
     mkdirSync(agentDir);
-    const env = { BINY_AGENT_DIR: agentDir, BINY_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test" };
-    assert.deepEqual(requireIsolatedEnvironment(env, root), { agentDir, desktopRoot: path.join(root, "desktop"), keychainService: "com.biny.mygo-beta.test" });
+    const env = { BINY_AGENT_DIR: agentDir, BINY_KEYCHAIN_SERVICE: "com.biny.isolated.test" };
+    assert.deepEqual(requireIsolatedEnvironment(env, root), { agentDir, desktopRoot: path.join(root, "desktop"), keychainService: "com.biny.isolated.test" });
     assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: undefined }, root), /BINY_AGENT_DIR/u);
     assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: "relative/agent" }, root), /绝对路径/u);
     for (const formal of [[".biny", "agent"], [".config", "biny"], ["Library", "Application Support", "Biny", "agent"]]) {
-      assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: path.join(root, ...formal) }, root), /正式版/u);
+      assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: path.join(root, ...formal) }, root), /日常/u);
     }
     mkdirSync(path.join(root, ".biny"));
     symlinkSync(path.join(root, ".biny"), path.join(root, "link"));
-    assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: path.join(root, "link", "agent") }, root), /正式版/u);
-    assert.doesNotThrow(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: path.join(root, "Library", "Application Support", "Biny MyGo Beta", "agent") }, root));
+    assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: path.join(root, "link", "agent") }, root), /日常/u);
+    assert.doesNotThrow(() => requireIsolatedEnvironment({ ...env, BINY_AGENT_DIR: path.join(root, "Library", "Application Support", "Biny Isolated", "agent") }, root));
     assert.throws(() => requireIsolatedEnvironment({ ...env, BINY_KEYCHAIN_SERVICE: undefined }, root), /BINY_KEYCHAIN_SERVICE/u);
     assert.throws(() => keychainService({ BINY_KEYCHAIN_SERVICE: "evil; rm -rf" }));
     assert.equal(keychainService({}), "com.biny.agent");

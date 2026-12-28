@@ -64,8 +64,12 @@ func (s *Store) newPanels() *panels.Panels {
 	p.ChangesView = s.changedFilesView
 	p.ToolsView = s.toolsView
 	p.GitStatusChanged = s.gitStatusChanged
-	p.SwitchBranch = func(projectID, branch string, done func(error)) {
-		s.branches.change("switchProjectBranch", projectID, branch, "已切换到分支", done)
+	p.SwitchBranch = func(projectID, branch string, create bool, done func(error)) {
+		if create {
+			s.changeBranch("createProjectBranch", projectID, branch, "已创建并检出分支", done)
+			return
+		}
+		s.changeBranch("switchProjectBranch", projectID, branch, "已切换到分支", done)
 	}
 	p.SearchZone = localTimeZone
 	p.OpenSource = s.openResolvedReference

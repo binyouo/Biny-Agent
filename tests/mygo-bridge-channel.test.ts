@@ -41,14 +41,14 @@ test("管道连不上时报错，无效的描述符直接拒绝", async () => {
   for (const value of ["0", "-1", "x"]) assert.throws(() => takeBridgeChannel({ BINY_BRIDGE_FD: value }), /BINY_BRIDGE_FD/u);
 });
 
-test("正式版数据目录按平台查找，隔离模式拒绝写进去", () => {
+test("日常数据目录按平台查找，隔离模式拒绝写进去", () => {
   const home = path.join(os.tmpdir(), "someone");
   assert.equal(formalDesktopRoot(home, "darwin", {}), path.join(home, "Library", "Application Support", "Biny"));
   assert.equal(formalDesktopRoot(home, "win32", {}), path.join(home, "AppData", "Roaming", "Biny"));
   assert.equal(formalDesktopRoot(home, "win32", { APPDATA: path.join(home, "漫游") }), path.join(home, "漫游", "Biny"));
   const formal = formalDesktopRoot(home, process.platform, {});
-  const start = (directory: string) => requireIsolatedEnvironment({ BINY_AGENT_DIR: directory, BINY_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test" }, home);
-  assert.throws(() => start(path.join(formal, "agent")), /正式版数据目录/u);
-  assert.equal(start(path.join(path.dirname(formal), "Biny MyGo Beta", "agent")).agentDir, path.join(path.dirname(formal), "Biny MyGo Beta", "agent"));
+  const start = (directory: string) => requireIsolatedEnvironment({ BINY_AGENT_DIR: directory, BINY_KEYCHAIN_SERVICE: "com.biny.isolated.test" }, home);
+  assert.throws(() => start(path.join(formal, "agent")), /日常数据目录/u);
+  assert.equal(start(path.join(path.dirname(formal), "Biny Isolated", "agent")).agentDir, path.join(path.dirname(formal), "Biny Isolated", "agent"));
   assert.equal(start(`${formal}..agent`).agentDir, `${formal}..agent`);
 });

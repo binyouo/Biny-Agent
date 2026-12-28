@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
-	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 )
 
 func (r *rig) bounds(name string) ui.Rect {
@@ -77,13 +76,14 @@ func TestBreadcrumbScrollsToSessionBeyondLimit(t *testing.T) {
 
 func TestNewTaskCreatesWorktreeOnlyWhenSending(t *testing.T) {
 	r := started(t)
-	r.click("修改位置：当前目录")
-	r.click("独立工作树")
-	r.want("修改位置：独立工作树")
-	r.shot("strip-worktree")
-	if calls := r.backend.named("startDraft"); len(calls) != 0 {
-		t.Fatalf("选择时不应创建工作树：%d", len(calls))
+	if _, ok := r.AccessByRole(ui.RoleGroup, "执行位置"); ok {
+		t.Fatal("在项目目录里执行的新任务不应显示执行位置")
 	}
+	r.store.NewTask("p1", false, true)
+	r.settle()
+	r.want("独立工作树")
+	drafts := len(r.backend.named("startDraft"))
+	r.shot("strip-worktree")
 	r.backend.set("send", errors.New("无法创建工作树"))
 	r.typeMessage("隔离执行")
 	r.Key(0, ui.KeyEnter)
@@ -91,14 +91,13 @@ func TestNewTaskCreatesWorktreeOnlyWhenSending(t *testing.T) {
 	if sends := r.backend.named("send"); len(sends) != 1 || sends[0].Params["isolated"] != true || r.input() != "隔离执行" {
 		t.Fatalf("应由发送请求说明执行位置，创建失败时草稿应保留：%+v %q", sends, r.input())
 	}
-	r.click("修改位置：独立工作树")
-	r.click("当前目录")
-	if calls := r.backend.named("startDraft"); len(calls) != 1 || calls[0].Args[1] != nil || calls[0].Args[2] != true {
+	r.click("取消独立工作树")
+	if calls := r.backend.named("startDraft"); len(calls) != drafts+1 || calls[drafts].Args[1] != nil || calls[drafts].Args[2] != true {
 		t.Fatalf("改回当前目录应放弃后台草稿：%+v", calls)
 	}
 
-	r.click("修改位置：当前目录")
-	r.click("独立工作树")
+	r.store.NewTask("p1", false, true)
+	r.settle()
 	r.backend.set("send", Receipt{SessionID: "s9"})
 	r.click("发送消息")
 	r.settle()
@@ -110,49 +109,20 @@ func TestNewTaskCreatesWorktreeOnlyWhenSending(t *testing.T) {
 	}
 }
 
-func TestContextStripFollowsTaskState(t *testing.T) {
+func TestHeroNamesProjectInTitlebar(t *testing.T) {
 	r := started(t)
-	r.shot("strip-hero")
-	if _, ok := r.AccessNamed("在项目中显示 示例项目"); ok {
-		t.Fatal("首页的项目只在输入框上方显示")
-	}
-	r.click("示例项目")
-	r.want("新建项目…")
-
-	r = started(t)
-	r.open("s1", 1, userRow("u", "测试"))
-	r.state("s1", func(*SessionState) {})
-	strip, ok := r.AccessByRole(ui.RoleGroup, "执行位置")
-	if input := r.bounds("任务输入"); !ok || strip.Bounds.Y < 400 || strip.Bounds.Y+strip.Bounds.H > input.Y {
-		t.Fatalf("分支应在输入框上方：%+v", strip.Bounds)
-	}
-
-	project := r.store.workspace.Peek().Project
-	project.Dirty = true
-	workspace := r.store.workspace.Peek()
-	workspace.Project = project
-	r.store.mergeWorkspace(workspace)
-	r.backend.set("listProjectBranches", []gitBranch{{Name: "main", Current: true}, {Name: "feature"}})
-	r.settle()
-	r.click("分支 main，有未提交更改")
-	r.want("feature")
-	r.want("有未提交更改，提交或清理后才能切换")
-	r.shot("strip-branch-picker")
-	r.click("查看更改")
-	if !r.store.panels.Showing(panels.Commit) {
-		t.Fatal("没有打开提交面板")
+	r.shot("hero")
+	if crumb := r.bounds("在项目中显示 示例项目"); crumb.Y+crumb.H > titlebarHeight {
+		t.Fatalf("首页应在标题栏显示项目：%+v", crumb)
 	}
 }
 
-func TestContextStripHidesWithoutBranchAndMarksWorktree(t *testing.T) {
+func TestWorktreeBarFollowsSession(t *testing.T) {
 	r := newRig(t, 1000, 720)
 	r.ready(desk.Session{ID: "s1", Title: "会话一", Status: "completed", Isolation: "worktree"})
 	r.open("s1", 1, userRow("u", "测试"))
 	r.state("s1", func(*SessionState) {})
 	r.want("独立工作树")
-	if _, ok := r.AccessNamed("分支 main"); ok {
-		t.Fatal("工作树会话不应显示项目分支")
-	}
 	// 刚建好的工作树不算合并过；需要处理的状态在任务结束后直接写出来。
 	reads := len(r.backend.named("worktree.read"))
 	for _, step := range []struct {
@@ -179,12 +149,8 @@ func TestContextStripHidesWithoutBranchAndMarksWorktree(t *testing.T) {
 	r = started(t)
 	r.open("s1", 1, userRow("u", "测试"))
 	r.state("s1", func(*SessionState) {})
-	workspace := r.store.workspace.Peek()
-	workspace.Project.Branch = ""
-	r.store.mergeWorkspace(workspace)
-	r.settle()
 	if _, ok := r.AccessByRole(ui.RoleGroup, "执行位置"); ok {
-		t.Fatal("没有分支时不应留下空行")
+		t.Fatal("在项目目录里执行的会话不应显示执行位置")
 	}
 }
 

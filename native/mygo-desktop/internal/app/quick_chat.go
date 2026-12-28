@@ -245,7 +245,7 @@ func (q *QuickChat) inMain(run func()) {
 		switch {
 		case here.ProjectID == "" || here.SessionID == "" && here.ProjectID == q.main.project.Peek():
 		case here.SessionID == "":
-			q.main.selectProject(here.ProjectID, run, nil)
+			q.main.selectProject(here.ProjectID, run)
 			return
 		case here != q.main.here():
 			q.main.OpenSession(here)

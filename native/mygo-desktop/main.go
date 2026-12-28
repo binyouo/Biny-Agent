@@ -25,7 +25,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/mainqueue"
 )
 
-const appName = "Biny MyGo Beta"
+const appName = "Biny"
 
 type desktop struct {
 	store      *app.Store
@@ -57,7 +57,7 @@ func main() {
 		log.Fatal(err)
 	}
 	layout, layoutErr := host.Resolve(os.Getenv, executable, home)
-	// MyGo 自己的窗口位置等状态也放进 Beta 数据目录。
+	// MyGo 自己的窗口位置等状态也放进自己的数据目录。
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(layout.DataDir, "ui"))
 	if os.Getenv("BINY_MYGO_DATA_DIR") == "" && !mygo.App.RequestSingleInstanceLock() {
 		return
@@ -221,7 +221,7 @@ func (d *desktop) lifecycle() {
 		parent := d.window
 		go func() {
 			result, err := mygo.Dialog.Message(mygo.MessageOptions{
-				Parent: parent, Title: appName, Message: "退出 Biny MyGo Beta？",
+				Parent: parent, Title: appName, Message: "退出 Biny？",
 				Detail:  "任务可以由后台 Runtime Host 继续运行，需要人工授权的步骤会等你重新打开应用。也可以先暂停，下次打开后从已保存的进度继续。",
 				Buttons: []string{"在后台继续并退出", "暂停并退出", "取消"}, CancelButton: 2,
 			})

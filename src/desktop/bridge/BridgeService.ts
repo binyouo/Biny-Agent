@@ -13,8 +13,6 @@ import { isTransientHostError } from "../../runtime/host/validation.js";
 import { isSessionWriterConflictError } from "../../runtime/SessionLease.js";
 import { sharedCookieJar } from "../../tools/web/cookieJar.js";
 import { redactSecrets } from "../../utils/redaction.js";
-import { readGitChanges } from "../../git/changes.js";
-import { readPullRequest } from "../../git/pullRequest.js";
 import type { ModelProvider } from "../../config/schema.js";
 import { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
 import { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
@@ -29,7 +27,6 @@ import type {
 } from "../protocol.js";
 import { buildSessionTimeline } from "../renderer/src/sessionTimeline.js";
 import { composerCatalog } from "./composerCatalog.js";
-import { DeliveryRunner } from "./delivery.js";
 import { BridgeDesktopApi } from "./desktopApi.js";
 import { BridgeDraftStore } from "./draftStore.js";
 import { highlightCode } from "./highlight.js";
@@ -77,7 +74,6 @@ export class BridgeService {
   private readonly budgets = new Map<string, SessionContextUsage>();
   /** 界面最近读到的模型目录，用来换算上下文容量。 */
   private readonly models = new Map<string, DesktopWorkspaceSnapshot["models"]>();
-  private readonly delivery: DeliveryRunner;
   private readonly remote: RemoteClientWindows;
   private viewCounter = 0;
   private closed = false;
@@ -96,23 +92,6 @@ export class BridgeService {
     private readonly requestShutdown: () => void
   ) {
     this.remote = new RemoteClientWindows({ outbox, device: () => this.desktop.remoteDevice(), nextView: () => ++this.viewCounter });
-    this.delivery = new DeliveryRunner({
-      file: path.join(environment.desktopRoot, "auto-delivery.json"),
-      directory: async (projectId, sessionId) => await this.checkout(projectId, sessionId),
-      exists: async (projectId, sessionId) => await this.projects.hasSession(projectId, sessionId),
-      busy: async (projectId, sessionId) => await this.agents.sessionBusy(projectId, sessionId),
-      send: async (projectId, sessionId, text, messageId) => await this.desktop.imports.withRuntimeAdmission(async () => {
-        await this.settings.assertRuntimeReady();
-        return await this.agents.sendWhenIdle(projectId, sessionId, text, messageId);
-      }),
-      changed: (projectId, sessionId) => {
-        this.outbox.publish(`delivery:${viewKey(projectId, sessionId)}`, () => ({ type: "delivery", projectId, sessionId, delivery: this.delivery.view(projectId, sessionId) ?? null }));
-      },
-      notify: (projectId, sessionId, title, body) => {
-        this.outbox.send({ type: "desktop", method: "notify", payload: { projectId, sessionId, title, body } });
-      },
-      report: (error) => { this.report(error); }
-    });
   }
 
   static async create(environment: BridgeEnvironment, outbox: BridgeOutbox, hostEntry: string, requestShutdown: () => void): Promise<BridgeService> {
@@ -190,7 +169,6 @@ export class BridgeService {
       }
     });
     created.service = new BridgeService(environment, state, projects, agents, settings, drafts, outbox, desktop, window, appearance, requestShutdown);
-    await created.service.delivery.load();
     return created.service;
   }
 
@@ -224,7 +202,6 @@ export class BridgeService {
     for (const timer of this.reloadTimers.values()) clearTimeout(timer);
     this.reloadTimers.clear();
     this.views.clear();
-    await this.delivery.close();
     this.window.close();
     this.remote.close();
     await this.drafts.flush().catch(() => undefined);
@@ -383,12 +360,6 @@ export class BridgeService {
       ]) as [DesktopToolCatalogEntry[], { skills: DesktopSkillCatalogEntry[] }, DesktopSkillSettings];
       return composerCatalog(tools, catalog.skills, settings);
     },
-    "git.changes": async ({ projectId, sessionId }) => ({ changes: await readGitChanges(await this.checkout(projectId, sessionId)) }),
-    "git.pull": async ({ projectId, sessionId }) => await readPullRequest(await this.checkout(projectId, sessionId)),
-    "delivery.read": async ({ projectId, sessionId }) => ({ delivery: this.delivery.view(projectId, sessionId) }),
-    "delivery.start": async ({ projectId, sessionId, options }) => { await this.delivery.start(projectId, sessionId, options); return {}; },
-    "delivery.update": async ({ projectId, sessionId, options }) => { await this.delivery.update(projectId, sessionId, options); return {}; },
-    "delivery.stop": async ({ projectId, sessionId }) => { await this.delivery.stop(projectId, sessionId); return {}; },
     "attachment.add": async ({ projectId, path: source, name, consume }) => await this.addAttachment(projectId, source, name, consume === true),
     "attachment.thumbnail": async ({ projectId, path: source }) => ({
       image: await this.thumbnail(projectId, source)
@@ -444,7 +415,6 @@ export class BridgeService {
       if (event.type === "run.completed") this.desktop.briefThread?.(sessionId);
     }
     if (event) this.notify(projectId, sessionId, event);
-    if (event) this.delivery.receive(projectId, sessionId, event);
     const key = viewKey(projectId, sessionId);
     const before = this.snapshots.get(key);
     this.snapshots.set(key, update.snapshot);
@@ -462,11 +432,6 @@ export class BridgeService {
       : update.snapshot.state.kind === "idle" && before !== undefined && before.state.kind !== "idle";
     if (view && (settled || update.resync && update.snapshot.state.kind !== "idle")) this.scheduleReload(projectId, sessionId);
     if (event && isTerminalRunEvent(event) && !view) this.snapshots.delete(key);
-  }
-
-  /** 会话实际执行的检出目录。 */
-  private async checkout(projectId: string, sessionId: string | undefined): Promise<string> {
-    return (await this.projects.checkout(projectId, sessionId)).path;
   }
 
   /** 是否真的弹出由界面按窗口是否在前台决定。 */

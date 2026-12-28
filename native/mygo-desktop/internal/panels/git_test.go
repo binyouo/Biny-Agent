@@ -21,6 +21,10 @@ func TestGitCommitFlow(t *testing.T) {
 		status.Branch = "feature"
 		return status, nil
 	})
+	r.backend.results["createProjectBranch"] = answer(func(args []any) (any, error) {
+		status.Branch = "topic"
+		return status, nil
+	})
 	r.open(Commit)
 	r.want("当前分支 main", "变更（3）", "a.go", "b.go", "conflict.go")
 	if got := r.panels.gitCount.Peek(); got != 3 {
@@ -60,6 +64,15 @@ func TestGitCommitFlow(t *testing.T) {
 	r.click("feature")
 	r.want("当前分支 feature", "已切换到分支 feature")
 	if args := r.count("switchProjectBranch", 1).Args; len(args) != 2 || args[1] != "feature" {
+		t.Fatal(args)
+	}
+	r.click("当前分支 feature")
+	r.focus("搜索或新建分支")
+	r.Type("topic")
+	r.settle()
+	r.click("创建并检出分支")
+	r.want("当前分支 topic", "已创建并检出分支 topic")
+	if args := r.count("createProjectBranch", 1).Args; len(args) != 2 || args[1] != "topic" {
 		t.Fatal(args)
 	}
 	r.clean()

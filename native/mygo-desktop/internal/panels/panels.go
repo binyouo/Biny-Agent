@@ -60,8 +60,8 @@ type Host struct {
 	// SidebarWidth 是侧栏占用的宽度，收起时为 0；SidebarResizing 期间检查器不做宽度过渡。
 	SidebarWidth    func() float32
 	SidebarResizing func() bool
-	// SwitchBranch 切换分支并刷新项目信息，done 在结束时调用。
-	SwitchBranch     func(projectID, branch string, done func(error))
+	// SwitchBranch 切换分支（create 为真时先新建）并刷新项目信息，done 在结束时调用。
+	SwitchBranch     func(projectID, branch string, create bool, done func(error))
 	GitStatusChanged func(projectID, branch string, dirty bool)
 	// Draft 把文字放进输入框并聚焦，AttachReference 在草稿末尾加一条引用。
 	Draft                 func(text string)

@@ -109,7 +109,7 @@ func (c *Center) narrower(limit float32) func() bool {
 }
 
 func (c *Center) titlebar(narrow func() bool) {
-	ui.Row().DragWindow().Style(
+	ui.Row().Style(
 		st.Width(st.Fill), st.Height(headerHeight), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 28), st.When(narrow, st.Padding(0, 24)),
 		st.PaddingRight(func() float32 { return 28 + kit.WindowControls() }), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle),
 	).Children(func() {
@@ -119,6 +119,8 @@ func (c *Center) titlebar(narrow func() bool) {
 			kit.IconOf(func() string { return current().icon }, 20).Style(st.TextColor(kit.Secondary))
 			ui.Text(func() string { return current().name() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeHeading), st.FontWeight(st.Semibold), st.LetterSpacing(-0.2), st.LineHeight(1.3)).AccessHidden(true)
 		})
+		// 标题能接收焦点，会接走鼠标按下；上面盖一层只负责拖动窗口的区域。
+		ui.Box().DragWindow().AccessHidden(true).Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Left(0), st.Right(0))
 	})
 }
 

@@ -14,7 +14,7 @@ const signed = Boolean(process.env.BINY_MYGO_SIGN_IDENTITY);
 // Electron 的套接字路径有长度上限，目录要短。
 const root = realpathSync(mkdtempSync("/tmp/biny-dmg-"));
 const mount = path.join(root, "image");
-const app = path.join(root, "Biny MyGo Beta.app");
+const app = path.join(root, "Biny.app");
 const run = (command, args, options) => execFileSync(command, args, { encoding: "utf8", ...options });
 const sandboxes = [];
 
@@ -33,8 +33,8 @@ try {
   mkdirSync(mount);
   run("hdiutil", ["attach", image, "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount]);
   try {
-    assert.deepEqual(readdirSync(mount).filter(name => !name.startsWith(".")).sort(), ["Applications", "Biny MyGo Beta.app"]);
-    run("ditto", [path.join(mount, "Biny MyGo Beta.app"), app]);
+    assert.deepEqual(readdirSync(mount).filter(name => !name.startsWith(".")).sort(), ["Applications", "Biny.app"]);
+    run("ditto", [path.join(mount, "Biny.app"), app]);
   } finally {
     run("hdiutil", ["detach", mount, "-force"]);
   }
@@ -66,8 +66,8 @@ try {
 
   // 界面进程要能在签名后加载自带的动态库，并拉起后台进程。
   const data = path.join(root, "data");
-  const ui = spawn(path.join(app, "Contents/MacOS/Biny MyGo Beta"), {
-    env: { HOME: path.join(root, "home"), PATH: process.env.PATH, TMPDIR: `${root}/`, BINY_MYGO_DATA_DIR: data, BINY_MYGO_MODE: "isolated", BINY_MYGO_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test" },
+  const ui = spawn(path.join(app, "Contents/MacOS/Biny"), {
+    env: { HOME: path.join(root, "home"), PATH: process.env.PATH, TMPDIR: `${root}/`, BINY_MYGO_DATA_DIR: data, BINY_MYGO_MODE: "isolated", BINY_MYGO_KEYCHAIN_SERVICE: "com.biny.isolated.test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   let stderr = "";

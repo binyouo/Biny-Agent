@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// KeychainService 是 Beta 专用的钥匙串服务名，与正式版的 com.biny.agent 完全分开。
-const KeychainService = "com.biny.mygo-beta"
+// KeychainService 是隔离模式专用的钥匙串服务名，与日常数据的 com.biny.agent 完全分开。
+const KeychainService = "com.biny.isolated"
 
 // Layout 是启动所需的绝对路径。
 type Layout struct {
@@ -22,6 +22,8 @@ type Layout struct {
 	CaptureBackgrounds string
 	// TextReader 是随包的本机文字识别程序，截图时用来找出邮箱。
 	TextReader string
+	// App 是安装好的界面程序，只在共享模式使用随包运行时的时候填写，后台据此登记启动位置，供命令行版唤起。
+	App string
 }
 
 // Resolve 选择桌面档案与运行时。隔离模式使用包内 Node，共享模式使用随包的辅助程序。
@@ -39,12 +41,20 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 		}
 		nodeName, electron = "node.exe", "electron.exe"
 	}
+	mode := strings.TrimSpace(getenv("BINY_MYGO_MODE"))
 	dataDir := getenv("BINY_MYGO_DATA_DIR")
+	// 默认使用 Biny 的日常数据。显式测试目录始终默认隔离。
+	shared := mode == "shared" || mode == "" && dataDir == ""
 	if dataDir == "" {
-		dataDir = filepath.Join(appData, "Biny MyGo Beta")
+		dataDir = filepath.Join(appData, "Biny Isolated")
+		if shared {
+			// 与 Electron 辅助程序的 userData 同在一处，界面自己的文件单独放一层。
+			dataDir = filepath.Join(appData, "Biny", "native")
+		}
 	}
 	runtime := getenv("BINY_MYGO_RUNTIME")
-	if runtime == "" {
+	bundled := runtime == ""
+	if bundled {
 		runtime = filepath.Join(resources, "runtime")
 	}
 	node := getenv("BINY_MYGO_NODE")
@@ -58,15 +68,14 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 		CaptureBackgrounds: filepath.Join(runtime, "shared", "out", "renderer", "capture-backgrounds"),
 		TextReader:         filepath.Join(runtime, "out", "native", "activity-ocr"),
 	}
-	// 显式测试目录始终默认隔离。正式包在已有桌面档案时复用原来的主进程锁。
-	mode := strings.TrimSpace(getenv("BINY_MYGO_MODE"))
 	if mode != "" && mode != "isolated" && mode != "shared" {
 		return layout, fmt.Errorf("无效的 BINY_MYGO_MODE：%q（仅支持 isolated 或 shared）", mode)
 	}
-	// Windows 没有钥匙串，只有 Electron 的系统加密能保存 API Key，所以新用户也直接用共享模式。
-	_, profileErr := os.Stat(filepath.Join(appData, "Biny", "workspaces", "default", "desktop-state.json"))
-	if mode == "shared" || mode == "" && getenv("BINY_MYGO_DATA_DIR") == "" && (windows || profileErr == nil) {
+	if shared {
 		layout.Shared = true
+		if bundled {
+			layout.App = executable
+		}
 		layout.AgentDir = filepath.Join(home, ".biny", "agent")
 		layout.Entry = filepath.Join(runtime, "shared")
 		if _, err := os.Stat(filepath.Join(layout.Entry, "main.mjs")); err != nil {
@@ -121,6 +130,9 @@ func (l Layout) Environment(current []string) []string {
 		}
 	}
 	if l.Shared {
+		if l.App != "" {
+			env = append(env, "BINY_MYGO_APP="+l.App)
+		}
 		return append(env, "BINY_MYGO_SHARED=1")
 	}
 	return append(env, "BINY_AGENT_DIR="+l.AgentDir, "BINY_KEYCHAIN_SERVICE="+service)
