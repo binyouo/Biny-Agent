@@ -82,7 +82,7 @@ export interface CompactionCheckpointDraft {
   summaryPromptVersion: number;
 }
 
-export type PreparationStage = "memory" | "skills" | "tools" | "workspace" | "compacting" | "waiting" | "ready";
+export type PreparationStage = "memory" | "skills" | "tools" | "workspace" | "compacting" | "waiting" | "retrying" | "ready";
 
 export interface ContextStatus {
   capabilitySelection?: import("../capabilitySelection.js").AgentCapabilitySelection;

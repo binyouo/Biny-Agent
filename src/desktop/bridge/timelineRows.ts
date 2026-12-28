@@ -4,7 +4,7 @@ import { projectWorkCheckInput } from "../../runtime/projectWork.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
-  activityToolRow, buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, unknownToolOutcome, type FinishReasonTone
+  activityToolRow, buildUsageDetailRows, canContinueTurn, canRetryOutcome, finishReasonTone, formatDuration, modelRetryLabel, parseCompactionNotice, turnMetrics, turnOutcome, type FinishReasonTone
 } from "../renderer/src/chatModel.js";
 import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
 import { executionEntries, singleThinkingSeconds } from "../renderer/src/activityGroup.js";
@@ -98,7 +98,7 @@ export type BridgeRowContent =
   | { kind: "files"; files: { path: string; description: string; location?: string; add?: number; del?: number }[] }
   | { kind: "reactions"; messageId: string }
   | { kind: "actions"; actions: BridgeTurnActions }
-  | { kind: "outcome"; outcome: { text: string; canContinue: boolean; retry?: string } }
+  | { kind: "outcome"; outcome: { text: string; canContinue: boolean; retry?: string; settings?: true } }
   | { kind: "saved"; saved: { messages: { id: string; label: string; text: string; attachments: { name: string; path: string }[] }[] } }
   | { kind: "steering"; messages: { id: string; text: string }[] }
   | { kind: "versions"; messageId: string; version: { index: number; count: number } };
@@ -225,10 +225,10 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   const version = turn.versionCount !== undefined && turn.versionCount > 1 && turn.versionIndex !== undefined ? { index: turn.versionIndex, count: turn.versionCount } : undefined;
   const withActions = hasText || turn.status === "completed" && turn.tools.length > 0;
   if (withActions) writer.push("part", "actions", { kind: "actions", actions: turnActions(turn, hasText, version, retry) });
-  const outcome = outcomeNotice(turn) ?? resume;
+  const outcome = turnOutcome(turn, resume);
   if (outcome) {
     writer.push("section", "end", { kind: "outcome", outcome: {
-      text: outcome, canContinue: resume !== undefined && !(turn.status === "failed" && !turn.tools.length && !hasText), retry: turn.status === "failed" ? retry : undefined
+      ...outcome, canContinue: resume !== undefined && canContinueTurn(turn), retry: canRetryOutcome(turn) ? retry : undefined
     } });
   }
   if (turn.savedMessages?.length) writer.push("section", "saved", savedMessages(turn));
@@ -365,16 +365,9 @@ function runStatus(turn?: TimelineTurn): BridgeRunStatus {
     || turn?.tools.some((tool) => tool.status === "running" || tool.status === "waiting" || tool.permission && !tool.permission.resolved) === true;
   const preparation = turn?.preparationStage && preparationStatus[turn.preparationStage];
   if (preparation) return { ...preparation, following: false, suppressed };
+  if (turn?.preparationStage === "retrying") return { label: modelRetryLabel(turn), orb: "connecting", following: false, suppressed };
   if (!last || last.kind === "reasoning" && !last.completed && !last.content.trim()) return { label: "思考中", orb: "solving", following: false, suppressed };
   return { label: "继续推进中", orb: "working", following: true, suppressed };
-}
-
-/** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
-function outcomeNotice(turn: TimelineTurn): string | undefined {
-  if (turn.status === "failed") return unknownToolOutcome(turn) ?? generationErrorSummary(turn.error ?? "");
-  if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
-  if (turn.status === "incomplete" && !turn.assistant.trim()) return turn.error || "本轮未完成，尚未生成回复正文。";
-  return undefined;
 }
 
 const memoryRecallDetails: Record<string, string> = {

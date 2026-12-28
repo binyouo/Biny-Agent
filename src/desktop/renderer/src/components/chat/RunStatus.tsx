@@ -1,5 +1,6 @@
 import React, { memo } from "react";
 import { ThinkingOrb, type OrbState } from "thinking-orbs";
+import { modelRetryLabel } from "../../chatModel.js";
 import type { TimelineTurn } from "../../sessionTimeline.js";
 import { useSteadyValue } from "./useSteadyValue.js";
 
@@ -25,6 +26,9 @@ export const RunStatus = memo(function RunStatus({ turn }: { turn?: TimelineTurn
   if (preparation) {
     label = preparation.label;
     orb = preparation.orb;
+  } else if (turn?.preparationStage === "retrying") {
+    label = modelRetryLabel(turn);
+    orb = "connecting";
   } else if (!turn || turn.steps.length === 0
     || (lastStep?.kind === "reasoning" && !lastStep.completed && !lastStep.content.trim())) {
     label = "思考中";

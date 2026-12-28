@@ -253,6 +253,8 @@ export type AgentEvent =
   | { type: "tool_execution_start"; toolCallId: string; toolName: string; args: Record<string, unknown> }
   | { type: "tool_execution_update"; toolCallId: string; toolName: string; update: AgentToolResult }
   | { type: "tool_execution_end"; toolCallId: string; toolName: string; result: AgentToolResult }
+  /** 请求失败，正在等待第 attempt 次尝试。 */
+  | { type: "provider_retry"; attempt: number; maxAttempts: number }
   | { type: "model_retry"; reason: string; attempt: number; compactedMessages: number }
   | { type: "error"; error: string; fatal: boolean; reason?: "step_limit" };
 

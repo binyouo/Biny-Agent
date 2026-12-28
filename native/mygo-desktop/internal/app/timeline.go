@@ -206,9 +206,10 @@ func (v *timelineView) row(row *Row) {
 		case "outcome":
 			v.notice(row)
 			ui.Show(func() bool {
-				return !v.s.remote && !v.s.state.Get().Busy && (row.data.Get().CanContinue || row.data.Get().CanRetry)
+				return !v.s.remote && !v.s.state.Get().Busy && (row.data.Get().CanContinue || row.data.Get().CanRetry || row.data.Get().Settings)
 			}, func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Padding(6, 0, 2, 22)).Children(func() {
+					ui.Show(func() bool { return row.data.Get().Settings }, func() { kit.Button("检查模型设置", func() { v.s.OpenSettings("模型") }) })
 					ui.Show(func() bool { return row.data.Get().CanContinue }, func() { kit.PrimaryButton("继续执行", v.s.Resume) })
 					ui.Show(func() bool { return row.data.Get().CanRetry }, func() {
 						kit.Button("重试", func() { v.s.Retry(firstOf(row.data.Peek().RetryID, row.data.Peek().MessageID)) })

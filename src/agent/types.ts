@@ -87,7 +87,7 @@ export interface AssistantNotice {
 }
 
 export type AgentSessionUpdate =
-  | { type: "preparation.updated"; stage: import("./context/types.js").PreparationStage }
+  | { type: "preparation.updated"; stage: import("./context/types.js").PreparationStage; retry?: { attempt: number; maxAttempts: number } }
   | { type: "context.updated"; context: ContextStatus }
   | { type: "message.user"; messageId: string; content: string; attachments?: AttachmentReference[]; delivery: "steer" | "queue" }
   | { type: "context.retrying"; reason: "context_overflow" | "image_rejected"; attempt: number; compactedMessages: number }

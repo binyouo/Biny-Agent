@@ -55,7 +55,7 @@ const registryExports = {};
 vm.runInNewContext(registryJs, { exports: registryExports, structuredClone });
 const { PluginLifecycleRegistry } = registryExports as { PluginLifecycleRegistry: typeof Registry };
 const bindingNames = [
-  "recordAssistantAudit", "outcome", "runPluginLifecycle",
+  "recordAssistantAudit", "recordPartialReply", "outcome", "runPluginLifecycle",
   "pluginToolSelectionAllowsCalls", "pluginLifecycle", "readSessionEvents", "replaySessionEvents",
   "messageText", "input", "turnPersonalization", "callPluginMcpTool", "content", "notification",
   "runOptions", "systemPrompt", "finalMessages", "coordinator",
@@ -157,6 +157,7 @@ async function run(options: FaultOptions = {}) {
     recordError: (error: unknown) => calls.push(`error:${error}`)
   };
   const bindings = {
+    recordPartialReply: () => undefined,
     outcome: context.complete(),
     recordAssistantAudit: () => calls.push("audit"),
     runPluginLifecycle: true, pluginToolSelectionAllowsCalls: true, pluginLifecycle: lifecycle,

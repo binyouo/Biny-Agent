@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { isPartialReply } from "../src/session/partialReply.js";
 import ts from "typescript";
 type FixtureAssistantPart = { type: "text" | "reasoning"; text: string }
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
@@ -79,7 +80,7 @@ function evaluate<T>(code: string, bindings: Record<string, unknown>, footer = "
 
 const tree = evaluate<{
   activeSessionEventsForPath(events: readonly SessionEvent[]): SessionEvent[];
-}>(pureModule("src/session/messageTree.ts", []), {});
+}>(pureModule("src/session/messageTree.ts", ["./partialReply.js"]), { isPartialReply });
 const publicText = evaluate<{
   publicAssistantMessage(content: string): string;
 }>(declarations("src/session/publicMessage.ts", [

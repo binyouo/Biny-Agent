@@ -1,4 +1,5 @@
 import type { AgentMessage } from "../agent/core/types.js";
+import { isPartialReply } from "./partialReply.js";
 import type { SessionEvent } from "./recorder.js";
 
 export interface SessionMessageNode {
@@ -193,6 +194,8 @@ export function activeSessionEventsForPath(
   }
   return events.filter((event) => {
     if (event.type === "message_version_selected") return true;
+    // 继续执行的运行没有自己的用户消息，半截回答按它回复的消息归属。
+    if (isPartialReply(event) && event.replyToMessageId !== undefined) return activeIds.has(event.replyToMessageId);
     if (event.type === "user_message" || event.type === "agent_message") {
       return event.messageId === undefined || activeIds.has(event.messageId);
     }

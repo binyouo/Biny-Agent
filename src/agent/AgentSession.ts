@@ -2743,6 +2743,23 @@ export class AgentSession {
     this.liveReply = "";
     let stepReasoningOutput = "";
     let stepReasoningBlocks: ReasoningBlock[] | undefined;
+    // 已经显示但还没有随工具调用或完整步骤落盘的正文。
+    let unsavedReply = "";
+    let stepSaved = true;
+    const recordPartialReply = (): void => {
+      // 重新生成时旧版本仍在，半截内容没有自己的版本，不能混进旧回答。
+      if (stepSaved || runOptions.retryOfMessageId !== undefined || !unsavedReply.trim() && !stepReasoningOutput.trim()) return;
+      stepSaved = true;
+      this.recorder.record({
+        type: "assistant_message",
+        content: unsavedReply,
+        reasoningContent: stepReasoningOutput || undefined,
+        metadata: { partial: true },
+        // 继续执行时最后一条是没有编号的续跑提示，往前找真正的用户消息。
+        replyToMessageId: runOptions.replyToMessageId
+          ?? messages.map((message) => message.role === "user" ? referenceByMessage.get(message)?.id : undefined).findLast((id) => id !== undefined)
+      });
+    };
     type CallbackDisplayEvent = AgentToolEvent | Extract<AgentSessionEvent, {
       type: "preparation.updated" | "context.updated" | "error";
     }>;
@@ -2783,11 +2800,14 @@ export class AgentSession {
       runtime,
       permissionManager,
       emitUpdate,
-      () => ({
-        assistantContent: publicAssistantMessage(stepAssistantContent) || undefined,
-        reasoningContent: stepReasoningOutput || undefined,
-        reasoningBlocks: stepReasoningBlocks
-      }),
+      () => {
+        stepSaved = true;
+        return {
+          assistantContent: publicAssistantMessage(stepAssistantContent) || undefined,
+          reasoningContent: stepReasoningOutput || undefined,
+          reasoningBlocks: stepReasoningBlocks
+        };
+      },
       allowedToolNames,
       runOptions.initialToolDiscovery?.toolDiscovery,
       persistToolResultCheckpoint,
@@ -3121,6 +3141,7 @@ export class AgentSession {
             if (finalMessage && extractedNotification) notification = extractedNotification;
           }
           stepAssistantContent = agentMessageText(message);
+          stepSaved = true;
           stepReasoningBlocks = reasoningBlocks(message);
           if (message.stopReason !== "error" && message.stopReason !== "aborted" && !(runOptions.retryOrigin && finalMessage)) {
             const canonicalEvent: Extract<SessionEvent, { type: "agent_message" }> = {
@@ -3338,6 +3359,7 @@ export class AgentSession {
               stepAssistantContent += event.event.text;
               this.liveReply = stepAssistantContent;
               const visibleDelta = publicStream.push(event.event.text);
+              unsavedReply += visibleDelta;
               if (visibleDelta) yield { type: "assistant.delta", content: visibleDelta };
             } else if (event.event.type === "reasoning-start") {
               if (!reasoningActive) {
@@ -3359,6 +3381,8 @@ export class AgentSession {
             stepAssistantContent = "";
             this.liveReply = "";
             publicStream.reset();
+            unsavedReply = "";
+            stepSaved = false;
             stepReasoningOutput = "";
             stepReasoningBlocks = undefined;
           } else if (event.type === "message_end" && event.message.role === "assistant") {
@@ -3379,6 +3403,8 @@ export class AgentSession {
               }
           } else if (event.type === "agent_end") {
             finalContextMessages = event.contextMessages;
+          } else if (event.type === "provider_retry") {
+            yield { type: "preparation.updated", stage: "retrying", retry: { attempt: event.attempt, maxAttempts: event.maxAttempts } };
           } else if (event.type === "model_retry") {
             yield {
               type: "context.retrying",
@@ -3675,6 +3701,7 @@ export class AgentSession {
           turnCancellationReason(abortSignal)
         )
         : failedTurn(message, completedStepsBeforeRun + observedSteps, isTimeoutFailure(error) ? "timeout" : "provider_error");
+      recordPartialReply();
       this.recordError(message, !usageAuditStarted && stepUsageRecords.length ? sumSessionUsage(stepUsageRecords) : undefined);
       if (outcome.status === "cancelled") {
         await this.recordCancelledTurn(

@@ -506,6 +506,111 @@ test("任务运行时修改已发送的消息：停止当前任务并替换，�
   assert.doesNotMatch(row(sessionId, "assistant").text, /写得太长/u);
 });
 
+test("新会话的第一轮正常结束时，不会短暂提示任务已暂停", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[long 40]] 第一条消息");
+  await answeredTurn(sessionId);
+  // 回合结束后还会重读一次会话，等它完成再下结论。
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  const states = client.events.filter((event: any) => event.type === "session" && event.sessionId === sessionId) as any[];
+  assert.ok(states.some((state) => state.busy), "会话应在回答途中打开");
+  assert.deepEqual(states.flatMap((state) => state.recovery ?? []), []);
+});
+
+/** 逐帧记录正文长度和状态文字，用来检查中间过程；只看最终结果会漏掉一闪而过的错误。 */
+async function record(sessionId: string, run: () => Promise<void>): Promise<{ text: string; status?: string; recovery?: any }[]> {
+  const frames: { text: string; status?: string; recovery?: any }[] = [];
+  const sample = (): void => {
+    const text = client.timeline(sessionId).filter((item: any) => item.kind === "assistant").map((item: any) => item.text).join("\n");
+    const frame = { text, status: row(sessionId, "status")?.status.label, recovery: client.sessions.get(sessionId)?.recovery };
+    if (JSON.stringify(frame) !== JSON.stringify(frames.at(-1))) frames.push(frame);
+  };
+  const timer = setInterval(sample, 2);
+  try { await run(); await new Promise((resolve) => setTimeout(resolve, 800)); sample(); } finally { clearInterval(timer); }
+  return frames;
+}
+const assertNeverShrinks = (frames: { text: string }[]): void => {
+  for (const [index, frame] of frames.entries()) if (index) assert.ok(frame.text.length >= frames[index - 1]!.text.length, `正文变短：${frames[index - 1]!.text} -> ${frame.text}`);
+};
+
+test("停止后保留已经输出的正文，重新打开也在；接着提问时不丢", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[slow 200]] 停止保留");
+  const text = (): string => row(sessionId, "assistant")?.text ?? "";
+  await client.until(() => text().length > 40, "已输出一段");
+  const frames = await record(sessionId, async () => {
+    await client.call("run.stop", { projectId, sessionId, runId: client.sessions.get(sessionId).runId });
+    await client.until(() => client.sessions.get(sessionId)?.recovery?.paused, "任务已暂停");
+  });
+  assertNeverShrinks(frames);
+  const kept = text();
+  assert.ok(kept.length > 40);
+  await client.close();
+  await reconnect(sessionId);
+  await client.until(() => text() === kept, "重新打开后正文仍在");
+  await client.send(projectId, "停止后的新问题", { sessionId });
+  await client.until(() => row(sessionId, "user")?.user.text === "停止后的新问题" && row(sessionId, "actions")?.turn === row(sessionId, "user")?.turn && !client.sessions.get(sessionId)?.busy, "新问题的回答");
+  assert.ok(client.timeline(sessionId).some((item: any) => item.kind === "assistant" && item.text === kept));
+  const request = model.requests.findLast(({ input }: any) => input.tools?.length) as any;
+  assert.equal(JSON.stringify(request.input.messages.filter((message: any) => message.role === "assistant")).includes("第 1 行"), false, "半截回答只用于显示，不进模型上下文");
+});
+
+test("继续执行中途再停，两段正文都留下", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[slow 200]] 再停一次");
+  const texts = (): string[] => client.timeline(sessionId).filter((item: any) => item.kind === "assistant").map((item: any) => item.text);
+  const stop = async (): Promise<void> => {
+    await client.call("run.stop", { projectId, sessionId, runId: client.sessions.get(sessionId).runId });
+    await client.until(() => !client.sessions.get(sessionId)?.busy && client.sessions.get(sessionId)?.recovery, "已停下");
+  };
+  await client.until(() => (texts()[0]?.length ?? 0) > 20, "第一段");
+  await stop();
+  await client.call("run.resume", { projectId, sessionId });
+  await client.until(() => client.sessions.get(sessionId)?.busy && (texts()[1]?.length ?? 0) > 20, "第二段");
+  await stop();
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.equal(texts().length, 2);
+});
+
+test("连接中途断开时保留正文并说明原因；重试时不叠加旧的半截回答", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[cut]] 断线");
+  const frames = await record(sessionId, async () => { await client.until(() => row(sessionId, "outcome"), "断线提示"); });
+  assertNeverShrinks(frames);
+  assert.match(row(sessionId, "assistant").text, /^断开之前/u);
+  const { outcome } = row(sessionId, "outcome");
+  assert.match(outcome.text, /连接断开了/u);
+  assert.equal(outcome.canContinue, false);
+  await client.call("run.retry", { projectId, sessionId, messageId: outcome.retry, requestKey: "retry-cut" });
+  await client.until(() => client.sessions.get(sessionId)?.busy === false && row(sessionId, "outcome") && !client.sessions.get(sessionId)?.rewriting, "再次断线");
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.ok(client.timeline(sessionId).filter((item: any) => item.kind === "assistant").length <= 1, "重试不能把上次的半截回答叠在一起");
+});
+
+test("密钥错误给出中文原因和设置入口，不说成任务暂停", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[fail 401]] 密钥错误");
+  const { outcome } = await client.until(() => row(sessionId, "outcome"), "失败提示") as any;
+  assert.match(outcome.text, /^API Key 无效或已过期/u);
+  assert.match(outcome.text, /Incorrect API key provided/u, "保留原文供排查");
+  assert.equal(outcome.settings, true);
+  assert.ok(outcome.retry);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.notEqual(client.sessions.get(sessionId).recovery?.paused, true);
+});
+
+test("服务暂时报错时显示重试进度，成功后正常回答", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[fail 500 1]] 短暂故障");
+  const { status } = await client.until(() => /正在重试/u.test(row(sessionId, "status")?.status.label ?? "") && row(sessionId, "status"), "重试进度") as any;
+  assert.match(status.label, /^请求失败，正在重试（2\/\d+）$/u);
+  const frames = await record(sessionId, async () => { await idle(sessionId); });
+  assert.equal(row(sessionId, "assistant").text, "重试后的回答");
+  assert.equal(row(sessionId, "outcome"), undefined);
+  assert.ok(frames.every((frame) => frame.recovery === undefined));
+});
+
+test("达到长度上限时说明原因，可以继续", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[length]] 太长");
+  const { outcome } = await client.until(() => row(sessionId, "outcome")?.outcome.canContinue && row(sessionId, "outcome"), "长度提示") as any;
+  assert.match(outcome.text, /达到长度上限/u);
+  assert.equal(row(sessionId, "assistant").text, "写到一半就到了上限");
+});
+
 test("退出前暂停任务，重新打开后可以继续", { timeout: 60_000 }, async () => {
   const sessionId = await start("[[long 400]] 暂停后继续");
   await client.until(() => row(sessionId, "assistant")?.text, "开始输出");
