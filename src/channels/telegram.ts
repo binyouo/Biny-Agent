@@ -127,7 +127,9 @@ export type TelegramUpdate = z.infer<typeof telegramUpdateSchema>;
 const telegramHistoryMessageSchema = z.object({
   at: z.number().int().nonnegative(),
   sender: z.string().max(120),
-  text: z.string().max(2_000)
+  text: z.string().max(2_000),
+  /** Telegram 消息 ID，同一个聊天里递增；只有别人的私信记，旧数据没有。 */
+  id: z.number().int().optional()
 }).strict();
 
 const telegramGroupStateSchema = z.object({
@@ -140,8 +142,39 @@ const telegramGroupStateSchema = z.object({
 const telegramInboxStateSchema = z.object({
   sender: z.string().max(120),
   messages: z.array(telegramHistoryMessageSchema).max(20),
-  /** 分诊到的最后一条消息的时间；之后到的才算新消息。 */
-  triagedAt: z.number().int().nonnegative().optional()
+  /** 分诊到的最后一条消息的时间和 ID；之后到的才算新消息。同一秒可能有好几条，有 ID 时按 ID 算。 */
+  triagedAt: z.number().int().nonnegative().optional(),
+  triagedId: z.number().int().optional(),
+  /** 正在分诊、还没有结果的一批：确认不用说或已经排进通知队列后才清掉，并推进上面两个游标。 */
+  triage: z.object({
+    messages: z.array(telegramHistoryMessageSchema).min(1).max(20),
+    /** 已经请求过几次模型；每次用不同的回合 ID。 */
+    attempts: z.number().int().nonnegative(),
+    failures: z.number().int().nonnegative(),
+    retryAt: z.number().int().nonnegative().optional(),
+    /** 模型已经决定要告诉主人的话，只差排进通知队列。 */
+    tell: z.string().max(600).optional()
+  }).strict().optional()
+}).strict();
+
+/** 已经生成、还没确认送达的一条回复。发送成功的部分随时划掉，重启后只补剩下的。 */
+const telegramReplySchema = z.object({
+  id: z.string().min(1).max(400),
+  chatId: z.number().int(),
+  threadId: z.number().int().positive().optional(),
+  /** 发给主人私聊的回复可以带自拍相册原图。 */
+  ownerPrivate: z.boolean().optional(),
+  images: z.array(z.string().min(1)),
+  text: z.array(z.string().min(1)),
+  /** 第一张图片已经处理过，文字不再作图片说明。 */
+  captionDone: z.boolean().optional(),
+  photoSent: z.boolean().optional(),
+  /** 当前这一部分的请求已经发出，还没有结果。 */
+  sending: z.boolean().optional(),
+  /** 有一部分不确定是否送达，没有重发。 */
+  uncertain: z.boolean().optional(),
+  failures: z.number().int().nonnegative(),
+  retryAt: z.number().int().nonnegative().optional()
 }).strict();
 
 const telegramStateSchema = z.object({
@@ -151,11 +184,13 @@ const telegramStateSchema = z.object({
   pendingUpdates: z.array(telegramUpdateSchema).optional(),
   sessions: z.record(z.string(), z.string()),
   groups: z.record(z.string(), telegramGroupStateSchema),
-  inbox: z.record(z.string(), telegramInboxStateSchema).optional()
+  inbox: z.record(z.string(), telegramInboxStateSchema).optional(),
+  outbox: z.array(telegramReplySchema).optional()
 }).strict();
 
 export type TelegramGroupState = z.infer<typeof telegramGroupStateSchema>;
 export type TelegramInboxState = z.infer<typeof telegramInboxStateSchema>;
+export type TelegramReply = z.infer<typeof telegramReplySchema>;
 export type TelegramChannelState = z.infer<typeof telegramStateSchema>;
 
 export interface TelegramDownloadedFile {
@@ -196,6 +231,28 @@ export class TelegramChannelStore {
       await fs.rm(temporary, { force: true });
     }
   }
+}
+
+/**
+ * Telegram 请求失败时，内容到底送出去没有：
+ * unsent：确定没送出，可以重试（连不上、限流、Token 失效）；rejected：Telegram 明确拒绝，重试也没用；
+ * unknown：请求已经发出但没拿到明确结果（超时、断线、服务器错误），重发可能重复。
+ */
+export class TelegramRequestError extends Error {
+  constructor(message: string, readonly delivery: "unsent" | "rejected" | "unknown", readonly retryAfterMs?: number) {
+    super(message);
+    this.name = "TelegramRequestError";
+  }
+}
+
+/** 还没建立连接就失败的网络错误：请求肯定没有到达 Telegram。 */
+const unconnectedErrorCodes = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+
+function neverConnected(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  if ("code" in error && typeof error.code === "string" && unconnectedErrorCodes.has(error.code)) return true;
+  if (error instanceof AggregateError && error.errors.length) return error.errors.every(neverConnected);
+  return "cause" in error && neverConnected(error.cause);
 }
 
 export class TelegramBotApi {
@@ -336,17 +393,25 @@ export class TelegramBotApi {
       });
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? new Error("Telegram request cancelled.");
-      throw new Error(redactSecrets(`Telegram ${method} request failed: ${errorMessage(error)}`).replaceAll(this.token, "[redacted]"));
+      throw new TelegramRequestError(redactSecrets(`Telegram ${method} request failed: ${errorMessage(error)}`).replaceAll(this.token, "[redacted]"),
+        neverConnected(error) ? "unsent" : "unknown");
     }
 
+    const { status } = response;
+    const delivery = status === 429 || status === 401 || status === 404 ? "unsent" : status >= 400 && status < 500 && status !== 408 ? "rejected" : "unknown";
     let payload: unknown;
     try { payload = await response.json() as unknown; }
-    catch { throw new Error(`Telegram ${method} returned invalid JSON (HTTP ${response.status}).`); }
-    const result = z.object({ ok: z.boolean(), result: z.unknown().optional(), description: z.string().optional() }).passthrough().safeParse(payload);
+    catch { throw new TelegramRequestError(`Telegram ${method} returned invalid JSON (HTTP ${status}).`, delivery); }
+    const result = z.object({
+      ok: z.boolean(), result: z.unknown().optional(), description: z.string().optional(),
+      parameters: z.object({ retry_after: z.number().nonnegative().optional() }).passthrough().optional()
+    }).passthrough().safeParse(payload);
     if (!result.success || !response.ok || !result.data.ok) {
       const description = result.success ? result.data.description : undefined;
       const safeDescription = description?.replaceAll(this.token, "[redacted]");
-      throw new Error(redactSecrets(`Telegram ${method} failed (HTTP ${response.status})${safeDescription ? `: ${safeDescription}` : ""}`));
+      const retryAfter = result.success ? result.data.parameters?.retry_after : undefined;
+      throw new TelegramRequestError(redactSecrets(`Telegram ${method} failed (HTTP ${status})${safeDescription ? `: ${safeDescription}` : ""}`),
+        delivery, retryAfter === undefined ? undefined : retryAfter * 1_000);
     }
     return result.data.result;
   }
@@ -442,7 +507,7 @@ export function parseTelegramId(value: string | undefined): number | undefined {
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 
-function splitTelegramText(text: string): string[] {
+export function splitTelegramText(text: string): string[] {
   const characters = Array.from(text);
   const parts: string[] = [];
   while (characters.length > telegramTextLimit) parts.push(characters.splice(0, telegramTextLimit).join(""));
