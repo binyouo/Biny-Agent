@@ -53,7 +53,7 @@ function importedPackages(directory) {
     if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
     const source = readFileSync(path.join(entry.parentPath, entry.name), "utf8");
     for (const [, specifier] of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire(?:\.resolve)?\(\s*)["']([^"'./][^"']*)["']/gu)) {
-      // tsc 也会输出由类型引用带入的 Electron 窗口模块。共享模式由单独的 Electron 辅助程序提供内置模块。
+      // electron 由 installElectronStandIn 提供。
       if (specifier.startsWith("node:") || specifier === "electron") continue;
       const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
       if (existsSync(path.join(root, "node_modules", name, "package.json"))) names.add(name);
@@ -150,27 +150,12 @@ function bundleNode() {
   chmodSync(target, 0o755);
 }
 
-// 保留 Electron 的 app 名称、框架软链接和许可证。safeStorage、实例锁与
-// Agent 浏览器沿用原版实现，启动不再读取桌面注册文件里的可执行路径。
-function bundleHelper() {
-  const source = path.join(root, "node_modules/electron");
-  const dist = path.join(source, "dist");
-  const target = path.join(output, "electron");
-  const binary = windows ? "electron.exe" : "Electron.app/Contents/MacOS/Electron";
-  if (!existsSync(path.join(dist, binary))) run(process.execPath, [path.join(source, "install.js")]);
-  const version = manifest(source).version;
-  if (readFileSync(path.join(dist, "version"), "utf8").trim() !== version) throw new Error("Electron 运行时版本与依赖不匹配。");
-  if (!windows) run("lipo", [path.join(dist, binary), "-verify_arch", process.arch === "x64" ? "x86_64" : process.arch]);
-  removeTree(target);
-  if (windows) {
-    cpSync(dist, target, { recursive: true });
-  } else {
-    run("ditto", [dist, target]);
-    const helper = path.join(target, "Electron.app");
-    run("codesign", ["--force", "--deep", "--sign", "-", helper]);
-    run("codesign", ["--verify", "--deep", "--strict", helper]);
-  }
-  console.log(`共享数据辅助程序 Electron ${version}。`);
+/** 浏览器、桌面控制等代码与 Electron 版共用。随包的 electron 模块换成经由界面进程实现的替身，不带 Electron 本身。 */
+function installElectronStandIn() {
+  const target = path.join(modules, "electron");
+  mkdirSync(target, { recursive: true });
+  writeFileSync(path.join(target, "package.json"), `${JSON.stringify({ name: "electron", private: true, type: "module", exports: "./index.js" })}\n`);
+  writeFileSync(path.join(target, "index.js"), 'export * from "../../dist/desktop/bridge/electron/index.js";\n');
 }
 
 async function buildRuntime() {
@@ -202,17 +187,20 @@ async function buildRuntime() {
   mkdirSync(shared, { recursive: true });
   writeFileSync(path.join(shared, "package.json"), JSON.stringify({ name: "Biny", version, type, main: "main.mjs" }));
   writeFileSync(path.join(shared, "main.mjs"), 'import "../dist/desktop/bridge/shared.js";\n');
-  // 沙盒图表页使用原版组件。只构建这个入口，不写 Electron 应用产物。
+  // 沙盒图表页使用原版组件。WebKit 不从本机文件加载模块脚本，所以打成一个普通脚本，字体内联在样式里。
   const { build } = await import("vite");
   const { default: react } = await import("@vitejs/plugin-react");
   const renderer = path.join(root, "src/desktop/renderer");
   await build({
     configFile: false, root: renderer, base: "./", plugins: [react()], logLevel: "warn",
     build: {
-      outDir: path.join(shared, "out/renderer"), emptyOutDir: true, reportCompressedSize: false,
-      rollupOptions: { input: path.join(renderer, "mygo-diagram.html") }
-    }
+      outDir: path.join(shared, "out/renderer"), emptyOutDir: true, copyPublicDir: false, reportCompressedSize: false,
+      assetsInlineLimit: 1024 * 1024, cssCodeSplit: false,
+      lib: { entry: path.join(renderer, "src/mygoDiagram.ts"), formats: ["iife"], name: "binyDiagram", fileName: () => "diagram.js", cssFileName: "diagram" }
+    },
+    define: { "process.env.NODE_ENV": '"production"' }
   });
+  cpSync(path.join(renderer, "mygo-diagram.html"), path.join(shared, "out/renderer/mygo-diagram.html"));
   // 远程窗口的画面区整页内联，打成一个脚本。
   await build({
     configFile: false, root: renderer, publicDir: false, logLevel: "warn",
@@ -235,13 +223,13 @@ async function buildRuntime() {
   const packages = [...importedPackages(path.join(runtime, "dist")), ...bun];
   const count = installClosure(packages);
   bundleNode();
-  bundleHelper();
+  installElectronStandIn();
   console.log(`运行时：Node ${process.version}（${platform}），直接依赖 ${packages.length} 个，共 ${count} 个包。`);
 }
 
 const project = path.join(root, "native/mygo-desktop");
 
-// Windows 版把运行时和 Electron 放在程序旁边，配置因此与 macOS 不同，构建时从 mygo.json 生成。
+// Windows 版把运行时放在程序旁边，配置因此与 macOS 不同，构建时从 mygo.json 生成。
 function buildWindows() {
   const config = path.join(project, ".mygo/windows");
   mkdirSync(config, { recursive: true });
@@ -250,7 +238,7 @@ function buildWindows() {
   cpSync(path.join(root, "build/icon-master.png"), path.join(config, "icon.png"));
   writeFileSync(path.join(config, "mygo.json"), `${JSON.stringify({
     name, slug, identifier, urlSchemes, version: manifest(root).version, icon: "icon.png", main: "../..",
-    out: from(path.join(output, "app")), resources: [from(runtime), from(path.join(output, "electron"))]
+    out: from(path.join(output, "app")), resources: [from(runtime)]
   }, null, 2)}\n`);
   const installer = process.argv.includes("--installer");
   const arch = process.arch === "x64" ? "amd64" : process.arch;
@@ -278,7 +266,7 @@ function buildApp() {
   cpSync(path.join(root, "build/icon-master.png"), path.join(resources, "icon.png"));
   const identity = process.env.BINY_MYGO_SIGN_IDENTITY || "-";
   const dmg = process.argv.includes("--dmg");
-  // 嵌入 Electron 辅助程序、签名和公证由 mygo.json 的 signCommand 完成，磁盘映像里的就是最终的应用。
+  // 签名和公证由 mygo.json 的 signCommand 完成，磁盘映像里的就是最终的应用。
   run("go", ["tool", "mygo", "build", "-version", manifest(root).version, "-sign", identity, ...dmg ? [] : ["-skip-dmg"]], project);
   const files = readdirSync(path.join(output, "app"), { recursive: true });
   const built = files.find((file) => file.endsWith(`${appName}.app`));

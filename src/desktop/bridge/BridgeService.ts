@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
+import { homedir } from "node:os";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { FileConfigStore } from "../../config/store.js";
@@ -95,7 +96,7 @@ export class BridgeService {
     this.remote = new RemoteClientWindows({ outbox, device: () => this.desktop.remoteDevice(), nextView: () => ++this.viewCounter });
   }
 
-  static async create(environment: BridgeEnvironment, outbox: BridgeOutbox, hostEntry: string, requestShutdown: () => void): Promise<BridgeService> {
+  static async create(environment: BridgeEnvironment, outbox: BridgeOutbox, hostEntry: string, requestShutdown: () => void, window = new BridgeWindowPort((message) => outbox.send(message))): Promise<BridgeService> {
     const storage = environment.shared ? new DesktopUserDataStore(environment.desktopRoot) : new BridgeUserDataStore(environment.desktopRoot);
     await storage.initialize();
     const state = new DesktopStateStore(path.join(environment.desktopRoot, "desktop-state.json"));
@@ -106,23 +107,22 @@ export class BridgeService {
     const projects = new DesktopProjectService(state, storage, configStore);
     // 恢复设置时就可能收到事件，那时服务还没建好，直接忽略。
     const created: { service?: BridgeService } = {};
-    const window = new BridgeWindowPort((message) => outbox.send(message));
     const userDataRoot = environment.shared ? path.dirname(path.dirname(environment.desktopRoot)) : path.dirname(environment.desktopRoot);
+    const { connectNative } = await import("./electron/native.js");
+    await connectNative(async (op, body) => await (/^(?:dialog|shell)\./u.test(op) ? window.request(op as "dialog.message", body) : window.request("native", { ...body, op })),
+      { userData: userDataRoot, downloads: path.join(homedir(), "Downloads") });
     let browser: import("../electron/main/DesktopBrowserService.js").DesktopBrowserService | undefined;
-    let browserHost: (() => import("electron").BaseWindow) | undefined;
     let automation: import("../../tools/browser.js").BrowserAutomationEndpoint | undefined;
     if (environment.shared) {
-      const { installHelperMenu } = await import("./helperMenu.js");
-      installHelperMenu(() => { outbox.send({ type: "desktop", method: "quitRequested", payload: null }); });
       const { BrowserEnvironmentStore } = await import("../browserEnvironments.js");
       const { DesktopBrowserService } = await import("../electron/main/DesktopBrowserService.js");
       const profiles = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
       await profiles.load();
-      browserHost = (await import("./browserLive.js")).createBrowserHost();
+      const { isolatePartition } = await import("./electron/session.js");
       browser = new DesktopBrowserService(
         async () => await sharedCookieJar((await configStore.load()).web.cookies, path.join(environment.desktopRoot, "cookies.json")),
         () => created.service?.agents.assertNoRunningTasks("任务运行期间不能修改浏览器环境。"), undefined, profiles,
-        (payload) => outbox.publish(`desktop:browserState:${payload.projectId}`, () => ({ type: "desktop", method: "browserState", payload })), browserHost
+        (payload) => outbox.publish(`desktop:browserState:${payload.projectId}`, () => ({ type: "desktop", method: "browserState", payload })), isolatePartition
       );
       const { guardWebPermissions } = await import("../electron/main/webPermissions.js");
       guardWebPermissions((contents) => browser!.viewer(contents));
@@ -143,7 +143,7 @@ export class BridgeService {
     const appearance = { dark: false };
     const desktop = await BridgeDesktopApi.create({
       shared: environment.shared === true,
-      desktopRoot: environment.desktopRoot, userDataRoot, browser, browserHost, automation, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
+      desktopRoot: environment.desktopRoot, userDataRoot, browser, automation, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
       // 导入服务保存的是实际数据目录。隔离档案的数据目录与用户打开的项目路径不同。
       importProjects: async () => new Map(await Promise.all(state.projects().map(async (project) => {
         const root = storage instanceof BridgeUserDataStore ? storage.projectRoot(project) : project.path;
@@ -232,6 +232,8 @@ export class BridgeService {
       return { value };
     },
     "window.reply": async ({ id, result, error }) => { this.window.settle(id, result, error); return {}; },
+    // 由 server.ts 在服务建好之前就开始处理。
+    "native.event": async () => ({}),
     "window.appearance": async ({ dark }) => { this.appearance.dark = dark; return {}; },
     "bootstrap": async () => {
       const value = await this.desktop.invoke("bootstrap", []) as DesktopBootstrap;

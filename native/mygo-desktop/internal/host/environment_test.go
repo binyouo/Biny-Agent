@@ -34,6 +34,33 @@ func TestDefaultsUseTheBundleAndDailyData(t *testing.T) {
 	}
 }
 
+// 日常数据的密钥会交给后台，安装好的应用不能被环境变量指到别的程序上。
+func TestInstalledAppRunsOnlyItsOwnRuntime(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("这里用的是 macOS 的应用目录")
+	}
+	contents := t.TempDir()
+	own := filepath.Join(contents, "Resources", "runtime")
+	for _, file := range []string{"bin/node", "shared/main.mjs"} {
+		path := filepath.Join(own, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := map[string]string{"BINY_MYGO_RUNTIME": "/tmp/other", "BINY_MYGO_NODE": "/tmp/other/node"}
+	layout, err := resolve(false, func(name string) string { return env[name] }, filepath.Join(contents, "MacOS", "app"), "/Users/someone")
+	if err != nil || layout.Node != filepath.Join(own, "bin", "node") || layout.Entry != filepath.Join(own, "shared") {
+		t.Fatalf("应用使用了外部指定的程序：%+v %v", layout, err)
+	}
+	got := ServiceEnvironment([]string{"NODE_OPTIONS=--require evil", "DYLD_INSERT_LIBRARIES=/tmp/x", "BINY_KEY_FD=9", "BINY_AGENT_DIR=/a", "NODE_EXTRA_CA_CERTS=/ca"})
+	if !slices.Equal(got, []string{"BINY_AGENT_DIR=/a", "NODE_EXTRA_CA_CERTS=/ca"}) {
+		t.Fatalf("后台环境 %v", got)
+	}
+}
+
 func TestEnvironmentDropsFormalSettings(t *testing.T) {
 	root := t.TempDir()
 	for _, file := range []string{"bin/node", "dist/desktop/bridge/main.js"} {
@@ -97,11 +124,9 @@ func TestEnvironmentLocale(t *testing.T) {
 func TestSharedProfileAndIsolation(t *testing.T) {
 	home := t.TempDir()
 	runtime := filepath.Join(home, "runtime")
-	electron := filepath.Join(home, "electron/Electron.app/Contents/MacOS/Electron")
 	for name, contents := range map[string]string{
 		"runtime/bin/node": "", "runtime/dist/desktop/bridge/main.js": "", "runtime/shared/main.mjs": "",
-		"electron/Electron.app/Contents/MacOS/Electron": "",
-		".config/biny/desktop-host.json":                `{"executable":"/old/uninstalled/Electron.app/Contents/MacOS/Electron"}`,
+		".config/biny/desktop-host.json": `{"executable":"/old/uninstalled/Electron.app/Contents/MacOS/Electron"}`,
 	} {
 		file := filepath.Join(home, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
@@ -120,7 +145,7 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 		return l
 	}
 	l := at()
-	if !l.Shared || l.Node != electron || l.Entry != filepath.Join(runtime, "shared") || l.AgentDir != filepath.Join(home, ".biny", "agent") {
+	if !l.Shared || l.Node != filepath.Join(runtime, "bin", "node") || l.Entry != filepath.Join(runtime, "shared") || l.AgentDir != filepath.Join(home, ".biny", "agent") {
 		t.Fatal(l)
 	}
 	env := l.Environment([]string{"HOME=" + home, "BINY_KEYCHAIN_SERVICE=test", "BINY_AGENT_DIR=test", "ELECTRON_RUN_AS_NODE=1"})
@@ -153,7 +178,7 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 func TestWindowsLayout(t *testing.T) {
 	home := t.TempDir()
 	appData, install := filepath.Join(home, "AppData", "Roaming"), filepath.Join(home, "Programs", "Biny")
-	for _, name := range []string{"runtime/bin/node.exe", "runtime/dist/desktop/bridge/main.js", "runtime/shared/main.mjs", "electron/electron.exe"} {
+	for _, name := range []string{"runtime/bin/node.exe", "runtime/dist/desktop/bridge/main.js", "runtime/shared/main.mjs"} {
 		file := filepath.Join(install, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
@@ -171,7 +196,7 @@ func TestWindowsLayout(t *testing.T) {
 		return l
 	}
 	l := at()
-	if !l.Shared || l.Node != filepath.Join(install, "electron", "electron.exe") || l.Entry != filepath.Join(install, "runtime", "shared") {
+	if !l.Shared || l.Node != filepath.Join(install, "runtime", "bin", "node.exe") || l.Entry != filepath.Join(install, "runtime", "shared") {
 		t.Fatalf("新用户也应使用共享模式：%+v", l)
 	}
 	if l.DataDir != filepath.Join(appData, "Biny", "native") {

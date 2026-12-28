@@ -5,7 +5,7 @@ import { DesktopSafeStorageCredentialStore } from "./DesktopSafeStorageCredentia
 export class DesktopConfigStore extends FileConfigStore {
   override readonly supportsDetachedRuntimeHost: boolean;
 
-  constructor(root: string, credentials: CredentialStore = new DesktopSafeStorageCredentialStore(root)) {
+  constructor(root: string, credentials: CredentialStore = DesktopSafeStorageCredentialStore.open(root)) {
     super(root, { globalDir: root, credentialStore: credentials });
     this.supportsDetachedRuntimeHost = credentials instanceof DesktopSafeStorageCredentialStore;
   }

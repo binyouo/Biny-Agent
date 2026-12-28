@@ -43,6 +43,8 @@ export const bridgeOperations = {
   // 桌面接口按名称调用，参数顺序与 DesktopApi 相同，由同一份处理函数校验。
   "desktop": z.object({ method: z.string().refine((value): value is keyof typeof desktopIpc => Object.hasOwn(desktopIpc, value), "未知的桌面接口。"), args: z.array(z.unknown()).max(12).default([]) }),
   "window.reply": z.object({ id, result: z.unknown().optional(), error: z.string().max(4_000).optional() }),
+  // 网页和小窗口的事件，见 electron/native.ts。
+  "native.event": z.object({ name: z.string().max(60), payload: z.record(z.string(), z.unknown()) }),
   "window.appearance": z.object({ dark: z.boolean() }),
   // window 指明由哪个窗口打开。每个窗口同时只看一个会话，省略时是主窗口。
   "session.open": session.extend({ paged: z.boolean().optional(), window: viewWindow }),

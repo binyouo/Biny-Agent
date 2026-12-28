@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
@@ -70,8 +71,8 @@ type Host struct {
 	SearchZone            func() string
 	// NewPage 在当前窗口建立网页视图，没有窗口时返回错误。
 	NewPage PageFactory
-	// WindowOrigin 是窗口内容区左上角在屏幕上的位置。
-	WindowOrigin func() (x, y float32)
+	// EmbedPage 在当前位置放入后台打开的网页，网页已关闭时返回 false。
+	EmbedPage func(id string, style ...st.Attr) (ui.Element, *mygo.WebView, bool)
 	// Isolated 表示当前会话在独立的 Git 工作树里执行，文件、终端和提交都针对那份目录。
 	Isolated func() bool
 	// MarkWeb 登记正在显示的网页视图，窗口截图时单独拍下。

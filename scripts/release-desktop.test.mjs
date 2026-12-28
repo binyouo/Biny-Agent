@@ -160,14 +160,14 @@ test("MyGo signs nested code once, from the inside out", () => {
   const app = mkdtempSync(path.join(os.tmpdir(), "biny-nested-code-"));
   const code = Buffer.from("cffaedfe0c000001", "hex");
   const resources = "Contents/Resources";
-  const framework = `${resources}/electron/Electron.app/Contents/Frameworks/Core.framework`;
+  const framework = `${resources}/runtime/out/native/computer-use.app/Contents/Frameworks/Core.framework`;
   try {
     for (const [name, data] of Object.entries({
       "Contents/MacOS/Biny": code,
       [`${resources}/runtime/bin/node`]: code,
       [`${resources}/runtime/bin/run.sh`]: "#!/bin/sh\necho ok\n",
       [`${resources}/runtime/Main.class`]: Buffer.from("cafebabe00000041", "hex"),
-      [`${resources}/electron/Electron.app/Contents/MacOS/Electron`]: code,
+      [`${resources}/runtime/out/native/computer-use.app/Contents/MacOS/computer-use`]: code,
       [`${framework}/Versions/A/Core`]: code,
       [`${framework}/Versions/A/Libraries/gl.dylib`]: Buffer.from("cafebabe00000002", "hex"),
     })) {
@@ -178,12 +178,12 @@ test("MyGo signs nested code once, from the inside out", () => {
     symlinkSync("Versions/Current/Libraries", path.join(app, framework, "Libraries"));
     assert.deepEqual(nestedCode(app), [
       `${framework}/Versions/A/Libraries/gl.dylib`, framework,
-      `${resources}/runtime/bin/node`, `${resources}/electron/Electron.app`,
+      `${resources}/runtime/out/native/computer-use.app`, `${resources}/runtime/bin/node`,
     ]);
     assert.equal(entitlementsFor(""), "app");
     assert.equal(entitlementsFor(`${resources}/runtime/bin/node`), "node");
     assert.equal(entitlementsFor(`${resources}/runtime/node_modules/@oven/bun-darwin-aarch64/bin/bun`), "node");
-    assert.equal(entitlementsFor(`${resources}/electron/Electron.app`), "node");
+    assert.equal(entitlementsFor(`${resources}/runtime/out/native/computer-use.app`), "automation");
     assert.equal(entitlementsFor(framework), undefined);
     for (const name of ["app", "node", "calendar", "automation"]) {
       assert.ok(existsSync(new URL(`../native/mygo-desktop/entitlements/${name}.plist`, import.meta.url)));

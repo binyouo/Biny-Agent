@@ -3,7 +3,9 @@ import { BridgeFrameDecoder } from "./framing.js";
 import { bridgeFailure, BridgeOperationError, BridgeService } from "./BridgeService.js";
 import type { BridgeEnvironment } from "./isolation.js";
 import { BridgeOutbox } from "./outbox.js";
-import { bridgeRequestSchema } from "./protocol.js";
+import { receiveNative } from "./electron/native.js";
+import { bridgeOperations, bridgeRequestSchema } from "./protocol.js";
+import { BridgeWindowPort } from "./windowPort.js";
 
 const maxInFlight = 256;
 const shutdownTimeoutMs = 5_000;
@@ -26,8 +28,9 @@ export async function runBridge({ environment, hostEntry, input, output }: Bridg
     onDrain: (listener) => { output.on("drain", listener); }
   }, { onError: (error) => { console.error("[bridge]", bridgeFailure(error).message); } });
   output.on("error", failStop);
-  const service = await BridgeService.create(environment, outbox, hostEntry, stop);
-  console.info(`[startup] 服务已就绪，用时 ${String(Math.round(performance.now()))} ms`);
+  const window = new BridgeWindowPort((message) => outbox.send(message));
+  let start!: (service: BridgeService) => void;
+  const ready = new Promise<BridgeService>((resolve) => { start = resolve; });
   const decoder = new BridgeFrameDecoder();
   let inFlight = 0;
 
@@ -46,7 +49,10 @@ export async function runBridge({ environment, hostEntry, input, output }: Bridg
     inFlight += 1;
     try {
       if (inFlight > maxInFlight) throw new BridgeOperationError("overloaded", "等待中的操作过多，请稍后再试。");
-      respond(id, { result: await service.handle(op, params) ?? {} });
+      // 服务创建过程中就会向界面提出请求，这两种消息不能等它。
+      if (op === "window.reply") { const reply = bridgeOperations[op].parse(params); window.settle(reply.id, reply.result, reply.error); respond(id, { result: {} }); return; }
+      if (op === "native.event") { const event = bridgeOperations[op].parse(params); receiveNative(event.name, event.payload); respond(id, { result: {} }); return; }
+      respond(id, { result: await (await ready).handle(op, params) ?? {} });
     } catch (error) {
       respond(id, { error: bridgeFailure(error) });
     } finally {
@@ -65,6 +71,9 @@ export async function runBridge({ environment, hostEntry, input, output }: Bridg
   });
   input.on("end", stop);
   input.on("error", failStop);
+  const service = await BridgeService.create(environment, outbox, hostEntry, stop, window);
+  start(service);
+  console.info(`[startup] 服务已就绪，用时 ${String(Math.round(performance.now()))} ms`);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(signal, stop);
 
   await stopped;

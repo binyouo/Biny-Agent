@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import sharp from "sharp";
 import type { WebSearchArgs, WebSearchResponse } from "../src/tools/web/search.js";
 import { createToolRegistry } from "../src/tools/registry.js";
 import { createBrowserTools, requestBrowser } from "../src/tools/browser.js";
@@ -60,13 +61,14 @@ test("WebSearch 经浏览器控制 socket 返回结果，关闭侧栏时使用�
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-web-"));
   const clipboardState = { text: "", imageSize: { width: 1920, height: 1080 } };
   const clipboardWrites: string[] = [];
+  const clipboardPNG = await sharp({ create: { ...clipboardState.imageSize, channels: 3, background: "red" } }).png().toBuffer();
   const proxyChanges: Array<{ mode?: string; proxyRules?: string; proxyBypassRules?: string }> = [];
   const fake = { BrowserWindow: Window, WebContentsView: View, clipboard: {
     readText: () => clipboardState.text,
     readImage: () => ({
       isEmpty: () => false,
       getSize: () => clipboardState.imageSize,
-      resize: ({ width, height }: { width: number; height: number }) => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 0xff, 0xd9, width % 256, height % 256]) })
+      toPNG: () => clipboardPNG
     }),
     writeText: (text: string) => { clipboardState.text = text; clipboardWrites.push(text); }
   }, session: { fromPartition: () => ({
@@ -85,10 +87,10 @@ test("WebSearch 经浏览器控制 socket 返回结果，关闭侧栏时使用�
     assert.deepEqual(await requestBrowser(endpoint, "clipboard", { action: "read" }), {
       text: "c".repeat(maxBrowserClipboardReadCharacters), truncated: true
     });
-    assert.deepEqual(await requestBrowser(endpoint, "clipboard", { action: "read", includeImage: true }), {
-      text: "c".repeat(maxBrowserClipboardReadCharacters), truncated: true, hasImage: true, imageStatus: "available",
-      imageData: Buffer.from([0xff, 0xd8, 0xff, 0xd9, 0x00, 0xd0]).toString("base64")
-    });
+    const { imageData, ...copied } = await requestBrowser(endpoint, "clipboard", { action: "read", includeImage: true }) as Record<string, unknown>;
+    assert.deepEqual(copied, { text: "c".repeat(maxBrowserClipboardReadCharacters), truncated: true, hasImage: true, imageStatus: "available" });
+    const { format, width, height } = await sharp(Buffer.from(String(imageData), "base64")).metadata();
+    assert.deepEqual({ format, width, height }, { format: "jpeg", width: 1280, height: 720 });
     clipboardState.imageSize = { width: 6000, height: 6000 };
     assert.deepEqual(await requestBrowser(endpoint, "clipboard", { action: "read", includeImage: true }), {
       text: "c".repeat(maxBrowserClipboardReadCharacters), truncated: true, hasImage: true, imageStatus: "too_large"

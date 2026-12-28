@@ -3,6 +3,7 @@ import path from "node:path";
 import { CONFIG_FILE, loadConfig } from "../../config/loader.js";
 import { untrustedProjectMaterial } from "../../config/projectTrust.js";
 import { globalAgentDir, globalConfigDir, globalConfigPath, projectSettingsPath } from "../../config/paths.js";
+import { hasDesktopCredentials } from "../../config/sealedFile.js";
 import { providerDefinition } from "../../ai/provider.js";
 import { pathExists } from "../../utils/fs.js";
 import { spawnProgramSync } from "../../utils/programs.js";
@@ -49,7 +50,7 @@ async function defaultModelCredentialStatus(config: Awaited<ReturnType<typeof lo
   if (provider.apiKey?.trim()) return `${model.provider}: available (config/keychain)`;
   const envName = provider.apiKeyEnv ?? definition.apiKeyEnv;
   if (envName && process.env[envName]?.trim()) return `${model.provider}: available (${envName})`;
-  if (await pathExists(path.join(globalConfigDir(), "credentials.enc"))) return `${model.provider}: managed by Biny Desktop (credentials.enc)`;
+  if (hasDesktopCredentials(globalConfigDir())) return `${model.provider}: managed by Biny Desktop`;
   return `${model.provider}: missing — export ${envName ?? "an API key env var"} or configure in Biny Desktop Settings`;
 }
 

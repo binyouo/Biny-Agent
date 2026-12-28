@@ -2,6 +2,7 @@
 // 用法：node scripts/verify-mygo-dmg.mjs <dmg>。全程使用临时目录和独立的钥匙串服务名，不读取本机的 Biny 数据。
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,7 +12,7 @@ const image = path.resolve(process.argv[2] ?? "");
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 assert.equal(path.basename(image), `biny-mygo-beta-${version}-arm64.dmg`, "安装包名称必须带当前版本和架构");
 const signed = Boolean(process.env.BINY_MYGO_SIGN_IDENTITY);
-// Electron 的套接字路径有长度上限，目录要短。
+// macOS 限制本地套接字的路径长度，目录要短。
 const root = realpathSync(mkdtempSync("/tmp/biny-dmg-"));
 const mount = path.join(root, "image");
 const app = path.join(root, "Biny.app");
@@ -60,8 +61,8 @@ try {
   mkdirSync(path.join(root, "home/Library/Application Support/Biny"), { recursive: true });
   await Promise.all([
     hello(path.join(runtime, "dist/desktop/bridge/main.js"), node, isolated),
-    hello(path.join(runtime, "shared"), path.join(app, "Contents/Resources/electron/Electron.app/Contents/MacOS/Electron"),
-      { root, env: { HOME: path.join(root, "home"), PATH: process.env.PATH } }, { BINY_MYGO_SHARED: "1" })
+    hello(path.join(runtime, "shared"), node,
+      { root, key: randomBytes(32), env: { HOME: path.join(root, "home"), PATH: process.env.PATH } }, { BINY_MYGO_SHARED: "1" })
   ]);
 
   // 界面进程要能在签名后加载自带的动态库，并拉起后台进程。

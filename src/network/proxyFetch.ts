@@ -176,7 +176,7 @@ function splitNoProxy(value: string | undefined): string[] {
   return value?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
 }
 
-function proxyForUrl(url: URL, settings: ProxySettings): string | undefined {
+export function proxyForUrl(url: URL, settings: ProxySettings): string | undefined {
   if (matchesNoProxy(url, settings.noProxy)) return undefined;
   if (url.protocol === "https:") return settings.httpsProxy ?? settings.httpProxy ?? settings.allProxy;
   if (url.protocol === "http:") return settings.httpProxy ?? settings.httpsProxy ?? settings.allProxy;

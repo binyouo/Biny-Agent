@@ -49,6 +49,12 @@ export async function listBrowserProfiles(base = path.join(os.homedir(), "Librar
         profilePath, keychainService: source.keychainService, keychainAccount: source.keychainAccount });
     }
   }
+  // Electron 版 Biny 的登录留在它自己的分区里，格式与 Chrome 相同。没有用户仍从 Electron 版升级后可以删除。
+  const previous = path.join(base, "Biny", "Partitions", "biny-browser");
+  if (process.versions.electron === undefined && await fs.stat(previous).catch(() => undefined) && await cookieDatabasePath(previous)) {
+    profiles.push({ id: "biny:previous", source: "biny", appName: "Biny", profileName: "旧版 Biny 的登录",
+      profilePath: previous, keychainService: "Biny Safe Storage", keychainAccount: "Biny Key" });
+  }
   return profiles;
 }
 

@@ -1,27 +1,30 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Writable } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { defaultConfig } from "../src/config/schema.js";
 import { waitForHostRegistration } from "../src/runtime/host/lifecycle.js";
 import { requestBrowser } from "../src/tools/browser.js";
 import { startMockModel } from "./fixtures/mygo-mock-model.mjs";
-import { BridgeClient } from "./fixtures/mygo-bridge-client.mjs";
+import { BridgeClient, packagedNode } from "./fixtures/mygo-bridge-client.mjs";
 
-// 使用真实 Electron 和临时 HOME，只在显式指定已打包的运行时时执行。
+// 使用随包的 Node 和临时 HOME，只在显式指定已打包的运行时时执行。
 const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
-const electron = runtime && path.resolve(runtime, "../electron/Electron.app/Contents/MacOS/Electron");
 test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
-  skip: process.platform !== "darwin" || !runtime || !electron, timeout: 120_000
+  skip: process.platform !== "darwin" || !runtime, timeout: 120_000
 }, async () => {
   // macOS 上 Unix socket 的路径有长度限制。
   const root = mkdtempSync("/tmp/biny-shared-");
   mkdirSync(path.join(root, "Library/Application Support/Biny"), { recursive: true });
   const env = { HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8", BINY_MYGO_SHARED: "1" };
-  const launch = (extra = {}) => new BridgeClient(path.join(runtime!, "shared"), { root, env }, { node: electron, env: extra });
+  const node = packagedNode(runtime!);
+  const key = randomBytes(32);
+  const launch = (extra = {}) => new BridgeClient(path.join(runtime!, "shared"), { root, env, key }, { node, env: extra });
   const model = await startMockModel();
   const config = path.join(root, ".config/biny/config.json");
   const registration = path.join(root, ".config/biny/desktop-host.json");
@@ -30,7 +33,7 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
   writeFileSync(registration, obsolete);
   writeFileSync(config, JSON.stringify(defaultConfig, null, 2), { mode: 0o600 });
   const workers = () => execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" })
-    .split("\n").filter(line => line.includes(root + "/") && line.includes(electron!) && /--biny-(runtime-host|memory-owner)/u.test(line));
+    .split("\n").filter(line => line.includes(root + "/") && line.includes(node) && /--biny-(runtime-host|memory-owner)/u.test(line));
   const stopWorkers = async () => {
     for (const line of workers()) {
       try { process.kill(Number.parseInt(line, 10), "SIGTERM"); } catch { /* 已退出 */ }
@@ -175,15 +178,17 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     // 安装好的应用启动后登记自己，命令行版据此唤起后台服务，不带共享标记也能启动。
     await active.close();
     await stopWorkers();
-    active = launch({ BINY_MYGO_APP: electron });
+    const window = path.join(root, "Biny.app/Contents/MacOS/Biny");
+    active = launch({ BINY_MYGO_APP: window });
     await active.call("hello", { protocol: 2 });
     const registered = JSON.parse(readFileSync(registration, "utf8"));
-    assert.deepEqual(registered, { executable: electron, appPath: path.resolve(runtime!, "shared"), window: electron });
+    assert.deepEqual(registered, { executable: node, appPath: path.resolve(runtime!, "shared"), window });
     await active.close();
     const workspace = path.join(root, "cli-project");
     mkdirSync(workspace);
     const { BINY_MYGO_SHARED: _shared, ...plain } = env;
-    const host = spawn(registered.executable, [registered.appPath, "--biny-runtime-host", "--workspace-root", workspace, "--persistence-root", workspace, "--lifecycle-mode", "service"], { env: { ...plain, TMPDIR: os.tmpdir() }, stdio: ["ignore", "ignore", "pipe"] });
+    const host = spawn(registered.executable, [registered.appPath, "--biny-runtime-host", "--workspace-root", workspace, "--persistence-root", workspace, "--lifecycle-mode", "service"], { env: { ...plain, TMPDIR: os.tmpdir(), BINY_KEY_FD: "3" }, stdio: ["ignore", "ignore", "pipe", "pipe"] });
+    (host.stdio[3] as Writable).end(key);
     host.stderr.resume();
     // 等待登记时也会读取数据目录的位置，测试进程要指向临时档案。
     process.env.BINY_AGENT_DIR = path.join(root, ".biny/agent");

@@ -1593,7 +1593,7 @@ async function readMacFrontmostBundle(): Promise<string | undefined> {
 }
 
 async function checkMacScreenRecordingPermission(): Promise<boolean> {
-  if (process.platform !== "darwin" || !process.versions.electron) return false;
+  if (process.platform !== "darwin") return false;
   try {
     const { systemPreferences } = await import("electron");
     return systemPreferences.getMediaAccessStatus("screen") === "granted";

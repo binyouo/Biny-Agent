@@ -39,7 +39,8 @@ function migrateLegacyHost(value: unknown): unknown {
 export type RemoteClientSaved = z.infer<typeof persistedSchema>["client"];
 type Persisted = z.infer<typeof persistedSchema>;
 
-const FILE = "remote-access.enc";
+const LEGACY_FILE = "remote-access.enc";
+export const SEALED_REMOTE_FILE = "remote-access.sealed";
 
 export class DesktopRemoteStore {
   private state: Persisted = { version: 1, host: { devices: [], revokedDevices: [] }, client: { hosts: [], openOnLaunch: "none" } };
@@ -47,7 +48,7 @@ export class DesktopRemoteStore {
   private writes = Promise.resolve();
   loadError?: string;
 
-  constructor(private readonly root: string, private readonly cipher: () => Promise<SafeStorageCipher>) {}
+  constructor(private readonly root: string, private readonly cipher: () => Promise<SafeStorageCipher>, private readonly fileName = LEGACY_FILE) {}
 
   get persistent(): boolean { return this.writable; }
 
@@ -55,7 +56,7 @@ export class DesktopRemoteStore {
     const cipher = await this.cipher();
     if (!cipher.isAvailable()) { this.loadError = "系统加密存储不可用，远程访问配对不会跨重启保存。"; return; }
     let raw: string;
-    try { raw = await fs.readFile(path.join(this.root, FILE), "utf8"); }
+    try { raw = await fs.readFile(path.join(this.root, this.fileName), "utf8"); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") { this.loadError = "无法读取远程访问设置，本次修改不会保存。"; return; }
       this.writable = true;
@@ -86,7 +87,7 @@ export class DesktopRemoteStore {
     const snapshot = JSON.stringify(this.state);
     const run = this.writes.then(async () => {
       const encrypted = (await this.cipher()).encrypt(snapshot).toString("base64");
-      const target = path.join(this.root, FILE);
+      const target = path.join(this.root, this.fileName);
       const temporary = `${target}.${process.pid}.tmp`;
       await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
       await fs.writeFile(temporary, encrypted, { encoding: "utf8", mode: 0o600 });

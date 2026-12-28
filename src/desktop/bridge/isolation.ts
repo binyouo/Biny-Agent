@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BINY_KEYCHAIN_SERVICE, keychainService } from "../../config/credentials.js";
+import { LEGACY_CREDENTIALS_FILE, SEALED_CREDENTIALS_FILE } from "../../config/sealedFile.js";
 import { DEFAULT_AGENT_DIR, DEFAULT_CONFIG_DIR } from "../../config/paths.js";
 
 export interface BridgeEnvironment {
@@ -31,8 +32,8 @@ export function requireIsolatedEnvironment(env: NodeJS.ProcessEnv = process.env,
   }
   const service = keychainService(env);
   if (service === BINY_KEYCHAIN_SERVICE) throw new Error("隔离模式需要独立的 BINY_KEYCHAIN_SERVICE，不能使用日常的 Keychain 服务。");
-  // 普通 Node 下只要配置目录有 credentials.enc，Host 启动计划就会转去唤起已安装的桌面版。
-  for (const name of ["credentials.enc", "desktop-host.json"]) {
+  // 普通 Node 下只要配置目录有桌面端的加密凭据，Host 启动计划就会转去唤起已安装的桌面版。
+  for (const name of [SEALED_CREDENTIALS_FILE, LEGACY_CREDENTIALS_FILE, "desktop-host.json"]) {
     if (existsSync(path.join(resolved, name))) {
       throw new Error(`隔离数据目录里有日常桌面端的 ${name}，两者不兼容。请移走 ${path.join(resolved, name)} 后重试，隔离模式不会读取日常数据。`);
     }

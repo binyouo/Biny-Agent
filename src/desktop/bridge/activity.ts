@@ -6,7 +6,7 @@ import type { ActivityPermissionStatus } from "../../activity/httpServer.js";
 import type { ActivityRecorderServiceOptions } from "../electron/main/ActivityRecorderService.js";
 import { nativeHelperPath } from "../electron/main/nativeHelper.js";
 
-// shared 是 Electron 的启动目录，两个模式的原生组件实际都位于 runtime/out/native。
+// 两个模式的原生组件都位于 runtime/out/native。
 const nativePaths = { appPath: fileURLToPath(new URL("../../../", import.meta.url)), packaged: false, resourcesPath: "" };
 export const inputMonitorPath = nativeHelperPath("activity-input-monitor", nativePaths);
 export const focusedWindowProbePath = nativeHelperPath("focused-window-probe", nativePaths);
@@ -23,8 +23,8 @@ export async function getActivityPermissions(): Promise<ActivityPermissionStatus
   };
 }
 
-// 隔离档案由 Node 运行，Swift 已经输出 JPEG，只需计算画面比较用的小图及归档压缩。
-export const isolatedCapture: Pick<ActivityRecorderServiceOptions, "encodeFrame" | "recompressSnapshot"> = {
+// Swift 已经输出 JPEG，只需计算画面比较用的小图及归档压缩。
+export const activityCapture: Pick<ActivityRecorderServiceOptions, "encodeFrame" | "recompressSnapshot"> = {
   async encodeFrame(jpeg) {
     const { default: sharp } = await import("sharp");
     const image = sharp(jpeg);

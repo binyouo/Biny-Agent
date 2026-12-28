@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/host"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/mainqueue"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/webhost"
 )
 
 const appName = "Biny"
@@ -30,7 +32,10 @@ const appName = "Biny"
 type desktop struct {
 	store      *app.Store
 	supervisor *bridge.Supervisor
-	queue      *mainqueue.Queue
+	// web 是后台进程打开的网页和小窗口，webEvents 按顺序把它们的事件送回后台。
+	web       *webhost.Host
+	webEvents chan webEvent
+	queue     *mainqueue.Queue
 	// quickKey 是已经登记的快速对话全局快捷键。
 	quickKey       string
 	window         *mygo.Window
@@ -56,7 +61,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// 从链接启动时也按应用本身的位置找运行时。
+	if resolved, err := filepath.EvalSymlinks(executable); err == nil {
+		executable = resolved
+	}
 	layout, layoutErr := host.Resolve(os.Getenv, executable, home)
+	if service := slices.ContainsFunc(os.Args[1:], isServiceFlag); service {
+		// 命令行版读不到数据密钥，请主程序取出后换成后台进程。不建窗口，也不占用界面的实例锁。
+		if layoutErr == nil {
+			layoutErr = runService(layout, home, os.Args[1:])
+		}
+		log.Fatal(layoutErr)
+	}
 	// MyGo 自己的窗口位置等状态也放进自己的数据目录。
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(layout.DataDir, "ui"))
 	if os.Getenv("BINY_MYGO_DATA_DIR") == "" && !mygo.App.RequestSingleInstanceLock() {
@@ -69,11 +85,19 @@ func main() {
 	logFile := openLog(layout.LogFile)
 	backend := desk.Backend(failedBackend{layoutErr})
 	if layoutErr == nil {
-		d.supervisor = bridge.NewSupervisor(bridge.Command{Node: layout.Node, Entry: layout.Entry, Env: layout.Environment(os.Environ()), Log: logFile},
+		command := bridge.Command{Node: layout.Node, Entry: layout.Entry, Env: layout.Environment(os.Environ()), Log: logFile}
+		if layout.Shared {
+			var cache keyCache
+			command.Key = func() ([]byte, error) { return cache.get(layout, home) }
+		}
+		d.supervisor = bridge.NewSupervisor(command,
 			func(phase bridge.Phase, err error) {
 				d.queue.PostEvent(func() {
 					if d.captureHidden && (phase == bridge.Restarting || phase == bridge.Failed) {
 						d.show()
+					}
+					if phase != bridge.Ready {
+						d.web.Reset()
 					}
 					d.store.OnPhase(phase, err)
 					d.quick.OnPhase(phase)
@@ -94,6 +118,8 @@ func main() {
 	// 界面密度、聊天宽度、代码字体和快捷键只属于这台电脑，各窗口共用，在建立界面和菜单前读入一次。
 	kit.LoadAppearance(prefs.Get)
 	kit.LoadKeys(prefs.Get(kit.PrefShortcuts))
+	d.web, d.webEvents = webhost.New(d.emitWeb), make(chan webEvent, 4096)
+	go d.sendWebEvents(backend)
 	d.store = app.NewStore(backend, prefs, d.platform(layout), func(fn func()) { d.queue.Post(fn) })
 	d.quick = app.NewQuickChat(d.store, backend, d.quickActions())
 	d.remotes = app.NewRemoteClients(d.store, backend, d.showRemote)
@@ -301,13 +327,7 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 			}
 			return d.window.NewWebView(options)
 		},
-		WindowOrigin: func() (float32, float32) {
-			if d.window == nil || d.window.IsDestroyed() {
-				return 0, 0
-			}
-			bounds := d.window.ContentBounds()
-			return float32(bounds.X), float32(bounds.Y)
-		},
+		EmbedPage: d.web.Show,
 		ChooseFiles: func(done func([]string)) {
 			d.chooseFiles(d.dialogParent(), func(paths []string) {
 				if len(paths) > 0 {

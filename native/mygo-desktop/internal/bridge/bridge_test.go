@@ -273,6 +273,25 @@ func TestCancelDuringWriteAndWaitingToWrite(t *testing.T) {
 	})
 }
 
+func TestSupervisorClosesWhileKeyPromptIsOpen(t *testing.T) {
+	asked, answer := make(chan struct{}), make(chan struct{})
+	defer close(answer)
+	s := NewSupervisor(Command{Key: func() ([]byte, error) {
+		close(asked)
+		<-answer
+		return nil, errors.New("没有授权")
+	}}, func(Phase, error) {}, func(json.RawMessage) {})
+	s.Start()
+	<-asked
+	closed := make(chan struct{})
+	go func() { s.Stop(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("等待钥匙串授权时无法退出")
+	}
+}
+
 func TestTailBufferSkipsNodeVersionAndStackFrames(t *testing.T) {
 	var b tailBuffer
 	_, _ = b.Write([]byte("Error: EACCES permission denied\n    at Object.openSync (node:fs:581:18)\nNode.js v22.14.0\n"))

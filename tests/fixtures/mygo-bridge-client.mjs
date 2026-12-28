@@ -1,11 +1,13 @@
 // 适配器的测试客户端：独立临时目录、假的 security 命令，绝不接触正式数据与真实 Keychain。
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
+import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 const windows = process.platform === "win32";
 
@@ -44,8 +46,32 @@ else process.stdout.write(items[key] + "\\n");
   };
 }
 
-/** 打包版随带的 Electron。 */
-export const packagedElectron = (runtime) => path.resolve(runtime, "../electron", windows ? "electron.exe" : "Electron.app/Contents/MacOS/Electron");
+/** 打包版随带的 Node。 */
+export const packagedNode = (runtime) => path.join(runtime, "bin", windows ? "node.exe" : "node");
+
+let hostProgram;
+/** 编译代替界面进程的网页宿主，返回程序路径。 */
+function buildWebHost() {
+  if (hostProgram) return hostProgram;
+  const project = fileURLToPath(new URL("../../native/mygo-desktop", import.meta.url));
+  const target = path.join(mkdtempSync(path.join(os.tmpdir(), "biny-webhost-")), windows ? "testhost.exe" : "testhost");
+  process.once("exit", () => rmSync(path.dirname(target), { recursive: true, force: true }));
+  execFileSync("go", ["build", "-o", target, "./internal/webhost/testhost"], { cwd: project, stdio: "inherit" });
+  return hostProgram = target;
+}
+
+/** 启动网页宿主。后台的网页请求转给它，它的事件按顺序送回后台。 */
+function startWebHost(client) {
+  const child = spawn(buildWebHost(), { stdio: ["pipe", "pipe", "ignore"] });
+  child.stdin.on("error", () => {});
+  let sending = Promise.resolve();
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    const { id, result, error, name, payload } = JSON.parse(line);
+    if (id) client.call("window.reply", { id, result, error }).catch(() => {});
+    else sending = sending.then(() => client.call("native.event", { name, payload })).catch(() => {});
+  });
+  return child;
+}
 
 /** 共享模式用的临时主目录，正式数据、配置和系统目录都落在里面。 */
 export function createSharedSandbox(name) {
@@ -53,11 +79,11 @@ export function createSharedSandbox(name) {
   const root = windows ? realpathSync.native(mkdtempSync(path.join(os.tmpdir(), name))) : mkdtempSync(path.join("/tmp", name));
   const project = path.join(root, "project"), roaming = path.join(root, "AppData", "Roaming");
   for (const directory of [project, path.join(windows ? roaming : path.join(root, "Library/Application Support"), "Biny"), path.join(root, "Downloads"), path.join(root, ".config/biny")]) mkdirSync(directory, { recursive: true });
-  // Windows 的程序依赖 PATHEXT、ProgramFiles 等系统变量，其余照旧，只换掉用户目录。Electron 在 macOS 上找“下载”等系统目录不看 HOME，要用 CFFIXED_USER_HOME。
+  // Windows 的程序依赖 PATHEXT、ProgramFiles 等系统变量，其余照旧，只换掉用户目录。
   const system = windows
     ? { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HOME|(BINY|NODE)_.*)$/iu.test(name))), USERPROFILE: root, APPDATA: roaming, LOCALAPPDATA: path.join(root, "AppData", "Local") }
-    : { HOME: root, CFFIXED_USER_HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8" };
-  return { root, project, env: { ...system, BINY_MYGO_SHARED: "1" } };
+    : { HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8" };
+  return { root, project, key: randomBytes(32), env: { ...system, BINY_MYGO_SHARED: "1" } };
 }
 
 /** 命令行里带有这段文字的进程，每行以进程号开头。 */
@@ -69,8 +95,8 @@ export function processesWith(text) {
 }
 
 export class BridgeClient {
-  constructor(entry, sandbox, { node = process.execPath, env = {} } = {}) {
-    // Windows 上和界面进程一样走命名管道：Electron 会把标准输入换成空流。
+  constructor(entry, sandbox, { node = process.execPath, env = {}, web = false } = {}) {
+    // Windows 上和界面进程一样走命名管道。
     const pipe = windows ? `\\\\.\\pipe\\biny-bridge-test-${randomUUID()}` : undefined;
     this.input = pipe ? new PassThrough() : undefined;
     const server = pipe && createServer((socket) => {
@@ -78,9 +104,14 @@ export class BridgeClient {
       this.input.pipe(socket);
       socket.on("data", (chunk) => this.receive(chunk)).on("error", () => {});
     }).listen(pipe);
-    this.child = spawn(node, [entry], { env: { ...sandbox.env, ...env, ...pipe ? { BINY_BRIDGE_PIPE: pipe } : {} }, cwd: sandbox.root, stdio: ["pipe", "pipe", "pipe"] });
+    // 和界面进程一样交出数据密钥：macOS 用只能读一次的管道，Windows 用环境变量。
+    const key = !sandbox.key ? {} : windows ? { BINY_KEY: sandbox.key.toString("base64") } : { BINY_KEY_FD: "3" };
+    this.child = spawn(node, [entry], { env: { ...sandbox.env, ...env, ...key, ...pipe ? { BINY_BRIDGE_PIPE: pipe } : {} }, cwd: sandbox.root, stdio: ["pipe", "pipe", "pipe", ...key.BINY_KEY_FD ? ["pipe"] : []] });
+    this.child.stdio[3]?.on("error", () => {});
+    this.child.stdio[3]?.end(sandbox.key);
     this.input ??= this.child.stdin;
     this.pending = new Map();
+    this.host = web ? startWebHost(this) : undefined;
     this.events = [];
     this.waiters = new Set();
     this.stderr = "";
@@ -93,6 +124,7 @@ export class BridgeClient {
     else this.child.stdout.on("data", (chunk) => this.receive(chunk));
     this.exited = new Promise((resolve) => this.child.once("exit", (code, signal) => {
       if (server?.listening) server.close();
+      this.host?.stdin.end();
       for (const { reject } of this.pending.values()) reject(new Error(`bridge exited: ${this.stderr}`));
       this.pending.clear();
       resolve({ code, signal });
@@ -111,10 +143,20 @@ export class BridgeClient {
         else request?.resolve(message.result);
         continue;
       }
+      if (message.type === "window" && message.action === "native") { this.native(message); continue; }
       this.events.push(message);
       if (message.type === "timeline") this.applyTimeline(message);
       if (message.type === "session") this.sessions.set(message.sessionId, message);
       for (const check of this.waiters) check();
+    }
+  }
+  /** 没有网页宿主的测试只需要知道有一块屏幕，其余操作都当作完成。 */
+  native({ id, params }) {
+    if (this.host) this.host.stdin.write(`${JSON.stringify({ id, params })}\n`);
+    else {
+      const screen = { x: 0, y: 0, width: 1440, height: 900 };
+      const result = params.op === "system.start" ? { displays: [{ id: 1, bounds: screen, workArea: screen, scaleFactor: 2, primary: true }], screenRecording: false, accessibility: false } : null;
+      this.call("window.reply", { id, result }).catch(() => {});
     }
   }
   applyTimeline(frame) {

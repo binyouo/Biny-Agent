@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { dataKeyHandoff, hasDataKey, hasDesktopCredentials } from "../../config/sealedFile.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { constants, existsSync, readFileSync, promises as fs, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -6,6 +7,7 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
+import type { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
 import { moveIntoPlace } from "../../utils/fs.js";
@@ -94,13 +96,15 @@ export function spawnRuntimeHostProcess(
   if (circuitError) throw circuitError;
   const plan = runtimeHostLaunchPlan(persistenceRoot, options);
   const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+  const key = dataKeyHandoff(4);
   const child = spawn(plan.executable, plan.args, {
     cwd: options.electronAppPath === undefined ? moduleRoot : path.resolve(options.workspaceRoot),
     detached: true,
     windowsHide: true,
-    stdio: ["ignore", "ignore", "pipe", "ipc"],
-    env: plan.env
+    stdio: ["ignore", "ignore", "pipe", "ipc", ...key.pipe ? ["pipe" as const] : []],
+    env: { ...plan.env, ...key.env }
   });
+  if (key.pipe) key.send(child.stdio[4] as Writable | undefined);
   captureStartupOutput(child);
   if (options.browserAutomation !== undefined) {
     child.send({ type: "biny.runtime-host.bootstrap", browserAutomation: options.browserAutomation }, (error) => {
@@ -150,10 +154,11 @@ export function runtimeHostLaunchPlan(
       env
     };
   }
-  if (process.versions.electron === undefined
-    && existsSync(path.join(options.configDir ?? globalConfigDir(), "credentials.enc"))) {
+  if (process.versions.electron === undefined && !hasDataKey() && hasDesktopCredentials(options.configDir ?? globalConfigDir())) {
     const desktop = desktopApplicationLaunch(options.configDir ?? globalConfigDir(), environment.platform);
     delete env.ELECTRON_RUN_AS_NODE;
+    // 只有 Biny 主程序能从钥匙串取数据密钥，由它取出后再换成后台进程。
+    if (desktop.window) return { executable: desktop.window, args: ["--biny-runtime-host", ...hostArgs], env };
     return { executable: desktop.executable, args: [desktop.appPath, "--biny-runtime-host", ...hostArgs], env };
   }
   if (process.versions.electron !== undefined) env.ELECTRON_RUN_AS_NODE = "1";
@@ -188,11 +193,11 @@ export function desktopApplicationLaunch(configDir = globalConfigDir(), platform
     }
   }
   for (const app of platform === "darwin" ? [path.join("/Applications", "Biny.app"), path.join(os.homedir(), "Applications", "Biny.app")] : []) {
-    // 后面一组是 0.1.3 及更早的 Electron 版，仍可能装在同一位置。
-    for (const [helper, entry] of [["electron/Electron.app/Contents/MacOS/Electron", "runtime/shared"], ["../MacOS/Biny", "app.asar"]] as const) {
-      const executable = path.join(app, "Contents/Resources", helper), appPath = path.join(app, "Contents/Resources", entry);
-      if (existsSync(executable) && existsSync(appPath)) return { executable, appPath };
-    }
+    const resources = path.join(app, "Contents/Resources"), window = path.join(app, "Contents/MacOS/Biny");
+    const node = path.join(resources, "runtime/bin/node"), shared = path.join(resources, "runtime/shared");
+    if ([node, shared, window].every((file) => existsSync(file))) return { executable: node, appPath: shared, window };
+    // 0.1.3 及更早的 Electron 版仍可能装在同一位置。
+    if (existsSync(window) && existsSync(path.join(resources, "app.asar"))) return { executable: window, appPath: path.join(resources, "app.asar") };
   }
   throw new Error("模型凭据保存在 Desktop 加密存储中，需要可启动的 Biny Desktop。开发工作区请先运行 pnpm build；安装后请打开一次 Biny Desktop 以登记启动位置。");
 }

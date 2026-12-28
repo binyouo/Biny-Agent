@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BridgeClient, createSharedSandbox, packagedElectron, processesWith } from "./fixtures/mygo-bridge-client.mjs";
+import { BridgeClient, createSharedSandbox, packagedNode, processesWith } from "./fixtures/mygo-bridge-client.mjs";
 import { startMockModel } from "./fixtures/mygo-mock-model.mjs";
 
 // 用打包后的共享模式走一遍日常操作，macOS 和 Windows 都要通过。各步骤互不依赖，一次运行能看到全部问题。
@@ -29,7 +29,7 @@ const server = createServer((_, response) => response.end("预览页面")).liste
   git("commit", "-m", "init");
 
   const model = await startMockModel();
-  const launch = (): InstanceType<typeof BridgeClient> => new BridgeClient(path.join(runtime!, "shared"), sandbox, { node: packagedElectron(runtime) });
+  const launch = (): InstanceType<typeof BridgeClient> => new BridgeClient(path.join(runtime!, "shared"), sandbox, { node: packagedNode(runtime!) });
   let client = launch();
   let projectId = "";
   const row = (sessionId: string, kind: string): any => client.timeline(sessionId).findLast((item: any) => item.kind === kind);
