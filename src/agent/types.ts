@@ -84,6 +84,8 @@ export interface AgentTurnOutcome {
 export interface AssistantNotice {
   content: string;
   metadata: Record<string, unknown>;
+  /** 之前贴过一次但没成功：上次若已写进模型历史、只缺界面记录，补上那一条，不再追加新消息。 */
+  retry?: boolean;
 }
 
 export type AgentSessionUpdate =

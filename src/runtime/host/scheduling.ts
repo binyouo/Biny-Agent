@@ -71,7 +71,8 @@ export function createRuntimeHostBusinessComposition(
     resolveRuntime: options.resolveSessionRuntime,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     admit: options.admitGoal,
-    onActivity: options.onActivity
+    onActivity: options.onActivity,
+    findRun: runId => options.getCommands().runtimeAuthority?.getRun(runId)
   });
   const followUps = new PersonalFollowUps({
     persistenceRoot: () => options.getCommands().persistenceRoot,

@@ -14,7 +14,8 @@ import { readSessionEvents } from "../src/session/events.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 import { buildSessionTimeline, listChangedFiles } from "../src/desktop/renderer/src/sessionTimeline.js";
 import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
-import { listPersonalNotices } from "../src/runtime/personalNotices.js";
+import { enqueuePersonalNotice, listPersonalNotices, PersonalNoticeDeliverer, personalNoticeRunId } from "../src/runtime/personalNotices.js";
+import { replaySession } from "../src/session/replay.js";
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-heartbeat-runtime-"));
 const oldAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "global");
@@ -182,6 +183,39 @@ try {
   const noticeTimeline = JSON.stringify(buildSessionTimeline(await readSessionEvents(runtime.agent.getSessionRecorder().filePath), []));
   assert.ok(noticeTimeline.includes("整理好了，放在 tax-2026。"), "the posted result shows in the reloaded timeline");
   assert.equal(interactive.getSnapshot().state.kind, "idle");
+  // 真实文件和 SQLite：旧版本留下的失败回合、只写了一半的结论和回执没写成的结论，都只出现一次，也不挡住后面的。
+  const mainId = interactive.getInfo().sessionId;
+  await writePersonalMainPointer(runtime.persistenceRoot, mainId);
+  const authority = runtime.runtimeAuthority!;
+  const recorder = runtime.agent.getSessionRecorder();
+  for (const key of ["task:legacy-failed", "task:half", "task:no-receipt", "task:next"]) {
+    await enqueuePersonalNotice({ key, kind: "task", title: key, content: `结论 ${key}` });
+  }
+  const admit = (key: string, status: "failed" | "completed"): void => {
+    const runId = personalNoticeRunId(key);
+    authority.startRun({ runId, sessionId: mainId, turnId: `turn-${runId}`, payload: {} });
+    authority.finishRun({ runId, status, terminalEventId: `terminal-${runId}`, payload: { stopReason: "provider_error" } });
+  };
+  admit("task:legacy-failed", "failed");
+  admit("task:half", "failed");
+  admit("task:no-receipt", "failed");
+  const halfMetadata = { notice: { key: "task:half", kind: "task", title: "task:half" } };
+  await recorder.recordAndFlush({ type: "agent_message", message: { role: "assistant", content: [{ type: "text", text: "结论 task:half" }], stopReason: "stop" }, metadata: halfMetadata });
+  await recorder.recordAndFlush({ type: "assistant_message", content: "结论 task:no-receipt", metadata: { notice: { key: "task:no-receipt", kind: "task", title: "task:no-receipt" } } });
+  const deliverer = new PersonalNoticeDeliverer({
+    persistenceRoot: () => runtime!.persistenceRoot, resolveRuntime: async () => interactive, canStart: () => true,
+    admit: async (_sessionId, execute) => await execute(), findRun: runId => authority.getRun(runId), intervalMs: 20
+  });
+  deliverer.start();
+  for (let index = 0; index < 250 && (await listPersonalNotices()).some(notice => notice.status === "pending"); index += 1) await new Promise(resolve => setTimeout(resolve, 20));
+  deliverer.stop();
+  assert.deepEqual((await listPersonalNotices()).filter(notice => notice.kind === "task").map(notice => notice.status), ["delivered", "delivered", "delivered", "delivered"]);
+  const recovered = await readSessionEvents(recorder.filePath);
+  for (const key of ["task:legacy-failed", "task:half", "task:no-receipt", "task:next"]) {
+    assert.equal(recovered.filter(event => event.type === "assistant_message" && event.content === `结论 ${key}`).length, 1, `${key} is shown once`);
+  }
+  assert.equal(recovered.filter(event => event.type === "agent_message" && JSON.stringify(event).includes("结论 task:half")).length, 1, "the half-written message is completed, not repeated");
+  assert.equal(JSON.stringify((await replaySession(recorder.filePath)).messages).split("结论 task:half").length - 1, 1, "the model history has it once");
   unsubscribe();
   await interactive.close();
   runtime = undefined;

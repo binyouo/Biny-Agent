@@ -160,6 +160,7 @@ import { personalStateDir, readPersonalMainPointer } from "../runtime/personalMa
 import {
   parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, personalVoicePrompt, readPersonalRunSettings, type PersonalGrants
 } from "../runtime/personalPolicy.js";
+import { noticeKey } from "../runtime/personalNotices.js";
 import { listPersonalRuns } from "../runtime/personalRuns.js";
 import { readProjectMainPointer } from "../runtime/projectMain.js";
 import { listProjectWork, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
@@ -2544,9 +2545,12 @@ export class AgentSession {
         this.contextMessageReferences.push(admitted.reference);
         this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), { role: "user", content: admitted.input }]);
       }
-      const reference = this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
-      this.contextMessageReferences.push(reference);
-      this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
+      const written = notice.retry ? await this.writtenNotice(noticeKey(notice.metadata)) : undefined;
+      const reference = written ?? this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
+      if (!written || !this.contextMessageReferences.some(item => item?.id === written.id)) {
+        this.contextMessageReferences.push(reference);
+        this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
+      }
       this.recorder.record({
         type: "assistant_message", content: notice.content, metadata: notice.metadata,
         contextState: this.checkpointPersistenceError ? undefined : this.contextMemory.snapshot(),
@@ -2562,6 +2566,16 @@ export class AgentSession {
       this.recorder.setRuntimeContext(undefined);
       release();
     }
+  }
+
+  /** 上次贴这条结论时已写进模型历史的那条消息。 */
+  private async writtenNotice(key: string | undefined): Promise<SessionMessageReference | undefined> {
+    if (key === undefined) return undefined;
+    await this.recorder.flush();
+    const event = (await readSessionEvents(this.recorder.filePath)).findLast(item => item.type === "agent_message" && noticeKey(item.metadata) === key);
+    if (event?.type !== "agent_message" || event.messageId === undefined) return undefined;
+    const known = this.contextMessageReferences.find(item => item?.id === event.messageId);
+    return known ?? { id: event.messageId, index: this.nextSessionMessageIndex, parentId: event.parentMessageId, slotId: event.slotId };
   }
 
   private async *runExternalAcp(input: string, options: AgentRunOptions, providerAlias: string, model: string): AsyncGenerator<AgentSessionEvent> {

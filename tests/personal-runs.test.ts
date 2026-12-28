@@ -253,3 +253,45 @@ test("关闭主动汇报后，派发结果保留到下次用户发言", async t 
   assert.equal(notices.length, 0);
   assert.equal((await listPersonalNotices())[0]?.status, "deferred");
 });
+
+test("a result that could not be queued is sent after a restart without running the task again", async (t) => {
+  const root = await temporaryRoot(t);
+  const session = new FakeSession("bg-unsent");
+  const first = service(root, [session]);
+  first.runs.start();
+  const started = await first.runs.dispatch({ title: "比价", task: "比较三家店。", parentSessionId: "main-chat" });
+  // 只有通知队列写不进去；运行记录照常落盘。
+  const queue = path.join(personalStateDir(), "notices");
+  await writeFile(queue, "not a directory");
+  session.finishCurrent("第二家最便宜。");
+  await settled(first.runs);
+  first.runs.stop();
+  assert.equal((await record(started.runId))?.status, "completed");
+  assert.equal((await record(started.runId))?.unsentResult, "第二家最便宜。");
+
+  await rm(queue);
+  const second = service(root, []);
+  second.runs.start();
+  t.after(() => second.runs.stop());
+  for (let index = 0; index < 100 && (await record(started.runId))?.unsentResult !== undefined; index += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual((await listPersonalNotices()).map(notice => [notice.key, notice.content, notice.status]), [[`run:${started.runId}`, "第二家最便宜。", "pending"]]);
+  assert.equal(second.notices.length, 1);
+  assert.equal(session.submitted.length, 1, "the task itself does not run again");
+  assert.equal((await record(started.runId))?.unsentResult, undefined);
+});
+
+test("a result that could not be queued is retried while the Host keeps running", async (t) => {
+  const root = await temporaryRoot(t);
+  const session = new FakeSession("bg-unsent-live");
+  const { runs } = service(root, [session], { intervalMs: 5 });
+  runs.start();
+  t.after(() => runs.stop());
+  await runs.dispatch({ title: "比价", task: "比较三家店。", parentSessionId: "main-chat" });
+  const queue = path.join(personalStateDir(), "notices");
+  await writeFile(queue, "not a directory");
+  session.finishCurrent("第二家最便宜。");
+  await settled(runs);
+  await rm(queue);
+  for (let index = 0; index < 200 && (await listPersonalNotices()).length === 0; index += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await listPersonalNotices())[0]?.content, "第二家最便宜。");
+});
