@@ -41,20 +41,22 @@
 
 ## MyGo 桌面版
 
-`native/mygo-desktop` 是 Biny 的正式桌面界面，支持 macOS 和 Windows，用 Go 和 MyGo 原生绘制，应用名和标识符与 Electron 版相同，安装在同一位置时会直接替换。Electron 版源码保留，用于对照和随包的辅助程序。界面在 macOS 上经标准输入和一条继承的管道、在 Windows 上经只允许当前用户访问的命名管道连接 `src/desktop/bridge` 适配器，由适配器使用现有的 Runtime Host；Agent、权限、会话和记忆仍由 TypeScript 核心负责，界面不直接读写这些数据。
+`native/mygo-desktop` 是 Biny 的正式桌面界面，支持 macOS 和 Windows，用 Go 和 MyGo 原生绘制，应用名和标识符与 Electron 版相同，安装在同一位置时会直接替换。Electron 版源码保留用于对照，MyGo 版不含 Electron。界面在 macOS 上经标准输入和一条继承的管道、在 Windows 上经只允许当前用户访问的命名管道连接 `src/desktop/bridge` 适配器，由适配器使用现有的 Runtime Host；Agent、权限、会话和记忆仍由 TypeScript 核心负责，界面不直接读写这些数据。
 
-- `pnpm mygo:shared` 直接使用 Biny 的默认桌面档案、项目、会话、模型与加密凭据。开发版、正式版和 Electron 版共用单实例锁，切换前请使用 ⌘Q 完全退出另一个。设置或会话的修改会直接保留。加载项目和历史记录时只连接已有 Host，发送消息等需要启动 Host 的操作仍会运行原有自动任务。共享模式使用包内 Electron 辅助进程，保留原版实例锁和 safeStorage。启动、Host 和记忆服务均无需已安装的 Electron 开发版。打包版每次启动都把自己登记到 `desktop-host.json`，供 TUI 和 CLI 唤起后台服务；开发运行不改登记。
+- `pnpm mygo:shared` 直接使用 Biny 的默认桌面档案、项目、会话和模型。开发版、正式版和 Electron 版不能同时打开，切换前请使用 ⌘Q 完全退出另一个。设置或会话的修改会直接保留。加载项目和历史记录时只连接已有 Host，发送消息等需要启动 Host 的操作仍会运行原有自动任务。后台、Host 和记忆服务都由包内 Node 运行。打包版每次启动都把自己登记到 `desktop-host.json`，供 TUI 和 CLI 唤起后台服务；开发运行不改登记。
 - 打包版默认共享，界面偏好和窗口位置保存在 `~/Library/Application Support/Biny/native`。设置自定义数据目录或指定 `BINY_MYGO_MODE=isolated` 时隔离，使用包内 Node、独立数据目录（默认 `Biny Isolated`）和 Keychain 服务。共享模式会执行原版的配置恢复与凭据迁移，不能当作只读查看器。
-- 工作区终端使用本机 Shell，每个项目保留自己的标签页。项目浏览器使用 WebKit，登录状态按项目隔离。共享模式的 Agent 浏览器、网站登录和 Chrome 配对由 Electron 处理，与项目浏览器分开。
+- 模型密钥等凭据加密保存在 `credentials.sealed` 和 `remote-access.sealed`，密钥放在系统钥匙串的 `com.biny.vault`，只由界面进程读取，启动后台时经一次性管道交出（Windows 用环境变量）。首次启动会把 Electron 版的 `credentials.enc`、`remote-access.enc` 转存一份，旧文件保持原样；之后两个版本各存各的，不再同步。实现见 `internal/vault` 和 `src/config/sealedFile.ts`。没有用户仍从 Electron 版升级后，转存代码可以删除。
+- 浏览器、桌面控制等代码与 Electron 版共用，构建脚本把 `src/desktop/bridge/electron` 装成运行时里的 `electron` 模块，网页和小窗口由界面进程的 `internal/webhost` 用系统网页引擎显示。系统网页引擎不能逐个拦截请求，读取网页时整个分区走 `webProxy.ts` 的本机代理检查地址；macOS 访问本机、链路本地和部分 IPv6 地址会绕过代理，由 `internal/webhost/guard.go` 的内容规则挡住。改动这部分时必须运行 `mygo-bridge-browser-service`。
+- 工作区终端使用本机 Shell，每个项目保留自己的标签页。项目浏览器和 Agent 浏览器都使用系统网页引擎，登录状态分开保存，前者按项目隔离，后者按浏览器环境隔离。
 - `pnpm mygo:dev` 启动开发窗口。首次运行会构建适配器，之后修改 Go 源码会重新编译并重启窗口。TypeScript 或运行依赖改动后，停止开发进程并执行 `pnpm mygo:dev --rebuild`。默认使用独立的 `Biny Dev` 数据目录和 `com.biny.isolated.dev` 钥匙串服务。
-- `pnpm mygo:build` 构建 `out/mygo/Biny.app`。加 `--dmg` 会在 `out/mygo/release` 生成安装包，可用 `node scripts/verify-mygo-dmg.mjs <dmg>` 验证，验证时会短暂打开一个使用临时数据的窗口。`--runtime-only` 更新 `out/mygo/runtime` 和同级的 `electron`，缺少对应架构的 Electron 时需先安装匹配的依赖。构建需要 Go 1.27.3，`go.mod` 固定版本，Go 工具链会自动选用。
+- `pnpm mygo:build` 构建 `out/mygo/Biny.app`。加 `--dmg` 会在 `out/mygo/release` 生成安装包，可用 `node scripts/verify-mygo-dmg.mjs <dmg>` 验证，验证时会短暂打开一个使用临时数据的窗口。`--runtime-only` 只更新 `out/mygo/runtime`。构建需要 Go 1.27.3，`go.mod` 固定版本，Go 工具链会自动选用。
 - 开发时先更新运行依赖，再进入 `native/mygo-desktop` 执行 `BINY_MYGO_RUNTIME=<仓库>/out/mygo/runtime BINY_MYGO_DATA_DIR=<临时目录> go run .`。使用不同的隔离目录可以与已打开的 Biny 同时运行。
 - Windows 版在 Windows 上用同样的 `pnpm mygo:dev`、`pnpm mygo:build` 开发和构建，运行时含原生模块，不能从 macOS 交叉打包。加 `--installer` 会在 `out/mygo/release` 生成未签名的安装程序，可用 `node scripts/verify-mygo-setup.mjs <setup.exe>` 验证安装、启动和卸载，本机已装有 Biny 时会拒绝运行。
-- 普通 Node 在 Windows 上没有可持久保存凭据的位置，因此 Windows 打包版默认使用共享模式，由包内 Electron 加密保存；指定 `BINY_MYGO_MODE=isolated` 时模型凭据只能来自环境变量。Computer Use、Appshots、屏幕文字识别、日历和导入浏览器登录态依赖 macOS 接口，在 Windows 上不提供。截取窗口仍可用，但不能自动查找画面里的邮箱，需要自行打码。
+- 普通 Node 在 Windows 上没有可持久保存凭据的位置，因此 Windows 打包版默认使用共享模式，由界面进程保管密钥；指定 `BINY_MYGO_MODE=isolated` 时模型凭据只能来自环境变量。Computer Use、Appshots、屏幕文字识别、日历和导入浏览器登录态依赖 macOS 接口，在 Windows 上不提供。截取窗口仍可用，但不能自动查找画面里的邮箱，需要自行打码。
 - 外观取值集中在 `internal/kit`：高度用 `Lift`、`Float`、`Modal`，滑块用 `ThumbShadow`，浮层用 `Floating` 配 `Material(Glass{})`，每组动作里最主要的一个用 `PrimaryFill`。玻璃等半透明底上的悬停用 `HoverTint`。新界面直接复用，不另写阴影和弹簧参数。界面测试用 CPU 绘制，玻璃会显示为实色，真实效果要在窗口里看。
 - 平台差异集中在 `internal/kit/platform.go`、`internal/host`、`internal/bridge/link_*.go` 和 `speech_*.go`。在 macOS 上可用 `CGO_ENABLED=0 GOOS=windows go vet ./...` 检查 Windows 版能否编译。
 - 界面测试在同一目录执行 `go test -race ./...`，适配器测试执行 `node scripts/run-tests.mjs mygo-bridge`。后者启动真实 Host，模型与 Keychain 使用本地替身。
-- 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。`mygo-bridge-everyday`、`mygo-bridge-diagram` 和 `mygo-bridge-browser-live` 在 Windows 上也能运行，运行时取 `out/mygo/runtime`。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。
+- 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。`mygo-bridge-everyday`、`mygo-bridge-diagram` 和 `mygo-bridge-browser-live` 在 Windows 上也能运行，运行时取 `out/mygo/runtime`。用到网页的测试会编译 `internal/webhost/testhost` 代替界面进程，需要 Go。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。
 - [功能审计和验收边界](MYGO_PARITY.md) 与 [桌面协议清单](MYGO_IPC_AUDIT.md) 随代码维护。运行 `node scripts/audit-mygo-parity.mjs --check` 核对清单。
 - 分帧、操作和消息结构定义在 `src/desktop/bridge/protocol.ts` 与 `framing.ts`，两端一起发布。结构不兼容时递增 `bridgeProtocolVersion`，并同步 Go 端常量。
 
