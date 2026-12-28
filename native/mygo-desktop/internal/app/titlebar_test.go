@@ -32,13 +32,13 @@ func TestBreadcrumbRevealsProjectInSidebar(t *testing.T) {
 	r.shot("breadcrumb")
 
 	d.openProjects.Delete("p1")
-	d.projects.Set(false)
+	d.history.Set(false)
 	d.layout.toggle()
 	r.Advance(time.Second)
 	r.click("在项目中显示 示例项目")
 	r.Advance(400 * time.Millisecond)
-	if d.layout.collapsed.Peek() || !d.projects.Peek() || !d.openProjects.Has("p1") || d.revealed.Peek() != r.store.here() {
-		t.Fatalf("没有在侧栏找到会话：收起=%t 分区=%t 项目=%t 目标=%v", d.layout.collapsed.Peek(), d.projects.Peek(), d.openProjects.Has("p1"), d.revealed.Peek())
+	if d.layout.collapsed.Peek() || !d.history.Peek() || !d.openProjects.Has("p1") || d.revealed.Peek() != r.store.here() {
+		t.Fatalf("没有在侧栏找到会话：收起=%t 分区=%t 项目=%t 目标=%v", d.layout.collapsed.Peek(), d.history.Peek(), d.openProjects.Has("p1"), d.revealed.Peek())
 	}
 	r.Advance(200 * time.Millisecond)
 	r.shot("breadcrumb-revealed")
@@ -124,6 +124,8 @@ func TestWorktreeBarFollowsSession(t *testing.T) {
 	r.state("s1", func(*SessionState) {})
 	r.want("独立工作树")
 	// 刚建好的工作树不算合并过；需要处理的状态在任务结束后直接写出来。
+	// 请求在后台发出，等它到了再数。
+	r.request("worktree.read", 0)
 	reads := len(r.backend.named("worktree.read"))
 	for _, step := range []struct {
 		status params

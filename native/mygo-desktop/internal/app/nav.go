@@ -173,6 +173,12 @@ func (s *Store) adoptWorkspace(workspace desk.Workspace) {
 	s.commitSelection()
 }
 
+// openAdopted 换到刚打开的项目，再进入它的对话。
+func (s *Store) openAdopted(workspace desk.Workspace) {
+	s.adoptWorkspace(workspace)
+	s.OpenProjectMain(workspace.Project.ID, false)
+}
+
 func (s *Store) showDraft() {
 	if session := s.session.Peek(); session != "" {
 		s.client.Op("session.close", s.sessionOpenParams(s.here()), nil, nil)
@@ -232,17 +238,18 @@ func (s *Store) NewTask(projectID string, hero, isolated bool) {
 	}, "startDraft", projectID, nil, same)
 }
 
-// NewTopLevelTask 是菜单、快捷键和侧栏顶部的「新建任务」。
-func (s *Store) NewTopLevelTask() { s.NewTask(s.project.Peek(), true, false) }
-
-// SelectProject 切换项目并进入新任务页。
-func (s *Store) SelectProject(projectID string) {
-	if projectID == s.project.Peek() {
-		s.cancelNavigation()
+// NewTopLevelTask 是菜单、快捷键和侧栏顶部的「新建任务」：回到当前项目的对话，说新的事。
+func (s *Store) NewTopLevelTask() {
+	if s.project.Peek() == "" {
+		s.NewTask("", true, false)
 		return
 	}
-	s.selectProject(projectID, nil)
+	s.work.selected.Set("")
+	s.SelectProject(s.project.Peek())
 }
+
+// SelectProject 打开项目的对话。
+func (s *Store) SelectProject(projectID string) { s.OpenProjectMain(projectID, false) }
 
 // selectProject 切换项目，then 在切换完成后执行。
 func (s *Store) selectProject(projectID string, then func()) {
@@ -287,7 +294,7 @@ func (s *Store) openWorkspace(failed func(error), method string, args ...any) {
 			s.catalog.putProject(workspace.Project)
 		}
 		if nav == s.nav {
-			s.adoptWorkspace(*workspace)
+			s.openAdopted(*workspace)
 			s.FocusInput()
 		}
 	}, method, args...)

@@ -115,12 +115,17 @@ func (s *Store) slashDialog() {
 
 // notify 转交后台给出的通知，按设置里的开关决定发不发、带不带提示音。点按后打开对应会话。
 func (s *Store) notify(note struct{ Title, Body, ProjectID, SessionID string }) {
-	if s.platform.Notify == nil || s.shell.Prefs.Bool(desk.PrefNotificationsOff) {
-		return
-	}
-	s.platform.Notify(note.Title, note.Body, s.shell.Prefs.Bool(desk.PrefNotificationSound), func() {
+	s.alert(note.Title, note.Body, func() {
 		if note.SessionID != "" && !s.isCurrent(note.ProjectID, note.SessionID) {
 			s.OpenSession(desk.SessionRef{ProjectID: note.ProjectID, SessionID: note.SessionID})
 		}
 	})
+}
+
+// alert 发一条系统通知；窗口在前台时由平台层略过。
+func (s *Store) alert(title, body string, open func()) {
+	if s.platform.Notify == nil || s.shell.Prefs.Bool(desk.PrefNotificationsOff) {
+		return
+	}
+	s.platform.Notify(title, body, s.shell.Prefs.Bool(desk.PrefNotificationSound), open)
 }

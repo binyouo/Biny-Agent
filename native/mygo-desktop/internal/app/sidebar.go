@@ -45,21 +45,23 @@ type sidebar struct {
 	s      *Store
 	layout sidebarLayout
 
-	sort                       *ui.Signal[string]
-	pinned, projects, dialogue *ui.Signal[bool]
-	openProjects               *ui.Set[string]
-	openSessions               *ui.Set[desk.SessionRef]
-	showAll                    *ui.Set[string]
-	selecting                  *ui.Signal[bool]
-	selected                   *ui.Set[desk.SessionRef]
-	pressed                    *ui.Signal[desk.SessionRef]
-	deletions                  *ui.Signal[map[desk.SessionRef]deletion]
-	deleteError                *ui.Signal[string]
-	dragging                   *ui.Signal[string]
-	drop                       *ui.Signal[dropMark]
-	armed                      *ui.Signal[bool]
-	disarm                     func()
-	tree                       *ui.Memo[*sideTree]
+	sort             *ui.Signal[string]
+	pinned, projects *ui.Signal[bool]
+	// history 是「以前的会话」，平时收起；openProjects 是其中展开的项目。
+	history      *ui.Signal[bool]
+	openProjects *ui.Set[string]
+	openSessions *ui.Set[desk.SessionRef]
+	showAll      *ui.Set[string]
+	selecting    *ui.Signal[bool]
+	selected     *ui.Set[desk.SessionRef]
+	pressed      *ui.Signal[desk.SessionRef]
+	deletions    *ui.Signal[map[desk.SessionRef]deletion]
+	deleteError  *ui.Signal[string]
+	dragging     *ui.Signal[string]
+	drop         *ui.Signal[dropMark]
+	armed        *ui.Signal[bool]
+	disarm       func()
+	tree         *ui.Memo[*sideTree]
 	// revealed 是标题栏要求滚到可见处的行，会话为空时指项目。
 	revealed *ui.Signal[desk.SessionRef]
 	unreveal func()
@@ -72,7 +74,7 @@ func newSidebar(s *Store) *sidebar {
 	}
 	return &sidebar{
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
-		pinned: ui.NewSignal(true), projects: ui.NewSignal(true), dialogue: ui.NewSignal(true),
+		pinned: ui.NewSignal(true), projects: ui.NewSignal(true), history: ui.NewSignal(false),
 		openProjects: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
@@ -129,7 +131,8 @@ func (d *sidebar) buildTree() *sideTree {
 	}
 	var shown []desk.Session
 	for _, session := range c.sessions.Get() {
-		if session.ProjectID == personal && personal != "" || session.IsBackground() && !session.Pinned || deletions[session.Ref()] == deleteHidden {
+		// 项目对话由项目那一行打开，不再单独列出。
+		if session.ProjectID == personal && personal != "" || d.s.isProjectMain(session.Ref()) || session.IsBackground() && !session.Pinned || deletions[session.Ref()] == deleteHidden {
 			continue
 		}
 		shown = append(shown, session)
@@ -166,6 +169,12 @@ func (d *sidebar) section(pinned bool) []string {
 	return ids
 }
 
+// past 是有旧会话的项目。
+func (d *sidebar) past() []string {
+	tree := d.tree.Get()
+	return slices.DeleteFunc(slices.Clone(tree.order), func(id string) bool { return len(tree.roots[id]) == 0 && !d.canLoadRoots(id) })
+}
+
 // canLoadRoots 表示项目还有没读到的一级会话。
 func (d *sidebar) canLoadRoots(projectID string) bool {
 	tree := d.tree.Get()
@@ -186,7 +195,7 @@ func (d *sidebar) canLoadRoots(projectID string) bool {
 	return count >= sessionPageSize
 }
 
-// reveal 展开侧栏、分区和项目，把当前会话滚到可见处。新任务还没有会话，滚到项目。
+// reveal 展开侧栏和分区，把当前位置滚到可见处：旧会话在「以前的会话」里，其余都是项目那一行。
 func (d *sidebar) reveal(ref desk.SessionRef) {
 	tree, id := ui.Untrack(d.tree.Get), ref.ProjectID
 	project, ok := tree.projects[id]
@@ -196,15 +205,7 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 	if l := &d.layout; l.collapsed.Peek() && l.phase.Peek() != peekPinning {
 		l.toggle()
 	}
-	section, wait := d.projects, time.Duration(0)
-	if project.Pinned {
-		section = d.pinned
-	}
-	if !section.Peek() || !d.openProjects.Has(id) {
-		wait = listSettleTime
-	}
-	section.Set(true)
-	d.openProjects.Add(id)
+	wait := time.Duration(0)
 	// 子会话要逐级展开父会话，排在后面的一级会话要先显示全部。
 	root := ref
 	for depth := 0; depth < len(tree.sessions); depth++ {
@@ -218,13 +219,26 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 		}
 		root = parent
 	}
-	switch at := slices.Index(tree.roots[id], root); {
-	case at < 0:
+	section := d.projects
+	if project.Pinned {
+		section = d.pinned
+	}
+	if at := slices.Index(tree.roots[id], root); at < 0 {
 		ref.SessionID = ""
-	case at >= projectSessionLimit && !d.showAll.Has(id):
-		d.showAll.Add(id)
+	} else {
+		section = d.history
+		if !d.openProjects.Has(id) || at >= projectSessionLimit && !d.showAll.Has(id) {
+			wait = listSettleTime
+		}
+		d.openProjects.Add(id)
+		if at >= projectSessionLimit {
+			d.showAll.Add(id)
+		}
+	}
+	if !section.Peek() {
 		wait = listSettleTime
 	}
+	section.Set(true)
 	stop(&d.unreveal)
 	d.revealed.Set(desk.SessionRef{})
 	d.unreveal = d.layout.after(wait, func() {

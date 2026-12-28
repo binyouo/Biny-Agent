@@ -175,7 +175,7 @@ func (s *Store) personalPageOpen() bool {
 
 func (s *Store) sessionOpenParams(ref desk.SessionRef) params {
 	in := params{"projectId": ref.ProjectID, "sessionId": ref.SessionID}
-	if ref.SessionID != "" && ref == s.personalMain.Peek() {
+	if ref.SessionID != "" && ref == s.personalMain.Peek() || ui.Untrack(func() bool { return s.isProjectMain(ref) }) {
 		in["paged"] = true
 	}
 	if s.quick != nil {

@@ -284,6 +284,10 @@ type RowData struct {
 	TaskRunID                                       string `json:"-"`
 	TaskName                                        string `json:"-"`
 	TaskStatus                                      string `json:"-"`
+	// WorkID 和 Title 标识项目对话里派出的一件事，进展从 projectWork 读取。
+	WorkID string `json:"-"`
+	// WorkFollowUp 表示补充给已有的那件事，只显示一行去向，不再出一张卡片。
+	WorkFollowUp bool `json:"-"`
 }
 
 type TimelineFrame struct {

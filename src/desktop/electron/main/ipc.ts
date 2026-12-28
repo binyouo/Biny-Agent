@@ -164,7 +164,7 @@ const permissionResultSchema = z.object({
   message: z.string().max(500).optional(),
   confirmation: z.string().max(16).optional()
 });
-const attachmentSchema = z.object({
+export const attachmentSchema = z.object({
   name: z.string().max(240),
   path: z.string().max(2_000),
   mimeType: z.string().max(200),

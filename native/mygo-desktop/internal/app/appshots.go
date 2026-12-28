@@ -34,6 +34,12 @@ func (s *Store) listenNativeServices() {
 				return
 			}
 			if event.Target == "new" {
+				if main := s.work.overview.Peek()[c.projectID].MainSessionID; main != "" {
+					// 有项目对话的，新截图放进那里的草稿。
+					targets[event.ID] = draftKey(c.projectID, main)
+					s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: main})
+					return
+				}
 				targets[event.ID] = draftKey(c.projectID, "")
 				if c.sessionID != "" {
 					s.NewTask(c.projectID, false, false)

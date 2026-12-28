@@ -17,6 +17,7 @@ import {
   type InteractiveRuntimeSnapshot
 } from "../../../runtime/agentEvents.js";
 import { readPersonalMainPointer } from "../../../runtime/personalMain.js";
+import { readProjectMainPointer } from "../../../runtime/projectMain.js";
 import { readSessionHistoryPage, readStoredSessionEvents } from "../../../session/events.js";
 import { isSessionNearLimit, maxSessionEvents, maxSessionFileBytes } from "../../../session/limits.js";
 import {
@@ -645,7 +646,8 @@ export class DesktopProjectService {
     await ensureAgentDirs(dataRoot);
     // 恢复判断和执行轨迹必须基于完整历史。分页仅服务于主对话的浏览。
     const checkpoint = await new TurnStore(dataRoot, sessionId).load().then(turn => ({ turn }), (error: unknown) => ({ error }));
-    const paged = browse && "turn" in checkpoint && !checkpoint.turn && await readPersonalMainPointer(dataRoot) === sessionId;
+    const paged = browse && "turn" in checkpoint && !checkpoint.turn
+      && (await readPersonalMainPointer(dataRoot) === sessionId || await readProjectMainPointer(dataRoot) === sessionId);
     // 新会话的第一条消息被接受后才落盘。这时打开先给出空的历史，内容由运行事件补上。
     const starting = runtimeSnapshotList(runtime).map(activeRun).find((run) => run?.sessionId === sessionId);
     const stored = await (paged ? readSessionHistoryPage(dataRoot, sessionId) : readStoredSessionEvents(dataRoot, sessionId)).catch((error: unknown) => {

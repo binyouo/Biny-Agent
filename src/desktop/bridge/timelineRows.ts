@@ -1,5 +1,6 @@
 import type { AttachmentReference } from "../../attachments/store.js";
 import { splitAttachmentReferences } from "../../attachments/references.js";
+import { projectWorkCheckInput } from "../../runtime/projectWork.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
@@ -10,7 +11,7 @@ import { executionEntries, singleThinkingSeconds } from "../renderer/src/activit
 import { fileResourceLocation } from "../renderer/src/fileResourceLocation.js";
 import { skillActivities } from "../renderer/src/skillActivity.js";
 import {
-  listChangedFiles, type TimelineNotice, type TimelineStep, type TimelineToolStep, type TimelineTurn
+  listChangedFiles, type TimelineNotice, type TimelineStep, type TimelineTool, type TimelineToolStep, type TimelineTurn
 } from "../renderer/src/sessionTimeline.js";
 import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import {
@@ -79,7 +80,7 @@ export interface BridgeRunStatus {
 }
 
 /** 不是由用户消息开头的一轮从哪里来：后台贴回来的结论，或在这条会话里定时触发的一轮。 */
-export type BridgeLabelSource = TimelineNotice["kind"] | "schedule";
+export type BridgeLabelSource = TimelineNotice["kind"] | "schedule" | "check";
 
 export type BridgeRowContent =
   | { kind: "label"; text: string; time?: string; tip?: string; source: BridgeLabelSource; sourceId?: string }
@@ -88,6 +89,7 @@ export type BridgeRowContent =
   | { kind: "activity"; activity: BridgeActivity }
   | { kind: "assistant"; text: string; done: boolean; messageId?: string }
   | { kind: "task"; task: BridgeTask }
+  | { kind: "work"; work: HandedWork }
   | { kind: "question"; question: BridgeQuestion; permission?: BridgePermission }
   | { kind: "permission"; permission: BridgePermission }
   | { kind: "compaction"; compaction: { title: string; summary?: string } }
@@ -180,6 +182,7 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   const running = active !== undefined || turn.status === "running" || turn.status === "waiting_permission";
   const retry = turn.user ? turn.assistantMessageId ?? turn.userMessageId : undefined;
   if (turn.notice) writer.push("section", "notice", { kind: "label", ...noticeLabel(turn.notice), time: turn.timestamp, source: turn.notice.kind, sourceId: turn.notice.sourceId });
+  else if (turn.automated && turn.user === projectWorkCheckInput) writer.push("section", "auto", { kind: "label", text: "对照你的要求检查", time: turn.timestamp, source: "check" });
   else if (turn.automated) writer.push("section", "auto", { kind: "label", text: "定时触发", time: turn.timestamp, tip: turn.user, source: "schedule" });
   else if (turn.user || turn.userAttachments?.length) {
     const { text, attachments } = splitAttachmentReferences(turn.user);
@@ -247,7 +250,7 @@ interface ExecutionOptions {
 
 export function executionRows(writer: RowWriter, steps: readonly TimelineStep[], options: ExecutionOptions): void {
   const { running, readOnly, sessionId } = options;
-  const entries = executionEntries(steps);
+  const entries = executionEntries(steps, (tool) => !readOnly && handedWork(tool) !== undefined);
   if (entries.length) writer.enter("part");
   let activities = 0;
   let texts = 0;
@@ -273,6 +276,8 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       writer.push("step", `k:${entry.tool.id}`, { kind: "task", task: taskRow(entry, sessionId, true) });
     } else if (readOnly) {
       writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: activityOf([entry], { running: false, interactive: false }) });
+    } else if (handedWork(entry.tool)) {
+      writer.push("step", `w:${entry.tool.id}`, { kind: "work", work: handedWork(entry.tool)! });
     } else if (entry.tool.tool === "AskUserQuestion") {
       writer.push("step", `q:${entry.tool.id}`, {
         kind: "question", question: questionView(entry.tool, running, options.activeRunId), permission: entry.tool.permission && permissionView(entry.tool)
@@ -299,6 +304,22 @@ export function subagentRows(base: string, steps: readonly TimelineStep[], runni
   const writer = new RowWriter(base, "step");
   executionRows(writer, steps, { running, readOnly: true, sessionId, taskTranscript: true });
   return writer.rows;
+}
+
+/** 项目对话交出去的一件事；followUp 表示交给已有的那件，不是新派的。 */
+interface HandedWork { workId: string; title: string; followUp?: true }
+
+/** 进展不在时间线里，界面按 workId 另外读取。 */
+function handedWork(tool: TimelineTool): HandedWork | undefined {
+  const action = (tool.args as { action?: unknown } | undefined)?.action;
+  if (tool.tool !== "ProjectWork" || tool.status !== "success" || (action !== "start" && action !== "message")) return undefined;
+  const raw = typeof tool.result === "string" ? parseJson(tool.result) : tool.result;
+  const { workId, title } = (raw ?? {}) as { workId?: unknown; title?: unknown };
+  return typeof workId === "string" && typeof title === "string" ? { workId, title, ...(action === "message" ? { followUp: true as const } : {}) } : undefined;
+}
+
+function parseJson(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 function taskRow({ tool }: TimelineToolStep, sessionId: string, readOnly = false): BridgeTask {

@@ -270,6 +270,14 @@ func captureRig(t *testing.T) (*rig, *int) {
 func TestWindowCaptureEditor(t *testing.T) {
 	r, taken := captureRig(t)
 	e := r.store.capture
+	// 标题栏的「新任务」占一处。
+	if marks := len(e.marks.titles); marks != 1 {
+		t.Fatalf("收起的旧会话看不见，不应遮盖它的位置：%d", marks)
+	}
+	r.showPast()
+	if marks := len(e.marks.titles); marks != 3 {
+		t.Fatalf("展开后应遮盖两条旧会话的标题：%d", marks)
+	}
 	r.store.CaptureWindow(false)
 	r.until("截图预览", func() bool { return e.shown.Peek() != nil && len(e.shot.private) > 0 })
 	r.want("截取窗口")

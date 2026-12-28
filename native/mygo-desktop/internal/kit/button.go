@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"strconv"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -71,6 +72,29 @@ func Button(label string, run func()) ui.Element {
 // PrimaryButton 是一组按钮里的主要动作。
 func PrimaryButton(label string, run func()) ui.Element {
 	return Button(label, run).Style(PrimaryFill)
+}
+
+// KeyButton 在按钮上写明对应的数字键；没有对应的键时和普通按钮一样。
+func KeyButton(label string, key int, primary bool, run func()) ui.Element {
+	if key == 0 {
+		if primary {
+			return PrimaryButton(label, run)
+		}
+		return Button(label, run)
+	}
+	button := ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(textButton, SecondaryLook)
+	if primary {
+		button.Style(PrimaryFill)
+	}
+	return button.Children(func() {
+		ui.Text(label).Style(st.NoWrap(true))
+		KeyNumber(key)
+	})
+}
+
+// KeyNumber 是选项后面的数字键提示。
+func KeyNumber(key int) {
+	ui.Text(strconv.Itoa(key)).AccessHidden(true).Style(Font(11), Tabular, st.Opacity(0.55), st.NoShrink(true))
 }
 
 // Grow 让元素占满剩余宽度并允许内容截断。

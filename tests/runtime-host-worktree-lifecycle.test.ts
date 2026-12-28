@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { WorktreeManager, WorktreeUnavailableError, WorktreeUnmergedError } from "../src/runtime/host/worktree.js";
+import { WorktreeManager, WorktreeMergeConflictError, WorktreeUnavailableError, WorktreeUnmergedError } from "../src/runtime/host/worktree.js";
 
 const exec = promisify(execFile);
 async function git(cwd: string, args: string[]): Promise<string> {
@@ -73,4 +73,23 @@ test("a missing checkout preserves registration across reconciliation and refuse
   await assert.rejects(manager.ensure(record.sessionId), WorktreeUnavailableError);
   assert.equal(await git(root, ["branch", "--format=%(refname:short)"]), branches);
   assert.equal(await git(root, ["show", `${record.branch}:saved.txt`]), "saved");
+});
+
+test("only a real content conflict is reported as one; other merge failures keep their reason", async t => {
+  const { root, manager } = await fixture(t);
+  const record = await manager.ensure("merge-reason");
+  await writeFile(path.join(record.worktreePath, "note.txt"), "work\n");
+  await git(record.worktreePath, ["add", "note.txt"]);
+  await git(record.worktreePath, ["commit", "--quiet", "-m", "work"]);
+  await writeFile(path.join(root, ".git", "hooks", "pre-merge-commit"), "#!/bin/sh\necho not today >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(manager.merge(record.sessionId), /not today/u);
+  assert.equal((await manager.status(record.sessionId))[0]!.status, "active");
+  assert.equal(await git(root, ["status", "--porcelain"]), "");
+  await rm(path.join(root, ".git", "hooks", "pre-merge-commit"));
+
+  await writeFile(path.join(root, "note.txt"), "user\n");
+  await git(root, ["add", "note.txt"]);
+  await git(root, ["commit", "--quiet", "-m", "user"]);
+  await assert.rejects(manager.merge(record.sessionId), WorktreeMergeConflictError);
+  assert.equal(await git(root, ["status", "--porcelain"]), "");
 });

@@ -24,8 +24,10 @@ import { DesktopPersonalOverview } from "../electron/main/DesktopPersonalOvervie
 import { DesktopPersonalService, personalAssistantTitle } from "../electron/main/DesktopPersonalService.js";
 import { DesktopPreviewService } from "../electron/main/DesktopPreviewService.js";
 import { DesktopRemoteClientService } from "../electron/main/DesktopRemoteClientService.js";
+import { describePermission } from "./activityRows.js";
 import { pairingCode } from "./pairingCode.js";
 import { PersonalPresenceService } from "./personalPresence.js";
+import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
 import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
@@ -34,7 +36,7 @@ import { DesktopSkillService } from "../electron/main/DesktopSkillService.js";
 import type { DesktopStateStore } from "../electron/main/DesktopStateStore.js";
 import { DesktopTerminalManager } from "../electron/main/DesktopTerminalManager.js";
 import { DesktopThreadBriefService } from "../electron/main/DesktopThreadBriefService.js";
-import { registerDesktopIpc } from "../electron/main/ipc.js";
+import { attachmentSchema, registerDesktopIpc } from "../electron/main/ipc.js";
 import { StaticPreviewServer } from "../electron/main/StaticPreviewServer.js";
 import type { DesktopBootstrap } from "../protocol.js";
 import { windowCaptureOptionsSchema } from "../windowCaptureOptions.js";
@@ -249,6 +251,30 @@ export class BridgeDesktopApi {
       return await presence.current();
     });
     handlers.set(desktopIpc.personalPresenceSeen, async () => { presence.acknowledge(); });
+    const projectWork = new DesktopProjectWork({
+      list: () => state.projects().filter((project) => project.path !== personal.workspacePath),
+      dataRoot: async (projectId) => await projects.dataRoot(projects.requireProject(projectId))
+    }, {
+      connected: (projectId) => agents.residentProjectIds().includes(projectId),
+      connect: async (projectId) => { await agents.connectRuntime(projectId); },
+      message: async (projectId, workId, text, attachments) => await agents.projectWorkMessage(projectId, workId, text, attachments),
+      act: async (projectId, action, workId) => await agents.projectWorkAction(projectId, action, workId),
+      approval: (projectId, sessionId) => {
+        const pending = agents.pendingPermissions(projectId).find((entry) => entry.sessionId === sessionId);
+        return pending && describePermission(pending.requestId, pending.request);
+      }
+    });
+    const projectIdOf = (value: unknown): string => projects.requireProject(z.string().min(1).parse(value)).id;
+    const workIdOf = (value: unknown): string => z.string().regex(/^work-[a-f0-9]{8}$/u).parse(value);
+    handlers.set(desktopIpc.projectMain, async (_event, projectId, fresh) => await projectWork.main(projectIdOf(projectId), fresh === true));
+    handlers.set(desktopIpc.projectWork, async (_event, projectId) => await projectWork.work(projectIdOf(projectId)));
+    handlers.set(desktopIpc.projectWorkOverview, async () => await projectWork.overview());
+    handlers.set(desktopIpc.projectWorkMessage, async (_event, projectId, workId, text, attachments) => {
+      await projectWork.message(projectIdOf(projectId), workIdOf(workId), z.string().max(8_000).parse(text), z.array(attachmentSchema).max(20).parse(attachments ?? []));
+    });
+    handlers.set(desktopIpc.projectWorkAct, async (_event, projectId, workId, action) => {
+      await projectWork.act(projectIdOf(projectId), z.enum(["stop", "accept", "merge"]).parse(action), workIdOf(workId));
+    });
     registerDesktopIpc({
       host,
       remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, configStore, state, projects, agents, settings, activity, terminals, staticPreview,

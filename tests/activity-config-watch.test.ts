@@ -24,8 +24,10 @@ createInterface({input:process.stdin}).on('line', line => {
 `, { mode: 0o700 });
 const service = new ActivityRecorderService({ agentDir: root, configStore: store, inputMonitorPath });
 const config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: path.join(root, "records") } };
-const starts = async (): Promise<Array<typeof config.activity>> => (await readFile(startsPath, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
-const updates = async (): Promise<Array<typeof config.activity>> => (await readFile(updatesPath, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+// 采集进程可能正写到一半，只读已经写完整的行。
+const settingsIn = async (file: string): Promise<Array<typeof config.activity>> => (await readFile(file, "utf8").catch(() => "")).split("\n").slice(0, -1).map((line) => JSON.parse(line));
+const starts = (): Promise<Array<typeof config.activity>> => settingsIn(startsPath);
+const updates = (): Promise<Array<typeof config.activity>> => settingsIn(updatesPath);
 const save = async (): Promise<void> => {
   const temporary = path.join(root, "next-config.json");
   await writeFile(temporary, JSON.stringify(config), { mode: 0o600 });

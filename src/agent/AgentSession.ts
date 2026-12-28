@@ -161,6 +161,8 @@ import {
   parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, personalVoicePrompt, readPersonalRunSettings, type PersonalGrants
 } from "../runtime/personalPolicy.js";
 import { listPersonalRuns } from "../runtime/personalRuns.js";
+import { readProjectMainPointer } from "../runtime/projectMain.js";
+import { listProjectWork, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { personalConversationLines } from "../runtime/personalConversation.js";
@@ -261,6 +263,8 @@ export interface AgentRunOptions {
   source?: "heartbeat" | "auto";
   /** 已派出的个人助手运行归属不随主对话切换而改变。 */
   personalRun?: boolean;
+  /** 这条会话在做项目里的一件事：推送、合并等步骤先问用户。 */
+  projectWork?: boolean;
   confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
   maxSteps?: number;
   continueFrom?: AgentMessage[];
@@ -429,6 +433,9 @@ export class AgentSession {
   private checkpointPersistenceError: Error | undefined;
   /** 个人助手用户不在场的回合里批准过的「先问我」类别：本会话内 30 分钟不再问（例如后台运行批准付款后接着订）。 */
   private readonly personalGrants: PersonalGrants = new Map();
+  /** 这个会话在做项目对话派出的一件事。 */
+  private doingProjectWork = false;
+  private readonly projectWorkGrants: ProjectWorkGrants = new Set();
   /** 与 ContextMemory history 一一对应；内部 steering 消息没有持久化引用。 */
   private contextMessageReferences: Array<SessionMessageReference | undefined> = [];
   private nextSessionMessageIndex = 0;
@@ -763,10 +770,17 @@ export class AgentSession {
     }
   }
 
-  /** 只有个人助手主对话带角色说明；主对话指针只存在于个人助手工作区。读取失败按普通会话处理。 */
-  private async personalAssistantPrompt(): Promise<string | undefined> {
+  /** 个人助手主对话和项目对话带各自的角色说明。读取指针失败按普通会话处理。 */
+  private async mainConversationPrompt(): Promise<string | undefined> {
     const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
-    return main === this.recorder.sessionId ? personalMainPrompt() : undefined;
+    if (main === this.recorder.sessionId) return personalMainPrompt();
+    return await this.isProjectMain() ? projectMainPrompt() : undefined;
+  }
+
+  /** 分派工具只由 Runtime Host 提供；没有它的入口里，项目对话就是一条普通会话。 */
+  private async isProjectMain(): Promise<boolean> {
+    if (!this.options.toolRegistry.list().some((tool) => tool.name === "ProjectWork")) return false;
+    return await readProjectMainPointer(this.persistenceRoot()).catch(() => undefined) === this.recorder.sessionId;
   }
 
   /**
@@ -824,10 +838,12 @@ export class AgentSession {
     return undefined;
   }
 
-  /** 主对话每轮贴在用户消息前的规则：怎么说话，以及还在跑的后台运行。不是主对话时返回空串。 */
-  private async personalMainTurnRules(): Promise<string> {
+  /** 贴在用户消息前的规则：个人助手主对话是怎么说话和还在跑的后台运行，项目对话是项目里现有的事。其它会话返回空串。 */
+  private async mainTurnRules(): Promise<string> {
     const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
-    if (main !== this.recorder.sessionId) return "";
+    if (main !== this.recorder.sessionId) {
+      return await this.isProjectMain() ? projectWorkRules(await listProjectWork(this.persistenceRoot()).catch(() => [])) ?? "" : "";
+    }
     const runs = await listPersonalRuns().catch(() => []);
     return [
       personalBusyRules(runs.filter(run => run.parentSessionId === main)),
@@ -851,7 +867,7 @@ export class AgentSession {
       readSecurityPolicy(),
       this.soulStorage.read(),
       this.parentThreadPrompt(),
-      this.personalAssistantPrompt(),
+      this.mainConversationPrompt(),
       this.currentEmotionPrompt(promptNow),
       this.dailyNotesPrompt(input, promptNow),
       this.activityContextPrompt(input, promptNow, signal)
@@ -920,6 +936,10 @@ export class AgentSession {
     const mode = capabilitySelection?.tools ?? this.activeConfig.chat.defaultToolSelection;
     const goalTools = this.options.sessionGoals?.get(this.recorder.sessionId)?.status === "active"
       ? ["Bash"] : [];
+    // 项目对话靠它分派，不受手动名单影响；只有项目对话里注册了它。
+    if (this.options.toolRegistry.list().some((tool) => tool.name === "ProjectWork")) goalTools.push("ProjectWork");
+    // 用户不盯着项目里的事，需要定的只能靠提问停下来，也不受名单影响。
+    if (this.doingProjectWork && this.options.toolRegistry.list().some((tool) => tool.name === "AskUserQuestion")) goalTools.push("AskUserQuestion");
     // 手动名单只列出菜单里的工具；附带工具搜索，菜单外的工具（浏览器、电脑操作等）仍可按需找到并放行。
     // 空名单（全不选）表示不用任何工具，不附带。
     const discovery = resolved?.size && effectiveToolExecutionMode(this.activeConfig) === "direct" ? [toolSearchToolName] : [];
@@ -2002,7 +2022,9 @@ export class AgentSession {
     const catalog = await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId);
     // 「快速」和工具选择一样随会话生效，没有单独指定时按会话保存的执行。
     runOptions = { ...runOptions, fastMode: runOptions.fastMode ?? catalog?.fastMode };
-    if (runOptions.source === "auto" && catalog?.background && catalog.background.kind !== "triage") runOptions = { ...runOptions, personalRun: true };
+    if (runOptions.source === "auto" && catalog?.background && catalog.background.kind !== "triage" && catalog.background.kind !== "work") runOptions = { ...runOptions, personalRun: true };
+    this.doingProjectWork = catalog?.background?.kind === "work";
+    if (this.doingProjectWork) runOptions = { ...runOptions, projectWork: true };
     const executionEvents = await readSessionEvents(this.recorder.filePath);
     const acpProviders = executionEvents.flatMap((event) => (event.type === "message_metadata" || event.type === "user_message")
       && typeof event.metadata?.acpProvider === "string" ? [event.metadata.acpProvider] : []);
@@ -2348,7 +2370,7 @@ export class AgentSession {
             if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
           } else if (!runOptions.emptyTurn) {
             // 主对话的说话方式贴着新消息放；有后台运行在跑时还要先分流。
-            prompt = appendHostTurnRules(prompt, await this.personalMainTurnRules());
+            prompt = appendHostTurnRules(prompt, await this.mainTurnRules());
           }
           return appendExternalTurnContext(prompt, runOptions.promptContext);
         });
@@ -4733,8 +4755,8 @@ export class AgentSession {
       capabilities: this.options.capabilities,
       runId: runOptions.runId,
       turnId: runOptions.turnId,
-      toolGate: runOptions.source !== undefined
-        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args, this.personalGrants, runOptions.personalRun)
+      toolGate: runOptions.projectWork ? async (toolName, _capability, args) => projectWorkGate(toolName, args, this.projectWorkGrants)
+        : runOptions.source !== undefined ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args, this.personalGrants, runOptions.personalRun)
         : undefined
     };
   }

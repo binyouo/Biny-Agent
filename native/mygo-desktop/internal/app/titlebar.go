@@ -59,16 +59,34 @@ func (s *Store) breadcrumb() {
 		if s.session.Get() == "" {
 			return "新任务"
 		}
+		if s.viewingProjectMain() {
+			return ""
+		}
 		return s.title()
 	}
 	ui.Show(func() bool { return project.Get().ID != "" }, func() {
 		ui.Row().Role(ui.RoleGroup).Label("当前位置").Style(st.MinWidth(0), st.MaxWidth(st.Fill), st.Align(st.Center), st.Gap(2), kit.Font(kit.SizeBody)).Children(func() {
-			ui.ButtonBase().Label(func() string { return "在项目中显示 " + project.Get().Name }).Tooltip(func() string {
+			inWork := func() bool { return s.work.ofSession(s.session.Get()) != nil }
+			ui.ButtonBase().Label(func() string {
+				if inWork() {
+					return "回到项目对话 " + project.Get().Name
+				}
+				return "在项目中显示 " + project.Get().Name
+			}).Tooltip(func() string {
+				if inWork() {
+					return "回到项目对话"
+				}
 				if project.Get().Missing {
 					return "在项目中显示（路径不可用：" + project.Get().Path + "）"
 				}
 				return "在项目中显示"
-			}).FocusRing(false).OnClick(func() { s.side.reveal(desk.SessionRef{ProjectID: project.Peek().ID, SessionID: s.session.Peek()}) }).Style(
+			}).FocusRing(false).OnClick(func() {
+				if ui.Untrack(inWork) {
+					s.OpenProjectMain(project.Peek().ID, false)
+					return
+				}
+				s.side.reveal(desk.SessionRef{ProjectID: project.Peek().ID, SessionID: s.session.Peek()})
+			}).Style(
 				st.Height(24), st.MaxWidth(200), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 6), st.Radius(7), st.TextColor(kit.Secondary),
 				st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
 			).Children(func() {

@@ -255,7 +255,7 @@ func TestSwitchingSessionsKeepsDraftsAndLateResultsApart(t *testing.T) {
 
 func TestNewSessionFollowsReceiptOnlyWhileStillVisible(t *testing.T) {
 	r := started(t)
-	r.click("新建任务")
+	r.newTask()
 	r.backend.holdOp("send")
 	r.typeMessage("第一条")
 	r.Key(0, ui.KeyEnter)
@@ -268,7 +268,7 @@ func TestNewSessionFollowsReceiptOnlyWhileStillVisible(t *testing.T) {
 	if r.countText("第一条") != 1 {
 		t.Fatalf("首条消息应保留一条：%q", r.Texts())
 	}
-	r.click("新建任务")
+	r.newTask()
 	if r.input() != "" {
 		t.Fatalf("下一个新会话带着旧草稿：%q", r.input())
 	}
@@ -454,7 +454,7 @@ func TestQuestionAnswersSkipsAndRetries(t *testing.T) {
 	r.settle()
 	r.backend.holdOp("question.answer")
 	r.click("提交回答")
-	r.store.Answer(*question, true)
+	r.store.Answer(r.store.here(), *question, true)
 	r.settle()
 	calls := r.backend.named("question.answer")
 	if len(calls) != 1 || calls[0].Params["runId"] != "run-1" || calls[0].Params["toolCallId"] != "call-1" {
@@ -661,6 +661,7 @@ func TestContextMenusAndTooltipsStayAnchored(t *testing.T) {
 			r.ready(sessions...)
 			r.open("s0", 1, demoRows()...)
 			r.state("s0", func(*SessionState) {})
+			r.store.side.history.Set(true)
 			r.store.setFontSize(c.font)
 			r.SetZoom(c.zoom)
 			r.SetScale(c.scale)

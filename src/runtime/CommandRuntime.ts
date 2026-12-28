@@ -17,6 +17,8 @@ import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "..
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
 import { createAskUserQuestionTool } from "../tools/askUserQuestion.js";
+import { createProjectWorkTool, projectWorkToolName, type ProjectWorkActions } from "../tools/projectWork.js";
+import { readProjectMainPointer } from "./projectMain.js";
 import { UserInputRequests } from "./userInput.js";
 
 import { TodoStore } from "../session/todoStore.js";
@@ -116,6 +118,10 @@ export interface CommandRuntime {
   isTaskExecuting(taskRunId: string): boolean;
   userInput?: UserInputRequests;
   setUserInputRun?(run?: { sessionId: string; runId: string }): void;
+  /** Runtime Host 提供「项目里的事」服务。 */
+  setProjectWork?(service: () => ProjectWorkActions): void;
+  /** 每轮开始前：这条会话是项目对话时提供分派工具，否则收回。 */
+  prepareProjectMain?(sessionId: string): Promise<void>;
   setOwnerNotificationSink?(sink: ((notification: string) => Promise<void>) | undefined): void;
   extensionReport(section?: ExtensionSection): string;
   extensionStatus(): ExtensionStatus;
@@ -762,6 +768,7 @@ async function initializeCommandRuntime(
     return manager;
   };
   let ownerNotificationSink: ((notification: string) => Promise<void>) | undefined;
+  let projectWork: (() => ProjectWorkActions) | undefined;
   let heartbeatRun: Promise<void> | undefined;
   const initializeHeartbeatAgent = async (model: AgentModel, heartbeatConfig: AgentConfig, sessionId: string): Promise<{ session: AgentSession; communication: TaskCommunication }> => {
     const heartbeatRecorder = new SessionRecorder(persistenceRoot, sessionId, undefined, runtimeAuthority.asSink());
@@ -1476,6 +1483,12 @@ async function initializeCommandRuntime(
     taskCommunication,
     userInput,
     setOwnerNotificationSink(sink) { ownerNotificationSink = sink; },
+    setProjectWork(service) { projectWork = service; },
+    async prepareProjectMain(sessionId) {
+      const main = projectWork && await readProjectMainPointer(persistenceRoot).catch(() => undefined);
+      toolRegistry.unregister(projectWorkToolName);
+      if (projectWork && main === sessionId) toolRegistry.registerBuiltinTool(createProjectWorkTool(projectWork));
+    },
     setUserInputRun(run) {
       userInput.setRun(run);
       toolRegistry.unregister("AskUserQuestion");

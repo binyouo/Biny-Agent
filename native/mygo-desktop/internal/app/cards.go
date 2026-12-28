@@ -8,6 +8,7 @@ import (
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
@@ -20,6 +21,8 @@ type approvalForm struct {
 	// submitting 在成功后保持为真，直到时间线把卡片换成已处理，避免重复提交。
 	submitting *ui.Signal[bool]
 	err        *ui.Signal[string]
+	// settled 在后台收下决定后调用；不在时间线里的卡片据此换成下一件。
+	settled func()
 }
 
 func (s *Store) approvalForm(requestID string) *approvalForm {
@@ -61,6 +64,10 @@ func (s *Store) Resolve(permission Permission, decision string) {
 		if err != nil {
 			form.submitting.Set(false)
 			form.err.Set(err.Error())
+			return
+		}
+		if form.settled != nil {
+			form.settled()
 		}
 	})
 }
@@ -124,8 +131,17 @@ func firstOf(values ...string) string {
 }
 
 func (s *Store) pendingPermission(permission Permission) {
+	ui.Column().Role(ui.RoleGroup).Label("等待确认："+permission.Title).Style(cardStyle, st.Margin(4, 0, 8, 0)).Children(func() { s.permissionBody(permission, false) })
+}
+
+// permissionBody 是审批卡片的内容；keys 为真时在按钮上写明数字键：1 允许一次，2 拒绝。
+func (s *Store) permissionBody(permission Permission, keys bool) {
 	form := s.approvalForm(permission.RequestID)
-	ui.Column().Role(ui.RoleGroup).Label("等待确认："+permission.Title).Style(cardStyle, st.Margin(4, 0, 8, 0)).Children(func() {
+	allowKey, denyKey := 0, 0
+	if keys {
+		allowKey, denyKey = 1, 2
+	}
+	ui.Column().Style(st.Width(st.Fill), st.Gap(10)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(10)).Children(func() {
 			ui.Box().Style(st.Size(30), st.Radius(8), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.AmberBg), st.TextColor(kit.Amber)).Children(func() { kit.Icon("shield", 15) })
 			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
@@ -206,11 +222,11 @@ func (s *Store) pendingPermission(permission Permission) {
 				kit.PrimaryButton("提交拒绝理由", func() { s.Resolve(permission, "deny") }).
 					Disabled(func() bool { return form.submitting.Get() || strings.TrimSpace(form.reason.Get()) == "" })
 			}, func() {
-				kit.Button("拒绝", func() { s.Resolve(permission, "deny") }).Disabled(form.submitting)
+				kit.KeyButton("拒绝", denyKey, false, func() { s.Resolve(permission, "deny") }).Disabled(form.submitting)
 				if permission.CanRemember {
 					kit.Button("本会话允许", func() { s.Resolve(permission, "always") }).Tooltip(permission.RememberScope).Disabled(allowDisabled)
 				}
-				kit.PrimaryButton("允许一次", func() { s.Resolve(permission, "once") }).Disabled(allowDisabled)
+				kit.KeyButton("允许一次", allowKey, true, func() { s.Resolve(permission, "once") }).Disabled(allowDisabled)
 			})
 		})
 	})
@@ -223,14 +239,15 @@ type questionForm struct {
 	text             map[string]*ui.Signal[string]
 	submitting       *ui.Signal[bool]
 	err              *ui.Signal[string]
+	settled          func()
 }
 
-func (s *Store) questionForm(question Question) *questionForm {
-	key := strings.Join([]string{s.session.Peek(), question.RunID, question.ToolCallID}, "|")
+func (s *Store) questionForm(at desk.SessionRef, question Question) *questionForm {
+	key := strings.Join([]string{at.SessionID, question.RunID, question.ToolCallID}, "|")
 	form := s.forms[key]
 	if form == nil {
 		form = &questionForm{
-			project: s.project.Peek(), session: s.session.Peek(), selected: map[string]*ui.Set[string]{}, text: map[string]*ui.Signal[string]{},
+			project: at.ProjectID, session: at.SessionID, selected: map[string]*ui.Set[string]{}, text: map[string]*ui.Signal[string]{},
 			submitting: ui.NewSignal(false), err: ui.NewSignal(""),
 		}
 		for _, item := range question.Questions {
@@ -265,8 +282,8 @@ func (f *questionForm) choose(item QuestionItem, label string) {
 }
 
 // Answer 提交回答；skip 为真时跳过。失败后保留已填内容。
-func (s *Store) Answer(question Question, skip bool) {
-	form := s.questionForm(question)
+func (s *Store) Answer(at desk.SessionRef, question Question, skip bool) {
+	form := s.questionForm(at, question)
 	if form.submitting.Peek() {
 		return
 	}
@@ -291,6 +308,10 @@ func (s *Store) Answer(question Question, skip bool) {
 		if err != nil {
 			form.submitting.Set(false)
 			form.err.Set(err.Error())
+			return
+		}
+		if form.settled != nil {
+			form.settled()
 		}
 	})
 }
@@ -345,17 +366,34 @@ func (s *Store) settledQuestion(question Question) {
 }
 
 func (s *Store) pendingQuestion(question Question) {
-	form := s.questionForm(question)
 	ui.Column().Role(ui.RoleGroup).Label("等待你的回答").Style(cardStyle, st.Gap(12), st.Margin(4, 0)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 			kit.Icon("help", 16).Style(st.TextColor(kit.Secondary))
 			ui.Text("等待你的回答").Style(st.FontWeight(st.Semibold))
 		})
+		s.questionBody(s.here(), question, false)
+	})
+}
+
+// singleChoice 表示点一个选项就能答完。
+func (q Question) singleChoice() bool {
+	return len(q.Questions) == 1 && !q.Questions[0].MultiSelect && len(q.Questions[0].Options) > 0
+}
+
+// questionBody 是提问卡片的内容。quick 用在一次只看一件的地方：单选题点一下就提交，选项上写明数字键。
+func (s *Store) questionBody(at desk.SessionRef, question Question, quick bool) {
+	form := s.questionForm(at, question)
+	quick = quick && question.singleChoice()
+	ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
 		for _, item := range question.Questions {
 			ui.Column().Style(st.Gap(6)).Children(func() {
 				ui.Text(item.Question).Selectable().Style(st.FontWeight(st.Medium))
-				for _, option := range item.Options {
-					s.questionOption(form, item, option)
+				for i, option := range item.Options {
+					if quick {
+						s.questionOption(form, item, option, i+1, func() { s.answerWith(at, question, i) })
+					} else {
+						s.questionOption(form, item, option, 0, func() { form.choose(item, option.Label) })
+					}
 				}
 				hint := "你的回答"
 				if len(item.Options) > 0 {
@@ -376,13 +414,25 @@ func (s *Store) pendingQuestion(question Question) {
 		})
 		ui.Row().Style(st.Justify(st.End), st.Align(st.Center), st.Gap(8)).Children(func() {
 			ui.Show(form.submitting, func() { kit.Ring(13, 1.5, kit.Tertiary, kit.Border, 750*time.Millisecond) })
-			kit.Button("跳过", func() { s.Answer(question, true) }).Disabled(form.submitting)
-			kit.PrimaryButton("提交回答", func() { s.Answer(question, false) }).Disabled(func() bool { return form.submitting.Get() || !form.complete(question) })
+			kit.Button("跳过", func() { s.Answer(at, question, true) }).Disabled(form.submitting)
+			kit.PrimaryButton("提交回答", func() { s.Answer(at, question, false) }).Disabled(func() bool { return form.submitting.Get() || !form.complete(question) })
 		})
 	})
 }
 
-func (s *Store) questionOption(form *questionForm, item QuestionItem, option QuestionOption) {
+// answerWith 选中唯一一道单选题的第 i 项并提交。
+func (s *Store) answerWith(at desk.SessionRef, question Question, i int) {
+	item, form := question.Questions[0], s.questionForm(at, question)
+	if form.submitting.Peek() || i >= len(item.Options) {
+		return
+	}
+	if !form.selected[item.ID].PeekHas(item.Options[i].Label) {
+		form.choose(item, item.Options[i].Label)
+	}
+	s.Answer(at, question, false)
+}
+
+func (s *Store) questionOption(form *questionForm, item QuestionItem, option QuestionOption, key int, choose func()) {
 	chosen := func() bool { return form.selected[item.ID].Has(option.Label) }
 	role := ui.RoleRadio
 	if item.MultiSelect {
@@ -392,7 +442,7 @@ func (s *Store) questionOption(form *questionForm, item QuestionItem, option Que
 		Style(st.Direction(st.Horizontal), st.Align(st.Start), st.Gap(8), st.Padding(8, 10), st.Radius(9), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Width(st.Fill),
 			st.Hover(st.Background(kit.Soft), st.BorderColor(kit.Border)), st.When(chosen, st.BorderColor(kit.Primary), st.Background(kit.Soft)),
 			st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick)).
-		OnClick(func() { form.choose(item, option.Label) }).Children(func() {
+		OnClick(choose).Children(func() {
 		ui.Box().Style(st.Size(14), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Primary)).Children(func() {
 			ui.Show(chosen, func() { kit.Icon("check", 14) }, func() {
 				ui.Box().Style(st.Size(12), st.Radius(6), st.BorderWidth(1), st.BorderColor(kit.BorderStrong))
@@ -404,5 +454,8 @@ func (s *Store) questionOption(form *questionForm, item QuestionItem, option Que
 				ui.Text(option.Description).Style(kit.Font(12), st.TextColor(kit.Tertiary))
 			}
 		})
+		if key > 0 {
+			kit.KeyNumber(key)
+		}
 	})
 }

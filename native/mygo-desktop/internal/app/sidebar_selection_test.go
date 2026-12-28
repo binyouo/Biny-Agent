@@ -80,6 +80,7 @@ func TestSidebarSessionHighlight(t *testing.T) {
 	r := newRig(t, 800, 600)
 	longSession := desk.Session{ID: "s2", ProjectID: "p1", Title: "整理 demo 现在的实现方案", UpdatedAt: "2026-04-01T11:55:00Z"}
 	r.ready(sessionOne, longSession)
+	r.store.side.history.Set(true)
 	r.open("s1", 1)
 	row := func(title string) ui.Rect {
 		t.Helper()
@@ -168,6 +169,7 @@ func TestSidebarSessionHighlight(t *testing.T) {
 func TestSidebarGroundFollowsPress(t *testing.T) {
 	r := newRig(t, 800, 600)
 	r.ready(sessionOne, desk.Session{ID: "s2", ProjectID: "p1", Title: "会话二", UpdatedAt: "2026-04-01T11:55:00Z"})
+	r.store.side.history.Set(true)
 	r.open("s1", 1)
 	r.SetDark(false)
 	ground := func(title string) color.RGBA {
@@ -207,6 +209,7 @@ func TestSidebarGroundFollowsPress(t *testing.T) {
 func TestSidebarTitleStaysVisibleOnSwitch(t *testing.T) {
 	r := newRig(t, 800, 600)
 	r.ready(sessionOne, desk.Session{ID: "s2", ProjectID: "p1", Title: "会话二", UpdatedAt: "2026-04-01T11:55:00Z"})
+	r.store.side.history.Set(true)
 	r.open("s1", 1)
 	bounds := func(title string) ui.Rect {
 		t.Helper()

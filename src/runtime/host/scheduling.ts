@@ -18,6 +18,7 @@ import { PersonalFollowUps } from "../personalFollowUp.js";
 import { PersonalSideReplies } from "../personalSideReply.js";
 import { PersonalSoulGrowth } from "../personalSoulGrowth.js";
 import { markBackgroundSession, personalApprovalTimeoutMs, PersonalRunService, recordPersonalRoutineRun } from "../personalRuns.js";
+import { ProjectWorkService, type ProjectWorkServiceOptions } from "../projectWork.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
 import type { AgentRuntimeUpdate } from "../agentEvents.js";
@@ -30,6 +31,8 @@ export interface RuntimeHostBusinessComposition {
   runAutomation(automationId: string): Promise<unknown>;
   /** 个人助手主对话派出的后台运行。 */
   readonly personalRuns: PersonalRunService;
+  /** 项目对话派出的事。 */
+  readonly projectWork: ProjectWorkService;
   /** 主对话忙时先回一句。 */
   readonly sideReplies: PersonalSideReplies;
   recoverGraphs(): void;
@@ -42,6 +45,8 @@ export interface RuntimeHostBusinessCompositionOptions {
   getRuntime(): InteractiveRuntimeHandle;
   getCommands(): CommandRuntime;
   createFreshRuntime: (sessionId?: string) => Promise<InteractiveRuntimeHandle>;
+  /** 项目里一件事的会话与工作树；见 ProjectWorkServiceOptions。 */
+  projectWork: Pick<ProjectWorkServiceOptions, "createRuntime" | "resolveRuntime" | "merge" | "release" | "skipQuestion">;
   resolveSessionRuntime: (sessionId: string) => Promise<InteractiveRuntimeHandle>;
   resolveSessionCommands: (sessionId: string) => Promise<CommandRuntime>;
   sessionExists?: (sessionId: string) => Promise<boolean>;
@@ -96,6 +101,12 @@ export function createRuntimeHostBusinessComposition(
     createRuntime: async () => await options.createFreshRuntime(),
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onNotice: () => notices.requestTick(),
+    onActivity: options.onActivity
+  });
+  const projectWork = new ProjectWorkService({
+    ...options.projectWork,
+    persistenceRoot: () => options.getCommands().persistenceRoot,
+    canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onActivity: options.onActivity
   });
   const automationScheduler = new AutomationScheduler({
@@ -174,8 +185,9 @@ export function createRuntimeHostBusinessComposition(
 
   return {
     hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
-      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
+      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || projectWork.hasActiveWork() || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
     personalRuns,
+    projectWork,
     sideReplies,
     start(): void {
       if (stopped) return;
@@ -185,6 +197,7 @@ export function createRuntimeHostBusinessComposition(
       taskReports.start();
       notices.start();
       personalRuns.start();
+      projectWork.start();
       diary.start();
       soulGrowth.start();
     },
@@ -197,12 +210,14 @@ export function createRuntimeHostBusinessComposition(
       taskReports.stop();
       notices.stop();
       personalRuns.stop();
+      projectWork.stop();
       diary.stop();
       soulGrowth.stop();
       unsubscribeGraphs();
     },
     handleRuntimeUpdate(update: AgentRuntimeUpdate): void {
       followUps.handle(update);
+      projectWork.handle(update);
       if (update.snapshot.state.kind === "idle" || update.event?.type === "tool.completed") {
         graphSupervisor.requestTick();
         goalRunner.requestTick();

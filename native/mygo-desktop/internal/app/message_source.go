@@ -9,7 +9,7 @@ import (
 )
 
 // sourceIcons 与 timelineRows.ts 的 BridgeLabelSource 对应。
-var sourceIcons = map[string]string{"routine": "calendar-clock", "schedule": "calendar-clock", "heartbeat": "bell", "task": "layers", "message": "message"}
+var sourceIcons = map[string]string{"routine": "calendar-clock", "schedule": "calendar-clock", "heartbeat": "bell", "task": "layers", "message": "message", "check": "check"}
 
 // source 是没有用户消息的一轮的开头：小图标表示类别，后面是哪一件事和时间，紧贴着正文。
 // 例行任务和后台运行可以点开，到「例行任务」页看它的安排和运行记录。

@@ -2539,6 +2539,17 @@ export class DesktopAgentManager {
     return await unwrapHostOperationResult(runtime.personalRunStop(runId));
   }
 
+  async projectWorkMessage(projectId: string, workId: string, text: string, attachments: DesktopAttachment[]): Promise<unknown> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    const loaded = await loadAgentAttachments(await this.projects.dataRoot(this.projects.requireProject(projectId)), attachments);
+    return await unwrapHostOperationResult(runtime.projectWorkMessage(workId, text, loaded));
+  }
+
+  async projectWorkAction(projectId: string, action: "stop" | "accept" | "merge", workId: string): Promise<unknown> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    return await unwrapHostOperationResult(runtime.projectWorkAction(action, workId));
+  }
+
   /** 你给一条消息加或删表情；规则见 session/reactions.ts。 */
   async messageReact(projectId: string, sessionId: string, messageId: string, emoji: string, remove: boolean): Promise<MessageReaction[]> {
     const { runtime } = await this.ensureRuntime(projectId);
