@@ -123,6 +123,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 ## 自动检查
 
 - macOS CI 用相同事件现场渲染 Electron 和 MyGo，检查普通对话、深色思考、窄屏工具调用、长提问和四阶段执行、数学公式、日期引用、重复定位、后台结论、脚本折叠与展开、交互卡片，以及子代理成功和失败各三种状态，共二十二组截图。交互卡片使用生产组件与原生 WebKit 的内容区截图，单独检查标题、进度和按钮。宿主按钮另用交互测试覆盖。内容、标题、折叠状态和控件是否存在与 Electron 核对。消息列宽、正文字号、标题栏和输入区有意不同，版面以 `tests/fixtures/mygo-ui/layout.json` 里确认过的 MyGo 结果为准：控件偏差超过 3px，或与 Electron 的像素差偏离确认值超过 2 个百分点都会失败；用户气泡左侧和宽度允许 12px，右边缘须与正文对齐。有意改版后先看截图，再运行 `node scripts/compare-mygo-ui.mjs --update`（设置页另加 `--pages`）更新。
+- `--pages` 对比 Computer History 和 Computer Use 设置页。个人助手的例行任务在 MyGo 里移到对话右侧，没有对应的 Electron 页面，由 `TestRoutinesFixture` 核对同一份数据的内容，报告里只留 MyGo 截图。
 - CI 构建并验签应用，使用模拟模型和隔离钥匙串回放落盘会话，检查引用、版本切换、工具输出及检查器，运行终端和 Go 竞态测试。下载 `mygo-parity` 后打开 `index.html`，可以并排查看两端截图、测量结果和原生引用操作。
 
 复验命令（在仓库根目录运行，本机 `PATH` 的 `clang` 不可用时加 `CC=/usr/bin/clang`）：
