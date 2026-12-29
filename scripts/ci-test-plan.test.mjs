@@ -181,6 +181,24 @@ test("MyGo parity covers native, renderer, bridge and comparison inputs", async 
   assert.equal((await createPlan(root, ["docs/README.md"])).mygo, false);
 });
 
+test("the Go lane covers server-go, the contract fixtures and their TypeScript implementation", async t => {
+  const root = fixture(t, { "tests/go-contract.test.ts": "import '../src/utils/format.js';" });
+  for (const file of ["server-go/internal/server/server.go", "tests/fixtures/go-contract/usage-scan/unicode.json", "tests/go-contract.test.ts", "src/utils/format.ts"]) {
+    assert.equal((await createPlan(root, [file])).go, true, file);
+  }
+  assert.equal((await createPlan(root, ["tests/view.test.ts"])).go, false);
+});
+
+test("the Go lane checks formatting, vets, tests and runs the contract against the binary it built", async () => {
+  const { parse } = await import("yaml");
+  const { jobs } = parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
+  const scripts = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts;
+  const commands = jobs.go.steps.map(step => step.run).filter(Boolean).join("\n");
+  for (const command of ["gofmt -l .", "pnpm test:go", "pnpm build:go", "node scripts/run-tests.mjs go-contract"]) assert.ok(commands.includes(command), command);
+  assert.equal(jobs.go.steps.find(step => step.run?.includes("go-contract")).env.BINY_GO_SERVER, "${{ github.workspace }}/out/native/biny-server");
+  for (const name of ["test", "test:standard", "test:e2e", "test:runner", "test:models"]) assert.doesNotMatch(scripts[name], /:go\b/u, "pnpm test must not need Go");
+});
+
 test("renderer selection follows fixture dependencies and unknown consumers", async t => {
   const root = fixture(t, { "tests/fixtures/memory-disclosure/main.tsx": "import '../../../src/desktop/view.js';" });
   assert.equal((await createPlan(root, ["src/utils/format.ts"])).renderer, true);
@@ -267,7 +285,7 @@ test("documentation keeps the static gate but selects no runtime lanes", async t
   assert.equal(plan.full, false);
   assert.deepEqual(plan.standard, []);
   assert.deepEqual(plan.e2e, []);
-  for (const lane of ["build", "renderer", "mygo", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
+  for (const lane of ["build", "renderer", "mygo", "go", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
 });
 
 for (const file of ["pnpm-lock.yaml", "package.json", ".github/workflows/ci.yml", "scripts/run-tests.mjs",
@@ -393,7 +411,7 @@ test("PR comparison uses the current base without inheriting main validation deb
     assert.equal(plan.full, false);
     assert.deepEqual(plan.standard, ["view.test.ts"]);
     assert.deepEqual(plan.e2e, []);
-    for (const lane of ["build", "renderer", "mygo", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
+    for (const lane of ["build", "renderer", "mygo", "go", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
   }
   event.pull_request.head.sha = base;
   await assert.rejects(resolveComparison(root, "pull_request", event, env, async () => []), /merge result/u);
@@ -552,7 +570,7 @@ const skippedRetries = Object.fromEntries(["mygo", "mygo_compare", "mygo_replay"
 
 test("Validate accepts only planned skips and rejects failed, cancelled, missing or skipped required lanes", async t => {
   const plan = await createPlan(fixture(t), ["docs/README.md"]);
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [
+  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "go", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [
     lane, { result: ["plan", "static"].includes(lane) ? "success" : "skipped" }
   ])) };
   assert.doesNotThrow(() => checkResults(plan, needs));
@@ -565,13 +583,13 @@ test("Validate accepts only planned skips and rejects failed, cancelled, missing
 
 test("Validate rejects static-gated skips and fail-fast cancellations in a full plan", async t => {
   const plan = await createPlan(fixture(t), [], { full: true });
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
+  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "go", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
   assert.doesNotThrow(() => checkResults(plan, needs));
   const blocked = Object.fromEntries(Object.keys(needs).map(lane => [lane, {
     result: lane === "plan" ? "success" : lane === "static" ? "failure" : "skipped"
   }]));
   assert.throws(() => checkResults(plan, blocked), /static/u);
-  for (const lane of ["test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"]) {
+  for (const lane of ["test", "e2e", "build", "renderer", "go", "mygo", "mygo_windows", "windows"]) {
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
       assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }), new RegExp(lane, "u"));
     }
@@ -580,7 +598,7 @@ test("Validate rejects static-gated skips and fail-fast cancellations in a full 
 
 test("Validate accepts a Mac lane whose unassigned runs were replaced by a passing retry", async t => {
   const plan = await createPlan(fixture(t), [], { full: true });
-  const passed = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
+  const passed = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "go", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
   for (const lane of ["mygo", "mygo_compare", "mygo_replay", "mygo_native"]) {
     const attempts = (...results) => ({ ...passed, [lane]: { result: results[0] }, [`${lane}_retry`]: { result: results[1] }, [`${lane}_retry2`]: { result: results[2] } });
     for (const results of [["success", "skipped", "skipped"], ["abandoned", "success", "skipped"], ["abandoned", "abandoned", "success"]]) {
@@ -597,8 +615,8 @@ test("Validate accepts a Mac lane whose unassigned runs were replaced by a passi
 test("Validate command fails for a static-blocked run or cancelled test matrix", t => {
   const root = fixture(t);
   const planFile = path.join(root, "plan.json");
-  writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, mygo: true, windows: true }));
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
+  writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, mygo: true, go: true, windows: true }));
+  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "go", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
   const validate = results => execFileSync(process.execPath, [fileURLToPath(new URL("./ci-test-plan.mjs", import.meta.url)),
     "--check-results", "--output", planFile], { env: { ...process.env, NEEDS_JSON: JSON.stringify(results) }, stdio: "pipe" });
   assert.match(validate(needs).toString(), /All selected validation lanes passed/u);
@@ -614,7 +632,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const workflow = parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
   assert.ok("workflow_dispatch" in workflow.on);
   assert.ok(workflow.on.schedule.length);
-  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", mygo: "mygo", mygo_compare: "mygo", mygo_replay: "mygo",
+  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", go: "go", mygo: "mygo", mygo_compare: "mygo", mygo_replay: "mygo",
     mygo_native: "mygo", mygo_race: "mygo", mygo_windows: "mygo", mygo_windows_runtime: "mygo", windows: "windows", windows_desktop: "windows" };
   for (const [lane, output] of Object.entries(outputs)) {
     assert.deepEqual(workflow.jobs[lane].needs, ["plan"]);
@@ -829,7 +847,7 @@ test("documentation probe skips only a verified documentation-only event", t => 
 
 test("documentation Validate accepts only explicit skipped lanes and a successful plan", async t => {
   const plan = { ...await createPlan(fixture(t), ["README.md"]), documentationOnly: true };
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }])) };
+  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "go", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }])) };
   assert.doesNotThrow(() => checkResults(plan, needs));
   for (const lane of Object.keys(needs)) {
     for (const result of ["failure", "cancelled", undefined]) assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }));
