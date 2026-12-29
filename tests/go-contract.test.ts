@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { GoBackend } from "../src/runtime/goBackend/backend.js";
+import { GoBackend, type GoBackendModule } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
@@ -36,6 +36,7 @@ interface ContractInput {
 interface ContractModule<Case extends ContractCase> {
   /** fixtures/go-contract 下的目录名。 */
   directory: string;
+  name: GoBackendModule;
   method: string;
   /** 准备输入，run 结束后清理。 */
   withInput: (contract: Case, run: (input: ContractInput) => Promise<void>) => Promise<void>;
@@ -49,6 +50,7 @@ const bytesOf = ({ input }: UsageCase) => "text" in input ? Buffer.from(input.te
 
 const usageScan: ContractModule<UsageCase> = {
   directory: "usage-scan",
+  name: "usageScan",
   method: "usage.scan",
   withInput: async (contract, run) => {
     const bytes = bytesOf(contract);
@@ -66,6 +68,7 @@ const globIgnoreCase = path.matchesGlob("A", "a*");
 
 const workspaceScan: ContractModule<WorkspaceCase> = {
   directory: "workspace-scan",
+  name: "workspaceScan",
   method: "workspace.scan",
   withInput: async ({ tree, params }, run) => await withWorkspaceTree(tree, async root => {
     await run({ params: { root, ...params }, typescript: async () => await scanWorkspace({ root, ...params }) });
@@ -106,7 +109,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
   test(`${module.directory} Go：真实的 biny-server 与样例一致`, { skip, timeout: 60_000 }, async context => {
     const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
-    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true }, binaryPath } });
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true }, binaryPath } });
     try {
       for (const contract of [...cases, ...module.goOnlyCases ?? []]) {
         await context.test(contract.name, async () => await module.withInput(contract, async ({ params, typescript }) => {
@@ -116,7 +119,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
             return;
           }
           await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
-          const outcome = await backend.run("usageScan", { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
+          const outcome = await backend.run(module.name, { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
           // 大小写规则与当前系统不同的样例，回退后得不到 expected。
           if (module.appliesToTypescript?.(contract) ?? true) assertSame(outcome.value, contract.expected);
           assert.equal(outcome.source === "typescript" ? outcome.fallback?.reason : outcome.source, contract.goError);
