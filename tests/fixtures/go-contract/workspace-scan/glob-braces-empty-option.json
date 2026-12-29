@@ -1,0 +1,36 @@
+{
+  "name": "glob-braces-empty-option",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "ab",
+      "type": "file"
+    },
+    {
+      "path": "a.c",
+      "type": "file"
+    },
+    {
+      "path": "a{,b,.c}",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a{,b,.c}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "a.c",
+      "ab"
+    ],
+    "skippedDirectories": []
+  }
+}

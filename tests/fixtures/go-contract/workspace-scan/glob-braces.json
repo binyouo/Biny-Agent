@@ -1,0 +1,35 @@
+{
+  "name": "glob-braces",
+  "tree": [
+    {
+      "path": "a.ts",
+      "type": "file"
+    },
+    {
+      "path": "a.js",
+      "type": "file"
+    },
+    {
+      "path": "a.tsx",
+      "type": "file"
+    },
+    {
+      "path": "a.{ts,js}",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "*.{ts,js}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.js",
+      "a.ts"
+    ],
+    "skippedDirectories": []
+  }
+}

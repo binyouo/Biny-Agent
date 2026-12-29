@@ -1,0 +1,27 @@
+{
+  "name": "refused-posix-class",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "1",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[[:alpha:]]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

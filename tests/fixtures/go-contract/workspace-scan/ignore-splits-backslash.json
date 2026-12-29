@@ -1,0 +1,40 @@
+{
+  "name": "ignore-splits-backslash",
+  "tree": [
+    {
+      "path": "keep\\dist",
+      "type": "file"
+    },
+    {
+      "path": "dist\\a",
+      "type": "file"
+    },
+    {
+      "path": "a\\distx",
+      "type": "file"
+    },
+    {
+      "path": "d\\dist\\e/f",
+      "type": "file"
+    },
+    {
+      "path": "ok\\name",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [
+      "dist"
+    ],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a\\distx",
+      "ok\\name"
+    ],
+    "skippedDirectories": []
+  }
+}

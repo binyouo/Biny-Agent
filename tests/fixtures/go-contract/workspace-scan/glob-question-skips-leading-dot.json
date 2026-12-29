@@ -1,0 +1,30 @@
+{
+  "name": "glob-question-skips-leading-dot",
+  "tree": [
+    {
+      "path": ".a",
+      "type": "file"
+    },
+    {
+      "path": "ba",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "?a",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "ba"
+    ],
+    "skippedDirectories": []
+  }
+}

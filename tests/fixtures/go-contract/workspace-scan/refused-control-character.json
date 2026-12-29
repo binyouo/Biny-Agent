@@ -1,0 +1,27 @@
+{
+  "name": "refused-control-character",
+  "tree": [
+    {
+      "path": "a\nb",
+      "type": "file"
+    },
+    {
+      "path": "ab",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a\nb",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a\nb"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

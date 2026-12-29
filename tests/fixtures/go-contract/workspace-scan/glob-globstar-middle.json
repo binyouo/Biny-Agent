@@ -1,0 +1,40 @@
+{
+  "name": "glob-globstar-middle",
+  "tree": [
+    {
+      "path": "a/c",
+      "type": "file"
+    },
+    {
+      "path": "a/b/c",
+      "type": "file"
+    },
+    {
+      "path": "a/b/d/c",
+      "type": "file"
+    },
+    {
+      "path": "a/.b/c",
+      "type": "file"
+    },
+    {
+      "path": "b/a/c",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a/**/c",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/b/c",
+      "a/b/d/c",
+      "a/c"
+    ],
+    "skippedDirectories": []
+  }
+}

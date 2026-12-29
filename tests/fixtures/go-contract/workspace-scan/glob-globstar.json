@@ -1,0 +1,39 @@
+{
+  "name": "glob-globstar",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "b/c",
+      "type": "file"
+    },
+    {
+      "path": ".d",
+      "type": "file"
+    },
+    {
+      "path": "b/.e",
+      "type": "file"
+    },
+    {
+      "path": ".f/g",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "b/c"
+    ],
+    "skippedDirectories": []
+  }
+}

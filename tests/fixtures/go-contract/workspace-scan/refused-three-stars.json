@@ -1,0 +1,27 @@
+{
+  "name": "refused-three-stars",
+  "tree": [
+    {
+      "path": "a/b",
+      "type": "file"
+    },
+    {
+      "path": "a/d/c",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a/***",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/b"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

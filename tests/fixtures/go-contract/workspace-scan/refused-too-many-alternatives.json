@@ -1,0 +1,27 @@
+{
+  "name": "refused-too-many-alternatives",
+  "tree": [
+    {
+      "path": "ababababa",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "ababababa"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

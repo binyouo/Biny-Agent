@@ -1,0 +1,40 @@
+{
+  "name": "symlinks-do-not-count-toward-limit",
+  "tree": [
+    {
+      "path": "a",
+      "type": "symlink",
+      "target": "c"
+    },
+    {
+      "path": "b",
+      "type": "symlink",
+      "target": "../outside"
+    },
+    {
+      "path": "c",
+      "type": "file"
+    },
+    {
+      "path": "d",
+      "type": "file"
+    },
+    {
+      "path": "e",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 2,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "c",
+      "d"
+    ],
+    "skippedDirectories": []
+  }
+}

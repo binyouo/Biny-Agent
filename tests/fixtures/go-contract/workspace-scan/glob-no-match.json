@@ -1,0 +1,24 @@
+{
+  "name": "glob-no-match",
+  "tree": [
+    {
+      "path": "a.txt",
+      "type": "file"
+    },
+    {
+      "path": "b/c.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "*.none",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

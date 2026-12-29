@@ -1,0 +1,23 @@
+{
+  "name": "refused-dot-segment-middle",
+  "tree": [
+    {
+      "path": "a/b",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a/./b",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/b"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

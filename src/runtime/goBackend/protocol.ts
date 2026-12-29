@@ -10,7 +10,8 @@ const serverErrorCodes = [
   "protocol_version_mismatch", "handshake_required", "method_not_found", "invalid_request", "invalid_json",
   "frame_too_large", "cancelled", "deadline_exceeded", "internal",
   // Go 不能给出与 TypeScript 相同的结果，因此拒绝这一次输入。连接正常，不算失败。
-  "unsupported_lone_surrogate", "unsupported_nesting_depth"
+  "unsupported_lone_surrogate", "unsupported_nesting_depth",
+  "unsupported_glob", "unsupported_filename_encoding"
 ] as const;
 
 export type GoBackendFailureReason =

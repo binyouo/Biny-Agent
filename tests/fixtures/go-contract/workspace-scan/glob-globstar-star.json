@@ -1,0 +1,40 @@
+{
+  "name": "glob-globstar-star",
+  "tree": [
+    {
+      "path": "a.ts",
+      "type": "file"
+    },
+    {
+      "path": "b/a.ts",
+      "type": "file"
+    },
+    {
+      "path": "b/.a.ts",
+      "type": "file"
+    },
+    {
+      "path": ".b/a.ts",
+      "type": "file"
+    },
+    {
+      "path": "b/c/d.ts",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/*.ts",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.ts",
+      "b/a.ts",
+      "b/c/d.ts"
+    ],
+    "skippedDirectories": []
+  }
+}

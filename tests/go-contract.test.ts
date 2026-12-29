@@ -5,21 +5,73 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { GoBackend } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
+import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
+import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
+import { withWorkspaceTree, type TreeEntry } from "./helpers/workspaceTree.js";
 
-// 样例格式和比较规则见 fixtures/go-contract/usage-scan/README.txt。
+/** 样例格式和比较规则见各目录的 README.txt。 */
 interface ContractCase {
   name: string;
-  input: { text: string } | { base64: string };
   expected: unknown;
   /** Go 必须以这个错误码拒绝，expected 仍是 TypeScript 的结果。 */
   goError?: string;
 }
 
-const directory = fileURLToPath(new URL("./fixtures/go-contract/usage-scan/", import.meta.url));
-const cases = readdirSync(directory).filter(file => file.endsWith(".json")).sort()
-  .map(file => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as ContractCase);
-const bytesOf = ({ input }: ContractCase) => "text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64");
+interface UsageCase extends ContractCase {
+  input: { text: string } | { base64: string };
+}
+
+interface WorkspaceCase extends ContractCase {
+  tree: TreeEntry[];
+  params: Omit<WorkspaceScanRequest, "root"> & { globIgnoreCase: boolean };
+  caseMatters?: true;
+}
+
+interface ContractInput {
+  params: Record<string, unknown>;
+  typescript: () => unknown;
+}
+
+interface ContractModule<Case extends ContractCase> {
+  /** fixtures/go-contract 下的目录名。 */
+  directory: string;
+  method: string;
+  /** 准备输入，run 结束后清理。 */
+  withInput: (contract: Case, run: (input: ContractInput) => Promise<void>) => Promise<void>;
+  /** 当前系统的 TypeScript 实现能否得到 expected，默认都能。 */
+  appliesToTypescript?: (contract: Case) => boolean;
+  /** 样例文件放不下的输入，只核对 Go。 */
+  goOnlyCases?: Case[];
+}
+
+const bytesOf = ({ input }: UsageCase) => "text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64");
+
+const usageScan: ContractModule<UsageCase> = {
+  directory: "usage-scan",
+  method: "usage.scan",
+  withInput: async (contract, run) => {
+    const bytes = bytesOf(contract);
+    await run({ params: { contentBase64: bytes.toString("base64") }, typescript: () => scanUsageContributions(bytes) });
+  },
+  // usage 里嵌套到整行 9997 至 10000 层：Go 能解析，但响应再深 4 层就无法编码。样例文件放不下，见 generate.ts。
+  goOnlyCases: [9_997, 10_000].map(depth => {
+    const usage = `{"nested":${"[".repeat(depth - 2)}${"]".repeat(depth - 2)}}`;
+    const input = { text: `{"type":"assistant_message","usage":${usage}}\n` };
+    return { name: `usage 嵌套使整行深 ${String(depth)} 层`, input, expected: JSON.parse(`{"contributions":[{"usage":[${usage}]}],"invalidLines":0}`), goError: "unsupported_nesting_depth" };
+  })
+};
+
+const globIgnoreCase = path.matchesGlob("A", "a*");
+
+const workspaceScan: ContractModule<WorkspaceCase> = {
+  directory: "workspace-scan",
+  method: "workspace.scan",
+  withInput: async ({ tree, params }, run) => await withWorkspaceTree(tree, async root => {
+    await run({ params: { root, ...params }, typescript: async () => await scanWorkspace({ root, ...params }) });
+  }),
+  appliesToTypescript: ({ params, caseMatters }) => !caseMatters || params.globIgnoreCase === globIgnoreCase
+};
 
 /** 深比较，忽略值为 undefined 的键。不递归：样例有近万层嵌套，assert.deepEqual 会栈溢出。 */
 function assertSame(actual: unknown, expected: unknown): void {
@@ -39,39 +91,50 @@ const configured = process.env.BINY_GO_SERVER;
 const binaryPath = configured ? path.resolve(configured) : fileURLToPath(new URL(`../out/native/biny-server${process.platform === "win32" ? ".exe" : ""}`, import.meta.url));
 const skip = !configured && !existsSync(binaryPath) && `没有找到 ${binaryPath}，运行 pnpm build:go 构建，或用 BINY_GO_SERVER 指定路径`;
 
-test("样例目录不为空", () => { assert.ok(cases.length > 0); });
+function checkContract<Case extends ContractCase>(module: ContractModule<Case>): void {
+  const directory = fileURLToPath(new URL(`./fixtures/go-contract/${module.directory}/`, import.meta.url));
+  const cases = readdirSync(directory).filter(file => file.endsWith(".json")).sort()
+    .map(file => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as Case);
 
-for (const contract of cases) {
-  test(`usage-scan TypeScript：${contract.name}`, () => {
-    assertSame(scanUsageContributions(bytesOf(contract)), contract.expected);
+  test(`${module.directory} 样例目录不为空`, () => { assert.ok(cases.length > 0); });
+
+  for (const contract of cases.filter(contract => module.appliesToTypescript?.(contract) ?? true)) {
+    test(`${module.directory} TypeScript：${contract.name}`, async () => {
+      await module.withInput(contract, async ({ typescript }) => assertSame(await typescript(), contract.expected));
+    });
+  }
+
+  test(`${module.directory} Go：真实的 biny-server 与样例一致`, { skip, timeout: 60_000 }, async context => {
+    const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true }, binaryPath } });
+    try {
+      for (const contract of [...cases, ...module.goOnlyCases ?? []]) {
+        await context.test(contract.name, async () => await module.withInput(contract, async ({ params, typescript }) => {
+          const request = client.request(module.method, params, { timeoutMs: 10_000 });
+          if (contract.goError === undefined) {
+            assertSame(await request, contract.expected);
+            return;
+          }
+          await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
+          const outcome = await backend.run("usageScan", { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
+          // 大小写规则与当前系统不同的样例，回退后得不到 expected。
+          if (module.appliesToTypescript?.(contract) ?? true) assertSame(outcome.value, contract.expected);
+          assert.equal(outcome.source === "typescript" ? outcome.fallback?.reason : outcome.source, contract.goError);
+        }));
+      }
+    } finally {
+      await Promise.all([client.close(), backend.close()]);
+    }
   });
 }
 
-test("usage-scan Go：真实的 biny-server 与样例一致", { skip, timeout: 60_000 }, async context => {
-  const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
-  const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true }, binaryPath } });
-  try {
-    // usage 里嵌套到整行 9997 至 10000 层：Go 能解析，但响应再深 4 层就无法编码。样例文件放不下，见 generate.ts。
-    const tooDeepToEncode = [9_997, 10_000].map((depth): ContractCase => {
-      const usage = `{"nested":${"[".repeat(depth - 2)}${"]".repeat(depth - 2)}}`;
-      const input = { text: `{"type":"assistant_message","usage":${usage}}\n` };
-      return { name: `usage 嵌套使整行深 ${String(depth)} 层`, input, expected: JSON.parse(`{"contributions":[{"usage":[${usage}]}],"invalidLines":0}`), goError: "unsupported_nesting_depth" };
-    });
-    for (const contract of [...cases, ...tooDeepToEncode]) {
-      await context.test(contract.name, async () => {
-        const params = { contentBase64: bytesOf(contract).toString("base64") };
-        const request = client.request("usage.scan", params, { timeoutMs: 10_000 });
-        if (contract.goError === undefined) {
-          assertSame(await request, contract.expected);
-          return;
-        }
-        await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
-        const outcome = await backend.run("usageScan", { method: "usage.scan", params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript: () => scanUsageContributions(bytesOf(contract)) });
-        assertSame(outcome.value, contract.expected);
-        assert.equal(outcome.source === "typescript" ? outcome.fallback?.reason : outcome.source, contract.goError);
-      });
-    }
-  } finally {
-    await Promise.all([client.close(), backend.close()]);
+checkContract(usageScan);
+checkContract(workspaceScan);
+
+test("发送前对 glob 的判断与样例里 Go 的拒绝一致", () => {
+  const directory = fileURLToPath(new URL("./fixtures/go-contract/workspace-scan/", import.meta.url));
+  for (const file of readdirSync(directory).filter(file => file.endsWith(".json"))) {
+    const { params, goError } = JSON.parse(readFileSync(path.join(directory, file), "utf8")) as WorkspaceCase;
+    if (params.glob !== undefined) assert.equal(isGoGlob(params.glob), goError !== "unsupported_glob", file);
   }
 });
