@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -217,7 +219,7 @@ func TestHandshakeSuccessAndShutdown(t *testing.T) {
 	if result.ProtocolVersion != 1 || result.ServerVersion != "1.2.3" {
 		t.Fatalf("hello result = %+v", result)
 	}
-	wantMethods := []string{"cancel", "hello", "ping", "shutdown"}
+	wantMethods := []string{"cancel", "hello", "ping", "shutdown", "usage.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", result.Methods, wantMethods)
 	}
@@ -248,7 +250,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown"}
+	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}
@@ -265,7 +267,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result = decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want = []string{"cancel", "hello", "ping", "shutdown"}
+	want = []string{"cancel", "hello", "ping", "shutdown", "usage.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}
@@ -314,7 +316,7 @@ func TestHandshakeRequiredAndDuplicateHello(t *testing.T) {
 func TestUnknownMethod(t *testing.T) {
 	c := newTestClient(t, server.Options{})
 	c.hello("h1")
-	c.send(map[string]any{"id": "u1", "method": "usage.scan"})
+	c.send(map[string]any{"id": "u1", "method": "usage.unknown"})
 	requireError(t, c.read(2*time.Second), "u1", "method_not_found")
 }
 
@@ -569,5 +571,30 @@ func TestDuplicateInflightIDDoesNotDelayEOF(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("EOF exit after duplicate id took %s", elapsed)
+	}
+}
+
+func TestUsageScanDeadlineExceeded(t *testing.T) {
+	c := newTestClient(t, server.Options{})
+	c.hello("h1")
+
+	line := []byte(`{"type":"tool_result","result":"` + strings.Repeat("x", 120) + "\"}\n")
+	var content bytes.Buffer
+	for content.Len() < 4<<20 {
+		content.Write(line)
+	}
+	c.send(map[string]any{
+		"id":         "scan-slow",
+		"method":     "usage.scan",
+		"params":     map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(content.Bytes())},
+		"deadlineMs": 1,
+	})
+	requireError(t, c.read(3*time.Second), "scan-slow", "deadline_exceeded")
+
+	c.send(map[string]any{"id": "alive", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(2*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after usage.scan deadline")
 	}
 }

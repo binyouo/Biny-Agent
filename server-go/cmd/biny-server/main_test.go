@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,7 +225,7 @@ func TestE2EProtocolLifecycle(t *testing.T) {
 	if hello.ProtocolVersion != 1 || hello.ServerVersion != "e2e-version" {
 		t.Fatalf("hello = %+v", hello)
 	}
-	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown"}
+	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, wantMethods)
 	}
@@ -272,7 +276,7 @@ func TestE2EDebugMethodsDisabled(t *testing.T) {
 	hello := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, c.hello("h1"))
-	want := []string{"cancel", "hello", "ping", "shutdown"}
+	want := []string{"cancel", "hello", "ping", "shutdown", "usage.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, want)
 	}
@@ -334,5 +338,140 @@ func TestE2EStdinEOFExitsZero(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("EOF exit took %s", elapsed)
+	}
+}
+
+type usageFixtureInput struct {
+	Text   *string `json:"text"`
+	Base64 *string `json:"base64"`
+}
+
+type usageFixture struct {
+	Name     string            `json:"name"`
+	Input    usageFixtureInput `json:"input"`
+	Expected json.RawMessage   `json:"expected"`
+}
+
+func usageScanFixtureDir(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Dir(file)
+	for {
+		candidate := filepath.Join(dir, "tests", "fixtures", "go-contract", "usage-scan")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("usage-scan fixture directory not found walking up from %s", filepath.Dir(file))
+		}
+		dir = parent
+	}
+}
+
+func loadUsageFixture(t *testing.T, dir, name string) ([]byte, json.RawMessage) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	var fixture usageFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("decode fixture %s: %v", name, err)
+	}
+	switch {
+	case fixture.Input.Text != nil && fixture.Input.Base64 != nil:
+		t.Fatalf("%s: fixture has both text and base64", name)
+		return nil, nil
+	case fixture.Input.Text != nil:
+		return []byte(*fixture.Input.Text), fixture.Expected
+	case fixture.Input.Base64 != nil:
+		input, err := base64.StdEncoding.DecodeString(*fixture.Input.Base64)
+		if err != nil {
+			t.Fatalf("%s: decode base64 input: %v", name, err)
+		}
+		return input, fixture.Expected
+	default:
+		t.Fatalf("%s: fixture has neither text nor base64", name)
+		return nil, nil
+	}
+}
+
+func TestE2EUsageScan(t *testing.T) {
+	c := startServer(t)
+	hello := decodeResult[struct {
+		Methods []string `json:"methods"`
+	}](t, c.hello("h1"))
+	hasUsageScan := false
+	for _, methodName := range hello.Methods {
+		if methodName == "usage.scan" {
+			hasUsageScan = true
+		}
+	}
+	if !hasUsageScan {
+		t.Fatalf("hello methods %v do not include usage.scan", hello.Methods)
+	}
+
+	dir := usageScanFixtureDir(t)
+	for _, name := range []string{"field-sources-and-order.json", "invalid-utf8.json"} {
+		input, expected := loadUsageFixture(t, dir, name)
+		c.send(map[string]any{
+			"id":     "usage-" + strings.TrimSuffix(name, ".json"),
+			"method": "usage.scan",
+			"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(input)},
+		})
+		resp := c.read(5 * time.Second)
+		if !resp.OK {
+			t.Fatalf("%s failed: %+v", name, resp.Error)
+		}
+		var got any
+		if err := json.Unmarshal(resp.Result, &got); err != nil {
+			t.Fatalf("%s: decode result %s: %v", name, resp.Result, err)
+		}
+		var want any
+		if err := json.Unmarshal(expected, &want); err != nil {
+			t.Fatalf("%s: decode expected: %v", name, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			gotPretty, _ := json.MarshalIndent(got, "", "  ")
+			wantPretty, _ := json.MarshalIndent(want, "", "  ")
+			t.Fatalf("%s mismatch\n got: %s\nwant: %s", name, gotPretty, wantPretty)
+		}
+	}
+
+	invalidCases := []struct {
+		id          string
+		params      map[string]any
+		wantMessage string
+	}{
+		{id: "bad-missing", params: map[string]any{}, wantMessage: "required"},
+		{id: "bad-type", params: map[string]any{"contentBase64": 123}, wantMessage: "must be a string"},
+		{id: "bad-base64", params: map[string]any{"contentBase64": "not base64!!!"}, wantMessage: "not valid base64"},
+	}
+	for _, test := range invalidCases {
+		c.send(map[string]any{"id": test.id, "method": "usage.scan", "params": test.params})
+		resp := c.read(3 * time.Second)
+		requireError(t, resp, test.id, "invalid_request")
+		if !strings.Contains(resp.Error.Message, test.wantMessage) {
+			t.Fatalf("%s message = %q, want it to contain %q", test.id, resp.Error.Message, test.wantMessage)
+		}
+	}
+
+	c.send(map[string]any{"id": "alive", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(3*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after invalid usage.scan params")
+	}
+
+	c.send(map[string]any{"id": "sh", "method": "shutdown"})
+	if resp := c.read(3 * time.Second); !resp.OK {
+		t.Fatalf("shutdown failed: %+v", resp.Error)
+	}
+	if err := c.waitExit(3 * time.Second); err != nil {
+		t.Fatalf("exit error: %v", err)
 	}
 }

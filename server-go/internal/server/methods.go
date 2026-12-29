@@ -3,11 +3,13 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
+	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
 )
 
 const (
@@ -15,6 +17,7 @@ const (
 	methodPing       = "ping"
 	methodCancel     = "cancel"
 	methodShutdown   = "shutdown"
+	methodUsageScan  = "usage.scan"
 	methodDebugSleep = "debug.sleep"
 )
 
@@ -29,6 +32,7 @@ func (s *Server) builtinMethods() map[string]method {
 		{name: methodPing, handle: s.handlePing},
 		{name: methodCancel, handle: s.handleCancel},
 		{name: methodShutdown, handle: s.handleShutdown, terminal: true},
+		{name: methodUsageScan, handle: s.handleUsageScan},
 	}
 	if s.enableDebugMethods {
 		table = append(table, method{name: methodDebugSleep, handle: s.handleDebugSleep})
@@ -190,4 +194,34 @@ func requiredInt(fields map[string]json.RawMessage, name string) (int64, error) 
 
 func isNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+func (s *Server) handleUsageScan(ctx context.Context, req protocol.Request) (any, error) {
+	fields, err := paramsObject(req.Params)
+	if err != nil {
+		return nil, err
+	}
+	raw, ok := fields["contentBase64"]
+	if !ok {
+		return nil, protocol.InvalidRequest("params.contentBase64 is required")
+	}
+	if isNull(raw) {
+		return nil, protocol.InvalidRequest("params.contentBase64 must be a string")
+	}
+	var encoded string
+	if err := json.Unmarshal(raw, &encoded); err != nil {
+		return nil, protocol.InvalidRequest("params.contentBase64 must be a string")
+	}
+	content, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, protocol.InvalidRequest("params.contentBase64 is not valid base64")
+	}
+	result, err := usagescan.ScanContext(ctx, content)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, causeToError(context.Cause(ctx))
+		}
+		return nil, err
+	}
+	return result, nil
 }
