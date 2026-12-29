@@ -258,6 +258,7 @@ func (s *Server) dispatch(parent context.Context, req protocol.Request, m method
 		s.mu.Unlock()
 		cleanup()
 		// 用空 id 回复：用原 id 会被客户端认到仍在途的前一条请求上。
+		// 空 id 是连接级错误，客户端会失败全部在途请求并关闭连接。
 		s.writeError("", protocol.CodeInvalidRequest, fmt.Sprintf("request id %q is already in flight", req.ID))
 		return
 	}

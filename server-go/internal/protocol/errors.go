@@ -8,16 +8,23 @@ const Version = 1
 
 // Error codes. Each cause keeps its own code.
 const (
-	CodeProtocolVersionMismatch = "protocol_version_mismatch"
-	CodeHandshakeRequired       = "handshake_required"
-	CodeMethodNotFound          = "method_not_found"
-	CodeInvalidRequest          = "invalid_request"
-	CodeInvalidJSON             = "invalid_json"
-	CodeInternal                = "internal"
-	CodeFrameTooLarge           = "frame_too_large"
-	CodeCancelled               = "cancelled"
-	CodeDeadlineExceeded        = "deadline_exceeded"
+	CodeProtocolVersionMismatch  = "protocol_version_mismatch"
+	CodeHandshakeRequired        = "handshake_required"
+	CodeMethodNotFound           = "method_not_found"
+	CodeInvalidRequest           = "invalid_request"
+	CodeInvalidJSON              = "invalid_json"
+	CodeInternal                 = "internal"
+	CodeFrameTooLarge            = "frame_too_large"
+	CodeCancelled                = "cancelled"
+	CodeDeadlineExceeded         = "deadline_exceeded"
+	CodeUnsupportedLoneSurrogate = "unsupported_lone_surrogate"
+	CodeUnsupportedNestingDepth  = "unsupported_nesting_depth"
 )
+
+// Connection-level errors use an empty response id. The client treats an
+// error response with id "" as connection-level: it fails all in-flight
+// requests and closes the connection. The server emits id "" for invalid_json,
+// frame_too_large, and duplicate in-flight id invalid_request responses.
 
 // Error is both a protocol error payload and a Go error.
 type Error struct {

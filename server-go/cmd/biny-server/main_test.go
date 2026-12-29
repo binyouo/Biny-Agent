@@ -350,6 +350,7 @@ type usageFixture struct {
 	Name     string            `json:"name"`
 	Input    usageFixtureInput `json:"input"`
 	Expected json.RawMessage   `json:"expected"`
+	GoError  string            `json:"goError"`
 }
 
 func usageScanFixtureDir(t *testing.T) string {
@@ -372,7 +373,7 @@ func usageScanFixtureDir(t *testing.T) string {
 	}
 }
 
-func loadUsageFixture(t *testing.T, dir, name string) ([]byte, json.RawMessage) {
+func loadUsageFixture(t *testing.T, dir, name string) ([]byte, usageFixture) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
@@ -385,18 +386,18 @@ func loadUsageFixture(t *testing.T, dir, name string) ([]byte, json.RawMessage) 
 	switch {
 	case fixture.Input.Text != nil && fixture.Input.Base64 != nil:
 		t.Fatalf("%s: fixture has both text and base64", name)
-		return nil, nil
+		return nil, fixture
 	case fixture.Input.Text != nil:
-		return []byte(*fixture.Input.Text), fixture.Expected
+		return []byte(*fixture.Input.Text), fixture
 	case fixture.Input.Base64 != nil:
 		input, err := base64.StdEncoding.DecodeString(*fixture.Input.Base64)
 		if err != nil {
 			t.Fatalf("%s: decode base64 input: %v", name, err)
 		}
-		return input, fixture.Expected
+		return input, fixture
 	default:
 		t.Fatalf("%s: fixture has neither text nor base64", name)
-		return nil, nil
+		return nil, fixture
 	}
 }
 
@@ -416,23 +417,45 @@ func TestE2EUsageScan(t *testing.T) {
 	}
 
 	dir := usageScanFixtureDir(t)
-	for _, name := range []string{"field-sources-and-order.json", "invalid-utf8.json"} {
-		input, expected := loadUsageFixture(t, dir, name)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read fixture directory: %v", err)
+	}
+	compareFixtures := map[string]bool{
+		"field-sources-and-order.json": true,
+		"invalid-utf8.json":            true,
+	}
+	goErrorCount := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		input, fixture := loadUsageFixture(t, dir, name)
+		id := "usage-" + strings.TrimSuffix(name, ".json")
 		c.send(map[string]any{
-			"id":     "usage-" + strings.TrimSuffix(name, ".json"),
+			"id":     id,
 			"method": "usage.scan",
 			"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(input)},
 		})
 		resp := c.read(5 * time.Second)
+		if fixture.GoError != "" {
+			goErrorCount++
+			requireError(t, resp, id, fixture.GoError)
+			continue
+		}
 		if !resp.OK {
 			t.Fatalf("%s failed: %+v", name, resp.Error)
+		}
+		if !compareFixtures[name] {
+			continue
 		}
 		var got any
 		if err := json.Unmarshal(resp.Result, &got); err != nil {
 			t.Fatalf("%s: decode result %s: %v", name, resp.Result, err)
 		}
 		var want any
-		if err := json.Unmarshal(expected, &want); err != nil {
+		if err := json.Unmarshal(fixture.Expected, &want); err != nil {
 			t.Fatalf("%s: decode expected: %v", name, err)
 		}
 		if !reflect.DeepEqual(got, want) {
@@ -440,6 +463,9 @@ func TestE2EUsageScan(t *testing.T) {
 			wantPretty, _ := json.MarshalIndent(want, "", "  ")
 			t.Fatalf("%s mismatch\n got: %s\nwant: %s", name, gotPretty, wantPretty)
 		}
+	}
+	if goErrorCount == 0 {
+		t.Fatal("no fixture with goError was exercised")
 	}
 
 	invalidCases := []struct {
