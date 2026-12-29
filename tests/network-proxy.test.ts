@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import test from "node:test";
+import { promisify } from "node:util";
 import { createProxyAwareFetch, parseMacSystemProxy, resolveProxySettings } from "../src/network/proxyFetch.js";
 
 const macProxyOutput = `<dictionary> {
@@ -72,6 +74,16 @@ test("matches proxy exceptions including macOS wildcard entries", async () => {
     { entry: "*jd.com", direct: ["jd.com", "www.jd.com", "notjd.com"], proxied: ["jd.com.example", "jdxcom"] },
     { entry: "api.*.example.com", direct: ["api.eu.example.com"], proxied: ["api.example.com", "www.eu.example.com"] },
     { entry: "192.168.*:8080", direct: ["192.168.1.20:8080"], proxied: ["192.168.1.20:9090", "192.168.1.20"] },
+    { entry: "a*b*c*d*e*f", direct: ["abcdef", "a1b2c3d4e5f"], proxied: ["abcdfe", "abcdef.example", "acbdef"] },
+    { entry: "*a*.*b*.*c*", direct: ["xax.xbx.xcx", "a.b.c"], proxied: ["a.c.b", "abc"] },
+    { entry: "10.***.1", direct: ["10.2.3.1"], proxied: ["10.2.3.4", "11.2.3.1"] },
+    { entry: "**example.com", direct: ["example.com", "www.example.com"], proxied: ["example.com.test"] },
+    { entry: "dev**", direct: ["dev", "dev.example"], proxied: ["my-dev"] },
+    { entry: "ab*ba", direct: ["abba", "ab.ba"], proxied: ["aba"] },
+    { entry: "*aba*ab.x", direct: ["abaab.x"], proxied: ["abab.x"] },
+    { entry: "*:8080", direct: ["example.com:8080"], proxied: ["example.com"] },
+    { entry: "[fe80:*]:8080", direct: ["[fe80::1]:8080"], proxied: ["[fe80::1]:9090", "[fd00::1]:8080"] },
+    { entry: "WWW.*.Example.com", direct: ["www.eu.example.com."], proxied: ["www.example.com"] },
     { entry: "*.local", direct: ["printer.local", "a.b.local", "local"], proxied: ["notlocal", "printer.local.example"] },
     { entry: ".example.com", direct: ["example.com", "www.example.com"], proxied: ["notexample.com"] },
     { entry: "localhost", direct: ["localhost:3000", "LOCALHOST"], proxied: ["localhost.example", "www.localhost"] },
@@ -95,6 +107,28 @@ test("matches proxy exceptions including macOS wildcard entries", async () => {
       }
     }
   }
+});
+
+test("many wildcards against a long host do not stall the process", async () => {
+  // 匹配是同步的，卡住时本进程的超时无法触发，所以放在子进程里，由超时结束它。
+  const script = `
+    const { createProxyAwareFetch } = await import(${JSON.stringify(new URL("../src/network/proxyFetch.ts", import.meta.url).href)});
+    const host = Array(4).fill("a".repeat(60)).join(".");
+    const routes = [];
+    for (const entry of ["*a".repeat(40) + "*b*", "*a".repeat(40) + "*"]) {
+      const fetcher = createProxyAwareFetch({
+        env: {}, platform: "darwin",
+        systemProxyOutput: ${JSON.stringify(macProxyOutput)}.replace("*.local", entry),
+        baseFetch: async () => { routes.push("direct"); return new Response("ok"); },
+        proxyFetch: async () => { routes.push("proxied"); return new Response("ok"); }
+      });
+      await fetcher("http://" + host);
+    }
+    console.log(JSON.stringify({ length: host.length, routes }));
+  `;
+  const { stdout } = await promisify(execFile)(process.execPath,
+    ["--import", import.meta.resolve("tsx"), "--input-type=module", "--eval", script], { timeout: 15_000, killSignal: "SIGKILL" });
+  assert.deepEqual(JSON.parse(stdout), { length: 243, routes: ["proxied", "direct"] });
 });
 
 test("keeps direct fetch when no proxy is configured", async () => {
