@@ -10,19 +10,22 @@ import (
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
 	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
+	"github.com/binyouo/Biny-Agent/server-go/internal/workspacescan"
 )
 
 const (
-	methodHello      = "hello"
-	methodPing       = "ping"
-	methodCancel     = "cancel"
-	methodShutdown   = "shutdown"
-	methodUsageScan  = "usage.scan"
-	methodDebugSleep = "debug.sleep"
+	methodHello         = "hello"
+	methodPing          = "ping"
+	methodCancel        = "cancel"
+	methodShutdown      = "shutdown"
+	methodUsageScan     = "usage.scan"
+	methodWorkspaceScan = "workspace.scan"
+	methodDebugSleep    = "debug.sleep"
 )
 
 const (
-	usageScanRevision = 1
+	usageScanRevision     = 1
+	workspaceScanRevision = 1
 )
 
 // Handler implements one protocol method.
@@ -43,12 +46,15 @@ func businessMethod(name string, revision int, handle Handler) method {
 // to a switch in the dispatch loop. Revisions live next to registrations so a
 // business method cannot be added without one.
 func (s *Server) builtinMethods() (map[string]method, error) {
+	shutdown := builtinMethod(methodShutdown, s.handleShutdown)
+	shutdown.terminal = true
 	table := []method{
 		builtinMethod(methodHello, s.handleHello),
 		builtinMethod(methodPing, s.handlePing),
 		builtinMethod(methodCancel, s.handleCancel),
-		{name: methodShutdown, handle: s.handleShutdown, terminal: true},
+		shutdown,
 		businessMethod(methodUsageScan, usageScanRevision, s.handleUsageScan),
+		businessMethod(methodWorkspaceScan, workspaceScanRevision, s.handleWorkspaceScan),
 	}
 	if s.enableDebugMethods {
 		table = append(table, builtinMethod(methodDebugSleep, s.handleDebugSleep))
@@ -255,6 +261,21 @@ func (s *Server) handleUsageScan(ctx context.Context, req protocol.Request) (any
 		return nil, protocol.InvalidRequest("params.contentBase64 is not valid base64")
 	}
 	result, err := usagescan.ScanContext(ctx, content)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, causeToError(context.Cause(ctx))
+		}
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Server) handleWorkspaceScan(ctx context.Context, req protocol.Request) (any, error) {
+	request, err := workspacescan.ParseParams(req.Params)
+	if err != nil {
+		return nil, err
+	}
+	result, err := workspacescan.Scan(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, causeToError(context.Cause(ctx))

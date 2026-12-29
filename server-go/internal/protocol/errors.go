@@ -8,17 +8,19 @@ const Version = 1
 
 // Error codes. Each cause keeps its own code.
 const (
-	CodeProtocolVersionMismatch  = "protocol_version_mismatch"
-	CodeHandshakeRequired        = "handshake_required"
-	CodeMethodNotFound           = "method_not_found"
-	CodeInvalidRequest           = "invalid_request"
-	CodeInvalidJSON              = "invalid_json"
-	CodeInternal                 = "internal"
-	CodeFrameTooLarge            = "frame_too_large"
-	CodeCancelled                = "cancelled"
-	CodeDeadlineExceeded         = "deadline_exceeded"
-	CodeUnsupportedLoneSurrogate = "unsupported_lone_surrogate"
-	CodeUnsupportedNestingDepth  = "unsupported_nesting_depth"
+	CodeProtocolVersionMismatch     = "protocol_version_mismatch"
+	CodeHandshakeRequired           = "handshake_required"
+	CodeMethodNotFound              = "method_not_found"
+	CodeInvalidRequest              = "invalid_request"
+	CodeInvalidJSON                 = "invalid_json"
+	CodeInternal                    = "internal"
+	CodeFrameTooLarge               = "frame_too_large"
+	CodeCancelled                   = "cancelled"
+	CodeDeadlineExceeded            = "deadline_exceeded"
+	CodeUnsupportedLoneSurrogate    = "unsupported_lone_surrogate"
+	CodeUnsupportedNestingDepth     = "unsupported_nesting_depth"
+	CodeUnsupportedGlob             = "unsupported_glob"
+	CodeUnsupportedFilenameEncoding = "unsupported_filename_encoding"
 )
 
 // Connection-level errors use an empty response id. The client treats an
