@@ -1,4 +1,5 @@
 // 协议 v1 的假服务端，行为对照 server-go。用法：node 本文件 '<JSON 选项>'
+// usageScan：提供 usage.scan 方法，{ hang } 不回应，{ result } 原样返回，缺省返回一条带输入字节数的用量。
 // markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -10,7 +11,7 @@ if (options.handshake === "exit") {
   process.exit(3);
 }
 
-const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode"];
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : [])];
 const inflight = new Map();
 const seen = [];
 let handshaked = false;
@@ -75,6 +76,11 @@ function handle({ id, method, params, deadlineMs }) {
     case "test.echo": return succeed(id, params);
     case "test.seen": return succeed(id, { seen });
     case "test.hang": return;
+    case "usage.scan": {
+      if (options.usageScan.hang) return;
+      const bytes = Buffer.from(params.contentBase64, "base64").length;
+      return succeed(id, options.usageScan.result ?? { contributions: [{ usage: [{ model: "from-go", inputTokens: bytes, totalTokens: bytes }] }], invalidLines: 0 });
+    }
     case "test.env": return succeed(id, { names: Object.keys(process.env) });
     case "test.crash": return process.exit(7);
     case "test.emptyId": return fail("", params.code, "request could not be read");

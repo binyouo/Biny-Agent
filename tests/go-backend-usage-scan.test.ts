@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { saveConfigFile } from "../src/config/loader.js";
+import { defaultConfig, type GoBackendConfig } from "../src/config/schema.js";
+import { goBackendMaxInputBytes, type GoBackendOptions } from "../src/runtime/goBackend/backend.js";
+import { readGlobalUsageWithGo } from "../src/runtime/goBackend/usageScan.js";
+import { readGlobalUsage } from "../src/session/inspection.js";
+
+const serverScript = fileURLToPath(new URL("./go-backend-client-server.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../src/cli/index.ts", import.meta.url));
+const limit = { timeout: 30_000 };
+const enabled = { enabled: true, modules: { usageScan: true } };
+
+const line = (inputTokens: number, padding = "") => `${JSON.stringify({ type: "assistant_message", content: padding, usage: { operation: "agent", modelAlias: "main", provider: "fixture", model: "from-ts", inputTokens, totalTokens: inputTokens, pricingKnown: false, time: "2026-01-01T00:00:00.000Z" } })}\n`;
+
+async function fixture(context: TestContext, server: object = { usageScan: {} }) {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "go-usage-scan-")));
+  const agentDir = path.join(root, "agent");
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = agentDir;
+  context.after(async () => {
+    if (previous === undefined) delete process.env.BINY_AGENT_DIR;
+    else process.env.BINY_AGENT_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const markerFile = path.join(root, "started");
+  const args = [serverScript, JSON.stringify({ ...server, markerFile })];
+  const options: GoBackendOptions = { settings: { ...enabled, binaryPath: process.execPath }, args };
+  const session = async (name: string, content: string) => {
+    const directory = path.join(agentDir, "sessions", `workspace-${name}`);
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, `${name}.jsonl`), content);
+    return Buffer.byteLength(content);
+  };
+  const pids = async () => (await readFile(markerFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map(Number);
+  const usage = async (...flags: string[]) => await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "usage", ...flags], { cwd: root, timeout: 20_000 });
+  const configure = async (goBackend: GoBackendConfig) => await saveConfigFile(agentDir, { ...defaultConfig, goBackend });
+  /** 配置里只有路径没有参数，所以经命令行测试时用一个脚本代替二进制。 */
+  const executable = async () => {
+    const file = path.join(root, "biny-server");
+    await writeFile(file, `#!/bin/sh\nexec '${process.execPath}' '${args[0]!}' '${args[1]!}'\n`, { mode: 0o755 });
+    return file;
+  };
+  return { root, agentDir, options, session, pids, usage, configure, executable };
+}
+
+function isAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+test("开关关闭或配置损坏时，biny usage 的输出不变，也不起子进程", { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" }, async context => {
+  const { agentDir, session, pids, usage, configure, executable } = await fixture(context);
+  await session("one", line(7));
+  const expected = await readGlobalUsage();
+  const binaryPath = await executable();
+  const unchanged = async (label: string) => {
+    assert.deepEqual(await usage("--json"), { stdout: `${JSON.stringify(expected)}\n`, stderr: "" }, label);
+    assert.deepEqual(await usage(), { stdout: `${expected.report}\n`, stderr: "" }, label);
+  };
+  await unchanged("没有配置文件");
+  await configure({ enabled: false, modules: { usageScan: true }, binaryPath });
+  await unchanged("总开关关闭");
+  await configure({ enabled: true, modules: { usageScan: false }, binaryPath });
+  await unchanged("模块开关关闭");
+  await writeFile(path.join(agentDir, "config.json"), "{ damaged");
+  await unchanged("配置损坏");
+  assert.deepEqual(await pids(), []);
+});
+
+test("打开后 biny usage 使用 Go 的结果并正常退出，关闭后不会读到 Go 留下的缓存", { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" }, async context => {
+  const { session, pids, usage, configure, executable } = await fixture(context);
+  const total = await session("one", line(7)) + await session("two", line(8));
+  await configure({ ...enabled, binaryPath: await executable() });
+  const { stdout, stderr } = await usage("--json");
+  const result = JSON.parse(stdout) as Awaited<ReturnType<typeof readGlobalUsage>>;
+  assert.equal(result.summary.inputTokens, total);
+  assert.equal(stderr, "");
+  const started = await pids();
+  assert.equal(started.length, 1);
+  assert.deepEqual(started.filter(isAlive), []);
+  assert.equal((await readGlobalUsage()).summary.inputTokens, 15);
+});
+
+test("部分文件回退时 biny usage 在标准错误里说明原因", limit, async context => {
+  const { root, session, usage, configure } = await fixture(context);
+  await session("one", line(7));
+  await configure({ ...enabled, binaryPath: path.join(root, "missing") });
+  const { stdout, stderr } = await usage("--json");
+  assert.equal((JSON.parse(stdout) as Awaited<ReturnType<typeof readGlobalUsage>>).summary.inputTokens, 7);
+  assert.match(stderr, /binary_not_found \(1 files\)/u);
+});
+
+for (const [name, result] of [
+  ["contributions 为 null", { contributions: null, invalidLines: 0 }],
+  ["usage 为 null", { contributions: [{ usage: null }], invalidLines: 0 }],
+  ["usage 里不是对象", { contributions: [{ usage: [1] }], invalidLines: 0 }],
+  ["usage 里是数组", { contributions: [{ usage: [[]] }], invalidLines: 0 }],
+  ["eventId 为 null", { contributions: [{ eventId: null, usage: [{}] }], invalidLines: 0 }],
+  ["缺少 invalidLines", { contributions: [] }],
+  ["invalidLines 不是整数", { contributions: [], invalidLines: 0.5 }]
+] as const) {
+  test(`Go 返回的形状不对时回退：${name}`, limit, async context => {
+    const { options, session } = await fixture(context, { usageScan: { result } });
+    await session("one", line(7));
+    const { result: usage, fallbacks } = await readGlobalUsageWithGo(options);
+    assert.deepEqual([...fallbacks], [["invalid_result", 1]]);
+    assert.deepEqual(usage, await readGlobalUsage());
+  });
+}
+
+test("请求超时后回退，结果与 TS 实现一致", limit, async context => {
+  const { options, session, pids } = await fixture(context, { usageScan: { hang: true } });
+  await session("one", line(7));
+  const { result, fallbacks } = await readGlobalUsageWithGo(options, 100);
+  assert.deepEqual([...fallbacks], [["deadline_exceeded", 1]]);
+  assert.deepEqual(result, await readGlobalUsage());
+  assert.deepEqual((await pids()).filter(isAlive), []);
+});
+
+test("超过 8 MiB 的文件直接走 TS，正好 8 MiB 的仍走 Go", limit, async context => {
+  const { options, session, pids } = await fixture(context);
+  const sized = (bytes: number) => line(7, "x".repeat(bytes - Buffer.byteLength(line(7))));
+  await session("over", sized(goBackendMaxInputBytes + 1));
+  const over = await readGlobalUsageWithGo(options);
+  assert.deepEqual([...over.fallbacks], [["input_too_large", 1]]);
+  assert.equal(over.result.summary.inputTokens, 7);
+  assert.deepEqual(await pids(), [], "没有可交给 Go 的文件时不启动");
+  assert.equal(await session("exact", sized(goBackendMaxInputBytes)), 8_388_608);
+  const both = await readGlobalUsageWithGo(options);
+  assert.deepEqual([...both.fallbacks], [["input_too_large", 1]]);
+  assert.equal(both.result.summary.inputTokens, 7 + goBackendMaxInputBytes);
+});
+
+test("握手失败后，冷却期间的其余文件直接走 TS", limit, async context => {
+  const { options, session, pids } = await fixture(context, { handshake: "reject" });
+  for (let index = 0; index < 12; index += 1) await session(`s${String(index)}`, line(1));
+  const { result, fallbacks } = await readGlobalUsageWithGo(options);
+  assert.equal((fallbacks.get("handshake_failed") ?? 0) + (fallbacks.get("cooling_down") ?? 0), 12);
+  assert.ok(fallbacks.get("cooling_down"));
+  assert.deepEqual(result, await readGlobalUsage());
+  assert.equal((await pids()).length, 1);
+});

@@ -40,8 +40,8 @@ async function fixture(context: TestContext, server: ServerOptions = {}, setting
   return { root, options, backend, pids };
 }
 
-function call(method: string, extra: Partial<GoBackendCall<unknown>> = {}): GoBackendCall<unknown> {
-  return { method, timeoutMs: 10_000, parse: result => result, typescript: () => "typescript result", ...extra };
+function call(method: string, { params, ...extra }: Partial<Omit<GoBackendCall<unknown>, "params">> & { params?: Record<string, unknown> } = {}): GoBackendCall<unknown> {
+  return { method, params: () => params ?? {}, timeoutMs: 10_000, parse: result => result, typescript: () => "typescript result", ...extra };
 }
 
 function assertFallback(outcome: GoBackendOutcome<unknown>, reason: GoBackendFailureReason): string {

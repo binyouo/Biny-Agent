@@ -24,6 +24,8 @@ export type GoBackendFailureReason =
   | "process_unresponsive"
   /** 之前的失败还在冷却期内，没有尝试 Go。 */
   | "cooling_down"
+  /** 输入放不进一帧，没有尝试 Go。不算失败。 */
+  | "input_too_large"
   /** 服务端发来的内容不符合分帧或响应结构。 */
   | "invalid_response"
   /** 响应结构正确，但调用方无法解析 result。 */

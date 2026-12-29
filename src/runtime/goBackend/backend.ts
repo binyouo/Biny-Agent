@@ -5,6 +5,9 @@ import type { GoBackendConfig } from "../../config/schema.js";
 import { GoBackendClient } from "./client.js";
 import { GoBackendError, type GoBackendFailureReason } from "./protocol.js";
 
+/** base64 之后仍放得进一帧。 */
+export const goBackendMaxInputBytes = 8 * 1024 * 1024;
+
 export type GoBackendModule = keyof GoBackendConfig["modules"];
 
 export interface GoBackendOptions {
@@ -23,7 +26,10 @@ export interface GoBackendOptions {
 
 export interface GoBackendCall<T> {
   method: string;
-  params?: Record<string, unknown>;
+  /** 确定要发请求时才调用。 */
+  params?: () => Record<string, unknown>;
+  /** params 里 base64 内容编码前的字节数，超过 goBackendMaxInputBytes 时直接使用原有实现。 */
+  inputBytes?: number;
   timeoutMs: number;
   signal?: AbortSignal;
   /** 校验并转换 Go 返回的 result，抛错时按 invalid_result 回退。 */
@@ -52,7 +58,10 @@ export class GoBackend {
     let failure: GoBackendError;
     try {
       call.signal?.throwIfAborted();
-      const result = await this.connect().request(call.method, call.params ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
+      if (call.inputBytes !== undefined && call.inputBytes > goBackendMaxInputBytes) {
+        throw new GoBackendError("input_too_large", `Input is ${String(call.inputBytes)} bytes, over the ${String(goBackendMaxInputBytes)}-byte limit.`);
+      }
+      const result = await this.connect().request(call.method, call.params?.() ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
       this.failuresSinceSuccess = 0;
       try {
         return { source: "go", value: call.parse(result) };
