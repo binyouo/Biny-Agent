@@ -1,0 +1,98 @@
+// 协议 v1 的假服务端，行为对照 server-go。用法：node 本文件 '<JSON 选项>'
+// markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | silent | exit，缺省为成功。
+import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+
+const options = JSON.parse(process.argv[2] ?? "{}");
+if (options.markerFile) appendFileSync(options.markerFile, `${process.pid}\n`);
+if (options.handshake === "exit") {
+  process.stderr.write("fake server refused to start\n");
+  process.exit(3);
+}
+
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.hang", "test.seen", "test.unknownCode"];
+const inflight = new Map();
+const seen = [];
+let handshaked = false;
+let buffer = Buffer.alloc(0);
+
+function frame(message) {
+  const body = Buffer.from(JSON.stringify(message));
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(body.length);
+  return Buffer.concat([header, body]);
+}
+function write(message, done) {
+  const data = frame(message);
+  // 拆开写，确认客户端不依赖一次读到整帧。
+  if (data.length > 3) process.stdout.write(data.subarray(0, 3));
+  process.stdout.write(data.subarray(3), done);
+}
+const succeed = (id, result, done) => write({ id, ok: true, result }, done);
+const fail = (id, code, message, done) => write({ id, ok: false, error: { code, message } }, done);
+
+function hello(id, params) {
+  switch (options.handshake) {
+    case "silent": return;
+    case "reject": return fail(id, "invalid_request", "params.clientVersion is required");
+    case "lateMismatch": {
+      // 由继承 stdout 的进程在本进程退出之后才写出响应，固定复现 exit 先于最后一条响应到达。
+      const data = frame({ id, ok: false, error: { code: "protocol_version_mismatch", message: "protocol version 1 is not supported" } }).toString("base64");
+      const writer = spawn(process.execPath, ["-e", `process.once("disconnect", () => setTimeout(() => process.stdout.write(Buffer.from("${data}", "base64")), 30)); process.send("ready");`], { stdio: ["ignore", "inherit", "ignore", "ipc"] });
+      writer.once("message", () => process.exit(1));
+      return;
+    }
+    case "mismatch": return fail(id, "protocol_version_mismatch", "protocol version 1 is not supported", () => process.exit(1));
+  }
+  if (params.protocolVersion !== 1 || typeof params.clientVersion !== "string") return fail(id, "protocol_version_mismatch", "unsupported", () => process.exit(1));
+  handshaked = true;
+  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods });
+}
+
+function finish(id, reply) {
+  const entry = inflight.get(id);
+  if (!entry) return false;
+  inflight.delete(id);
+  clearTimeout(entry.work);
+  clearTimeout(entry.deadline);
+  reply();
+  return true;
+}
+
+function handle({ id, method, params, deadlineMs }) {
+  seen.push({ id, method, params, deadlineMs });
+  if (!handshaked) return method === "hello" ? hello(id, params) : fail(id, "handshake_required", "hello handshake is required first");
+  switch (method) {
+    case "ping": return succeed(id, { pong: true });
+    case "cancel": return succeed(id, { cancelled: finish(params.targetId, () => fail(params.targetId, "cancelled", "request cancelled")) });
+    case "shutdown": return succeed(id, {}, () => process.exit(0));
+    case "debug.sleep":
+      inflight.set(id, {
+        work: setTimeout(() => finish(id, () => succeed(id, { sleptMs: params.ms })), params.ms),
+        deadline: deadlineMs && setTimeout(() => finish(id, () => fail(id, "deadline_exceeded", "request deadline exceeded")), deadlineMs)
+      });
+      return;
+    case "test.echo": return succeed(id, params);
+    case "test.seen": return succeed(id, { seen });
+    case "test.hang": return;
+    case "test.crash": return process.exit(7);
+    case "test.emptyId": return fail("", params.code, "request could not be read");
+    case "test.unknownCode": return fail(id, "disk_on_fire", "new failure");
+    case "test.badFrame": return process.stdout.write(Buffer.from([0, 0, 0, 2, 0x7b, 0x7b]));
+    default: return fail(id, "method_not_found", `method "${method}" not found`);
+  }
+}
+
+process.stdin.on("data", chunk => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (buffer.length >= 4 && buffer.length >= 4 + buffer.readUInt32BE(0)) {
+    const end = 4 + buffer.readUInt32BE(0);
+    const message = JSON.parse(buffer.subarray(4, end).toString("utf8"));
+    buffer = buffer.subarray(end);
+    handle(message);
+  }
+});
+process.stdin.on("end", () => {
+  if (options.ignoreEof) setInterval(() => undefined, 1_000);
+  else process.exit(0);
+});
