@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -100,7 +101,11 @@ func TestResponseMarshalsNestedCustomTypes(t *testing.T) {
 		Ref:  &nestedLeaf{Label: "four", Count: 4},
 		Flag: true,
 	}
-	data, err := json.Marshal(NewSuccess("nested", payload))
+	resp, err := NewSuccess("nested", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +154,11 @@ func TestResponseMarshalsNestedCustomTypes(t *testing.T) {
 }
 
 func TestResponseShapes(t *testing.T) {
-	empty, err := json.Marshal(NewSuccess("s1", struct{}{}))
+	emptyResp, err := NewSuccess("s1", struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := json.Marshal(emptyResp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +166,11 @@ func TestResponseShapes(t *testing.T) {
 		t.Fatalf("empty success = %s", empty)
 	}
 
-	nilResult, err := json.Marshal(NewSuccess("s2", nil))
+	nilResp, err := NewSuccess("s2", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nilResult, err := json.Marshal(nilResp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,5 +195,108 @@ func TestResponseShapes(t *testing.T) {
 	}
 	if decoded.ID != "f1" || decoded.OK || decoded.Error.Code != CodeInvalidRequest || decoded.Error.Message != "bad input" {
 		t.Fatalf("failure = %+v (%s)", decoded, failure)
+	}
+}
+
+func TestPrepareResultRejectsNonObjects(t *testing.T) {
+	var nilPointer *nestedLeaf
+	var nilSlice []string
+	if _, err := NewSuccess("p", nilPointer); !errors.Is(err, ErrResultNotObject) {
+		t.Fatalf("nil pointer: err = %v", err)
+	}
+	if _, err := NewSuccess("s", nilSlice); !errors.Is(err, ErrResultNotObject) {
+		t.Fatalf("nil slice: err = %v", err)
+	}
+	if _, err := NewSuccess("a", []string{}); !errors.Is(err, ErrResultNotObject) {
+		t.Fatalf("empty slice: err = %v", err)
+	}
+	if _, err := NewSuccess("n", 42); !errors.Is(err, ErrResultNotObject) {
+		t.Fatalf("number: err = %v", err)
+	}
+	if _, err := NewSuccess("t", "text"); !errors.Is(err, ErrResultNotObject) {
+		t.Fatalf("string: err = %v", err)
+	}
+}
+
+func TestPrepareResultNormalizesNilCollections(t *testing.T) {
+	var nilMap map[string]any
+	mapResp, err := NewSuccess("map", nilMap)
+	if err != nil {
+		t.Fatalf("nil map: %v", err)
+	}
+	if string(mapResp.Result) != `{}` {
+		t.Fatalf("nil map result = %s", mapResp.Result)
+	}
+
+	type inner struct {
+		Items  []int          `json:"items"`
+		Lookup map[string]int `json:"lookup"`
+	}
+	type payload struct {
+		Top      []string       `json:"top"`
+		TopMap   map[string]int `json:"topMap"`
+		Inner    inner          `json:"inner"`
+		Nested   *inner         `json:"nested"`
+		AnySlice []any          `json:"anySlice"`
+	}
+	var nilPointerField *inner
+	resp, err := NewSuccess("nested", payload{
+		Top:      nil,
+		TopMap:   nil,
+		Inner:    inner{},
+		Nested:   nilPointerField,
+		AnySlice: []any{nil, []string(nil), map[string]string(nil)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(resp.Result, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if top, ok := decoded["top"].([]any); !ok || len(top) != 0 {
+		t.Fatalf("top = %#v, want []", decoded["top"])
+	}
+	if topMap, ok := decoded["topMap"].(map[string]any); !ok || len(topMap) != 0 {
+		t.Fatalf("topMap = %#v, want {}", decoded["topMap"])
+	}
+	innerMap, ok := decoded["inner"].(map[string]any)
+	if !ok {
+		t.Fatalf("inner = %#v", decoded["inner"])
+	}
+	if items, ok := innerMap["items"].([]any); !ok || len(items) != 0 {
+		t.Fatalf("inner.items = %#v, want []", innerMap["items"])
+	}
+	if lookup, ok := innerMap["lookup"].(map[string]any); !ok || len(lookup) != 0 {
+		t.Fatalf("inner.lookup = %#v, want {}", innerMap["lookup"])
+	}
+	if decoded["nested"] != nil {
+		t.Fatalf("nested nil pointer = %#v, want null", decoded["nested"])
+	}
+	anySlice, ok := decoded["anySlice"].([]any)
+	if !ok || len(anySlice) != 3 {
+		t.Fatalf("anySlice = %#v", decoded["anySlice"])
+	}
+	if anySlice[0] != nil {
+		t.Fatalf("anySlice[0] = %#v, want nil", anySlice[0])
+	}
+	if arr, ok := anySlice[1].([]any); !ok || len(arr) != 0 {
+		t.Fatalf("anySlice[1] = %#v, want []", anySlice[1])
+	}
+	if obj, ok := anySlice[2].(map[string]any); !ok || len(obj) != 0 {
+		t.Fatalf("anySlice[2] = %#v, want {}", anySlice[2])
+	}
+}
+
+func TestPrepareResultPreservesRawJSONNull(t *testing.T) {
+	type payload struct {
+		Usage json.RawMessage `json:"usage"`
+	}
+	resp, err := NewSuccess("raw", payload{Usage: json.RawMessage(`{"costUsd":null,"items":[null]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(resp.Result), `"costUsd":null`) || !strings.Contains(string(resp.Result), `[null]`) {
+		t.Fatalf("raw null was not preserved: %s", resp.Result)
 	}
 }

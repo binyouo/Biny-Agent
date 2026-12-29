@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -516,5 +517,57 @@ func TestShutdownCancelsInflightAndExitsZero(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("shutdown took %s", elapsed)
+	}
+}
+
+func TestDuplicateInflightIDRejected(t *testing.T) {
+	c := newTestClient(t, server.Options{EnableDebugMethods: true})
+	c.hello("h1")
+
+	c.send(map[string]any{"id": "dup", "method": "debug.sleep", "params": map[string]any{"ms": 5000}})
+	c.send(map[string]any{"id": "dup", "method": "ping"})
+
+	rejected := c.read(2 * time.Second)
+	requireError(t, rejected, "", "invalid_request")
+	if rejected.Error == nil || !strings.Contains(rejected.Error.Message, "already in flight") {
+		t.Fatalf("duplicate rejection message = %+v", rejected.Error)
+	}
+
+	c.send(map[string]any{"id": "cancel-dup", "method": "cancel", "params": map[string]any{"targetId": "dup"}})
+	responses := map[string]wireResponse{}
+	for range 2 {
+		resp := c.read(2 * time.Second)
+		responses[resp.ID] = resp
+	}
+	requireError(t, responses["dup"], "dup", "cancelled")
+	cancelled := decodeResult[struct {
+		Cancelled bool `json:"cancelled"`
+	}](t, responses["cancel-dup"])
+	if !cancelled.Cancelled {
+		t.Fatal("original in-flight request was not cancellable after duplicate id")
+	}
+
+	c.send(map[string]any{"id": "after", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(2*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after duplicate id rejection")
+	}
+}
+
+func TestDuplicateInflightIDDoesNotDelayEOF(t *testing.T) {
+	c := newTestClient(t, server.Options{EnableDebugMethods: true})
+	c.hello("h1")
+	c.send(map[string]any{"id": "dup", "method": "debug.sleep", "params": map[string]any{"ms": 10000}})
+	c.send(map[string]any{"id": "dup", "method": "ping"})
+	requireError(t, c.read(2*time.Second), "", "invalid_request")
+
+	start := time.Now()
+	c.reqW.Close()
+	if err := c.waitExit(time.Second); err != nil {
+		t.Fatalf("EOF exit error: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("EOF exit after duplicate id took %s", elapsed)
 	}
 }

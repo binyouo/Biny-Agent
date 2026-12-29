@@ -240,7 +240,7 @@ func (s *Server) processHello(parent context.Context, req protocol.Request) erro
 		return fatal
 	}
 	s.handshaked = true
-	s.writeSuccess(req.ID, result)
+	s.writeSuccess(methodHello, req.ID, result)
 	return nil
 }
 
@@ -252,6 +252,13 @@ func (s *Server) dispatch(parent context.Context, req protocol.Request, m method
 	if s.closing {
 		s.mu.Unlock()
 		cleanup()
+		return
+	}
+	if _, exists := s.inflight[req.ID]; exists {
+		s.mu.Unlock()
+		cleanup()
+		// 用空 id 回复：用原 id 会被客户端认到仍在途的前一条请求上。
+		s.writeError("", protocol.CodeInvalidRequest, fmt.Sprintf("request id %q is already in flight", req.ID))
 		return
 	}
 	s.inflight[req.ID] = entry
@@ -283,7 +290,7 @@ func (s *Server) dispatch(parent context.Context, req protocol.Request, m method
 			}
 			return
 		}
-		s.writeSuccess(req.ID, result)
+		s.writeSuccess(m.name, req.ID, result)
 		if m.terminal {
 			s.signalShutdown()
 		}
@@ -363,8 +370,18 @@ func classifyError(err error, logger *log.Logger) (code, message string, fatal e
 	return protocol.CodeInternal, "internal server error", nil
 }
 
-func (s *Server) writeSuccess(id string, result any) {
-	s.write(protocol.NewSuccess(id, result))
+func (s *Server) writeSuccess(methodName, id string, result any) {
+	resp, err := protocol.NewSuccess(id, result)
+	if err != nil {
+		if errors.Is(err, protocol.ErrResultNotObject) {
+			s.writeError(id, protocol.CodeInternal, fmt.Sprintf("method %s returned a non-object result", methodName))
+			return
+		}
+		s.log.Printf("encode result for method %s: %v", methodName, err)
+		s.writeError(id, protocol.CodeInternal, fmt.Sprintf("method %s returned an unencodable result", methodName))
+		return
+	}
+	s.write(resp)
 }
 
 func (s *Server) writeError(id, code, message string) {
@@ -374,12 +391,21 @@ func (s *Server) writeError(id, code, message string) {
 func (s *Server) write(resp protocol.Response) {
 	data, err := frame.Encode(resp)
 	if err != nil {
-		s.log.Printf("encode response for %q: %v", idForLog(resp.ID), err)
-		fallback, fallbackErr := frame.Encode(protocol.NewFailure(resp.ID, protocol.CodeInternal, "internal server error"))
-		if fallbackErr != nil {
-			return
+		if errors.Is(err, frame.ErrTooLarge) {
+			s.log.Printf("response for %q exceeds the frame limit", idForLog(resp.ID))
+			fallback, fallbackErr := frame.Encode(protocol.NewFailure(resp.ID, protocol.CodeFrameTooLarge, "response exceeds maximum frame size"))
+			if fallbackErr != nil {
+				return
+			}
+			data = fallback
+		} else {
+			s.log.Printf("encode response for %q: %v", idForLog(resp.ID), err)
+			fallback, fallbackErr := frame.Encode(protocol.NewFailure(resp.ID, protocol.CodeInternal, "internal server error"))
+			if fallbackErr != nil {
+				return
+			}
+			data = fallback
 		}
-		data = fallback
 	}
 
 	s.writeMu.Lock()

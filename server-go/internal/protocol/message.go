@@ -16,19 +16,21 @@ type Request struct {
 // Response is a protocol v1 response. Success responses carry result, failure
 // responses carry error.
 type Response struct {
-	ID     string `json:"id"`
-	OK     bool   `json:"ok"`
-	Result any    `json:"result,omitempty"`
-	Error  *Error `json:"error,omitempty"`
+	ID     string          `json:"id"`
+	OK     bool            `json:"ok"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
 }
 
-// NewSuccess builds a success response. A nil result is normalized to {} so
-// every success response keeps the "result" field.
-func NewSuccess(id string, result any) Response {
-	if result == nil {
-		result = struct{}{}
+// NewSuccess builds a success response. The result is normalized and must
+// encode to a JSON object; otherwise ErrResultNotObject (or an encoding error)
+// is returned and no success response is built.
+func NewSuccess(id string, result any) (Response, error) {
+	data, err := PrepareResult(result)
+	if err != nil {
+		return Response{}, err
 	}
-	return Response{ID: id, OK: true, Result: result}
+	return Response{ID: id, OK: true, Result: data}, nil
 }
 
 // NewFailure builds an error response.
