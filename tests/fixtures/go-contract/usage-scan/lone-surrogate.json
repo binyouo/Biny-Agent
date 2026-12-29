@@ -14,5 +14,6 @@
       }
     ],
     "invalidLines": 0
-  }
+  },
+  "goError": "unsupported_lone_surrogate"
 }

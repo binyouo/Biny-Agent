@@ -1,0 +1,19 @@
+{
+  "name": "lone-surrogate-after-escaped-backslash",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"modelAlias\":\"C:\\\\\\ud800\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "modelAlias": "C:\\\ud800"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  },
+  "goError": "unsupported_lone_surrogate"
+}
