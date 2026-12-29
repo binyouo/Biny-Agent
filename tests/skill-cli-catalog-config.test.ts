@@ -8,7 +8,13 @@ import { Command } from "commander";
 import { registerSkillCommands } from "../src/cli/commands/skills.js";
 import { saveConfigFile } from "../src/config/loader.js";
 import { defaultConfig, type AgentConfig } from "../src/config/schema.js";
+// 代理模块在加载时记下原生 fetch，须先于下面的 mock 加载，否则会把 mock 当成原生 fetch 而改走代理。
+import "../src/network/proxyFetch.js";
 import { createProjectSkillKey, createSkillRef } from "../src/extensions/skillRef.js";
+
+// 漏过 mock 的请求只会连到这个不监听的本机端口，不会访问真实网络。
+for (const name of ["NO_PROXY", "no_proxy"]) delete process.env[name];
+for (const name of ["HTTP_PROXY", "HTTPS_PROXY"]) process.env[name] = "http://127.0.0.1:9";
 
 interface ListedSkill { name: string; active: boolean }
 interface CatalogResult { skills: ListedSkill[]; warnings: string[] }
