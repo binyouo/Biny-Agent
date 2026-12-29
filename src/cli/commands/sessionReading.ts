@@ -32,10 +32,22 @@ export function registerSessionReadingCommands(program: Command, session: Comman
     })());
 }
 
+/** 只读查看两个开关。loadGlobalConfig 会收紧配置文件的权限，开关关闭时这个命令不应改动它。 */
+async function goUsageScanRequested(): Promise<boolean> {
+  const [{ readFile }, { globalConfigPath }] = await Promise.all([import("node:fs/promises"), import("../../config/paths.js")]);
+  try {
+    const config = JSON.parse(await readFile(globalConfigPath(), "utf8")) as { goBackend?: { enabled?: unknown; modules?: { usageScan?: unknown } } } | null;
+    return config?.goBackend?.enabled === true && config.goBackend.modules?.usageScan === true;
+  } catch {
+    return false;
+  }
+}
+
 async function readUsage() {
-  const { loadGlobalConfig } = await import("../../config/loader.js");
   // 汇总用量不依赖配置，配置损坏时照常使用默认实现。
-  const settings = (await loadGlobalConfig().catch(() => undefined))?.goBackend;
+  const settings = await goUsageScanRequested()
+    ? (await (await import("../../config/loader.js")).loadGlobalConfig().catch(() => undefined))?.goBackend
+    : undefined;
   if (!settings?.enabled || !settings.modules.usageScan) return await (await import("../../session/inspection.js")).readGlobalUsage();
   const { readGlobalUsageWithGo } = await import("../../runtime/goBackend/usageScan.js");
   const { result, fallbacks, closeError } = await readGlobalUsageWithGo({ settings });

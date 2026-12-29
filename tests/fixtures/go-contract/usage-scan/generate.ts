@@ -15,6 +15,8 @@ const assistant = (inputTokens: number, extra: object = {}) => ({ type: "assista
 /** 字符串原样写入，用来固定 JSON.stringify 写不出来的数字、键和空白；对象按正常会话文件的写法序列化。 */
 const lines = (...items: (string | object)[]): CaseInput => ({ text: items.map(item => `${typeof item === "string" ? item : JSON.stringify(item)}\n`).join("") });
 
+const nested = (levels: number) => `${"[".repeat(levels)}${"]".repeat(levels)}`;
+
 const cases: Record<string, CaseInput> = {
   "empty-input": { text: "" },
   "no-usage-lines": lines({ type: "user_message", content: "hi" }, "", { type: "tool_result", tool: "Bash", result: "ok" }),
@@ -83,7 +85,11 @@ const cases: Record<string, CaseInput> = {
   "lone-surrogate-after-escaped-backslash": lines('{"type":"assistant_message","usage":{"modelAlias":"C:\\\\\\ud800"}}'),
   // 会话原文是两个反斜杠加 ud800，解析后是普通文字，例如 Windows 路径。
   "escaped-backslash-before-ud800": lines('{"type":"assistant_message","usage":{"modelAlias":"C:\\\\ud800"},"runtime":{"eventId":"C:\\\\ud801"}}'),
-  "deeply-nested-other-field": lines(`{"type":"assistant_message","content":${"[".repeat(10_001)}${"]".repeat(10_001)},"usage":{"inputTokens":1}}`),
+  "deeply-nested-other-field": lines(`{"type":"assistant_message","content":${nested(10_001)},"usage":{"inputTokens":1}}`),
+  // 整行深度依次是 9996、9997、9997。第二个放在 relatedUsage 里：放在 usage 里时样例文件有 10001 层，Go 读不了。
+  "usage-nesting-at-go-limit": lines(`{"type":"assistant_message","usage":{"nested":${nested(9_994)}}}`),
+  "usage-nesting-over-go-limit": lines(`{"type":"tool_result","relatedUsage":[{"nested":${nested(9_994)}}]}`),
+  "other-field-nesting-over-go-limit": lines(`{"type":"assistant_message","content":${nested(9_996)},"usage":{"inputTokens":1}}`),
   // E2 82 是缺最后一个字节的三字节序列，FF 是非法字节。
   "invalid-utf8": { base64: Buffer.concat([Buffer.from('{"type":"assistant_message","usage":{"modelAlias":"a'), Buffer.from([0xe2, 0x82]), Buffer.from("b"), Buffer.from([0xff]), Buffer.from('"}}\n')]).toString("base64") },
   "byte-order-mark": lines(`\ufeff${JSON.stringify(assistant(1))}`, assistant(2)),
@@ -115,14 +121,37 @@ const goErrors: Record<string, string> = {
   "lone-surrogate-distinct-event-ids": "unsupported_lone_surrogate",
   "lone-surrogate-versus-replacement-character": "unsupported_lone_surrogate",
   "lone-surrogate-after-escaped-backslash": "unsupported_lone_surrogate",
-  "deeply-nested-other-field": "unsupported_nesting_depth"
+  "deeply-nested-other-field": "unsupported_nesting_depth",
+  "usage-nesting-over-go-limit": "unsupported_nesting_depth",
+  "other-field-nesting-over-go-limit": "unsupported_nesting_depth"
 };
 for (const name of Object.keys(goErrors)) if (!Object.hasOwn(cases, name)) throw new Error(`goErrors names an unknown case: ${name}`);
 
 /** JSON 写不出 Infinity 和 -0，写进样例会悄悄变成 null 和 0。 */
-function assertRepresentable(name: string, value: unknown): void {
-  if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) throw new Error(`${name}: JSON cannot represent ${String(value)}`);
-  if (value && typeof value === "object") for (const child of Object.values(value)) assertRepresentable(name, child);
+function assertRepresentable(name: string, root: unknown): void {
+  // 样例有近万层嵌套，不用递归。
+  for (const queue = [root]; queue.length;) {
+    const value = queue.pop();
+    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) throw new Error(`${name}: JSON cannot represent ${String(value)}`);
+    if (value && typeof value === "object") for (const child of Object.values(value) as unknown[]) queue.push(child);
+  }
+}
+
+/** 与 JSON.stringify 相同的紧凑写法，但不递归：近万层嵌套时 JSON.stringify 会栈溢出。 */
+function compact(root: unknown): string {
+  let text = "";
+  for (const queue: ({ value: unknown } | string)[] = [{ value: root }]; queue.length;) {
+    const item = queue.pop()!;
+    if (typeof item === "string") { text += item; continue; }
+    const { value } = item;
+    if (typeof value !== "object" || value === null) { text += JSON.stringify(value); continue; }
+    const isArray = Array.isArray(value);
+    const entries = Object.entries(value).filter(([, child]) => child !== undefined);
+    text += isArray ? "[" : "{";
+    queue.push(isArray ? "]" : "}");
+    for (const [index, [key, child]] of [...entries.entries()].reverse()) queue.push({ value: child }, `${index ? "," : ""}${isArray ? "" : `${JSON.stringify(key)}:`}`);
+  }
+  return text;
 }
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -130,6 +159,9 @@ for (const file of readdirSync(directory)) if (file.endsWith(".json")) rmSync(pa
 for (const [name, input] of Object.entries(cases)) {
   const expected = scanUsageContributions("text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64"));
   assertRepresentable(name, expected);
-  writeFileSync(path.join(directory, `${name}.json`), `${JSON.stringify({ name, input, expected, goError: goErrors[name] }, null, 2)}\n`);
+  const contract = { name, input, expected, goError: goErrors[name] };
+  // 缩进随层数增长，近万层时一个文件会到上百 MB，因此写成一行。
+  const text = compact(expected).includes(nested(100)) ? compact(contract) : JSON.stringify(contract, null, 2);
+  writeFileSync(path.join(directory, `${name}.json`), `${text}\n`);
 }
 console.log(`Wrote ${String(Object.keys(cases).length)} usage-scan cases.`);

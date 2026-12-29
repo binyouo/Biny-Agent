@@ -26,7 +26,8 @@
   - 数字按 IEEE 754 双精度比较，1、1.0、1e0 相等。超出安全整数的值按双精度舍入，不保留原文。
   - 缺省与 null 不同。没有 eventId 时省略该键；usage 内原有的 null 保留，缺少的字段不补。
   - 空列表是 []，不是 null。
-  TypeScript 的返回值先经过 JSON.parse(JSON.stringify(value)) 再比较，因为没有 eventId 时它带有值为 undefined 的键。
+  TypeScript 比较时忽略值为 undefined 的键，因为没有 eventId 时它的返回值带有这样的键。
+  有的样例嵌套近万层，比较和序列化都不能递归：assert.deepEqual 和 JSON.stringify 会栈溢出。
   Go 把输出序列化后与 expected 都解析为 any，再用 reflect.DeepEqual。带 goError 的样例只核对错误码。
 
 Go 侧容易不同的地方
@@ -45,8 +46,11 @@ Go 必须拒绝的输入
     判断时要按 JSON 转义规则逐个读取，不能搜索字符串。会话原文是两个反斜杠加 ud800 时，它是一个反斜杠和普通文字，
     必须正常返回（escaped-backslash-before-ud800）；三个反斜杠加 ud800 时仍是单独的代理项
     （lone-surrogate-after-escaped-backslash）。
-  - unsupported_nesting_depth：嵌套超过 Go 的解析深度上限，encoding/json 是 10000 层。JavaScript 能解析更深的内容，
-    把这一行算作损坏会漏掉它的用量（deeply-nested-other-field）。
+  - unsupported_nesting_depth：一行的嵌套超过 9996 层，行本身的对象算第 1 层。encoding/json 解析和编码的上限都是
+    10000 层，usage 里的内容放进响应后会再深 4 层，所以上限要少 4（usage-nesting-at-go-limit、usage-nesting-over-go-limit）。
+    JavaScript 能解析更深的内容，把这一行算作损坏会漏掉它的用量（deeply-nested-other-field）。
+    代价：上限按整行计算，不区分字段。整行深 9997 到 10000 层、但深处在别的字段里的内容不进入响应，Go 本来能处理，
+    现在也会拒绝并改用 TypeScript（other-field-nesting-over-go-limit）。
 
 没有样例的输入
   1e999 和 -0：JavaScript 得到 Infinity 和 -0，JSON 无法表示，生成脚本遇到时会报错。

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -54,21 +54,37 @@ function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-test("开关关闭或配置损坏时，biny usage 的输出不变，也不起子进程", { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" }, async context => {
+test("开关关闭或配置损坏时，biny usage 的输出不变，不改动配置文件，也不起子进程", { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" }, async context => {
   const { agentDir, session, pids, usage, configure, executable } = await fixture(context);
   await session("one", line(7));
   const expected = await readGlobalUsage();
   const binaryPath = await executable();
-  const unchanged = async (label: string) => {
+  const configFile = path.join(agentDir, "config.json");
+  const snapshot = async () => {
+    const { mode, mtimeNs } = await stat(configFile, { bigint: true });
+    return { mode: mode & 0o777n, mtimeNs, content: await readFile(configFile, "utf8") };
+  };
+  const sameOutput = async (label: string) => {
     assert.deepEqual(await usage("--json"), { stdout: `${JSON.stringify(expected)}\n`, stderr: "" }, label);
     assert.deepEqual(await usage(), { stdout: `${expected.report}\n`, stderr: "" }, label);
   };
-  await unchanged("没有配置文件");
+  const unchanged = async (label: string) => {
+    // 读配置的公共路径会把权限收紧为 600，修改时间取过去的值以便发现重写。
+    await chmod(configFile, 0o644);
+    await utimes(configFile, 1_700_000_000, 1_700_000_000);
+    const before = await snapshot();
+    await sameOutput(label);
+    assert.deepEqual(await snapshot(), before, label);
+  };
+  await sameOutput("没有配置文件");
+  await assert.rejects(stat(configFile), { code: "ENOENT" });
   await configure({ enabled: false, modules: { usageScan: true }, binaryPath });
   await unchanged("总开关关闭");
   await configure({ enabled: true, modules: { usageScan: false }, binaryPath });
   await unchanged("模块开关关闭");
-  await writeFile(path.join(agentDir, "config.json"), "{ damaged");
+  await writeFile(configFile, JSON.stringify({ goBackend: { enabled: "true", modules: { usageScan: 1 }, binaryPath } }));
+  await unchanged("开关的值不是 true");
+  await writeFile(configFile, "{ damaged");
   await unchanged("配置损坏");
   assert.deepEqual(await pids(), []);
 });
@@ -111,6 +127,19 @@ for (const [name, result] of [
     const { result: usage, fallbacks } = await readGlobalUsageWithGo(options);
     assert.deepEqual([...fallbacks], [["invalid_result", 1]]);
     assert.deepEqual(usage, await readGlobalUsage());
+  });
+}
+
+for (const code of ["unsupported_lone_surrogate", "unsupported_nesting_depth"] as const) {
+  test(`Go 以 ${code} 拒绝的文件改用 TS，不影响同一进程处理其余文件`, limit, async context => {
+    const { options, session, pids } = await fixture(context, { usageScan: { refuse: { text: "refused", code } } });
+    // 一批多于连续失败的上限，确认拒绝不触发冷却。
+    for (const name of ["a", "b", "c"]) await session(name, line(7, "refused"));
+    const accepted = await session("d", line(7));
+    const { result, fallbacks } = await readGlobalUsageWithGo(options);
+    assert.deepEqual([...fallbacks], [[code, 3]]);
+    assert.equal(result.summary.inputTokens, 7 * 3 + accepted);
+    assert.equal((await pids()).length, 1);
   });
 }
 

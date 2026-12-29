@@ -8,7 +8,9 @@ const headerBytes = 4;
 /** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
 const serverErrorCodes = [
   "protocol_version_mismatch", "handshake_required", "method_not_found", "invalid_request", "invalid_json",
-  "frame_too_large", "cancelled", "deadline_exceeded", "internal"
+  "frame_too_large", "cancelled", "deadline_exceeded", "internal",
+  // Go 不能给出与 TypeScript 相同的结果，因此拒绝这一次输入。连接正常，不算失败。
+  "unsupported_lone_surrogate", "unsupported_nesting_depth"
 ] as const;
 
 export type GoBackendFailureReason =
@@ -55,6 +57,15 @@ export const helloResultSchema = z.object({
   methods: z.array(z.string())
 });
 
+/**
+ * id 为空的错误响应是连接级错误：服务端无法把它对应到某一条请求，例如 invalid_json、frame_too_large，
+ * 或与在途请求 id 重复的 invalid_request。
+ * - 客户端让全部在途请求以该错误码失败并关闭连接，下次调用新建进程。出错的那条请求等不到自己的回复，
+ *   继续使用这条连接只会让它一直等到超时。
+ * - 算一次连接失败，与进程退出相同：握手完成后第一次只重建；新进程在有请求成功之前又失败才冷却，
+ *   握手期间出现则立即冷却。偶发一次不应停用 Go，连续出现说明两端不兼容，反复重启没有用。
+ * 带 id 的错误响应只影响那一条请求，不关闭连接，也不算连接失败。
+ */
 export const responseSchema = z.discriminatedUnion("ok", [
   z.object({ id: z.string(), ok: z.literal(true), result: z.looseObject({}) }),
   z.object({ id: z.string(), ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) })
