@@ -51,6 +51,8 @@ type method struct {
 	name     string
 	handle   Handler
 	terminal bool // exit 0 after the success response has been written
+	business bool
+	revision int
 }
 
 type inflightRequest struct {
@@ -90,8 +92,9 @@ type Server struct {
 	readerStopOne sync.Once
 }
 
-// New creates a Server. Call Serve to run it.
-func New(opts Options) *Server {
+// New creates a Server. Call Serve to run it. Invalid method registrations
+// (for example a business method without a positive revision) fail here.
+func New(opts Options) (*Server, error) {
 	if opts.In == nil {
 		opts.In = os.Stdin
 	}
@@ -115,8 +118,12 @@ func New(opts Options) *Server {
 		fatalCh:            make(chan error, 1),
 		readerStop:         make(chan struct{}),
 	}
-	s.methods = s.builtinMethods()
-	return s
+	methods, err := s.builtinMethods()
+	if err != nil {
+		return nil, err
+	}
+	s.methods = methods
+	return s, nil
 }
 
 // Serve runs the read/dispatch loop until shutdown, stdin EOF, or a fatal
@@ -486,4 +493,16 @@ func (s *Server) methodNames() []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// methodRevisions returns business method revisions for the hello result.
+// Built-in protocol methods are deliberately excluded.
+func (s *Server) methodRevisions() map[string]int {
+	revisions := make(map[string]int)
+	for name, m := range s.methods {
+		if m.business {
+			revisions[name] = m.revision
+		}
+	}
+	return revisions
 }
