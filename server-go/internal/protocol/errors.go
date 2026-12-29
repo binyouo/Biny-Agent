@@ -1,0 +1,43 @@
+// Package protocol defines the biny-server v1 wire messages and error codes.
+package protocol
+
+import "fmt"
+
+// Version is the only protocol version supported by this server.
+const Version = 1
+
+// Error codes. Each cause keeps its own code.
+const (
+	CodeProtocolVersionMismatch = "protocol_version_mismatch"
+	CodeHandshakeRequired       = "handshake_required"
+	CodeMethodNotFound          = "method_not_found"
+	CodeInvalidRequest          = "invalid_request"
+	CodeInvalidJSON             = "invalid_json"
+	CodeInternal                = "internal"
+	CodeFrameTooLarge           = "frame_too_large"
+	CodeCancelled               = "cancelled"
+	CodeDeadlineExceeded        = "deadline_exceeded"
+)
+
+// Error is both a protocol error payload and a Go error.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+// NewError builds a protocol error with an explicit code.
+func NewError(code, message string) *Error {
+	return &Error{Code: code, Message: message}
+}
+
+// InvalidRequest builds an invalid_request error.
+func InvalidRequest(message string) *Error {
+	return NewError(CodeInvalidRequest, message)
+}
