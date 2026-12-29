@@ -10,7 +10,7 @@ if (options.handshake === "exit") {
   process.exit(3);
 }
 
-const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.hang", "test.seen", "test.unknownCode"];
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode"];
 const inflight = new Map();
 const seen = [];
 let handshaked = false;
@@ -75,6 +75,7 @@ function handle({ id, method, params, deadlineMs }) {
     case "test.echo": return succeed(id, params);
     case "test.seen": return succeed(id, { seen });
     case "test.hang": return;
+    case "test.env": return succeed(id, { names: Object.keys(process.env) });
     case "test.crash": return process.exit(7);
     case "test.emptyId": return fail("", params.code, "request could not be read");
     case "test.unknownCode": return fail(id, "disk_on_fire", "new failure");

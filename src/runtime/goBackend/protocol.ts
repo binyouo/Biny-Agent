@@ -20,6 +20,10 @@ export type GoBackendFailureReason =
   /** 握手返回的 methods 里没有要调用的方法，请求没有发出。 */
   | "method_not_available"
   | "process_exited"
+  /** 连续多次请求超时，进程被判定为卡死并结束。 */
+  | "process_unresponsive"
+  /** 之前的失败还在冷却期内，没有尝试 Go。 */
+  | "cooling_down"
   /** 服务端发来的内容不符合分帧或响应结构。 */
   | "invalid_response"
   /** 响应结构正确，但调用方无法解析 result。 */

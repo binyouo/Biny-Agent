@@ -8,6 +8,8 @@ const maxTimerMs = 2_147_483_647;
 const drainTimeoutMs = 200;
 const killTimeoutMs = 1_000;
 const maxStderrTail = 2_000;
+/** 不继承调用方的环境，其中可能有模型密钥。只保留系统目录和临时目录。 */
+const inheritedEnv = ["SystemRoot", "TMPDIR", "TEMP", "TMP"];
 
 export interface GoBackendClientOptions {
   binaryPath: string;
@@ -16,6 +18,10 @@ export interface GoBackendClientOptions {
   handshakeTimeoutMs?: number;
   /** 关闭标准输入后等待服务端自行退出的上限，默认略长于服务端 2 秒的收尾时间。 */
   closeTimeoutMs?: number;
+  /** 连续多少次请求超时后结束进程，默认 2。 */
+  maxConsecutiveTimeouts?: number;
+  /** 连接因失败而结束时调用一次，正常关闭不调用。ready 表示握手已经完成。 */
+  onFailure?: (error: GoBackendError, ready: boolean) => void;
 }
 
 export interface GoBackendRequestOptions {
@@ -36,7 +42,12 @@ export class GoBackendClient {
   private readonly exited: Promise<void>;
   private readonly methods: Promise<ReadonlySet<string>>;
   private readonly closeTimeoutMs: number;
+  private readonly maxConsecutiveTimeouts: number;
+  private readonly onFailure: GoBackendClientOptions["onFailure"];
   private nextId = 1;
+  private ready = false;
+  private consecutiveTimeouts = 0;
+  private timeoutsCountFrom = 0;
   private stderrTail = "";
   private drainTimer: NodeJS.Timeout | undefined;
   private failure: GoBackendError | undefined;
@@ -45,9 +56,12 @@ export class GoBackendClient {
 
   constructor(options: GoBackendClientOptions) {
     this.closeTimeoutMs = options.closeTimeoutMs ?? 3_000;
+    this.maxConsecutiveTimeouts = options.maxConsecutiveTimeouts ?? 2;
+    this.onFailure = options.onFailure;
     try {
       this.child = spawn(options.binaryPath, options.args ?? [], {
-        cwd: path.dirname(options.binaryPath), stdio: "pipe", windowsHide: true
+        cwd: path.dirname(options.binaryPath), stdio: "pipe", windowsHide: true,
+        env: Object.fromEntries(inheritedEnv.map(name => [name, process.env[name]]))
       });
     } catch (error) {
       throw spawnFailed(error);
@@ -105,11 +119,12 @@ export class GoBackendClient {
       if (hello.data.protocolVersion !== goBackendProtocolVersion) {
         throw new GoBackendError("protocol_version_mismatch", `Go backend speaks protocol ${String(hello.data.protocolVersion)}, expected ${String(goBackendProtocolVersion)}.`);
       }
+      this.ready = true;
       return new Set(hello.data.methods);
     } catch (error) {
       // 连接已失败时保留那次的原因；服务端对 hello 的其他拒绝都归为握手失败。
       const known = error instanceof GoBackendError && ["protocol_version_mismatch", "handshake_timeout", "handshake_failed"].includes(error.reason);
-      const failure = this.failure ?? (known ? error : new GoBackendError("handshake_failed", `Go backend rejected the handshake: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+      const failure = this.failure ?? (known ? error : new GoBackendError("handshake_failed", `Go backend rejected the handshake: ${error instanceof GoBackendError ? `${error.reason}: ${error.message}` : String(error)}`, { cause: error }));
       this.fail(failure);
       throw failure;
     }
@@ -124,7 +139,7 @@ export class GoBackendClient {
     let timer: NodeJS.Timeout | undefined;
     let onAbort: (() => void) | undefined;
     try {
-      return await new Promise<unknown>((resolve, reject) => {
+      const result = await new Promise<unknown>((resolve, reject) => {
         this.pending.set(id, { resolve, reject });
         timer = setTimeout(() => reject(new GoBackendError(isHello ? "handshake_timeout" : "deadline_exceeded", `Go backend did not answer ${method} within ${String(timeoutMs)} ms.`)), timeoutMs);
         onAbort = () => {
@@ -136,10 +151,25 @@ export class GoBackendClient {
         // 启动失败时没有标准流，由 error 事件结束这次等待。
         if (this.child.pid !== undefined) this.child.stdin.write(frame);
       });
+      this.consecutiveTimeouts = 0;
+      return result;
+    } catch (error) {
+      if (error instanceof GoBackendError && error.reason === "deadline_exceeded") this.countTimeout(Number(id));
+      throw error;
     } finally {
       clearTimeout(timer);
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       this.pending.delete(id);
+    }
+  }
+
+  /** 上一次计数之前就已发出的请求属于同一批，一起超时只算一次。 */
+  private countTimeout(id: number): void {
+    if (id < this.timeoutsCountFrom) return;
+    this.timeoutsCountFrom = this.nextId;
+    this.consecutiveTimeouts += 1;
+    if (this.consecutiveTimeouts >= this.maxConsecutiveTimeouts) {
+      this.fail(new GoBackendError("process_unresponsive", `Go backend timed out ${String(this.consecutiveTimeouts)} times in a row.`));
     }
   }
 
@@ -171,7 +201,9 @@ export class GoBackendClient {
   }
 
   private fail(error: GoBackendError): void {
+    if (this.failure) return;
     this.end(error, 0);
+    this.onFailure?.(error, this.ready);
   }
 
   private end(error: GoBackendError, graceMs: number): void {
