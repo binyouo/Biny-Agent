@@ -1,6 +1,6 @@
 // 协议 v1 的假服务端，行为对照 server-go。用法：node 本文件 '<JSON 选项>'
 // usageScan：提供 usage.scan 方法，{ hang } 不回应，{ refuse: { text, code } } 对含有 text 的输入返回错误码，{ result } 原样返回，缺省返回一条带输入字节数的用量。
-// markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | silent | exit，缺省为成功。
+// markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | emptyId | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -36,6 +36,7 @@ function hello(id, params) {
   switch (options.handshake) {
     case "silent": return;
     case "reject": return fail(id, "invalid_request", "params.clientVersion is required");
+    case "emptyId": return fail("", "invalid_json", "request could not be read");
     case "lateMismatch": {
       // 由继承 stdout 的进程在本进程退出之后才写出响应，固定复现 exit 先于最后一条响应到达。
       const data = frame({ id, ok: false, error: { code: "protocol_version_mismatch", message: "protocol version 1 is not supported" } }).toString("base64");

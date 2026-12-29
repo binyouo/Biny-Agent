@@ -181,7 +181,7 @@ export class GoBackendClient {
         if (!parsed.success) throw new GoBackendError("invalid_response", "Go backend sent an invalid response.", { cause: parsed.error });
         const response = parsed.data;
         if (response.id === "") {
-          // 服务端没能读出是哪条请求出错，那条请求不会再有回复，整个连接都不能继续用。
+          // 连接级错误，约定见 responseSchema。
           throw response.ok ? new GoBackendError("invalid_response", "Go backend sent a result without a request id.") : serverError(response.error);
         }
         // 超时或取消之后才到的回复没有对应的在途请求。

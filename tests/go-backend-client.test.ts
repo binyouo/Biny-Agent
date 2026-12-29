@@ -17,7 +17,7 @@ const exitScript = fileURLToPath(new URL("./go-backend-client-exit.ts", import.m
 const limit = { timeout: 20_000 };
 
 interface ServerOptions {
-  handshake?: "mismatch" | "lateMismatch" | "reject" | "silent" | "exit";
+  handshake?: "mismatch" | "lateMismatch" | "reject" | "emptyId" | "silent" | "exit";
   replyVersion?: number;
   ignoreEof?: boolean;
 }
@@ -238,17 +238,46 @@ test("子进程中途退出时所有在途请求立即失败，下次调用重�
   assert.equal((await pids()).length, 2);
 });
 
-for (const code of ["invalid_json", "frame_too_large"] as const) {
-  test(`id 为空的 ${code} 响应让在途请求立即以该原因失败`, limit, async context => {
-    const { backend } = await fixture(context);
+for (const code of ["invalid_json", "frame_too_large", "invalid_request"] as const) {
+  test(`id 为空的 ${code} 响应让全部在途请求以该原因失败并关闭连接，下次调用重建`, limit, async context => {
+    const { backend, pids } = await fixture(context);
     const outcomes = await Promise.all([
       backend.run("usageScan", call("test.hang")),
       backend.run("usageScan", call("test.emptyId", { params: { code } }))
     ]);
     for (const outcome of outcomes) assertFallback(outcome, code);
     assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+    const [first, ...rest] = await pids() as [number, ...number[]];
+    assert.equal(rest.length, 1);
+    while (isAlive(first)) await new Promise(resolve => setTimeout(resolve, 10));
   });
 }
+
+test("id 为空的错误算连接失败：成功过则重新计数，连续两次才冷却", limit, async context => {
+  const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
+  const broken = async () => assertFallback(await backend.run("usageScan", call("test.emptyId", { params: { code: "invalid_json" } })), "invalid_json");
+  await broken();
+  assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+  await broken();
+  await broken();
+  assert.match(assertFallback(await backend.run("usageScan", call("ping")), "cooling_down"), /invalid_json/u);
+  assert.equal((await pids()).length, 3);
+});
+
+test("握手期间收到 id 为空的错误立即冷却", limit, async context => {
+  const { backend, pids } = await fixture(context, { handshake: "emptyId" }, {}, { now: () => 0 });
+  assertFallback(await backend.run("usageScan", call("ping")), "invalid_json");
+  assertFallback(await backend.run("usageScan", call("ping")), "cooling_down");
+  assert.equal((await pids()).length, 1);
+});
+
+test("带 id 的错误只影响那一条请求，不关闭连接，也不计入连接失败", limit, async context => {
+  const { backend, pids } = await fixture(context, { usageScan: { refuse: { text: "", code: "unsupported_lone_surrogate" } } });
+  const waiting = backend.run("usageScan", call("debug.sleep", { params: { ms: 300 } }));
+  for (let index = 0; index < 3; index += 1) assertFallback(await backend.run("usageScan", call("usage.scan", { params: { contentBase64: "" } })), "unsupported_lone_surrogate");
+  assert.equal((await waiting).source, "go");
+  assert.equal((await pids()).length, 1);
+});
 
 test("损坏的响应、未知错误码和无法解析的结果各有原因", limit, async context => {
   const { backend } = await fixture(context);
