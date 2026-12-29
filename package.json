@@ -54,6 +54,8 @@
     "test:runtime-host": "node scripts/run-tests.mjs runtime-host",
     "test:runner": "node --test scripts/run-tests.test.mjs scripts/ci-test-plan.test.mjs scripts/build-project.test.mjs",
     "test:standard": "pnpm test:runner && pnpm test:models && node scripts/run-tests.mjs --standard",
+    "build:go": "go build -C server-go -o ../out/native/ ./cmd/biny-server",
+    "test:go": "go -C server-go vet ./... && go -C server-go test ./...",
     "test:e2e": "pnpm build:cli && node scripts/run-tests.mjs --e2e",
     "test": "pnpm test:standard && pnpm test:e2e",
     "typecheck": "tsc --noEmit && tsc -p config/tsconfig.desktop.json",

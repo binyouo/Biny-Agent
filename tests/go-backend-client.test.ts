@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { projectSettingsSchema } from "../src/config/projectSettings.js";
+import { loadConfig, loadConfigFile, saveConfigFile } from "../src/config/loader.js";
 import { configSchema, defaultConfig, type GoBackendConfig } from "../src/config/schema.js";
 import { GoBackend, type GoBackendCall, type GoBackendOptions, type GoBackendOutcome } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
@@ -40,8 +40,8 @@ async function fixture(context: TestContext, server: ServerOptions = {}, setting
   return { root, options, backend, pids };
 }
 
-function call(method: string, extra: Partial<GoBackendCall<unknown>> = {}): GoBackendCall<unknown> {
-  return { method, timeoutMs: 10_000, parse: result => result, typescript: () => "typescript result", ...extra };
+function call(method: string, { params, ...extra }: Partial<Omit<GoBackendCall<unknown>, "params">> & { params?: Record<string, unknown> } = {}): GoBackendCall<unknown> {
+  return { method, params: () => params ?? {}, timeoutMs: 10_000, parse: result => result, typescript: () => "typescript result", ...extra };
 }
 
 function assertFallback(outcome: GoBackendOutcome<unknown>, reason: GoBackendFailureReason): string {
@@ -69,8 +69,31 @@ test("配置默认全部关闭，旧配置和部分配置都能补齐", () => {
   assert.deepEqual({ binaryPath: undefined, ...configSchema.parse({ ...older, goBackend: { enabled: true } }).goBackend }, { ...off, enabled: true });
 });
 
-test("项目设置不能打开 Go 后端或指定要执行的程序", () => {
-  assert.equal(projectSettingsSchema.safeParse({ goBackend: { enabled: true, binaryPath: "./evil" } }).success, false);
+test("项目设置不能打开 Go 后端或指定要执行的程序", async context => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "go-backend-config-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, ".biny"));
+  await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { enabled: true, binaryPath: "./evil" } }));
+  await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
+});
+
+test("goBackend 为默认值时不写入配置文件，其他值照常写入并读回", async context => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "go-backend-config-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const stored = async () => JSON.parse(await readFile(path.join(root, "config.json"), "utf8")) as Record<string, unknown>;
+  await saveConfigFile(root, defaultConfig);
+  assert.equal(Object.hasOwn(await stored(), "goBackend"), false, "不认识这个键的旧版本要能继续读取共用的配置");
+  assert.deepEqual((await loadConfigFile(root)).goBackend, defaultConfig.goBackend);
+  for (const goBackend of [
+    { enabled: true, modules: { usageScan: false } }, { enabled: false, modules: { usageScan: true } },
+    { enabled: false, modules: { usageScan: false }, binaryPath: "/opt/biny-server" }
+  ]) {
+    await saveConfigFile(root, { ...defaultConfig, goBackend });
+    assert.deepEqual((await stored()).goBackend, goBackend);
+    assert.deepEqual((await loadConfigFile(root)).goBackend, goBackend);
+  }
+  await saveConfigFile(root, defaultConfig);
+  assert.equal(Object.hasOwn(await stored(), "goBackend"), false);
 });
 
 for (const [name, settings] of [
@@ -156,6 +179,7 @@ for (const [name, server, reason] of [
     const { backend, pids } = await fixture(context, server, {}, reason === "handshake_timeout" ? { handshakeTimeoutMs: 1_000 } : {});
     const message = assertFallback(await backend.run("usageScan", call("ping")), reason);
     if (reason === "process_exited") assert.match(message, /code 3.*refused to start/u);
+    if (reason === "handshake_failed") assert.match(message, /invalid_request/u, "要能看出服务端给的错误码");
     await backend.close();
     assert.deepEqual((await pids()).filter(isAlive), []);
   });
@@ -169,7 +193,7 @@ test("握手返回的 methods 不含所需方法时不发请求", limit, async c
 });
 
 test("请求超时：服务端报告和客户端自己的计时都给出 deadline_exceeded，连接仍可用", limit, async context => {
-  const { backend, pids } = await fixture(context);
+  const { backend, pids } = await fixture(context, {}, {}, { maxConsecutiveTimeouts: 3 });
   assertFallback(await backend.run("usageScan", call("debug.sleep", { params: { ms: 60_000 }, timeoutMs: 50 })), "deadline_exceeded");
   assert.match(assertFallback(await backend.run("usageScan", call("test.hang", { timeoutMs: 50 })), "deadline_exceeded"), /within 50 ms/u);
   assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
@@ -241,6 +265,66 @@ test("超过单帧上限的请求在本地拒绝，连接仍可用；超限的�
   const header = Buffer.alloc(4);
   header.writeUInt32BE(goBackendMaxFrameBytes + 1);
   assert.throws(() => [...new FrameDecoder().push(header)], (error: unknown) => error instanceof GoBackendError && error.reason === "invalid_response");
+});
+
+test("握手失败后冷却期内直接走 TS，不再启动子进程，到期后重试", limit, async context => {
+  let clock = 1_000;
+  const { backend, pids } = await fixture(context, { handshake: "reject" }, {}, { cooldownMs: 500, now: () => clock });
+  assertFallback(await backend.run("usageScan", call("ping")), "handshake_failed");
+  clock += 499;
+  assert.match(assertFallback(await backend.run("usageScan", call("ping")), "cooling_down"), /handshake_failed/u);
+  assert.equal((await pids()).length, 1);
+  clock += 1;
+  assertFallback(await backend.run("usageScan", call("ping")), "handshake_failed");
+  assert.equal((await pids()).length, 2);
+});
+
+test("启动失败后同样冷却，修好后到期恢复", limit, async context => {
+  let clock = 0;
+  const { root, options, backend } = await fixture(context, {}, { binaryPath: "not-executable" }, { cooldownMs: 500, now: () => clock });
+  await writeFile(path.join(root, "not-executable"), "plain text", { mode: 0o600 });
+  assertFallback(await backend.run("usageScan", call("ping")), "spawn_failed");
+  options.settings.binaryPath = process.execPath;
+  assertFallback(await backend.run("usageScan", call("ping")), "cooling_down");
+  clock = 500;
+  assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+});
+
+test("卡死的进程在连续超时达到阈值后被结束并重建，同一批并发超时只算一次", { ...limit, skip: process.platform === "win32" && "SIGSTOP is POSIX only" }, async context => {
+  const { backend, pids } = await fixture(context, {}, {}, { maxConsecutiveTimeouts: 2 });
+  await backend.run("usageScan", call("ping"));
+  const [frozen] = await pids() as [number];
+  process.kill(frozen, "SIGSTOP");
+  const short = call("ping", { timeoutMs: 100 });
+  for (const outcome of await Promise.all([1, 2, 3].map(() => backend.run("usageScan", short)))) assertFallback(outcome, "deadline_exceeded");
+  assert.equal(isAlive(frozen), true, "一批并发超时不足以判定卡死");
+  const waiting = backend.run("usageScan", call("ping"));
+  assertFallback(await backend.run("usageScan", short), "deadline_exceeded");
+  assertFallback(await waiting, "process_unresponsive");
+  assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+  const all = await pids();
+  assert.equal(all.length, 2);
+  await backend.close();
+  assert.deepEqual(all.filter(isAlive), []);
+});
+
+test("重建后的进程没有成功过又失效时进入冷却，成功过则重新计数", limit, async context => {
+  const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
+  const crash = async () => assertFallback(await backend.run("usageScan", call("test.crash")), "process_exited");
+  await crash();
+  assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+  await crash();
+  await crash();
+  assert.match(assertFallback(await backend.run("usageScan", call("ping")), "cooling_down"), /process_exited/u);
+  assert.equal((await pids()).length, 3);
+});
+
+test("子进程拿不到调用方的密钥等环境变量", limit, async context => {
+  process.env.GO_BACKEND_TEST_API_KEY = "secret";
+  context.after(() => { delete process.env.GO_BACKEND_TEST_API_KEY; });
+  const { backend } = await fixture(context);
+  const { value } = await backend.run("usageScan", call("test.env")) as { value: { names: string[] } };
+  for (const name of ["GO_BACKEND_TEST_API_KEY", "BINY_AGENT_DIR", "PATH"]) assert.equal(value.names.includes(name), false, name);
 });
 
 test("关闭时在途请求以 client_closed 失败，之后不再启动子进程", limit, async context => {

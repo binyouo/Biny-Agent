@@ -3,11 +3,13 @@
 固定 src/session/usageScan.ts 中 scanUsageContributions 的行为，供 TypeScript 和 Go 两侧核对。
 
 格式
-  每个 *.json 是一个样例：{ "name", "input", "expected" }，name 与文件名相同。
+  每个 *.json 是一个样例：{ "name", "input", "expected", "goError"? }，name 与文件名相同。
   input 是会话 JSONL 文件的完整字节，二选一：
     { "text": "..." }    按 UTF-8 编码得到字节
     { "base64": "..." }  解码得到字节，只用于不是合法 UTF-8 的输入
   expected 是返回值：{ "contributions": [{ "eventId"?: string, "usage": object[] }], "invalidLines": number }
+  goError 是错误码字符串，只出现在 Go 不能给出相同结果的样例里。这时 expected 仍是 TypeScript 的结果，
+  Go 的纯函数和 usage.scan 方法都必须返回这个错误码，不能返回结果。
   没有外部夹具文件，也没有取决于机器、时区或当前时间的值。
 
 读取
@@ -25,7 +27,7 @@
   - 缺省与 null 不同。没有 eventId 时省略该键；usage 内原有的 null 保留，缺少的字段不补。
   - 空列表是 []，不是 null。
   TypeScript 的返回值先经过 JSON.parse(JSON.stringify(value)) 再比较，因为没有 eventId 时它带有值为 undefined 的键。
-  Go 把输出序列化后与 expected 都解析为 any，再用 reflect.DeepEqual。
+  Go 把输出序列化后与 expected 都解析为 any，再用 reflect.DeepEqual。带 goError 的样例只核对错误码。
 
 Go 侧容易不同的地方
   - usage 是原样透传的对象，不校验，也不丢弃未知字段。
@@ -34,12 +36,22 @@ Go 侧容易不同的地方
   - 重复的键取最后一个，并且整体替换，不合并对象（duplicate-json-keys）。
   - 不合法的 UTF-8 按 WHATWG 规则替换：截断的多字节序列整体变成一个 U+FFFD，Go 默认每个字节一个（invalid-utf8）。
   - 同名事件不在这里去重，由调用方跨文件去重（duplicate-events-are-kept）。
-  - lone-surrogate：Go 字符串不能保存单独的代理项，会变成 U+FFFD。Go 读 expected 时发生同样的替换，因此 Go 测试能通过；
-    TypeScript 直接比较 Go 服务端的响应时，这个样例会不同。
+
+Go 必须拒绝的输入
+  Go 对整个文件返回错误码，不返回部分结果。调用方随后用 TypeScript 重新扫描这个文件，用户看到的结果不变。
+  - unsupported_lone_surrogate：单独的 UTF-16 代理项，例如 \ud800 后面没有低位代理项。Go 字符串不能保存它，
+    会换成 U+FFFD。这会影响用户看到的内容：不同的 eventId 可能变得相同，biny usage 去重后少算调用次数和 token；
+    不同的 promptEpochId 也可能合并成一项（lone-surrogate*）。
+    判断时要按 JSON 转义规则逐个读取，不能搜索字符串。会话原文是两个反斜杠加 ud800 时，它是一个反斜杠和普通文字，
+    必须正常返回（escaped-backslash-before-ud800）；三个反斜杠加 ud800 时仍是单独的代理项
+    （lone-surrogate-after-escaped-backslash）。
+  - unsupported_nesting_depth：嵌套超过 Go 的解析深度上限，encoding/json 是 10000 层。JavaScript 能解析更深的内容，
+    把这一行算作损坏会漏掉它的用量（deeply-nested-other-field）。
 
 没有样例的输入
   1e999 和 -0：JavaScript 得到 Infinity 和 -0，JSON 无法表示，生成脚本遇到时会报错。
 
 重新生成
   在仓库根目录运行：node --import tsx tests/fixtures/go-contract/usage-scan/generate.ts
-  expected 由脚本调用现有 TypeScript 实现得到，不要手工修改。行为有意改变时重新生成，并检查差异。
+  expected 由脚本调用现有 TypeScript 实现得到，不要手工修改。goError 写在 generate.ts 的 goErrors 里，
+  重新生成时照样写入；不要只改 *.json。行为有意改变时重新生成，并检查差异。

@@ -27,8 +27,20 @@ export function registerSessionReadingCommands(program: Command, session: Comman
     })());
   program.command("usage").description("Summarize persisted model usage across local workspaces").option("--json", "print JSON")
     .action((options: { json?: boolean }) => wrap(async () => {
-      const { readGlobalUsage } = await import("../../session/inspection.js");
-      const result = await readGlobalUsage();
+      const result = await readUsage();
       console.log(options.json ? JSON.stringify(result) : result.report);
     })());
+}
+
+async function readUsage() {
+  const { loadGlobalConfig } = await import("../../config/loader.js");
+  // 汇总用量不依赖配置，配置损坏时照常使用默认实现。
+  const settings = (await loadGlobalConfig().catch(() => undefined))?.goBackend;
+  if (!settings?.enabled || !settings.modules.usageScan) return await (await import("../../session/inspection.js")).readGlobalUsage();
+  const { readGlobalUsageWithGo } = await import("../../runtime/goBackend/usageScan.js");
+  const { result, fallbacks, closeError } = await readGlobalUsageWithGo({ settings });
+  const reasons = [...fallbacks].map(([reason, files]) => `${reason} (${String(files)} files)`);
+  if (reasons.length) console.error(`Go usage scan used the TypeScript implementation for some files: ${reasons.join(", ")}`);
+  if (closeError) console.error(closeError.message);
+  return result;
 }

@@ -5,6 +5,9 @@ import type { GoBackendConfig } from "../../config/schema.js";
 import { GoBackendClient } from "./client.js";
 import { GoBackendError, type GoBackendFailureReason } from "./protocol.js";
 
+/** base64 之后仍放得进一帧。 */
+export const goBackendMaxInputBytes = 8 * 1024 * 1024;
+
 export type GoBackendModule = keyof GoBackendConfig["modules"];
 
 export interface GoBackendOptions {
@@ -14,11 +17,19 @@ export interface GoBackendOptions {
   args?: string[];
   handshakeTimeoutMs?: number;
   closeTimeoutMs?: number;
+  maxConsecutiveTimeouts?: number;
+  /** 失败后多久不再尝试 Go，默认 30 秒。 */
+  cooldownMs?: number;
+  /** 单调时钟，单位毫秒。 */
+  now?: () => number;
 }
 
 export interface GoBackendCall<T> {
   method: string;
-  params?: Record<string, unknown>;
+  /** 确定要发请求时才调用。 */
+  params?: () => Record<string, unknown>;
+  /** params 里 base64 内容编码前的字节数，超过 goBackendMaxInputBytes 时直接使用原有实现。 */
+  inputBytes?: number;
   timeoutMs: number;
   signal?: AbortSignal;
   /** 校验并转换 Go 返回的 result，抛错时按 invalid_result 回退。 */
@@ -36,6 +47,8 @@ export type GoBackendOutcome<T> =
 export class GoBackend {
   private readonly clients = new Set<GoBackendClient>();
   private closed = false;
+  private failuresSinceSuccess = 0;
+  private cooldown: { until: number; reason: GoBackendFailureReason } | undefined;
 
   constructor(private readonly options: GoBackendOptions) {}
 
@@ -45,7 +58,11 @@ export class GoBackend {
     let failure: GoBackendError;
     try {
       call.signal?.throwIfAborted();
-      const result = await this.connect().request(call.method, call.params ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
+      if (call.inputBytes !== undefined && call.inputBytes > goBackendMaxInputBytes) {
+        throw new GoBackendError("input_too_large", `Input is ${String(call.inputBytes)} bytes, over the ${String(goBackendMaxInputBytes)}-byte limit.`);
+      }
+      const result = await this.connect().request(call.method, call.params?.() ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
+      this.failuresSinceSuccess = 0;
       try {
         return { source: "go", value: call.parse(result) };
       } catch (error) {
@@ -69,20 +86,34 @@ export class GoBackend {
 
   private connect(): GoBackendClient {
     if (this.closed) throw new GoBackendError("client_closed", "Go backend is closed.");
+    if (this.cooldown && this.now() < this.cooldown.until) throw new GoBackendError("cooling_down", `Go backend is paused after ${this.cooldown.reason}.`);
     for (const client of this.clients) {
       if (client.state === "open") return client;
       if (client.state === "stopped") this.clients.delete(client);
     }
-    const root = this.options.projectRoot ?? installRoot();
-    const client = new GoBackendClient({
-      binaryPath: resolveBinary(root, this.options.settings.binaryPath),
-      args: this.options.args,
-      clientVersion: installedVersion(),
-      handshakeTimeoutMs: this.options.handshakeTimeoutMs,
-      closeTimeoutMs: this.options.closeTimeoutMs
-    });
-    this.clients.add(client);
-    return client;
+    const { settings, projectRoot, args, handshakeTimeoutMs, closeTimeoutMs, maxConsecutiveTimeouts } = this.options;
+    const binaryPath = resolveBinary(projectRoot ?? installRoot(), settings.binaryPath);
+    try {
+      const client = new GoBackendClient({
+        binaryPath, args, clientVersion: installedVersion(), handshakeTimeoutMs, closeTimeoutMs, maxConsecutiveTimeouts,
+        onFailure: (error, ready) => this.recordFailure(error, ready)
+      });
+      this.clients.add(client);
+      return client;
+    } catch (error) {
+      if (error instanceof GoBackendError) this.recordFailure(error, false);
+      throw error;
+    }
+  }
+
+  /** 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在有请求成功之前又失败才冷却。 */
+  private recordFailure(error: GoBackendError, ready: boolean): void {
+    this.failuresSinceSuccess += 1;
+    if (!ready || this.failuresSinceSuccess >= 2) this.cooldown = { until: this.now() + (this.options.cooldownMs ?? 30_000), reason: error.reason };
+  }
+
+  private now(): number {
+    return this.options.now?.() ?? performance.now();
   }
 }
 

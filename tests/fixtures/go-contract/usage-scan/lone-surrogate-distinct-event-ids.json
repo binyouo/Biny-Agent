@@ -1,0 +1,28 @@
+{
+  "name": "lone-surrogate-distinct-event-ids",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":1},\"runtime\":{\"eventId\":\"event-\\ud800\"}}\n{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":2},\"runtime\":{\"eventId\":\"event-\\ud801\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "eventId": "event-\ud800",
+        "usage": [
+          {
+            "inputTokens": 1
+          }
+        ]
+      },
+      {
+        "eventId": "event-\ud801",
+        "usage": [
+          {
+            "inputTokens": 2
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  },
+  "goError": "unsupported_lone_surrogate"
+}
