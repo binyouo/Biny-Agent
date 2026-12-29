@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +12,10 @@ import { ComputerUseController, type ComputerDriver, type DriverReply } from "..
 import { createFileConfigStore } from "../src/config/store.js";
 import { ComputerAuditStore } from "../src/computer/auditStore.js";
 import { LocalComputerMcpPolicy } from "../src/computer/mcpPolicy.js";
+
+const helper = NativeProcessDriver.resolveBinary();
+const nativeHelperSkip = process.platform !== "darwin" ? "requires macOS"
+  : existsSync(helper) ? false : `computer-use helper is not built: ${helper} is missing (run pnpm build:activity-sidecar)`;
 
 test("standalone MCP only lists and closes its own mirrors and cleans them up on disconnect", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-mcp-mirror-owner-"));
@@ -127,7 +132,7 @@ test("in-product mirrors enforce app approval and close a late open after takeov
   assert.ok(calls.some(call => call.operation === "close" && call.args.window_id === 42 && call.args.request_id === calls[0]!.args.request_id));
 });
 
-test("the real daemon exposes mirror state and rejects invalid targets without opening a window", { skip: process.platform !== "darwin" }, async () => {
+test("the real daemon exposes mirror state and rejects invalid targets without opening a window", { skip: nativeHelperSkip }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-mirror-"));
   const driver = new NativeProcessDriver(() => undefined, { socketDir: directory });
   try {
