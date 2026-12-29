@@ -23,6 +23,8 @@ export interface WorkspaceScanResult {
   skippedDirectories: string[];
 }
 
+export type WorkspaceScanner = (request: WorkspaceScanRequest, signal?: AbortSignal) => Promise<WorkspaceScanResult>;
+
 export async function scanWorkspace(request: WorkspaceScanRequest, signal?: AbortSignal): Promise<WorkspaceScanResult> {
   const { root, ignore, limit, relativeRoot, glob, cursor } = request;
   const skippedDirectories: string[] = [];
