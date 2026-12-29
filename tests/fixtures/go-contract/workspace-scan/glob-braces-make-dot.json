@@ -1,0 +1,31 @@
+{
+  "name": "glob-braces-make-dot",
+  "tree": [
+    {
+      "path": ".b1",
+      "type": "file"
+    },
+    {
+      "path": "ab1",
+      "type": "file"
+    },
+    {
+      "path": "b1",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{.,a}b*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      ".b1",
+      "ab1"
+    ],
+    "skippedDirectories": []
+  }
+}

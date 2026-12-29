@@ -1,0 +1,37 @@
+{
+  "name": "refused-class-double-range",
+  "tree": [
+    {
+      "path": "b",
+      "type": "file"
+    },
+    {
+      "path": "d",
+      "type": "file"
+    },
+    {
+      "path": "e",
+      "type": "file"
+    },
+    {
+      "path": "-",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[a-c-e]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "-",
+      "b",
+      "e"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

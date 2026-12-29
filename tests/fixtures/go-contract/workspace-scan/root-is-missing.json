@@ -1,0 +1,19 @@
+{
+  "name": "root-is-missing",
+  "tree": [
+    {
+      "path": "scope/a.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": "scope/missing/deeper",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "refused-parent-segment",
+  "tree": [
+    {
+      "path": "b",
+      "type": "file"
+    },
+    {
+      "path": "a/b",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a/../b",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "b"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

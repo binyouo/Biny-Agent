@@ -1,0 +1,40 @@
+{
+  "name": "glob-braces-with-patterns",
+  "tree": [
+    {
+      "path": "src/a1",
+      "type": "file"
+    },
+    {
+      "path": "src/c",
+      "type": "file"
+    },
+    {
+      "path": "test/z",
+      "type": "file"
+    },
+    {
+      "path": "tst/z",
+      "type": "file"
+    },
+    {
+      "path": "test/b",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{src,t?st}/{[ab]*,z}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "src/a1",
+      "test/b",
+      "test/z"
+    ],
+    "skippedDirectories": []
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "glob-class-negated-caret",
+  "tree": [
+    {
+      "path": "ab",
+      "type": "file"
+    },
+    {
+      "path": "ae",
+      "type": "file"
+    },
+    {
+      "path": "a.",
+      "type": "file"
+    },
+    {
+      "path": "a中",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a[^b-d]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.",
+      "ae",
+      "a中"
+    ],
+    "skippedDirectories": []
+  }
+}

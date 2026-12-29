@@ -1,0 +1,30 @@
+{
+  "name": "utf16-order-limit",
+  "tree": [
+    {
+      "path": "😀/x",
+      "type": "file"
+    },
+    {
+      "path": "/x",
+      "type": "file"
+    },
+    {
+      "path": "z",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 2,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "z",
+      "😀/x"
+    ],
+    "skippedDirectories": []
+  }
+}

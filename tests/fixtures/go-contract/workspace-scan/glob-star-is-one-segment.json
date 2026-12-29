@@ -1,0 +1,34 @@
+{
+  "name": "glob-star-is-one-segment",
+  "tree": [
+    {
+      "path": "src/a",
+      "type": "file"
+    },
+    {
+      "path": "src/b/a",
+      "type": "file"
+    },
+    {
+      "path": "src/b/c/a",
+      "type": "file"
+    },
+    {
+      "path": "src/.b/a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "src/*/a",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "src/b/a"
+    ],
+    "skippedDirectories": []
+  }
+}

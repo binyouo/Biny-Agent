@@ -1,0 +1,31 @@
+{
+  "name": "glob-class-crosses-case-gap",
+  "tree": [
+    {
+      "path": "x_",
+      "type": "file"
+    },
+    {
+      "path": "x^",
+      "type": "file"
+    },
+    {
+      "path": "x0",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "x[Z-a]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "x^",
+      "x_"
+    ],
+    "skippedDirectories": []
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "refused-unicode-with-star",
+  "tree": [
+    {
+      "path": "中a",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "中*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "中a"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

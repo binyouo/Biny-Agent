@@ -1,0 +1,29 @@
+{
+  "name": "root-is-file",
+  "tree": [
+    {
+      "path": "scope/a.txt",
+      "type": "file"
+    },
+    {
+      "path": "scope/a.txt.bak",
+      "type": "file"
+    },
+    {
+      "path": "scope/b.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": "scope/a.txt",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "scope/a.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

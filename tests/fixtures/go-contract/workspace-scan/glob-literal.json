@@ -1,0 +1,38 @@
+{
+  "name": "glob-literal",
+  "tree": [
+    {
+      "path": "src/a.txt",
+      "type": "file"
+    },
+    {
+      "path": "src/a.txtx",
+      "type": "file"
+    },
+    {
+      "path": "src/b.txt",
+      "type": "file"
+    },
+    {
+      "path": "a.txt",
+      "type": "file"
+    },
+    {
+      "path": "x/src/a.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "src/a.txt",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "src/a.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

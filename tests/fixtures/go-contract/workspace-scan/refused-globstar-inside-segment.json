@@ -1,0 +1,32 @@
+{
+  "name": "refused-globstar-inside-segment",
+  "tree": [
+    {
+      "path": "ab",
+      "type": "file"
+    },
+    {
+      "path": "acb",
+      "type": "file"
+    },
+    {
+      "path": "a/b",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a**b",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "ab",
+      "acb"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

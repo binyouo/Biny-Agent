@@ -1,0 +1,25 @@
+{
+  "name": "refused-backslash-escape",
+  "tree": [
+    {
+      "path": "*",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "\\*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

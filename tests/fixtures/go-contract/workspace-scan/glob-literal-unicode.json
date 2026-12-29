@@ -1,0 +1,26 @@
+{
+  "name": "glob-literal-unicode",
+  "tree": [
+    {
+      "path": "中文/😀/a.md",
+      "type": "file"
+    },
+    {
+      "path": "中文/a.md",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "中文/😀/*.md",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "中文/😀/a.md"
+    ],
+    "skippedDirectories": []
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "glob-literal-punctuation",
+  "tree": [
+    {
+      "path": "a (1)/b+c@d!e$f,g#h~i.txt",
+      "type": "file"
+    },
+    {
+      "path": "a (1)/bc.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a (1)/b+c@d!e$f,g#h~i.txt",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a (1)/b+c@d!e$f,g#h~i.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

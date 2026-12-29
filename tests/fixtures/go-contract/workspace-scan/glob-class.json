@@ -1,0 +1,35 @@
+{
+  "name": "glob-class",
+  "tree": [
+    {
+      "path": "a.txt",
+      "type": "file"
+    },
+    {
+      "path": "b.txt",
+      "type": "file"
+    },
+    {
+      "path": "c.txt",
+      "type": "file"
+    },
+    {
+      "path": "ab.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[ab].txt",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.txt",
+      "b.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

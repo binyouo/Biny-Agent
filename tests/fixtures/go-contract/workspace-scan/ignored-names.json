@@ -1,0 +1,50 @@
+{
+  "name": "ignored-names",
+  "tree": [
+    {
+      "path": "node_modules/a.js",
+      "type": "file"
+    },
+    {
+      "path": "src/node_modules/b.js",
+      "type": "file"
+    },
+    {
+      "path": "src/node_modules.txt",
+      "type": "file"
+    },
+    {
+      "path": "src/xnode_modules/c.js",
+      "type": "file"
+    },
+    {
+      "path": "src/a.js",
+      "type": "file"
+    },
+    {
+      "path": "dist",
+      "type": "file"
+    },
+    {
+      "path": "out/dist/a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [
+      "node_modules",
+      "dist"
+    ],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "src/a.js",
+      "src/node_modules.txt",
+      "src/xnode_modules/c.js"
+    ],
+    "skippedDirectories": []
+  }
+}

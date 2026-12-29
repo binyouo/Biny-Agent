@@ -1,0 +1,31 @@
+{
+  "name": "glob-most-globstars",
+  "tree": [
+    {
+      "path": "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/b",
+      "type": "file"
+    },
+    {
+      "path": "a/a/a/a/a/a/a/a/a/a/a/a/a/a/b",
+      "type": "file"
+    },
+    {
+      "path": "a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/d",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/b",
+      "a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/a/c/d"
+    ],
+    "skippedDirectories": []
+  }
+}

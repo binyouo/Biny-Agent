@@ -1,0 +1,45 @@
+{
+  "name": "glob-star",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "b.txt",
+      "type": "file"
+    },
+    {
+      "path": ".hidden",
+      "type": "file"
+    },
+    {
+      "path": "d/e",
+      "type": "file"
+    },
+    {
+      "path": "😀",
+      "type": "file"
+    },
+    {
+      "path": "line\nbreak",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "b.txt",
+      "line\nbreak",
+      "😀"
+    ],
+    "skippedDirectories": []
+  }
+}
