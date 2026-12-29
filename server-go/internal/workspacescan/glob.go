@@ -9,13 +9,14 @@ import (
 const (
 	maxGlobLength       = 1024
 	maxGlobAlternatives = 256
-	maxGlobstars        = 16
+	maxGlobstars        = 2
 )
 
 // Glob is a validated, compiled workspace glob in the supported subset.
 type Glob struct {
-	segments   []globSegment
-	ignoreCase bool
+	segments       []globSegment
+	ignoreCase     bool
+	secondGlobstar int
 }
 
 type globSegment struct {
@@ -93,8 +94,14 @@ func CompileGlob(pattern string, ignoreCase bool) (*Glob, error) {
 
 	totalAlternatives := 1
 	segments := make([]globSegment, 0, len(rawSegments))
+	secondGlobstar := -1
+	globstarsSeen := 0
 	for _, seg := range rawSegments {
 		if seg == "**" {
+			globstarsSeen++
+			if globstarsSeen == 2 {
+				secondGlobstar = len(segments)
+			}
 			segments = append(segments, globSegment{globstar: true})
 			continue
 		}
@@ -146,13 +153,13 @@ func CompileGlob(pattern string, ignoreCase bool) (*Glob, error) {
 				alternative.literalText = builder.String()
 			} else {
 				alternative.allowDot = pieces[0].kind == pieceLiteral && pieces[0].literalRune == '.'
-				alternative.kelvin = ignoreCase && kelvinFastPath(pieces)
+				alternative.kelvin = ignoreCase && kelvinFastPath(text)
 			}
 			matcher.alternatives = append(matcher.alternatives, alternative)
 		}
 		segments = append(segments, matcher)
 	}
-	return &Glob{segments: segments, ignoreCase: ignoreCase}, nil
+	return &Glob{segments: segments, ignoreCase: ignoreCase, secondGlobstar: secondGlobstar}, nil
 }
 
 func expandSegmentTemplate(seg string) ([]string, error) {
@@ -333,27 +340,24 @@ func parseClass(seg string, start int) (globPiece, int, error) {
 	return globPiece{kind: pieceClass, class: &charClass{negated: negated, ranges: ranges}}, i, nil
 }
 
-func kelvinFastPath(pieces []globPiece) bool {
-	if len(pieces) == 0 {
+func kelvinFastPath(segment string) bool {
+	if len(segment) == 0 {
 		return false
 	}
 	index := 0
-	switch pieces[0].kind {
-	case pieceStar:
+	switch segment[0] {
+	case '*':
 		index = 1
-	case pieceQuestion:
-		for index < len(pieces) && pieces[index].kind == pieceQuestion {
+	case '?':
+		for index < len(segment) && segment[index] == '?' {
 			index++
 		}
 	default:
 		return false
 	}
-	for ; index < len(pieces); index++ {
-		if pieces[index].kind != pieceLiteral {
-			return false
-		}
-		switch pieces[index].literalRune {
-		case '+', '@', '!', '(':
+	for ; index < len(segment); index++ {
+		switch segment[index] {
+		case '+', '@', '!', '?', '*', '[', '(':
 			return false
 		}
 	}
@@ -396,7 +400,13 @@ func (g *Glob) Match(relPath string) bool {
 			}
 		} else {
 			for j := 1; j <= len(pathSegments); j++ {
-				cur[j] = prev[j-1] && segment.match(pathSegments[j-1], g.ignoreCase)
+				pathSegment := pathSegments[j-1]
+				// With two ** segments, no path name from the second ** onward
+				// may start with a dot, even if the glob spells out the dot.
+				if g.secondGlobstar >= 0 && pi > g.secondGlobstar && strings.HasPrefix(pathSegment, ".") {
+					continue
+				}
+				cur[j] = prev[j-1] && segment.match(pathSegment, g.ignoreCase)
 			}
 		}
 		prev = cur

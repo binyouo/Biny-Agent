@@ -489,3 +489,105 @@ func TestScanCancelsMidTraversal(t *testing.T) {
 		t.Fatalf("files = %v, want none", result.Files)
 	}
 }
+
+func TestGlobTwoGlobstarsDotfileRule(t *testing.T) {
+	match := func(pattern, path string) bool {
+		t.Helper()
+		glob, err := CompileGlob(pattern, false)
+		if err != nil {
+			t.Fatalf("CompileGlob(%q): %v", pattern, err)
+		}
+		return glob.Match(path)
+	}
+	for _, test := range []struct {
+		pattern string
+		path    string
+	}{
+		{pattern: "**/a/**/.a", path: "a/a/.a"},
+		{pattern: "**/*/**/.*", path: "a/a/.a"},
+		{pattern: "a/**/a/**/.x", path: "a/a/a/a/.x"},
+		{pattern: "**/src/**/.*", path: "src/x/.eslintrc"},
+		{pattern: "**/a/**/{.c,d}", path: "a/a/.c"},
+	} {
+		if match(test.pattern, test.path) {
+			t.Errorf("%q must not match %q (second ** dotfile restriction)", test.pattern, test.path)
+		}
+	}
+	for _, test := range []struct {
+		pattern string
+		path    string
+	}{
+		{pattern: "**/.github/**/w", path: ".github/x/w"},
+		{pattern: "**/.a", path: "x/.a"},
+		{pattern: "src/**/.*", path: "src/x/.b"},
+		{pattern: "**/a/**/{.c,d}", path: "a/a/d"},
+	} {
+		if !match(test.pattern, test.path) {
+			t.Errorf("%q should match %q", test.pattern, test.path)
+		}
+	}
+	if _, err := CompileGlob("**/a/**", false); err != nil {
+		t.Fatalf("two ** segments should be allowed: %v", err)
+	}
+	if _, err := CompileGlob("**/a/**/b/**", false); err == nil {
+		t.Fatal("three ** segments should be refused")
+	}
+}
+
+func TestGlobKelvinFastPathRawSegmentRules(t *testing.T) {
+	match := func(pattern, path string) bool {
+		t.Helper()
+		glob, err := CompileGlob(pattern, true)
+		if err != nil {
+			t.Fatalf("CompileGlob(%q): %v", pattern, err)
+		}
+		return glob.Match(path)
+	}
+
+	for _, test := range []struct {
+		pattern string
+		path    string
+	}{
+		{pattern: "*k", path: "x\u212A"},
+		{pattern: "?k", path: "x\u212A"},
+		{pattern: "?{k,z}", path: "x\u212A"},
+		{pattern: "*k", path: "\u212A"},
+	} {
+		if !match(test.pattern, test.path) {
+			t.Errorf("%q should match %q via Kelvin fast path", test.pattern, test.path)
+		}
+	}
+
+	for _, test := range []struct {
+		pattern string
+		path    string
+	}{
+		{pattern: "?[k]", path: "s\u212A"},
+		{pattern: "*[k]", path: "x\u212A"},
+		{pattern: "*k[a]", path: "x\u212A"},
+		{pattern: "?{[k],z}", path: "s\u212A"},
+		{pattern: "a*k", path: "a\u212A"},
+		{pattern: "?k?", path: "x\u212Ay"},
+		{pattern: "*k*", path: "x\u212A"},
+	} {
+		if match(test.pattern, test.path) {
+			t.Errorf("%q must not treat U+212A as k for %q", test.pattern, test.path)
+		}
+	}
+
+	for _, test := range []struct {
+		pattern string
+		path    string
+	}{
+		{pattern: "?[k]", path: "sK"},
+		{pattern: "*[k]", path: "xK"},
+		{pattern: "*k[a]", path: "xkA"},
+		{pattern: "?{[k],z}", path: "sK"},
+		{pattern: "a*k", path: "aK"},
+		{pattern: "?k?", path: "xKy"},
+	} {
+		if !match(test.pattern, test.path) {
+			t.Errorf("%q should still match ASCII-folded %q", test.pattern, test.path)
+		}
+	}
+}
