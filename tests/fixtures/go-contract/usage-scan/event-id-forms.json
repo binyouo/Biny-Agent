@@ -1,0 +1,143 @@
+{
+  "name": "event-id-forms",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":null}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":3,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":[{\"eventId\":\"in-array\"}]}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":4,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":\"event\"}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":5,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":6,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":null}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":7,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":7}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":8,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":\"\"}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":9,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":\" \"}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":10,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":\"event-10\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 1,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 2,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 3,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 4,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 5,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 6,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 7,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 8,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "eventId": " ",
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 9,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "eventId": "event-10",
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 10,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

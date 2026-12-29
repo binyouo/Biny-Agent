@@ -1,0 +1,32 @@
+{
+  "name": "unicode",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"中文🙂\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"模型🙂 é <&>  \",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":\"事件-1\"}}\n{\"type\":\"assistant_message\",\"usage\":{\"modelAlias\":\"\\u4e2d\\ud83d\\ude42\\/\\u0000\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "eventId": "事件-1",
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "模型🙂 é <&>  ",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 1,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "modelAlias": "中🙂/\u0000"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

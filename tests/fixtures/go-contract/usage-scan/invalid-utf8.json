@@ -1,0 +1,18 @@
+{
+  "name": "invalid-utf8",
+  "input": {
+    "base64": "eyJ0eXBlIjoiYXNzaXN0YW50X21lc3NhZ2UiLCJ1c2FnZSI6eyJtb2RlbEFsaWFzIjoiYeKCYv8ifX0K"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "modelAlias": "a�b�"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

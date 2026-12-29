@@ -1,0 +1,37 @@
+{
+  "name": "crlf-and-blank-lines",
+  "input": {
+    "text": "\r\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\r\n\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\r\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 1,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 2,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

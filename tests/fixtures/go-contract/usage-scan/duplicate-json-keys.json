@@ -1,0 +1,19 @@
+{
+  "name": "duplicate-json-keys",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"type\":\"assistant_message\",\"usage\":{\"model\":\"first\",\"inputTokens\":1},\"usage\":{\"model\":\"second\",\"outputTokens\":1,\"outputTokens\":2},\"runtime\":{\"eventId\":\"first\"},\"runtime\":{}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "model": "second",
+            "outputTokens": 2
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}
