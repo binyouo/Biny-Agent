@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -114,6 +114,25 @@ test("打开后 biny usage 使用 Go 的结果并正常退出，关闭后不会�
   assert.deepEqual(started.filter(isAlive), []);
   assert.equal((await readGlobalUsage()).summary.inputTokens, 15);
 });
+
+const secret = "not-a-real-key";
+for (const [name, reason, damage] of [
+  ["别处的值无效", "config_invalid", async (file: string) => await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")) as object, defaultModel: { apiKey: secret } }))],
+  ["有未知的键", "config_invalid", async (file: string) => await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")) as object, [secret]: 1 }))],
+  ["带 BOM", "config_not_json", async (file: string) => await writeFile(file, `\ufeff${await readFile(file, "utf8")}`)],
+  ["是符号链接", "config_unreadable", async (file: string) => { await rename(file, `${file}.real`); await symlink(`${file}.real`, file); }],
+  ["是硬链接", "config_unreadable", async (file: string) => await link(file, `${file}.other`)]
+] as const) {
+  test(`开关打开但 config.json ${name}时，biny usage 改用 TS 并说明原因`, { ...limit, skip: process.platform === "win32" && reason === "config_unreadable" && "links need extra privileges" }, async context => {
+    const { root, agentDir, session, usage, configure } = await fixture(context);
+    await session("one", line(7));
+    const expected = await readGlobalUsage();
+    await configure({ ...enabled, binaryPath: path.join(root, "missing") });
+    await damage(path.join(agentDir, "config.json"));
+    // 只给出原因，不带配置内容。
+    assert.deepEqual(await usage("--json"), { stdout: `${JSON.stringify(expected)}\n`, stderr: `Go usage scan was not used because the configuration could not be loaded: ${reason}\n` });
+  });
+}
 
 test("部分文件回退时 biny usage 在标准错误里说明原因", limit, async context => {
   const { root, session, usage, configure } = await fixture(context);

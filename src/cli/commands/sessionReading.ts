@@ -40,18 +40,47 @@ async function goUsageScanRequested(): Promise<boolean> {
     // 打开命名管道会一直等待写入方，因此先确认是普通文件。
     const target = await stat(filePath);
     if (!target.isFile() || target.size > maxConfigFileBytes) return false;
-    const config = JSON.parse(await readFile(filePath, "utf8")) as { goBackend?: { enabled?: unknown; modules?: { usageScan?: unknown } } } | null;
+    // 带 BOM 的配置无法加载，但开关仍算打开，由 loadGoBackendSettings 说明原因。
+    const config = JSON.parse((await readFile(filePath, "utf8")).replace(/^\ufeff/u, "")) as { goBackend?: { enabled?: unknown; modules?: { usageScan?: unknown } } } | null;
     return config?.goBackend?.enabled === true && config.goBackend.modules?.usageScan === true;
   } catch {
     return false;
   }
 }
 
+async function loadGoBackendSettings() {
+  const [{ loadGlobalConfig }, { globalConfigPath }] = await Promise.all([import("../../config/loader.js"), import("../../config/paths.js")]);
+  try {
+    return (await loadGlobalConfig()).goBackend;
+  } catch {
+    // 加载错误的原文可能带有配置里的内容，只给出原因。
+    console.error(`Go usage scan was not used because the configuration could not be loaded: ${await configFailureReason(globalConfigPath())}`);
+    return undefined;
+  }
+}
+
+/** loadGlobalConfig 把各种失败包成同一类错误，重新检查文件来区分，不依赖错误文字。 */
+async function configFailureReason(filePath: string): Promise<"config_unreadable" | "config_not_json" | "config_invalid"> {
+  const { lstat, readFile } = await import("node:fs/promises");
+  let content: string;
+  try {
+    const target = await lstat(filePath);
+    if (!target.isFile() || target.nlink !== 1) return "config_unreadable";
+    content = await readFile(filePath, "utf8");
+  } catch {
+    return "config_unreadable";
+  }
+  try {
+    JSON.parse(content);
+    return "config_invalid";
+  } catch {
+    return "config_not_json";
+  }
+}
+
 async function readUsage() {
   // 汇总用量不依赖配置，配置损坏时照常使用默认实现。
-  const settings = await goUsageScanRequested()
-    ? (await (await import("../../config/loader.js")).loadGlobalConfig().catch(() => undefined))?.goBackend
-    : undefined;
+  const settings = await goUsageScanRequested() ? await loadGoBackendSettings() : undefined;
   if (!settings?.enabled || !settings.modules.usageScan) return await (await import("../../session/inspection.js")).readGlobalUsage();
   const { readGlobalUsageWithGo } = await import("../../runtime/goBackend/usageScan.js");
   const { result, fallbacks, closeError } = await readGlobalUsageWithGo({ settings });
