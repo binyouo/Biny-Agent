@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
 )
@@ -366,5 +367,125 @@ func TestGlobSubsetRefusals(t *testing.T) {
 		if _, err := CompileGlob(pattern, false); err == nil {
 			t.Errorf("pattern %q should be refused", pattern)
 		}
+	}
+}
+
+func TestReadableDirectoryWithoutExecuteKeepsFilesAndSkipsSubdirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory permissions are not available on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("running as root ignores directory permissions")
+	}
+	root := t.TempDir()
+	noexec := filepath.Join(root, "noexec")
+	mustMkdir(t, filepath.Join(noexec, "sub"))
+	mustWriteFile(t, filepath.Join(noexec, "c.txt"))
+	mustWriteFile(t, filepath.Join(noexec, "sub", "d.txt"))
+	if err := os.Chmod(noexec, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(noexec, 0o755)
+
+	dir, err := os.Open(noexec)
+	if err != nil {
+		t.Skipf("cannot read directory entries without execute permission: %v", err)
+	}
+	dir.Close()
+	sub, err := os.Open(filepath.Join(noexec, "sub"))
+	if err == nil {
+		sub.Close()
+		t.Skip("filesystem permissions did not block entering the subdirectory")
+	}
+
+	result, err := Scan(context.Background(), Request{Root: root, Limit: 100, RelativeRoot: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(result.Files) != fmt.Sprint([]string{"noexec/c.txt"}) {
+		t.Fatalf("files = %v, want [noexec/c.txt]", result.Files)
+	}
+	if fmt.Sprint(result.SkippedDirectories) != fmt.Sprint([]string{"noexec/sub"}) {
+		t.Fatalf("skipped = %v, want [noexec/sub]", result.SkippedDirectories)
+	}
+}
+
+type cancelOnErrCall struct {
+	calls    int
+	cancelAt int
+}
+
+func (c *cancelOnErrCall) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *cancelOnErrCall) Done() <-chan struct{}       { return nil }
+func (c *cancelOnErrCall) Err() error {
+	c.calls++
+	if c.calls >= c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+func (c *cancelOnErrCall) Value(any) any { return nil }
+
+func TestWalkChecksContextBeforeProcessingEntries(t *testing.T) {
+	root := t.TempDir()
+	mustWriteFile(t, filepath.Join(root, "a.txt"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result, err := scanWithReader(ctx, Request{Root: root, Limit: 10, RelativeRoot: "."}, func(path string) ([]os.DirEntry, error) {
+		entries, readErr := readDirEntries(path)
+		cancel()
+		return entries, readErr
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(result.Files) != 0 {
+		t.Fatalf("files = %v, want none", result.Files)
+	}
+}
+
+func TestWalkChecksContextBeforeEnteringDirectory(t *testing.T) {
+	root := t.TempDir()
+	mustMkdir(t, filepath.Join(root, "a"))
+
+	// Call 1: Scan's initial check; call 2: root walk check; call 3: root entry
+	// loop check; call 4: child walk check.
+	ctx := &cancelOnErrCall{cancelAt: 4}
+	result, err := Scan(ctx, Request{Root: root, Limit: 10, RelativeRoot: "."})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(result.Files) != 0 {
+		t.Fatalf("files = %v, want none", result.Files)
+	}
+}
+
+func TestScanCancelsMidTraversal(t *testing.T) {
+	root := t.TempDir()
+	const directories = 60
+	for i := 0; i < directories; i++ {
+		mustMkdir(t, filepath.Join(root, fmt.Sprintf("d%02d", i)))
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reads := 0
+	result, err := scanWithReader(ctx, Request{Root: root, Limit: 10000, RelativeRoot: "."}, func(path string) ([]os.DirEntry, error) {
+		entries, readErr := readDirEntries(path)
+		reads++
+		if reads == 10 {
+			cancel()
+		}
+		return entries, readErr
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if reads >= directories+1 {
+		t.Fatalf("scan visited all directories: reads=%d", reads)
+	}
+	if len(result.Files) != 0 {
+		t.Fatalf("files = %v, want none", result.Files)
 	}
 }

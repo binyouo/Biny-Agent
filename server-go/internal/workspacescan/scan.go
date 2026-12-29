@@ -30,10 +30,15 @@ type walker struct {
 	cursorUnits []uint16
 	files       []string
 	skipped     []string
+	readDir     func(string) ([]os.DirEntry, error)
 }
 
 // Scan walks req.Root and returns workspace-relative files and skipped directories.
 func Scan(ctx context.Context, req Request) (Result, error) {
+	return scanWithReader(ctx, req, readDirEntries)
+}
+
+func scanWithReader(ctx context.Context, req Request, readDir func(string) ([]os.DirEntry, error)) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -50,11 +55,12 @@ func Scan(ctx context.Context, req Request) (Result, error) {
 	}
 
 	w := &walker{
-		ctx:    ctx,
-		req:    req,
-		glob:   glob,
-		ignore: buildIgnoreSet(req.Ignore),
-		files:  make([]string, 0),
+		ctx:     ctx,
+		req:     req,
+		glob:    glob,
+		ignore:  buildIgnoreSet(req.Ignore),
+		files:   make([]string, 0),
+		readDir: readDir,
 	}
 	if req.Cursor != nil {
 		w.hasCursor = true
@@ -77,7 +83,7 @@ func (w *walker) walk(dirPath, relativeDir string) error {
 	if int64(len(w.files)) >= w.req.Limit {
 		return nil
 	}
-	entries, err := readDirEntries(dirPath)
+	entries, err := w.readDir(dirPath)
 	if err != nil {
 		w.skipped = append(w.skipped, displayDirectory(relativeDir))
 		return nil
@@ -96,16 +102,12 @@ func (w *walker) walk(dirPath, relativeDir string) error {
 
 	items := make([]walkItem, 0, len(entries))
 	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
 		name := entry.Name()
 		relativePath := name
 		if relativeDir != "" {
 			relativePath = relativeDir + "/" + name
 		}
-		isDir := info.IsDir()
+		isDir := entry.IsDir()
 		keyName := name
 		if isDir {
 			keyName += "/"
@@ -113,7 +115,7 @@ func (w *walker) walk(dirPath, relativeDir string) error {
 		items = append(items, walkItem{
 			name:   name,
 			isDir:  isDir,
-			isFile: info.Mode().IsRegular(),
+			isFile: entry.Type().IsRegular(),
 			rel:    relativePath,
 			key:    utf16Units(keyName),
 		})
