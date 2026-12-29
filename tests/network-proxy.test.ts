@@ -64,6 +64,39 @@ test("routes external requests through the detected proxy and bypasses exception
   assert.equal((calls[1] as RequestInit & { dispatcher?: unknown } | undefined)?.dispatcher, undefined);
 });
 
+test("matches proxy exceptions including macOS wildcard entries", async () => {
+  const cases: Array<{ entry: string; direct: string[]; proxied: string[] }> = [
+    { entry: "127.*", direct: ["127.0.0.1:8080", "127.1.2.3"], proxied: ["128.0.0.1", "10.127.0.1", "1270.example"] },
+    { entry: "192.168.*", direct: ["192.168.1.20"], proxied: ["192.169.1.20", "1.192.168.1", "192x168.example"] },
+    { entry: "172.2*", direct: ["172.2.0.1", "172.20.0.1", "172.29.0.1"], proxied: ["172.30.0.1", "172.16.0.1"] },
+    { entry: "*jd.com", direct: ["jd.com", "www.jd.com", "notjd.com"], proxied: ["jd.com.example", "jdxcom"] },
+    { entry: "api.*.example.com", direct: ["api.eu.example.com"], proxied: ["api.example.com", "www.eu.example.com"] },
+    { entry: "192.168.*:8080", direct: ["192.168.1.20:8080"], proxied: ["192.168.1.20:9090", "192.168.1.20"] },
+    { entry: "*.local", direct: ["printer.local", "a.b.local", "local"], proxied: ["notlocal", "printer.local.example"] },
+    { entry: ".example.com", direct: ["example.com", "www.example.com"], proxied: ["notexample.com"] },
+    { entry: "localhost", direct: ["localhost:3000", "LOCALHOST"], proxied: ["localhost.example", "www.localhost"] },
+    { entry: "example.com:8080", direct: ["example.com:8080"], proxied: ["example.com", "example.com:9090"] },
+    { entry: "<local>", direct: ["intranet"], proxied: ["intranet.example"] },
+    { entry: "*", direct: ["example.com", "127.0.0.1"], proxied: [] }
+  ];
+  for (const { entry, direct, proxied } of cases) {
+    let route = "";
+    const fetcher = createProxyAwareFetch({
+      env: {},
+      platform: "darwin",
+      systemProxyOutput: macProxyOutput.replace("0 : localhost\n    1 : 127.0.0.1\n    2 : *.local", `0 : ${entry}`),
+      baseFetch: async () => { route = "direct"; return new Response("ok"); },
+      proxyFetch: async () => { route = "proxied"; return new Response("ok"); }
+    });
+    for (const [expected, hosts] of [["direct", direct], ["proxied", proxied]] as const) {
+      for (const host of hosts) {
+        await fetcher(new URL("/mcp", "http://" + host));
+        assert.equal(route, expected, `${entry} should make ${host} ${expected}`);
+      }
+    }
+  }
+});
+
 test("keeps direct fetch when no proxy is configured", async () => {
   const calls: Array<RequestInit | undefined> = [];
   const baseFetch: typeof globalThis.fetch = async (_input, init) => {

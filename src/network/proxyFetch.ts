@@ -196,6 +196,11 @@ function matchesNoProxy(url: URL, entries: readonly string[]): boolean {
     const hostPattern = hasPort ? entry.slice(0, separator) : entry;
     if (hasPort && entry.slice(separator + 1) !== port) return false;
     const normalizedPattern = hostPattern.replace(/^\*\./u, ".");
+    // macOS 例外列表允许 `127.*`、`*example.com` 这类写法，`*` 匹配任意长度的字符。
+    if (normalizedPattern.includes("*")) {
+      const source = hostPattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replace(/\*+/gu, ".*");
+      return new RegExp(`^${source}$`, "u").test(hostname);
+    }
     return normalizedPattern.startsWith(".")
       ? hostname.endsWith(normalizedPattern) || hostname === normalizedPattern.slice(1)
       : hostname === normalizedPattern;
