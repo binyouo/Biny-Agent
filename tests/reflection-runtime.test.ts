@@ -62,6 +62,9 @@ try {
   await upsertDailyMemorySection("2026-10-18", "聊天摘要", "已有的聊天记录。");
   const configStore = { load: async () => config, save: async () => undefined };
   const local = await createInteractiveAgentHost(root, { configStore, sessionId: "reflection-test" });
+  const titled = new Promise<void>(resolve => {
+    local.runtime.subscribe(update => { if (update.event?.type === "session.title") resolve(); });
+  });
   host = new RuntimeHostServer(local.runtime, local.commands, {
     protocolVersion: runtimeHostProtocolVersion, endpoint: path.join(root, "unused.sock"), registrationPath: path.join(root, "registration.json"), lockPath: path.join(root, "host.lock"),
     rootHash: "reflection-test", persistenceRoot: root, agentRoot: process.env.BINY_AGENT_DIR,
@@ -96,6 +99,10 @@ try {
   assert.ok(events.some(event => event.type === "tool_call" && event.tool === "Skill"));
   assert.ok(events.some(event => event.type === "tool_call" && event.tool === "Write"));
   assert.ok(events.some(event => event.type === "tool_result"));
+  // 首轮结束后会在后台请求会话标题；等标题生成完再计数，晚到的标题请求才不会算进下一次运行。
+  await Promise.race([titled, new Promise<never>((_, reject) => {
+    AbortSignal.timeout(10_000).addEventListener("abort", () => reject(new Error("session title was not generated")));
+  })]);
   const before = requests.length;
   assert.equal((await run("2026-10-18")).result?.reason, "up_to_date");
   assert.equal(requests.length, before, "existing diary skips model execution");
