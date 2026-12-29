@@ -1,0 +1,18 @@
+{
+  "name": "lone-surrogate",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"modelAlias\":\"a\\ud800b\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "modelAlias": "a\ud800b"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

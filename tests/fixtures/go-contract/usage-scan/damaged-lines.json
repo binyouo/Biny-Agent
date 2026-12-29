@@ -1,0 +1,25 @@
+{
+  "name": "damaged-lines",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":1\n{\"type\":\"assistant_message\",\"content\":\"damaged without a marker\n{\"type\":\"assistant_message\",\"usage\":{},\"relatedUsage\":[}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}{}\n{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":01}}\n{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":NaN}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":\"valid\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "eventId": "valid",
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 2,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 5
+  }
+}

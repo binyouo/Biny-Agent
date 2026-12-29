@@ -1,0 +1,19 @@
+{
+  "name": "key-case",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"Usage\":{\"model\":\"wrong case\"}}\n{\"Type\":\"assistant_message\",\"usage\":{\"model\":\"wrong type case\"}}\n{\"type\":\"assistant_message\",\"usage\":{\"model\":\"m\",\"Model\":\"M\"},\"Usage\":{\"model\":\"wrong case\"},\"Runtime\":{\"eventId\":\"wrong case\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "model": "m",
+            "Model": "M"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

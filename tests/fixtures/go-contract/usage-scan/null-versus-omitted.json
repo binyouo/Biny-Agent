@@ -1,0 +1,27 @@
+{
+  "name": "null-versus-omitted",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"model\":\"m\",\"costUsd\":null,\"time\":null},\"runtime\":{\"eventId\":null}}\n{\"type\":\"assistant_message\",\"usage\":{\"model\":\"m\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "model": "m",
+            "costUsd": null,
+            "time": null
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "model": "m"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

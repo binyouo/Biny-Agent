@@ -1,0 +1,10 @@
+{
+  "name": "wrong-usage-types",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":null}\n{\"type\":\"assistant_message\",\"usage\":[]}\n{\"type\":\"assistant_message\",\"usage\":[{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}]}\n{\"type\":\"assistant_message\",\"usage\":\"text\"}\n{\"type\":\"assistant_message\",\"usage\":1}\n{\"type\":\"assistant_message\",\"usage\":true}\n{\"type\":\"user_message\",\"preparationUsage\":null,\"relatedUsage\":null}\n{\"type\":\"user_message\",\"preparationUsage\":{},\"relatedUsage\":{}}\n{\"type\":\"user_message\",\"preparationUsage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"relatedUsage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\n{\"type\":\"user_message\",\"preparationUsage\":\"text\",\"relatedUsage\":\"text\"}\n{\"type\":\"user_message\",\"preparationUsage\":1,\"relatedUsage\":1}\n{\"type\":\"user_message\",\"preparationUsage\":[],\"relatedUsage\":[]}\n"
+  },
+  "expected": {
+    "contributions": [],
+    "invalidLines": 0
+  }
+}

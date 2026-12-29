@@ -1,0 +1,111 @@
+import { z } from "zod";
+
+/** biny-server 协议 v1，与 server-go/internal/protocol 逐字一致。 */
+export const goBackendProtocolVersion = 1;
+export const goBackendMaxFrameBytes = 16 * 1024 * 1024;
+const headerBytes = 4;
+
+/** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
+const serverErrorCodes = [
+  "protocol_version_mismatch", "handshake_required", "method_not_found", "invalid_request", "invalid_json",
+  "frame_too_large", "cancelled", "deadline_exceeded", "internal"
+] as const;
+
+export type GoBackendFailureReason =
+  | typeof serverErrorCodes[number]
+  | "binary_not_found"
+  | "spawn_failed"
+  | "handshake_failed"
+  | "handshake_timeout"
+  /** 握手返回的 methods 里没有要调用的方法，请求没有发出。 */
+  | "method_not_available"
+  | "process_exited"
+  /** 服务端发来的内容不符合分帧或响应结构。 */
+  | "invalid_response"
+  /** 响应结构正确，但调用方无法解析 result。 */
+  | "invalid_result"
+  /** 服务端返回了协议 v1 之外的错误码，原始错误码在 message 里。 */
+  | "unknown_server_error"
+  | "client_closed"
+  /** 强制结束后仍未等到子进程退出。 */
+  | "close_timeout";
+
+export class GoBackendError extends Error {
+  readonly name = "GoBackendError";
+
+  constructor(readonly reason: GoBackendFailureReason, message: string, options?: ErrorOptions) {
+    super(message, options);
+  }
+}
+
+export function serverError(error: { code: string; message: string }): GoBackendError {
+  const reason = serverErrorCodes.find(code => code === error.code);
+  return reason ? new GoBackendError(reason, error.message) : new GoBackendError("unknown_server_error", `${error.code}: ${error.message}`);
+}
+
+export const helloResultSchema = z.object({
+  protocolVersion: z.number().int(),
+  serverVersion: z.string(),
+  methods: z.array(z.string())
+});
+
+export const responseSchema = z.discriminatedUnion("ok", [
+  z.object({ id: z.string(), ok: z.literal(true), result: z.looseObject({}) }),
+  z.object({ id: z.string(), ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) })
+]);
+
+export interface GoBackendRequest {
+  id: string;
+  method: string;
+  params: Record<string, unknown>;
+  deadlineMs?: number;
+}
+
+/** 帧格式：4 字节大端长度 + UTF-8 JSON。 */
+export function encodeFrame(request: GoBackendRequest): Buffer {
+  const body = Buffer.from(JSON.stringify(request), "utf8");
+  if (body.byteLength > goBackendMaxFrameBytes) {
+    throw new GoBackendError("frame_too_large", `Request ${request.method} is ${String(body.byteLength)} bytes, over the ${String(goBackendMaxFrameBytes)}-byte frame limit.`);
+  }
+  const header = Buffer.allocUnsafe(headerBytes);
+  header.writeUInt32BE(body.byteLength, 0);
+  return Buffer.concat([header, body]);
+}
+
+export class FrameDecoder {
+  private chunks: Buffer[] = [];
+  private buffered = 0;
+  private expected: number | undefined;
+
+  /** 逐帧产出，后一帧损坏时不影响同一数据块里已经完整的前一帧。 */
+  *push(chunk: Buffer): Generator<unknown> {
+    this.chunks.push(chunk);
+    this.buffered += chunk.byteLength;
+    for (;;) {
+      if (this.expected === undefined) {
+        if (this.buffered < headerBytes) return;
+        this.expected = this.take(headerBytes).readUInt32BE(0);
+        if (this.expected > goBackendMaxFrameBytes) {
+          throw new GoBackendError("invalid_response", `Go backend announced a ${String(this.expected)}-byte frame, over the limit.`);
+        }
+      }
+      if (this.buffered < this.expected) return;
+      const body = this.take(this.expected);
+      this.expected = undefined;
+      let message: unknown;
+      try {
+        message = JSON.parse(body.toString("utf8"));
+      } catch (error) {
+        throw new GoBackendError("invalid_response", "Go backend sent a frame that is not valid JSON.", { cause: error });
+      }
+      yield message;
+    }
+  }
+
+  private take(size: number): Buffer {
+    const joined = this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks, this.buffered);
+    this.chunks = joined.byteLength === size ? [] : [joined.subarray(size)];
+    this.buffered -= size;
+    return joined.subarray(0, size);
+  }
+}

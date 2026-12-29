@@ -1,0 +1,25 @@
+{
+  "name": "assistant-usage",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"runtime\":{\"eventId\":\"event-1\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "eventId": "event-1",
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 1,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}
