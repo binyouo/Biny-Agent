@@ -31,6 +31,7 @@ const refused = (pattern: string, ...paths: string[]): Case => ({ ...glob(patter
 const credentialFiles = [".env", ".env.local", ".env.", "config.json", "config.json.bak", ".envrc", ".git-credentials", ".npmrc", ".pypirc", ".netrc"];
 const credentialDirectories = [".biny", ".agent", ".ssh", ".aws", ".azure", ".direnv", ".gnupg"];
 const pages = files("a.txt", "b/1.txt", "b/2.txt", "b/3/x.txt", "b/4.txt", "b.txt", "c/1.txt", "d.txt");
+const projectTree = files(".editorconfig", ".github/workflows/ci.yml", "src/x/.eslintrc", "src/.prettierrc", "src/index.ts", "src/x/main.ts", "packages/ui/src/.eslintrc.json", "packages/ui/src/view/.keep", "packages/ui/src/view/list.ts", "packages/ui/.gitignore");
 
 const cases: Record<string, Case> = {
   // 遍历、排序和软链
@@ -109,6 +110,19 @@ const cases: Record<string, Case> = {
   "glob-globstar-twice": glob("**/b/**/d", "b/d", "a/b/c/d", "a/b/b/d", "a/d", "a/b/.c/d", "b/b/b"),
   "glob-globstar-both-ends": glob("**/b/**", "x/b", "b/c", "a/b/c/d", "a/b/.c", "c"),
   "glob-globstar-explicit-dot": glob("**/.h/**", ".h/a", "a/.h/b", "a/.h/.b", ".g/.h/a"),
+  // 两个 ** 时，第二个之后的名字都不能以点开头；只有一个 ** 时可以。
+  "glob-globstar-twice-dot-literal": glob("**/a/**/.a", "a/a/.a", "a/.a", "a/b/a/.a"),
+  "glob-globstar-once-dot-literal": glob("a/**/.a", "a/a/.a", "a/.a", "a/b/a/.a", "a/.b/.a"),
+  "glob-globstar-twice-dot-star": glob("**/*/**/.*", "a/a/.a", "a/.a", ".a"),
+  "glob-globstar-once-dot-star": glob("*/**/.*", "a/a/.a", "a/.a", ".a"),
+  "glob-globstar-twice-after-literal-dot": glob("a/**/a/**/.x", "a/a/a/a/.x", "a/a/.x"),
+  "glob-globstar-once-after-literal-dot": glob("a/**/a/.x", "a/a/a/a/.x", "a/a/.x", "a/.x"),
+  "glob-globstar-twice-dot-directory-after": glob("**/src/**/.github/*", "src/.github/w", "src/x/.github/w"),
+  "glob-globstar-twice-dot-directory-before": glob("**/.github/**/*.yml", ".github/workflows/ci.yml", "pkg/.github/a.yml", "pkg/.github/x/.b.yml", "pkg/.github/.x/c.yml"),
+  "glob-globstar-twice-dot-option": glob("**/a/**/{.c,d}", "a/.c", "a/d", "x/a/y/d", "x/a/y/.c"),
+  "glob-globstar-twice-project-dot-files": { tree: projectTree, params: { glob: "**/src/**/.*" } },
+  "glob-globstar-once-project-dot-files": { tree: projectTree, params: { glob: "packages/**/.*" } },
+  "glob-globstar-twice-project-files": { tree: projectTree, params: { glob: "**/src/**/*.ts" } },
   "glob-globstar-star": glob("**/*.ts", "a.ts", "b/a.ts", "b/.a.ts", ".b/a.ts", "b/c/d.ts"),
   "glob-class": glob("[ab].txt", "a.txt", "b.txt", "c.txt", "ab.txt"),
   "glob-class-range": glob("f[a-c0-2_-]", "fa", "fc", "fd", "f0", "f3", "f_", "f-", "f"),
@@ -125,7 +139,6 @@ const cases: Record<string, Case> = {
   "glob-no-match": glob("*.none", "a.txt", "b/c.txt"),
   "glob-file-name-with-backslash": glob("a*", "a\\b", "a/b", "a1"),
   "glob-most-alternatives": glob("{a,b}".repeat(8), "abababab", "aaaaaaaa", "aaaaaaa", "aaaaaaac"),
-  "glob-most-globstars": glob(`${"**/a/".repeat(15)}**`, `${"a/".repeat(16)}b`, `${"a/".repeat(14)}b`, `${"a/c/".repeat(15)}d`),
   "glob-longest": glob("*".padEnd(1_024, "a"), "a", "aa"),
   "glob-many-stars": glob("a*a*a*a*b", "a".repeat(40), `${"a".repeat(40)}b`, "aaab", "aaaab"),
 
@@ -180,7 +193,8 @@ const cases: Record<string, Case> = {
   "refused-dot-segment-middle": refused("a/./b", "a/b"),
   "refused-parent-segment": refused("a/../b", "b", "a/b"),
   "refused-too-many-alternatives": refused("{a,b}".repeat(9), "ababababa", "a"),
-  "refused-too-many-globstars": refused(`${"**/a/".repeat(16)}**`, `${"a/".repeat(17)}b`),
+  "refused-too-many-globstars": refused("**/a/**/a/**", "a/a/b", "a/b/a/c", "a/d"),
+  "refused-three-globstars-miss-matches": refused("**/a/b/**/c/**/d", "a/b/c/d", "a/b/x/c/d", "a/b/x/y/c/d"),
   "refused-too-long": refused("*".padEnd(1_025, "a"), "a")
 };
 

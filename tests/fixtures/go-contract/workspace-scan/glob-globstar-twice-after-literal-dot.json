@@ -1,0 +1,24 @@
+{
+  "name": "glob-globstar-twice-after-literal-dot",
+  "tree": [
+    {
+      "path": "a/a/a/a/.x",
+      "type": "file"
+    },
+    {
+      "path": "a/a/.x",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a/**/a/**/.x",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

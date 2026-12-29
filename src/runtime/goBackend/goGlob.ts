@@ -1,7 +1,8 @@
 /** 与 Go 一侧相同的上限：整个写法的长度、花括号展开后的数量、双星号段的数量。 */
 const maxGlobLength = 1_024;
 const maxGlobAlternatives = 256;
-const maxGlobstars = 16;
+/** 三个以上时 Node 会漏掉一部分本该匹配的路径，见 README.txt 第六节。 */
+const maxGlobstars = 2;
 
 /**
  * Go 只实现 glob 的一个封闭子集，文法见 tests/fixtures/go-contract/workspace-scan/README.txt。

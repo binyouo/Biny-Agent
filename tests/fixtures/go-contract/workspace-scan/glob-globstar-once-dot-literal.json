@@ -1,0 +1,36 @@
+{
+  "name": "glob-globstar-once-dot-literal",
+  "tree": [
+    {
+      "path": "a/a/.a",
+      "type": "file"
+    },
+    {
+      "path": "a/.a",
+      "type": "file"
+    },
+    {
+      "path": "a/b/a/.a",
+      "type": "file"
+    },
+    {
+      "path": "a/.b/.a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a/**/.a",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/.a",
+      "a/a/.a",
+      "a/b/a/.a"
+    ],
+    "skippedDirectories": []
+  }
+}
