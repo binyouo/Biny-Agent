@@ -38,6 +38,10 @@ async function fixture(context: TestContext, server: ServerOptions = {}, timeout
     await fs.writeFile(path.join(root, file), "needle\n");
   }
   await fs.mkdir(logs);
+  await fs.mkdir(path.join(base, "outside"));
+  await fs.writeFile(path.join(base, "outside/secret.txt"), "needle\n");
+  // junction 只影响 Windows，在那里建目录软链不需要额外权限。
+  for (const [link, target] of [["l-out", path.join(base, "outside")], ["src/l-out", path.join(base, "outside")], ["l-in", path.join(root, "src")]] as const) await fs.symlink(target, path.join(root, link), "junction");
   const markerFile = path.join(base, "started");
   const requestsFile = path.join(base, "requests");
   const args = [serverScript, JSON.stringify({ workspaceScan: {}, ...server, markerFile, requestsFile })];
@@ -90,6 +94,7 @@ async function waitForExit(pid: number): Promise<void> {
 
 test("Glob 使用 Go 返回的文件，分页和无法读取的目录照常处理", limit, async context => {
   const { root, scan, requests, records } = await fixture(context, { workspaceScan: { result: { files: ["from/go-1.ts", "from/go-2.ts", "from/go-3.ts"], skippedDirectories: ["locked"] } } });
+  await fs.mkdir(path.join(root, "from"));
   assert.deepEqual(await glob(root, scan, { pattern: "**/*.ts", cursor: "from/go-0.ts", limit: 2 }), {
     files: ["from/go-1.ts", "from/go-2.ts"], hasMore: true, nextCursor: "from/go-2.ts", unreadableDirectories: ["locked"]
   });
@@ -125,6 +130,10 @@ for (const [name, files, skippedDirectories, args] of [
   ["游标之前的路径", ["a.ts", "src/b.ts"], [], { cursor: "src/a.ts" }],
   ["要求的目录之外", ["a.ts", "src/a.ts"], [], { path: "src" }],
   ["名字相近的目录", ["src-other/a.ts"], [], { path: "src" }],
+  ["指向根外的软链目录里的文件", ["a.ts", "l-out/secret.txt"], []],
+  ["深层软链目录里的文件", ["a.ts", "src/a.ts", "src/l-out/secret.txt"], []],
+  ["指向根内的软链目录里的文件", ["a.ts", "l-in/a.ts"], []],
+  ["不存在的目录里的文件", ["a.ts", "missing/a.ts"], []],
   ["跳过的目录是凭据目录", ["a.ts"], [".ssh"]],
   ["跳过的目录在根外", ["a.ts"], ["../outside"]],
   ["跳过的目录在范围外", ["src/a.ts"], ["other"], { path: "src" }]
@@ -136,6 +145,34 @@ for (const [name, files, skippedDirectories, args] of [
     assert.deepEqual((await records()).map(({ t: _time, ...record }) => record), [{ module: "workspaceScan", reason: "invalid_result", count: 1, serverVersion: "fake" }]);
   });
 }
+
+test("工作区根目录本身是软链时接受", limit, async context => {
+  const { base, root, scan, records } = await fixture(context, { workspaceScan: { result: { files: ["a.ts", "src/b.ts"], skippedDirectories: [] } } });
+  const linked = path.join(base, "linked-root");
+  await fs.symlink(root, linked, "junction");
+  assert.deepEqual((await scan({ root: linked, ignore, limit: 10, relativeRoot: "." })).files, ["a.ts", path.join("src", "b.ts")]);
+  assert.deepEqual(await records(), []);
+});
+
+test("可读但不能进入的目录里的文件照常接受", { ...limit, skip: (process.platform === "win32" || process.getuid?.() === 0) && "needs POSIX permissions and a non-root user" }, async context => {
+  const { root, scan, records } = await fixture(context, { workspaceScan: { result: { files: ["a.ts", "b.md", "locked/f.txt", "src/a.ts", "src/b.ts"], skippedDirectories: ["locked/sub"] } } });
+  const locked = path.join(root, "locked");
+  await fs.mkdir(path.join(locked, "sub"), { recursive: true });
+  await fs.writeFile(path.join(locked, "f.txt"), "");
+  await fs.chmod(locked, 0o600);
+  try { assert.deepEqual(await glob(root, scan), await glob(root, undefined)); } finally { await fs.chmod(locked, 0o700); }
+  assert.deepEqual(await records(), []);
+});
+
+test("核对结果期间取消时抛出原因，不回退也不留记录", limit, async context => {
+  const { root, scan, records } = await fixture(context, { workspaceScan: { result: { files: ["a.ts", "src/a.ts"], skippedDirectories: [] } } });
+  const controller = new AbortController();
+  const reason = new Error("user stopped");
+  const realpath = fs.realpath.bind(fs) as (file: string) => Promise<string>;
+  context.mock.method(fs, "realpath", async (file: string) => { controller.abort(reason); return await realpath(file); });
+  await assert.rejects(scan({ root, ignore, limit: 10, relativeRoot: "." }, controller.signal), error => error === reason);
+  assert.deepEqual(await records(), []);
+});
 
 test("跳过的目录是所求目录的上级或根目录时接受", limit, async context => {
   const { root, scan, records } = await fixture(context, { workspaceScan: { result: { files: [], skippedDirectories: [".", "src"] } } });

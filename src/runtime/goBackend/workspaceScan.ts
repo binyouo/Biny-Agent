@@ -1,5 +1,7 @@
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { mapConcurrent } from "../../utils/concurrency.js";
 import { isIgnoredPath } from "../../workspace/ignore.js";
 import { scanWorkspace, type WorkspaceScanner, type WorkspaceScanRequest } from "../../workspace/workspaceScan.js";
 import type { GoBackend } from "./backend.js";
@@ -21,7 +23,11 @@ export function createGoWorkspaceScanner(backend: GoBackend, timeoutMs = workspa
     params: () => ({ ...request, root: path.resolve(request.root), globIgnoreCase }),
     timeoutMs,
     signal,
-    parse: result => checkedResult(request, resultSchema.parse(result)),
+    parse: async result => {
+      const checked = checkedResult(request, resultSchema.parse(result));
+      await assertRealDirectories(request.root, checked.files);
+      return checked;
+    },
     typescript: async () => await scanWorkspace(request, signal)
   })).value;
 }
@@ -47,6 +53,18 @@ function checkedResult({ ignore, limit, relativeRoot, cursor }: WorkspaceScanReq
     if (directory !== "." && (!isPlainRelativePath(directory) || isIgnoredPath(directory, ignore) || !(inScope(directory) || relativeRoot.startsWith(`${directory}/`)))) throw new Error("A skipped directory is outside the allowed scope.");
   }
   return { files: path.sep === "/" ? files : files.map(file => file.replaceAll("/", path.sep)), skippedDirectories };
+}
+
+/**
+ * 路径文字看不出中间有没有软链，所以对每个父目录取一次真实路径。
+ * 扫描从不跟随软链，因此真实路径必须与拼出来的完全相同；目录不存在时 realpath 抛错，结果同样作废。
+ */
+async function assertRealDirectories(root: string, files: string[]): Promise<void> {
+  const realRoot = await fs.realpath(root);
+  await mapConcurrent([...new Set(files.map(file => path.dirname(file)))], 16, async directory => {
+    const expected = path.join(realRoot, directory);
+    if (await fs.realpath(expected) !== expected) throw new Error("A returned file is behind a symbolic link.");
+  });
 }
 
 /** 拼到根目录后仍在其中：没有空段、. 和 ..，不是绝对路径。 */

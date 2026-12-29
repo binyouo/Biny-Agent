@@ -38,7 +38,7 @@ export interface GoBackendCall<T> {
   timeoutMs: number;
   signal?: AbortSignal;
   /** 校验并转换 Go 返回的 result，抛错时按 invalid_result 回退。 */
-  parse: (result: unknown) => T;
+  parse: (result: unknown) => T | Promise<T>;
   /** 原有实现。Go 超时或中途退出后也会执行，因此只能接入可以安全重做的操作。 */
   typescript: () => T | Promise<T>;
 }
@@ -77,7 +77,9 @@ export class GoBackend {
       }
       this.failuresSinceSuccess = 0;
       try {
-        return { source: "go", value: call.parse(result) };
+        const value = await call.parse(result);
+        call.signal?.throwIfAborted();
+        return { source: "go", value };
       } catch (error) {
         throw new GoBackendError("invalid_result", `Go backend returned an unusable ${call.method} result.`, { cause: error });
       }
