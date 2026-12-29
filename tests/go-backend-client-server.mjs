@@ -1,5 +1,5 @@
 // 协议 v1 的假服务端，行为对照 server-go。用法：node 本文件 '<JSON 选项>'
-// usageScan：提供 usage.scan 方法，{ hang } 不回应，{ result } 原样返回，缺省返回一条带输入字节数的用量。
+// usageScan：提供 usage.scan 方法，{ hang } 不回应，{ refuse: { text, code } } 对含有 text 的输入返回错误码，{ result } 原样返回，缺省返回一条带输入字节数的用量。
 // markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -78,7 +78,10 @@ function handle({ id, method, params, deadlineMs }) {
     case "test.hang": return;
     case "usage.scan": {
       if (options.usageScan.hang) return;
-      const bytes = Buffer.from(params.contentBase64, "base64").length;
+      const content = Buffer.from(params.contentBase64, "base64");
+      const { refuse } = options.usageScan;
+      if (refuse && content.includes(refuse.text)) return fail(id, refuse.code, "input is not supported");
+      const bytes = content.length;
       return succeed(id, options.usageScan.result ?? { contributions: [{ usage: [{ model: "from-go", inputTokens: bytes, totalTokens: bytes }] }], invalidLines: 0 });
     }
     case "test.env": return succeed(id, { names: Object.keys(process.env) });

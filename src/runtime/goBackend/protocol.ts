@@ -8,7 +8,9 @@ const headerBytes = 4;
 /** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
 const serverErrorCodes = [
   "protocol_version_mismatch", "handshake_required", "method_not_found", "invalid_request", "invalid_json",
-  "frame_too_large", "cancelled", "deadline_exceeded", "internal"
+  "frame_too_large", "cancelled", "deadline_exceeded", "internal",
+  // Go 不能给出与 TypeScript 相同的结果，因此拒绝这一次输入。连接正常，不算失败。
+  "unsupported_lone_surrogate", "unsupported_nesting_depth"
 ] as const;
 
 export type GoBackendFailureReason =

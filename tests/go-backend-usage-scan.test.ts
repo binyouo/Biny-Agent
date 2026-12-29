@@ -114,6 +114,19 @@ for (const [name, result] of [
   });
 }
 
+for (const code of ["unsupported_lone_surrogate", "unsupported_nesting_depth"] as const) {
+  test(`Go 以 ${code} 拒绝的文件改用 TS，不影响同一进程处理其余文件`, limit, async context => {
+    const { options, session, pids } = await fixture(context, { usageScan: { refuse: { text: "refused", code } } });
+    // 一批多于连续失败的上限，确认拒绝不触发冷却。
+    for (const name of ["a", "b", "c"]) await session(name, line(7, "refused"));
+    const accepted = await session("d", line(7));
+    const { result, fallbacks } = await readGlobalUsageWithGo(options);
+    assert.deepEqual([...fallbacks], [[code, 3]]);
+    assert.equal(result.summary.inputTokens, 7 * 3 + accepted);
+    assert.equal((await pids()).length, 1);
+  });
+}
+
 test("请求超时后回退，结果与 TS 实现一致", limit, async context => {
   const { options, session, pids } = await fixture(context, { usageScan: { hang: true } });
   await session("one", line(7));
