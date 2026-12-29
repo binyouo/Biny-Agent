@@ -2,7 +2,15 @@
   "name": "refused-too-many-globstars",
   "tree": [
     {
-      "path": "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/b",
+      "path": "a/a/b",
+      "type": "file"
+    },
+    {
+      "path": "a/b/a/c",
+      "type": "file"
+    },
+    {
+      "path": "a/d",
       "type": "file"
     }
   ],
@@ -10,12 +18,13 @@
     "ignore": [],
     "limit": 100,
     "relativeRoot": ".",
-    "glob": "**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**/a/**",
+    "glob": "**/a/**/a/**",
     "globIgnoreCase": false
   },
   "expected": {
     "files": [
-      "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/b"
+      "a/a/b",
+      "a/b/a/c"
     ],
     "skippedDirectories": []
   },

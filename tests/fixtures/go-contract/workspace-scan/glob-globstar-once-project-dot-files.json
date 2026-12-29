@@ -1,0 +1,60 @@
+{
+  "name": "glob-globstar-once-project-dot-files",
+  "tree": [
+    {
+      "path": ".editorconfig",
+      "type": "file"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "type": "file"
+    },
+    {
+      "path": "src/x/.eslintrc",
+      "type": "file"
+    },
+    {
+      "path": "src/.prettierrc",
+      "type": "file"
+    },
+    {
+      "path": "src/index.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/x/main.ts",
+      "type": "file"
+    },
+    {
+      "path": "packages/ui/src/.eslintrc.json",
+      "type": "file"
+    },
+    {
+      "path": "packages/ui/src/view/.keep",
+      "type": "file"
+    },
+    {
+      "path": "packages/ui/src/view/list.ts",
+      "type": "file"
+    },
+    {
+      "path": "packages/ui/.gitignore",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "packages/**/.*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "packages/ui/.gitignore",
+      "packages/ui/src/.eslintrc.json",
+      "packages/ui/src/view/.keep"
+    ],
+    "skippedDirectories": []
+  }
+}

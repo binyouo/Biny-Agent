@@ -1,0 +1,35 @@
+{
+  "name": "glob-globstar-twice-dot-directory-before",
+  "tree": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "type": "file"
+    },
+    {
+      "path": "pkg/.github/a.yml",
+      "type": "file"
+    },
+    {
+      "path": "pkg/.github/x/.b.yml",
+      "type": "file"
+    },
+    {
+      "path": "pkg/.github/.x/c.yml",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/.github/**/*.yml",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      ".github/workflows/ci.yml",
+      "pkg/.github/a.yml"
+    ],
+    "skippedDirectories": []
+  }
+}

@@ -15,9 +15,20 @@ import { readGlobalUsage } from "../src/session/inspection.js";
 const serverScript = fileURLToPath(new URL("./go-backend-client-server.mjs", import.meta.url));
 const cli = fileURLToPath(new URL("../src/cli/index.ts", import.meta.url));
 const limit = { timeout: 30_000 };
-const enabled = { enabled: true, modules: { usageScan: true } };
+const enabled = { enabled: true, modules: { usageScan: true, workspaceScan: false } };
 
 const line = (inputTokens: number, padding = "") => `${JSON.stringify({ type: "assistant_message", content: padding, usage: { operation: "agent", modelAlias: "main", provider: "fixture", model: "from-ts", inputTokens, totalTokens: inputTokens, pricingKnown: false, time: "2026-01-01T00:00:00.000Z" } })}\n`;
+
+/**
+ * Node 22 首次加载 node:sqlite 时由运行时自己打印这两行，Node 26 不打印，与 Go 后端无关。
+ * 只去掉这一种，而且只去掉一次；标准错误里的其他内容照常核对。Node 22 不再受支持后删除。
+ */
+const sqliteWarning = /^\(node:\d+\) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\n/mu;
+
+async function runUsage(flags: string[], options: { cwd?: string; timeout: number; killSignal?: NodeJS.Signals }) {
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "usage", ...flags], options);
+  return { stdout, stderr: stderr.replace(sqliteWarning, "") };
+}
 
 async function fixture(context: TestContext, server: object = { usageScan: {} }) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "go-usage-scan-")));
@@ -39,7 +50,7 @@ async function fixture(context: TestContext, server: object = { usageScan: {} })
     return Buffer.byteLength(content);
   };
   const pids = async () => (await readFile(markerFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map(Number);
-  const usage = async (...flags: string[]) => await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "usage", ...flags], { cwd: root, timeout: 20_000 });
+  const usage = async (...flags: string[]) => await runUsage(flags, { cwd: root, timeout: 20_000 });
   const configure = async (goBackend: GoBackendConfig) => await saveConfigFile(agentDir, { ...defaultConfig, goBackend });
   /** 配置里只有路径没有参数，所以经命令行测试时用一个脚本代替二进制。 */
   const executable = async () => {
@@ -78,9 +89,9 @@ test("开关关闭或配置损坏时，biny usage 的输出不变，不改动配
   };
   await sameOutput("没有配置文件");
   await assert.rejects(stat(configFile), { code: "ENOENT" });
-  await configure({ enabled: false, modules: { usageScan: true }, binaryPath });
+  await configure({ enabled: false, modules: { usageScan: true, workspaceScan: false }, binaryPath });
   await unchanged("总开关关闭");
-  await configure({ enabled: true, modules: { usageScan: false }, binaryPath });
+  await configure({ enabled: true, modules: { usageScan: false, workspaceScan: false }, binaryPath });
   await unchanged("模块开关关闭");
   await writeFile(configFile, JSON.stringify({ goBackend: { enabled: "true", modules: { usageScan: 1 }, binaryPath } }));
   await unchanged("开关的值不是 true");
@@ -97,7 +108,7 @@ test("config.json 是命名管道时 biny usage 不等待写入方，照常结�
   const expected = await readGlobalUsage();
   execFileSync("mkfifo", [path.join(agentDir, "config.json")]);
   // 卡在打开管道时由这里强制结束，用例失败而不拖住整个套件。
-  const result = await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "usage", "--json"], { timeout: 10_000, killSignal: "SIGKILL" });
+  const result = await runUsage(["--json"], { timeout: 10_000, killSignal: "SIGKILL" });
   assert.deepEqual(result, { stdout: `${JSON.stringify(expected)}\n`, stderr: "" });
 });
 

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
-import { scanWorkspaceFiles } from "../../workspace/scanner.js";
 import { resolveWorkspaceDirectory, toWorkspaceRelative } from "../../workspace/resolvePath.js";
+import { scanWorkspace } from "../../workspace/workspaceScan.js";
 import { ToolAccesses } from "../access.js";
 import type { Tool, ToolContext } from "../types.js";
 
@@ -70,29 +70,9 @@ export function createListFilesTool(context: ToolContext): Tool<ListFilesArgs, L
           const currentRoot = resolveWorkspaceDirectory(context.workspaceRoot, args.path ?? ".", context.ignore);
           if (currentRoot !== listRoot) throw new Error("The list root changed after the tool call was prepared.");
           const limit = args.limit ?? defaultLimit;
-          const unreadableDirectories: string[] = [];
-          const candidates = await scanWorkspaceFiles(
-            context.workspaceRoot,
-            context.ignore,
-            limit + 1,
-            signal,
-            (relativePath) => {
-              const normalized = normalizePath(relativePath);
-              return isUnderRoot(normalized, relativeRoot)
-                && (pattern === undefined || path.matchesGlob(normalized, pattern))
-                && (cursor === undefined || normalized > cursor);
-            },
-            relativeRoot === "." && cursor === undefined ? undefined : (relativePath) => {
-              const normalized = normalizePath(relativePath);
-              const inRoot = isUnderRoot(normalized, relativeRoot) || isUnderRoot(relativeRoot, normalized);
-              const prefix = `${normalized}/`;
-              return inRoot && (cursor === undefined || prefix >= cursor || cursor.startsWith(prefix));
-            },
-            (relativePath) => {
-              const normalized = normalizePath(relativePath);
-              if (isUnderRoot(normalized, relativeRoot) || isUnderRoot(relativeRoot, normalized)) unreadableDirectories.push(normalized);
-            }
-          );
+          const { files: candidates, skippedDirectories } = await (context.scanWorkspace ?? scanWorkspace)({
+            root: context.workspaceRoot, ignore: context.ignore, limit: limit + 1, relativeRoot, glob: pattern, cursor
+          }, signal);
           const files = candidates.slice(0, limit).map(normalizePath);
           const hasMore = candidates.length > limit;
           const result: ListFilesResult = {
@@ -100,7 +80,7 @@ export function createListFilesTool(context: ToolContext): Tool<ListFilesArgs, L
             hasMore,
             nextCursor: hasMore ? files.at(-1) : undefined
           };
-          if (unreadableDirectories.length) result.unreadableDirectories = unreadableDirectories;
+          if (skippedDirectories.length) result.unreadableDirectories = skippedDirectories;
           return result;
         }
       };
@@ -110,8 +90,4 @@ export function createListFilesTool(context: ToolContext): Tool<ListFilesArgs, L
 
 function normalizePath(value: string): string {
   return value.split(path.sep).join("/");
-}
-
-function isUnderRoot(relativePath: string, relativeRoot: string): boolean {
-  return relativeRoot === "." || relativePath === relativeRoot || relativePath.startsWith(`${relativeRoot}/`);
 }

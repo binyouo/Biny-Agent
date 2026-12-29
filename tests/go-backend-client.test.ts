@@ -20,13 +20,14 @@ interface ServerOptions {
   handshake?: "mismatch" | "lateMismatch" | "reject" | "emptyId" | "silent" | "exit";
   replyVersion?: number;
   ignoreEof?: boolean;
+  revisions?: Record<string, unknown> | null;
 }
 
 async function fixture(context: TestContext, server: ServerOptions = {}, settings: Partial<GoBackendConfig> = {}, extra: Partial<GoBackendOptions> = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "go-backend-client-"));
   const markerFile = path.join(root, "started");
   const options: GoBackendOptions = {
-    settings: { enabled: true, modules: { usageScan: true }, binaryPath: process.execPath, ...settings },
+    settings: { enabled: true, modules: { usageScan: true, workspaceScan: false }, binaryPath: process.execPath, ...settings },
     projectRoot: root,
     args: [serverScript, JSON.stringify({ ...server, markerFile })],
     ...extra
@@ -63,7 +64,7 @@ function isAlive(pid: number): boolean {
 
 test("配置默认全部关闭，旧配置和部分配置都能补齐", () => {
   const { goBackend: _goBackend, ...older } = defaultConfig;
-  const off = { enabled: false, modules: { usageScan: false }, binaryPath: undefined };
+  const off = { enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: undefined };
   assert.deepEqual(defaultConfig.goBackend, off);
   assert.deepEqual(configSchema.parse(older).goBackend, off);
   assert.deepEqual({ binaryPath: undefined, ...configSchema.parse({ ...older, goBackend: { enabled: true } }).goBackend }, { ...off, enabled: true });
@@ -75,6 +76,8 @@ test("项目设置不能打开 Go 后端或指定要执行的程序", async cont
   await mkdir(path.join(root, ".biny"));
   await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { enabled: true, binaryPath: "./evil" } }));
   await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
+  await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { modules: { workspaceScan: true } } }));
+  await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
 });
 
 test("goBackend 为默认值时不写入配置文件，其他值照常写入并读回", async context => {
@@ -85,8 +88,9 @@ test("goBackend 为默认值时不写入配置文件，其他值照常写入并�
   assert.equal(Object.hasOwn(await stored(), "goBackend"), false, "不认识这个键的旧版本要能继续读取共用的配置");
   assert.deepEqual((await loadConfigFile(root)).goBackend, defaultConfig.goBackend);
   for (const goBackend of [
-    { enabled: true, modules: { usageScan: false } }, { enabled: false, modules: { usageScan: true } },
-    { enabled: false, modules: { usageScan: false }, binaryPath: "/opt/biny-server" }
+    { enabled: true, modules: { usageScan: false, workspaceScan: false } }, { enabled: false, modules: { usageScan: true, workspaceScan: false } },
+    { enabled: false, modules: { usageScan: false, workspaceScan: true } },
+    { enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: "/opt/biny-server" }
   ]) {
     await saveConfigFile(root, { ...defaultConfig, goBackend });
     assert.deepEqual((await stored()).goBackend, goBackend);
@@ -98,7 +102,7 @@ test("goBackend 为默认值时不写入配置文件，其他值照常写入并�
 
 for (const [name, settings] of [
   ["总开关", { enabled: false }],
-  ["模块开关", { modules: { usageScan: false } }]
+  ["模块开关", { modules: { usageScan: false, workspaceScan: true } }]
 ] as const) {
   test(`${name}关闭时不起子进程，结果和异常与 TS 实现一致`, limit, async context => {
     const { backend, pids } = await fixture(context, {}, settings);
@@ -190,6 +194,25 @@ test("握手返回的 methods 不含所需方法时不发请求", limit, async c
   assertFallback(await backend.run("usageScan", call("usage.scan")), "method_not_available");
   const seen = await backend.run("usageScan", call("test.seen", { parse: result => (result as { seen: { method: string }[] }).seen.map(({ method }) => method) }));
   assert.deepEqual(seen.value, ["hello", "test.seen"]);
+});
+
+for (const [name, revisions] of [
+  ["旧二进制没有 revisions", null],
+  ["revisions 里没有这个方法", { "workspace.scan": 1 }],
+  ["服务端较旧或较新", { "usage.scan": 2 }]
+] as const) {
+  test(`${name}时以 method_revision_mismatch 回退，不发请求，连接仍可用`, limit, async context => {
+    const { backend, pids } = await fixture(context, { usageScan: {}, revisions });
+    assertFallback(await backend.run("usageScan", call("usage.scan", { params: { contentBase64: "" } })), "method_revision_mismatch");
+    const seen = await backend.run("usageScan", call("test.seen", { parse: result => (result as { seen: { method: string }[] }).seen.map(({ method }) => method) }));
+    assert.deepEqual(seen, { source: "go", value: ["hello", "test.seen"] });
+    assert.equal((await pids()).length, 1);
+  });
+}
+
+test("修订号不是正整数时握手失败", limit, async context => {
+  const { backend } = await fixture(context, { usageScan: {}, revisions: { "usage.scan": "1" } });
+  assertFallback(await backend.run("usageScan", call("usage.scan")), "handshake_failed");
 });
 
 test("请求超时：服务端报告和客户端自己的计时都给出 deadline_exceeded，连接仍可用", limit, async context => {

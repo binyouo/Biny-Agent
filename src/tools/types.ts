@@ -1,3 +1,4 @@
+import type { WorkspaceScanner } from "../workspace/workspaceScan.js";
 import type { z } from "zod";
 import { createHash } from "node:crypto";
 import type { ToolAccessList } from "./access.js";
@@ -132,4 +133,6 @@ export interface ToolContext {
   workspaceRoot: string;
   ignore: string[];
   attachmentRoot?: string;
+  /** Glob 和 Grep 用来列出文件，默认在本进程内扫描。 */
+  scanWorkspace?: WorkspaceScanner;
 }

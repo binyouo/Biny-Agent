@@ -5,6 +5,12 @@ export const goBackendProtocolVersion = 1;
 export const goBackendMaxFrameBytes = 16 * 1024 * 1024;
 const headerBytes = 4;
 
+/**
+ * 业务方法的修订号，与服务端握手返回的 revisions 逐项核对。方法的行为改变时两端一起加一，
+ * 用来认出方法名相同、行为已经不同的旧二进制。内置方法和测试方法不在这里，不核对。
+ */
+export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1 };
+
 /** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
 const serverErrorCodes = [
   "protocol_version_mismatch", "handshake_required", "method_not_found", "invalid_request", "invalid_json",
@@ -22,6 +28,8 @@ export type GoBackendFailureReason =
   | "handshake_timeout"
   /** 握手返回的 methods 里没有要调用的方法，请求没有发出。 */
   | "method_not_available"
+  /** 方法的修订号与本端编译时的不同，或者服务端没有报告修订号，请求没有发出。 */
+  | "method_revision_mismatch"
   | "process_exited"
   /** 连续多次请求超时，进程被判定为卡死并结束。 */
   | "process_unresponsive"
@@ -55,7 +63,9 @@ export function serverError(error: { code: string; message: string }): GoBackend
 export const helloResultSchema = z.object({
   protocolVersion: z.number().int(),
   serverVersion: z.string(),
-  methods: z.array(z.string())
+  methods: z.array(z.string()),
+  /** 加入修订号之前的二进制没有这个字段。 */
+  revisions: z.record(z.string(), z.number().int().positive()).optional()
 });
 
 /**

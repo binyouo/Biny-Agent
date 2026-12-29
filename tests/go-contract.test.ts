@@ -3,11 +3,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { GoBackend } from "../src/runtime/goBackend/backend.js";
+import { GoBackend, type GoBackendModule } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
 import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
+import { randomGlob, randomPath, seededRandom } from "./helpers/globCases.js";
 import { withWorkspaceTree, type TreeEntry } from "./helpers/workspaceTree.js";
 
 /** 样例格式和比较规则见各目录的 README.txt。 */
@@ -36,6 +37,7 @@ interface ContractInput {
 interface ContractModule<Case extends ContractCase> {
   /** fixtures/go-contract 下的目录名。 */
   directory: string;
+  name: GoBackendModule;
   method: string;
   /** 准备输入，run 结束后清理。 */
   withInput: (contract: Case, run: (input: ContractInput) => Promise<void>) => Promise<void>;
@@ -49,6 +51,7 @@ const bytesOf = ({ input }: UsageCase) => "text" in input ? Buffer.from(input.te
 
 const usageScan: ContractModule<UsageCase> = {
   directory: "usage-scan",
+  name: "usageScan",
   method: "usage.scan",
   withInput: async (contract, run) => {
     const bytes = bytesOf(contract);
@@ -66,6 +69,7 @@ const globIgnoreCase = path.matchesGlob("A", "a*");
 
 const workspaceScan: ContractModule<WorkspaceCase> = {
   directory: "workspace-scan",
+  name: "workspaceScan",
   method: "workspace.scan",
   withInput: async ({ tree, params }, run) => await withWorkspaceTree(tree, async root => {
     await run({ params: { root, ...params }, typescript: async () => await scanWorkspace({ root, ...params }) });
@@ -106,7 +110,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
   test(`${module.directory} Go：真实的 biny-server 与样例一致`, { skip, timeout: 60_000 }, async context => {
     const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
-    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true }, binaryPath } });
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true }, binaryPath } });
     try {
       for (const contract of [...cases, ...module.goOnlyCases ?? []]) {
         await context.test(contract.name, async () => await module.withInput(contract, async ({ params, typescript }) => {
@@ -116,7 +120,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
             return;
           }
           await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
-          const outcome = await backend.run("usageScan", { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
+          const outcome = await backend.run(module.name, { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
           // 大小写规则与当前系统不同的样例，回退后得不到 expected。
           if (module.appliesToTypescript?.(contract) ?? true) assertSame(outcome.value, contract.expected);
           assert.equal(outcome.source === "typescript" ? outcome.fallback?.reason : outcome.source, contract.goError);
@@ -137,4 +141,48 @@ test("发送前对 glob 的判断与样例里 Go 的拒绝一致", () => {
     const { params, goError } = JSON.parse(readFileSync(path.join(directory, file), "utf8")) as WorkspaceCase;
     if (params.glob !== undefined) assert.equal(isGoGlob(params.glob), goError !== "unsupported_glob", file);
   }
+});
+
+// 样例只能覆盖想得到的组合。种子固定，所以失败可以重现；大小写规则取当前系统的。
+test("随机 glob：真实的 biny-server 与 path.matchesGlob 一致", { skip, timeout: 60_000 }, async () => {
+  const random = seededRandom(20_261_230);
+  // 只差大小写或规范化形式的名字在 macOS 上是同一个文件，一个名字也不能既是文件又是目录。
+  const fold = (name: string) => name.normalize("NFC").toUpperCase().toLowerCase();
+  const taken = new Map<string, "file" | "directory">();
+  const tree: TreeEntry[] = [];
+  while (tree.length < 150) {
+    const file = randomPath(random);
+    const segments = fold(file).split("/");
+    const parents = segments.slice(1).map((_segment, index) => segments.slice(0, index + 1).join("/"));
+    if (taken.has(segments.join("/")) || parents.some(parent => taken.get(parent) === "file")) continue;
+    for (const parent of parents) taken.set(parent, "directory");
+    taken.set(segments.join("/"), "file");
+    tree.push({ path: file, type: "file" });
+  }
+  await withWorkspaceTree(tree, async root => {
+    const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
+    try {
+      const request = { root, ignore: [], limit: 1_000, relativeRoot: "." };
+      const { files } = await scanWorkspace(request);
+      assert.equal(files.length, tree.length);
+      const globs = new Set<string>();
+      while (globs.size < 3_000) {
+        const glob = randomGlob(random, files);
+        if (isGoGlob(glob)) globs.add(glob);
+      }
+      const differences: unknown[] = [];
+      const queue = [...globs];
+      await Promise.all(Array.from({ length: 16 }, async () => {
+        for (let glob = queue.pop(); glob !== undefined; glob = queue.pop()) {
+          const pattern = glob;
+          const expected = files.filter(file => path.matchesGlob(file, pattern));
+          const { files: actual } = await client.request("workspace.scan", { ...request, glob, globIgnoreCase }, { timeoutMs: 10_000 }) as { files: string[] };
+          if (JSON.stringify(actual) !== JSON.stringify(expected)) differences.push({ glob, extra: actual.filter(file => !expected.includes(file)).slice(0, 3), missing: expected.filter(file => !actual.includes(file)).slice(0, 3) });
+        }
+      }));
+      assert.deepEqual(differences.slice(0, 20), [], `${String(differences.length)} 个写法不一致`);
+    } finally {
+      await client.close();
+    }
+  });
 });
