@@ -1,7 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
+import type { z } from "zod";
 import { redactSecrets } from "../../utils/redaction.js";
-import { encodeFrame, FrameDecoder, GoBackendError, goBackendProtocolVersion, helloResultSchema, responseSchema, serverError } from "./protocol.js";
+import { encodeFrame, FrameDecoder, GoBackendError, goBackendMethodRevisions, goBackendProtocolVersion, helloResultSchema, responseSchema, serverError } from "./protocol.js";
 
 const maxTimerMs = 2_147_483_647;
 /** 进程退出后，留给已写入管道的响应的读取时间。 */
@@ -29,6 +30,8 @@ export interface GoBackendRequestOptions {
   signal?: AbortSignal;
 }
 
+type Hello = z.infer<typeof helloResultSchema>;
+
 interface PendingRequest {
   resolve: (result: unknown) => void;
   reject: (error: unknown) => void;
@@ -40,7 +43,7 @@ export class GoBackendClient {
   private readonly decoder = new FrameDecoder();
   private readonly pending = new Map<string, PendingRequest>();
   private readonly exited: Promise<void>;
-  private readonly methods: Promise<ReadonlySet<string>>;
+  private readonly hello: Promise<Hello>;
   private readonly closeTimeoutMs: number;
   private readonly maxConsecutiveTimeouts: number;
   private readonly onFailure: GoBackendClientOptions["onFailure"];
@@ -74,8 +77,8 @@ export class GoBackendClient {
     });
     // 描述符耗尽时 Node 不创建标准流，只异步报告 error。
     if (child.pid !== undefined) this.attach();
-    this.methods = this.handshake(options.clientVersion, options.handshakeTimeoutMs ?? 5_000);
-    this.methods.catch(() => undefined);
+    this.hello = this.handshake(options.clientVersion, options.handshakeTimeoutMs ?? 5_000);
+    this.hello.catch(() => undefined);
   }
 
   get state(): "open" | "stopping" | "stopped" {
@@ -85,8 +88,12 @@ export class GoBackendClient {
   /** signal 触发时以 signal.reason 拒绝，并通知服务端停止对应请求。 */
   async request(method: string, params: Record<string, unknown>, { timeoutMs, signal }: GoBackendRequestOptions): Promise<unknown> {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > maxTimerMs) throw new RangeError(`Invalid Go backend timeout: ${String(timeoutMs)}`);
-    const methods = await untilAborted(this.methods, signal);
-    if (!methods.has(method)) throw new GoBackendError("method_not_available", `Go backend does not provide ${method}.`);
+    const { methods, revisions } = await untilAborted(this.hello, signal);
+    if (!methods.includes(method)) throw new GoBackendError("method_not_available", `Go backend does not provide ${method}.`);
+    const expected = goBackendMethodRevisions[method];
+    if (expected !== undefined && revisions?.[method] !== expected) {
+      throw new GoBackendError("method_revision_mismatch", `Go backend provides ${method} revision ${String(revisions?.[method] ?? "unknown")}, expected ${String(expected)}.`);
+    }
     return await this.send(method, params, timeoutMs, signal);
   }
 
@@ -111,7 +118,7 @@ export class GoBackendClient {
     child.stderr.on("error", () => undefined);
   }
 
-  private async handshake(clientVersion: string, timeoutMs: number): Promise<ReadonlySet<string>> {
+  private async handshake(clientVersion: string, timeoutMs: number): Promise<Hello> {
     try {
       const reply = await this.send("hello", { protocolVersion: goBackendProtocolVersion, clientVersion }, timeoutMs);
       const hello = helloResultSchema.safeParse(reply);
@@ -120,7 +127,7 @@ export class GoBackendClient {
         throw new GoBackendError("protocol_version_mismatch", `Go backend speaks protocol ${String(hello.data.protocolVersion)}, expected ${String(goBackendProtocolVersion)}.`);
       }
       this.ready = true;
-      return new Set(hello.data.methods);
+      return hello.data;
     } catch (error) {
       // 连接已失败时保留那次的原因；服务端对 hello 的其他拒绝都归为握手失败。
       const known = error instanceof GoBackendError && ["protocol_version_mismatch", "handshake_timeout", "handshake_failed"].includes(error.reason);

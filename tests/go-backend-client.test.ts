@@ -20,6 +20,7 @@ interface ServerOptions {
   handshake?: "mismatch" | "lateMismatch" | "reject" | "emptyId" | "silent" | "exit";
   replyVersion?: number;
   ignoreEof?: boolean;
+  revisions?: Record<string, unknown> | null;
 }
 
 async function fixture(context: TestContext, server: ServerOptions = {}, settings: Partial<GoBackendConfig> = {}, extra: Partial<GoBackendOptions> = {}) {
@@ -190,6 +191,25 @@ test("握手返回的 methods 不含所需方法时不发请求", limit, async c
   assertFallback(await backend.run("usageScan", call("usage.scan")), "method_not_available");
   const seen = await backend.run("usageScan", call("test.seen", { parse: result => (result as { seen: { method: string }[] }).seen.map(({ method }) => method) }));
   assert.deepEqual(seen.value, ["hello", "test.seen"]);
+});
+
+for (const [name, revisions] of [
+  ["旧二进制没有 revisions", null],
+  ["revisions 里没有这个方法", { "workspace.scan": 1 }],
+  ["服务端较旧或较新", { "usage.scan": 2 }]
+] as const) {
+  test(`${name}时以 method_revision_mismatch 回退，不发请求，连接仍可用`, limit, async context => {
+    const { backend, pids } = await fixture(context, { usageScan: {}, revisions });
+    assertFallback(await backend.run("usageScan", call("usage.scan", { params: { contentBase64: "" } })), "method_revision_mismatch");
+    const seen = await backend.run("usageScan", call("test.seen", { parse: result => (result as { seen: { method: string }[] }).seen.map(({ method }) => method) }));
+    assert.deepEqual(seen, { source: "go", value: ["hello", "test.seen"] });
+    assert.equal((await pids()).length, 1);
+  });
+}
+
+test("修订号不是正整数时握手失败", limit, async context => {
+  const { backend } = await fixture(context, { usageScan: {}, revisions: { "usage.scan": "1" } });
+  assertFallback(await backend.run("usageScan", call("usage.scan")), "handshake_failed");
 });
 
 test("请求超时：服务端报告和客户端自己的计时都给出 deadline_exceeded，连接仍可用", limit, async context => {
