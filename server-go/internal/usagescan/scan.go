@@ -13,9 +13,19 @@ import (
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
 )
 
-// maxGoNestingDepth matches encoding/json's maxNestingDepth. Lines deeper than
-// this cannot be decoded by Go's standard JSON parser.
+// maxGoNestingDepth matches encoding/json's maxNestingDepth.
 const maxGoNestingDepth = 10000
+
+// resultUsageWrapperDepth is the net number of extra nesting levels the
+// response adds around a usage object compared with its session line: the
+// response envelope, result object, contributions array, contribution object,
+// and usage array (5 containers) replace the single event object (1), net +4.
+const resultUsageWrapperDepth = 4
+
+// MaxLineNestingDepth is the deepest session line the scanner accepts. Leaving
+// room for the result wrapper guarantees an accepted usage object can still be
+// encoded into a response without hitting encoding/json's nesting limit.
+const MaxLineNestingDepth = maxGoNestingDepth - resultUsageWrapperDepth
 
 var (
 	markerLower = []byte(`"usage":`)
@@ -82,10 +92,10 @@ func ScanContext(ctx context.Context, content []byte) (Result, error) {
 				fmt.Sprintf("line %d contains an unpaired surrogate escape", lineNumber),
 			)
 		}
-		if analysis.maxDepth > maxGoNestingDepth {
+		if analysis.maxDepth > MaxLineNestingDepth {
 			return Result{}, protocol.NewError(
 				protocol.CodeUnsupportedNestingDepth,
-				fmt.Sprintf("line %d exceeds the JSON nesting depth limit of %d", lineNumber, maxGoNestingDepth),
+				fmt.Sprintf("line %d exceeds the JSON nesting depth limit of %d", lineNumber, MaxLineNestingDepth),
 			)
 		}
 

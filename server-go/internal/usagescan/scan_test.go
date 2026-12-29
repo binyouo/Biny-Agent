@@ -305,21 +305,25 @@ func deepUsageLine(arrayDepth int) []byte {
 }
 
 func TestUnsupportedNestingDepth(t *testing.T) {
-	// Top object + usage object = depth 2; arrayDepth 9998 reaches the Go limit.
-	okLine := deepUsageLine(9998)
+	// Top object + usage object = depth 2, so arrayDepth = MaxLineNestingDepth-2
+	// puts the line exactly at the accepted limit.
+	if MaxLineNestingDepth != 9996 {
+		t.Fatalf("MaxLineNestingDepth = %d, want 9996", MaxLineNestingDepth)
+	}
+	okLine := deepUsageLine(MaxLineNestingDepth - 2)
 	result, err := Scan(okLine)
 	if err != nil {
-		t.Fatalf("depth 10000: unexpected error: %v", err)
+		t.Fatalf("depth %d: unexpected error: %v", MaxLineNestingDepth, err)
 	}
 	if len(result.Contributions) != 1 || result.InvalidLines != 0 {
-		t.Fatalf("depth 10000: result = %+v", result)
+		t.Fatalf("depth %d: result = %+v", MaxLineNestingDepth, result)
 	}
 
-	tooDeep := deepUsageLine(9999)
+	tooDeep := deepUsageLine(MaxLineNestingDepth - 1)
 	_, err = Scan(tooDeep)
 	var perr *protocol.Error
 	if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedNestingDepth {
-		t.Fatalf("depth 10001: err = %v, want %s", err, protocol.CodeUnsupportedNestingDepth)
+		t.Fatalf("depth %d: err = %v, want %s", MaxLineNestingDepth+1, err, protocol.CodeUnsupportedNestingDepth)
 	}
 	if !strings.Contains(perr.Message, "line 1") {
 		t.Fatalf("depth message = %q, want line 1", perr.Message)

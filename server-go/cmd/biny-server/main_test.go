@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/frame"
+	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
 )
 
 var testBinary string
@@ -496,6 +497,110 @@ func TestE2EUsageScan(t *testing.T) {
 	c.send(map[string]any{"id": "sh", "method": "shutdown"})
 	if resp := c.read(3 * time.Second); !resp.OK {
 		t.Fatalf("shutdown failed: %+v", resp.Error)
+	}
+	if err := c.waitExit(3 * time.Second); err != nil {
+		t.Fatalf("exit error: %v", err)
+	}
+}
+
+func usageNestedLine(totalDepth int, insideUsage bool) []byte {
+	if insideUsage {
+		// top-level object (1) + usage object (2) + nested arrays.
+		arrays := totalDepth - 2
+		line := `{"type":"assistant_message","usage":{"x":` +
+			strings.Repeat("[", arrays) + "0" + strings.Repeat("]", arrays) + "}}\n"
+		return []byte(line)
+	}
+	// top-level object (1) + nested arrays in another field.
+	arrays := totalDepth - 1
+	line := `{"type":"assistant_message","usage":{"x":1},"other":` +
+		strings.Repeat("[", arrays) + "0" + strings.Repeat("]", arrays) + "}\n"
+	return []byte(line)
+}
+
+func TestE2EUsageScanNestingBoundary(t *testing.T) {
+	c := startServer(t)
+	c.hello("h1")
+
+	atLimit := usageNestedLine(usagescan.MaxLineNestingDepth, true)
+	c.send(map[string]any{
+		"id":     "at-limit",
+		"method": "usage.scan",
+		"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(atLimit)},
+	})
+	resp := c.read(5 * time.Second)
+	if !resp.OK {
+		t.Fatalf("depth %d failed: %+v", usagescan.MaxLineNestingDepth, resp.Error)
+	}
+	var result struct {
+		Contributions []struct {
+			Usage []map[string]json.RawMessage `json:"usage"`
+		} `json:"contributions"`
+		InvalidLines int `json:"invalidLines"`
+	}
+	if err := json.Unmarshal(resp.Result, &result); err != nil {
+		t.Fatalf("decode boundary result: %v", err)
+	}
+	if len(result.Contributions) != 1 || len(result.Contributions[0].Usage) != 1 || result.InvalidLines != 0 {
+		t.Fatalf("boundary result shape = %+v", result)
+	}
+	rawX, ok := result.Contributions[0].Usage[0]["x"]
+	if !ok {
+		t.Fatal("boundary usage is missing x")
+	}
+	wantLen := 2*(usagescan.MaxLineNestingDepth-2) + 1
+	if len(rawX) != wantLen {
+		t.Fatalf("nested value length = %d, want %d", len(rawX), wantLen)
+	}
+
+	overLimit := usageNestedLine(usagescan.MaxLineNestingDepth+1, true)
+	c.send(map[string]any{
+		"id":     "over-limit",
+		"method": "usage.scan",
+		"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(overLimit)},
+	})
+	requireError(t, c.read(5*time.Second), "over-limit", "unsupported_nesting_depth")
+
+	c.send(map[string]any{"id": "sh", "method": "shutdown"})
+	if shutdown := c.read(3 * time.Second); !shutdown.OK {
+		t.Fatalf("shutdown failed: %+v", shutdown.Error)
+	}
+	if err := c.waitExit(3 * time.Second); err != nil {
+		t.Fatalf("exit error: %v", err)
+	}
+}
+
+func TestE2EUsageScanNestingBoundarySweep(t *testing.T) {
+	c := startServer(t)
+	c.hello("h1")
+
+	for _, insideUsage := range []bool{true, false} {
+		location := "other"
+		if insideUsage {
+			location = "usage"
+		}
+		for depth := 9990; depth <= 10002; depth++ {
+			input := usageNestedLine(depth, insideUsage)
+			id := fmt.Sprintf("%s-%d", location, depth)
+			c.send(map[string]any{
+				"id":     id,
+				"method": "usage.scan",
+				"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(input)},
+			})
+			resp := c.read(5 * time.Second)
+			if depth <= usagescan.MaxLineNestingDepth {
+				if !resp.OK {
+					t.Fatalf("%s depth %d: got error %+v, want success", location, depth, resp.Error)
+				}
+			} else {
+				requireError(t, resp, id, "unsupported_nesting_depth")
+			}
+		}
+	}
+
+	c.send(map[string]any{"id": "sh", "method": "shutdown"})
+	if shutdown := c.read(3 * time.Second); !shutdown.OK {
+		t.Fatalf("shutdown failed: %+v", shutdown.Error)
 	}
 	if err := c.waitExit(3 * time.Second); err != nil {
 		t.Fatalf("exit error: %v", err)
