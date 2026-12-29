@@ -17,7 +17,7 @@ Biny 将**服务商连接（Provider）**与**模型选择（Model）**解耦管
 * **凭据命名空间**：`BINY_AGENT_DIR` 不改变 macOS Keychain 的服务名。并排安装的独立构建需同时设置 `BINY_KEYCHAIN_SERVICE`（须以 `com.biny.` 开头），否则同名服务商会读写同一份密钥。
 * **项目级覆盖支持字段**：项目配置仅接受受支持的运行字段（如 `defaultModel`、`thinking`、`agent`、`context`、`sandbox`、`checkpoints`、`diagnostics`）。项目文件引用的模型别名必须在全局 `models` 中已声明。
 * **项目信任**：`.biny/settings.json` 随仓库进入本机，其中会执行命令或放宽隔离的设置——启用诊断（`diagnostics` 的 `enabled`、`autoDetect` 或任一 `commands`）、`sandbox.mode: "off"`、`sandbox.allowNetwork: true`——要在项目目录运行 `biny config trust` 后才生效；收紧隔离的沙箱设置与其他字段不受影响。信任绑定确认时的内容，之后任何改动都需要重新信任；记录保存在全局配置目录的 `trusted-projects.json`。`biny doctor` 会列出尚未生效的内容。
-* **Go 后端开关**：`goBackend` 只在全局配置中生效，默认全部关闭；`goBackend.enabled` 与对应的 `goBackend.modules.<模块>` 都为 `true` 时该模块才使用 Go 实现，失败时回退到 TypeScript 实现，反复失败会暂停尝试 30 秒。`goBackend.binaryPath` 指定可执行文件，未设置时使用 Biny 安装根目录下的 `out/native/biny-server`。全部为默认值时不写入配置文件，以便共用配置的旧版本继续读取。目前接入的模块是 `usageScan`（`biny usage` 的会话扫描）：不超过 8 MiB 的会话文件交给 Go，部分文件改用 TypeScript 实现时在标准错误输出中列出原因。
+* **Go 后端开关**：`goBackend` 只在全局配置中生效，默认全部关闭；`goBackend.enabled` 与对应的 `goBackend.modules.<模块>` 都为 `true` 时该模块才使用 Go 实现，失败时回退到 TypeScript 实现，反复失败会暂停尝试 30 秒。`goBackend.binaryPath` 指定可执行文件，未设置时使用 Biny 安装根目录下的 `out/native/biny-server`。不支持该设置的旧版本遇到 `goBackend` 会拒绝整个配置文件，因此打开开关后，共用这份配置的旧版本无法读取配置。各项全部恢复默认值并由 Biny 保存后，`goBackend` 不再写入文件，旧版本又能读取；手工编辑时要删除整个 `goBackend`，只把开关改成 `false` 不够。目前接入的模块是 `usageScan`（`biny usage` 的会话扫描）：不超过 8 MiB 的会话文件交给 Go，部分文件改用 TypeScript 实现时在标准错误输出中列出原因。
 
 ### 工作区指令预算
 
