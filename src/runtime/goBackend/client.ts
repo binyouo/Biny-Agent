@@ -47,6 +47,8 @@ export class GoBackendClient {
   private readonly closeTimeoutMs: number;
   private readonly maxConsecutiveTimeouts: number;
   private readonly onFailure: GoBackendClientOptions["onFailure"];
+  /** 握手完成后才有。 */
+  serverVersion: string | undefined;
   private nextId = 1;
   private ready = false;
   private consecutiveTimeouts = 0;
@@ -127,6 +129,7 @@ export class GoBackendClient {
         throw new GoBackendError("protocol_version_mismatch", `Go backend speaks protocol ${String(hello.data.protocolVersion)}, expected ${String(goBackendProtocolVersion)}.`);
       }
       this.ready = true;
+      this.serverVersion = hello.data.serverVersion;
       return hello.data;
     } catch (error) {
       // 连接已失败时保留那次的原因；服务端对 hello 的其他拒绝都归为握手失败。
