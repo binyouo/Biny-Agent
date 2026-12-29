@@ -34,9 +34,13 @@ export function registerSessionReadingCommands(program: Command, session: Comman
 
 /** 只读查看两个开关。loadGlobalConfig 会收紧配置文件的权限，开关关闭时这个命令不应改动它。 */
 async function goUsageScanRequested(): Promise<boolean> {
-  const [{ readFile }, { globalConfigPath }] = await Promise.all([import("node:fs/promises"), import("../../config/paths.js")]);
+  const [{ readFile, stat }, { globalConfigPath }, { maxConfigFileBytes }] = await Promise.all([import("node:fs/promises"), import("../../config/paths.js"), import("../../config/loader.js")]);
   try {
-    const config = JSON.parse(await readFile(globalConfigPath(), "utf8")) as { goBackend?: { enabled?: unknown; modules?: { usageScan?: unknown } } } | null;
+    const filePath = globalConfigPath();
+    // 打开命名管道会一直等待写入方，因此先确认是普通文件。
+    const target = await stat(filePath);
+    if (!target.isFile() || target.size > maxConfigFileBytes) return false;
+    const config = JSON.parse(await readFile(filePath, "utf8")) as { goBackend?: { enabled?: unknown; modules?: { usageScan?: unknown } } } | null;
     return config?.goBackend?.enabled === true && config.goBackend.modules?.usageScan === true;
   } catch {
     return false;

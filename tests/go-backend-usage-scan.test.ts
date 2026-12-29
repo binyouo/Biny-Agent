@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { saveConfigFile } from "../src/config/loader.js";
+import { maxConfigFileBytes, saveConfigFile } from "../src/config/loader.js";
 import { defaultConfig, type GoBackendConfig } from "../src/config/schema.js";
 import { goBackendMaxInputBytes, type GoBackendOptions } from "../src/runtime/goBackend/backend.js";
 import { readGlobalUsageWithGo } from "../src/runtime/goBackend/usageScan.js";
@@ -86,7 +86,19 @@ test("开关关闭或配置损坏时，biny usage 的输出不变，不改动配
   await unchanged("开关的值不是 true");
   await writeFile(configFile, "{ damaged");
   await unchanged("配置损坏");
+  await writeFile(configFile, JSON.stringify({ goBackend: { ...enabled, binaryPath } }).padEnd(maxConfigFileBytes + 1));
+  await unchanged("配置超过大小上限");
   assert.deepEqual(await pids(), []);
+});
+
+test("config.json 是命名管道时 biny usage 不等待写入方，照常结束", { ...limit, skip: process.platform === "win32" && "requires a POSIX FIFO" }, async context => {
+  const { agentDir, session } = await fixture(context);
+  await session("one", line(7));
+  const expected = await readGlobalUsage();
+  execFileSync("mkfifo", [path.join(agentDir, "config.json")]);
+  // 卡在打开管道时由这里强制结束，用例失败而不拖住整个套件。
+  const result = await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "usage", "--json"], { timeout: 10_000, killSignal: "SIGKILL" });
+  assert.deepEqual(result, { stdout: `${JSON.stringify(expected)}\n`, stderr: "" });
 });
 
 test("打开后 biny usage 使用 Go 的结果并正常退出，关闭后不会读到 Go 留下的缓存", { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" }, async context => {
