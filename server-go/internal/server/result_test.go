@@ -42,7 +42,10 @@ func newWhiteClient(t *testing.T, inject func(*Server)) *whiteClient {
 	t.Helper()
 	reqR, reqW := io.Pipe()
 	respR, respW := io.Pipe()
-	srv := New(Options{In: reqR, Out: respW, Err: io.Discard})
+	srv, err := New(Options{In: reqR, Out: respW, Err: io.Discard})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	if inject != nil {
 		inject(srv)
 	}

@@ -10,44 +10,87 @@ import (
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
 	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
+	"github.com/binyouo/Biny-Agent/server-go/internal/workspacescan"
 )
 
 const (
-	methodHello      = "hello"
-	methodPing       = "ping"
-	methodCancel     = "cancel"
-	methodShutdown   = "shutdown"
-	methodUsageScan  = "usage.scan"
-	methodDebugSleep = "debug.sleep"
+	methodHello         = "hello"
+	methodPing          = "ping"
+	methodCancel        = "cancel"
+	methodShutdown      = "shutdown"
+	methodUsageScan     = "usage.scan"
+	methodWorkspaceScan = "workspace.scan"
+	methodDebugSleep    = "debug.sleep"
+)
+
+const (
+	usageScanRevision     = 1
+	workspaceScanRevision = 1
 )
 
 // Handler implements one protocol method.
 type Handler func(ctx context.Context, req protocol.Request) (any, error)
 
+// builtinMethod registers a protocol built-in; built-ins never appear in hello revisions.
+func builtinMethod(name string, handle Handler) method {
+	return method{name: name, handle: handle}
+}
+
+// businessMethod registers a business method together with its protocol revision.
+// buildMethodTable rejects a business method whose revision is not positive.
+func businessMethod(name string, revision int, handle Handler) method {
+	return method{name: name, handle: handle, business: true, revision: revision}
+}
+
 // builtinMethods is the method table. New methods are added here rather than
-// to a switch in the dispatch loop.
-func (s *Server) builtinMethods() map[string]method {
+// to a switch in the dispatch loop. Revisions live next to registrations so a
+// business method cannot be added without one.
+func (s *Server) builtinMethods() (map[string]method, error) {
+	shutdown := builtinMethod(methodShutdown, s.handleShutdown)
+	shutdown.terminal = true
 	table := []method{
-		{name: methodHello, handle: s.handleHello},
-		{name: methodPing, handle: s.handlePing},
-		{name: methodCancel, handle: s.handleCancel},
-		{name: methodShutdown, handle: s.handleShutdown, terminal: true},
-		{name: methodUsageScan, handle: s.handleUsageScan},
+		builtinMethod(methodHello, s.handleHello),
+		builtinMethod(methodPing, s.handlePing),
+		builtinMethod(methodCancel, s.handleCancel),
+		shutdown,
+		businessMethod(methodUsageScan, usageScanRevision, s.handleUsageScan),
+		businessMethod(methodWorkspaceScan, workspaceScanRevision, s.handleWorkspaceScan),
 	}
 	if s.enableDebugMethods {
-		table = append(table, method{name: methodDebugSleep, handle: s.handleDebugSleep})
+		table = append(table, builtinMethod(methodDebugSleep, s.handleDebugSleep))
 	}
+	return buildMethodTable(table)
+}
+
+func buildMethodTable(table []method) (map[string]method, error) {
 	methods := make(map[string]method, len(table))
 	for _, m := range table {
+		if m.name == "" {
+			return nil, fmt.Errorf("method name must not be empty")
+		}
+		if m.handle == nil {
+			return nil, fmt.Errorf("method %q has no handler", m.name)
+		}
+		if m.business {
+			if m.revision <= 0 {
+				return nil, fmt.Errorf("business method %q must declare a positive revision", m.name)
+			}
+		} else if m.revision != 0 {
+			return nil, fmt.Errorf("built-in method %q must not declare a revision", m.name)
+		}
+		if _, exists := methods[m.name]; exists {
+			return nil, fmt.Errorf("method %q is registered twice", m.name)
+		}
 		methods[m.name] = m
 	}
-	return methods
+	return methods, nil
 }
 
 type helloResult struct {
-	ProtocolVersion int      `json:"protocolVersion"`
-	ServerVersion   string   `json:"serverVersion"`
-	Methods         []string `json:"methods"`
+	ProtocolVersion int            `json:"protocolVersion"`
+	ServerVersion   string         `json:"serverVersion"`
+	Methods         []string       `json:"methods"`
+	Revisions       map[string]int `json:"revisions"`
 }
 
 func (s *Server) handleHello(ctx context.Context, req protocol.Request) (any, error) {
@@ -75,6 +118,7 @@ func (s *Server) handleHello(ctx context.Context, req protocol.Request) (any, er
 		ProtocolVersion: protocol.Version,
 		ServerVersion:   s.version,
 		Methods:         s.methodNames(),
+		Revisions:       s.methodRevisions(),
 	}, nil
 }
 
@@ -217,6 +261,21 @@ func (s *Server) handleUsageScan(ctx context.Context, req protocol.Request) (any
 		return nil, protocol.InvalidRequest("params.contentBase64 is not valid base64")
 	}
 	result, err := usagescan.ScanContext(ctx, content)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, causeToError(context.Cause(ctx))
+		}
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Server) handleWorkspaceScan(ctx context.Context, req protocol.Request) (any, error) {
+	request, err := workspacescan.ParseParams(req.Params)
+	if err != nil {
+		return nil, err
+	}
+	result, err := workspacescan.Scan(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, causeToError(context.Cause(ctx))
