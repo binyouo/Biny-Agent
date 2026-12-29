@@ -231,7 +231,10 @@ test("取消在途请求时通知服务端，抛出调用方的原因且不回�
   const controller = new AbortController();
   const reason = new Error("user stopped");
   const running = backend.run("usageScan", call("debug.sleep", { params: { ms: 60_000 }, signal: controller.signal, typescript }));
-  setTimeout(() => controller.abort(reason), 50);
+  // 等服务端确认收到之后再取消，这时请求一定在途。
+  const received = async () => ((await backend.run("usageScan", call("test.seen"))).value as { seen: { method: string }[] }).seen.some(({ method }) => method === "debug.sleep");
+  while (!await received());
+  controller.abort(reason);
   await assert.rejects(running, error => error === reason);
   await assert.rejects(backend.run("usageScan", call("ping", { signal: controller.signal, typescript })), error => error === reason);
   assert.equal(typescriptRuns, 0);
@@ -242,8 +245,34 @@ test("取消在途请求时通知服务端，抛出调用方的原因且不回�
 });
 
 test("握手期间取消不等握手结束", limit, async context => {
-  const { backend } = await fixture(context, { handshake: "silent" }, {}, { handshakeTimeoutMs: 15_000 });
-  await assert.rejects(backend.run("usageScan", call("ping", { signal: AbortSignal.timeout(50) })), { name: "TimeoutError" });
+  const { backend, pids } = await fixture(context, { handshake: "silent" }, {}, { handshakeTimeoutMs: 15_000 });
+  const controller = new AbortController();
+  const reason = new Error("user stopped");
+  let settled = false;
+  const running = backend.run("usageScan", call("ping", { signal: controller.signal })).finally(() => { settled = true; });
+  running.catch(() => undefined);
+  // 服务端已经启动但不回应 hello，这时一定还在握手。
+  while (!settled && !(await pids()).length) await new Promise(resolve => setTimeout(resolve, 10));
+  controller.abort(reason);
+  await assert.rejects(running, error => error === reason);
+});
+
+test("取消与 Go 的错误同时发生时抛出取消的原因，不回退也不留记录", limit, async context => {
+  const fallbacks: unknown[] = [];
+  const { backend } = await fixture(context, {}, {}, { onFallback: fallback => fallbacks.push(fallback) });
+  let typescriptRuns = 0;
+  const typescript = () => { typescriptRuns += 1; };
+  for (const failing of ["check", "parse"] as const) {
+    const controller = new AbortController();
+    const reason = new Error(`stopped during ${failing}`);
+    const fail = () => {
+      controller.abort(reason);
+      throw new GoBackendError("unsupported_glob", "not supported");
+    };
+    await assert.rejects(backend.run("usageScan", call("ping", { signal: controller.signal, typescript, [failing]: fail })), error => error === reason);
+  }
+  assert.equal(typescriptRuns, 0);
+  assert.deepEqual(fallbacks, []);
 });
 
 test("子进程中途退出时所有在途请求立即失败，下次调用重新启动", limit, async context => {
