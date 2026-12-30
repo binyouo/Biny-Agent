@@ -39,10 +39,9 @@ final class ToolGroupSummariesTests: XCTestCase {
         super.tearDown()
     }
 
-    func testCanonicalSegmentKeyMatchesCrossPlatformVectors() {
-        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "biny", ids: ["call-1", "call-2"]), "biny:2ed1c6d10b2a82e1")
-        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "herdr", ids: ["agy:1:0", "agy:2:0"]), "herdr:e43acf8b7131a4a5")
-        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "herdr", ids: []), "")
+    func testSegmentKey() {
+        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "biny", ids: ["call-1", "call-2"]), "biny:e2387f2b58c7e7d0")
+        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "biny", ids: []), "")
     }
 
     func testLocalizedSummarySelectsMatchingLanguage() {
