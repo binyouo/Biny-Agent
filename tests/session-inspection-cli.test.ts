@@ -109,13 +109,14 @@ test("inspection CLI targets the existing session and preserves Host compaction 
     });
     const toolExited = new Promise<void>((resolve, reject) => { toolProcess.once("error", reject); toolProcess.once("close", () => resolve()); });
     try {
-      const deadline = AbortSignal.timeout(10_000);
+      const waitUntil = Date.now() + 10_000;
       let pid: number | undefined;
       while (pid === undefined) {
-        deadline.throwIfAborted();
+        assert.ok(Date.now() < waitUntil, "the tool process did not write its pid to tool-ready.json within 10 seconds");
+        // 子进程先建文件再写内容：读到空的或半截的内容，和文件还不存在一样接着等。
         try { pid = JSON.parse(await readFile(path.join(root, "tool-ready.json"), "utf8")).pid; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-        if (pid === undefined) await delay(20, undefined, { signal: deadline });
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
+        if (pid === undefined) await delay(20);
       }
       toolProcess.kill("SIGINT");
       await toolExited;
