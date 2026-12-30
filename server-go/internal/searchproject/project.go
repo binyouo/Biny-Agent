@@ -132,6 +132,12 @@ func projectLine(ctx context.Context, lineBytes []byte, lineNumber int) (Row, bo
 			fmt.Sprintf("line %d contains a __proto__ key", lineNumber),
 		)
 	}
+	if analysis.numberNotation {
+		return Row{}, false, protocol.NewError(
+			protocol.CodeUnsupportedNumberNotation,
+			fmt.Sprintf("line %d contains an unsupported number notation", lineNumber),
+		)
+	}
 	if err := ctx.Err(); err != nil {
 		return Row{}, false, err
 	}

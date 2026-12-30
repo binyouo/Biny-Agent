@@ -20,6 +20,7 @@ const (
 	CodeUnsupportedLoneSurrogate    = "unsupported_lone_surrogate"
 	CodeUnsupportedNestingDepth     = "unsupported_nesting_depth"
 	CodeUnsupportedProtoKey         = "unsupported_proto_key"
+	CodeUnsupportedNumberNotation   = "unsupported_number_notation"
 	CodeUnsupportedMessageField     = "unsupported_message_field"
 	CodeUnsupportedGlob             = "unsupported_glob"
 	CodeUnsupportedFilenameEncoding = "unsupported_filename_encoding"

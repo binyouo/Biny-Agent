@@ -7,16 +7,18 @@ import (
 )
 
 type jsonAnalysis struct {
-	valid         bool
-	maxDepth      int
-	loneSurrogate bool
-	protoKey      bool
+	valid          bool
+	maxDepth       int
+	loneSurrogate  bool
+	protoKey       bool
+	numberNotation bool
 }
 
 // analyzeJSON validates the JSON grammar iteratively, counts object/array
 // nesting depth without relying on encoding/json error text, scans every JSON
 // string (keys and values) for unpaired surrogate escapes, and checks every
-// object key, including overwritten duplicates, for the decoded name __proto__.
+// object key, including overwritten duplicates, for the decoded name __proto__,
+// and checks number tokens outside strings for unsupported notation.
 func analyzeJSON(text string) jsonAnalysis {
 	analysis, _ := analyzeJSONContext(context.Background(), text)
 	return analysis
@@ -126,9 +128,12 @@ func analyzeJSONContext(ctx context.Context, text string) (jsonAnalysis, error) 
 				if text[i] != '-' && (text[i] < '0' || text[i] > '9') {
 					return analysis, nil
 				}
-				next, ok := scanJSONNumber(text, i)
+				next, ok, badNotation := scanJSONNumber(text, i)
 				if !ok {
 					return analysis, nil
+				}
+				if badNotation {
+					analysis.numberNotation = true
 				}
 				i = next
 				needValue = false
@@ -328,47 +333,62 @@ func jsonKeyIsProto(text string, start, end int) bool {
 	return string(decoded) == target
 }
 
-func scanJSONNumber(text string, start int) (int, bool) {
+func scanJSONNumber(text string, start int) (int, bool, bool) {
 	i := start
 	n := len(text)
 	if i < n && text[i] == '-' {
 		i++
 	}
 	if i >= n {
-		return i, false
+		return i, false, false
 	}
+	mantissaDigits := 0
 	if text[i] == '0' {
 		i++
+		mantissaDigits = 1
 	} else if text[i] >= '1' && text[i] <= '9' {
 		i++
+		mantissaDigits = 1
 		for i < n && text[i] >= '0' && text[i] <= '9' {
 			i++
+			mantissaDigits++
 		}
 	} else {
-		return i, false
+		return i, false, false
 	}
 	if i < n && text[i] == '.' {
 		i++
 		if i >= n || text[i] < '0' || text[i] > '9' {
-			return i, false
+			return i, false, false
 		}
 		for i < n && text[i] >= '0' && text[i] <= '9' {
 			i++
+			mantissaDigits++
 		}
 	}
+	badNotation := mantissaDigits > 100
 	if i < n && (text[i] == 'e' || text[i] == 'E') {
 		i++
 		if i < n && (text[i] == '+' || text[i] == '-') {
 			i++
 		}
 		if i >= n || text[i] < '0' || text[i] > '9' {
-			return i, false
+			return i, false, false
 		}
+		exponentDigits := 0
+		seenNonZero := false
 		for i < n && text[i] >= '0' && text[i] <= '9' {
+			if seenNonZero || text[i] != '0' {
+				seenNonZero = true
+				exponentDigits++
+			}
 			i++
 		}
+		if exponentDigits > 3 {
+			badNotation = true
+		}
 	}
-	return i, true
+	return i, true, badNotation
 }
 
 // decodeUTF8 matches WHATWG UTF-8 decoding with U+FFFD replacement so an

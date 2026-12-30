@@ -382,3 +382,67 @@ func TestProjectRejectsOversizedBatch(t *testing.T) {
 		t.Fatalf("over limit err = %v, want invalid_request", err)
 	}
 }
+
+func TestProjectRejectsUnsupportedNumberNotation(t *testing.T) {
+	zeroes := func(n int) string {
+		return strings.Repeat("0", n)
+	}
+	refused := []struct {
+		name string
+		line string
+	}{
+		{"exponent 1000", `{"type":"user_message","content":"x","k":1e1000}`},
+		{"negative exponent 1000", `{"type":"user_message","content":"x","k":1E-1000}`},
+		{"leading zero exponent 1000", `{"type":"user_message","content":"x","k":0e+0001000}`},
+		{"mantissa 101 integer digits", `{"type":"user_message","content":"x","k":1` + zeroes(100) + `}`},
+		{"mantissa 101 fraction digits", `{"type":"user_message","content":"x","k":1.` + zeroes(100) + `}`},
+		{"mantissa 101 with leading zero", `{"type":"user_message","content":"x","k":0.` + zeroes(100) + `}`},
+		{"root number", `1e1000`},
+		{"array element", `[1e1000]`},
+		{"other event", `{"type":"tool_result","tool":"t","result":1` + zeroes(100) + `}`},
+		{"overwritten duplicate", `{"type":"user_message","content":"x","k":1e1000,"k":1}`},
+	}
+	for _, test := range refused {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := Project(context.Background(), lines(test.line))
+			var perr *protocol.Error
+			if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedNumberNotation {
+				t.Fatalf("err = %v, want %s", err, protocol.CodeUnsupportedNumberNotation)
+			}
+		})
+	}
+
+	accepted := lines(
+		`{"type":"user_message","content":"x","k":1e999}`,
+		`{"type":"user_message","content":"x","k":1E-999}`,
+		`{"type":"user_message","content":"x","k":1e+0000999}`,
+		`{"type":"user_message","content":"x","k":1e0000001}`,
+		`{"type":"user_message","content":"x","k":1`+zeroes(99)+`}`,
+		`{"type":"user_message","content":"x","k":1.`+zeroes(99)+`}`,
+		`{"type":"user_message","content":"x","k":0.`+zeroes(99)+`}`,
+		`{"type":"user_message","content":"x","k":"1e1000","k2":"1`+zeroes(100)+`"}`,
+		`{"type":"user_message","content":"x","k":1e1000`+"\n", // damaged line is skipped, not refused
+	)
+	result, err := Project(context.Background(), accepted)
+	if err != nil {
+		t.Fatalf("accepted near limits: %v", err)
+	}
+	if len(result.Rows) != 8 {
+		t.Fatalf("rows = %d, want 8", len(result.Rows))
+	}
+
+	// Ordering: proto before number notation, number notation before contextState.
+	for _, test := range []struct {
+		line string
+		code string
+	}{
+		{`{"type":"user_message","content":"x","__proto__":1,"k":1e1000}`, protocol.CodeUnsupportedProtoKey},
+		{`{"type":"user_message","content":"x","contextState":null,"k":1e1000}`, protocol.CodeUnsupportedNumberNotation},
+	} {
+		_, err := Project(context.Background(), lines(test.line))
+		var perr *protocol.Error
+		if !errors.As(err, &perr) || perr.Code != test.code {
+			t.Fatalf("line %s: err = %v, want %s", test.line, err, test.code)
+		}
+	}
+}
