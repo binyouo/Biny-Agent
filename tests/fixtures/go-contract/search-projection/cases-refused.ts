@@ -37,6 +37,43 @@ const proto: Record<string, CaseInput> = {
   "proto-key-in-overwritten-value-of-other-event": lines('{"type":"tool_result","tool":"t","result":{"__proto__":1},"result":null}', user("after"))
 };
 
+const zeros = (count: number) => "0".repeat(count);
+const nines = (count: number) => "9".repeat(count);
+const seq = (value: string) => u(`"runtime":{"eventId":"e","eventSeq":${value}}`);
+const sized = (value: string) => u(`"attachments":[{"name":"a","mimeType":"b","path":"c","size":${value}}]`);
+
+// 数字写法超出范围：指数的绝对值不小于 1000，或者指数之前的数字字符多于 100 个。只看写法，不看值和位置。
+const notation: Record<string, CaseInput> = {
+  // 独立审查查出的两个方向：Go 的 strconv.ParseFloat 在这里与 JSON.parse 不同。TypeScript 得 1，产生一行。
+  "number-exponent-go-drops-row": lines(`{"type":"user_message","content":"hello world","runtime":{"eventId":"e","eventSeq":1${zeros(100_000)}e-100000}}`),
+  // TypeScript 得 1.5，不是整数，不产生行。
+  "number-exponent-go-adds-row": lines(`{"type":"user_message","content":"hello world","attachments":[{"name":"a","mimeType":"b","path":"c","size":0.${zeros(99_999)}15e100000}]}`),
+  // 整数部分 801 位、指数很小：TypeScript 得 1，Go 实测得 0.1。
+  "number-mantissa-go-drops-row": lines(seq(`1${zeros(800)}e-800`)),
+  // TypeScript 得 1e16，超过安全整数，不产生行；Go 实测得 1e15。
+  "number-mantissa-go-adds-row": lines(sized(`1${zeros(800)}e-784`)),
+  "number-exponent-over-limit": lines(user("before"), seq("1e1000")),
+  "number-exponent-negative": lines(sized("1e-1000")),
+  "number-exponent-uppercase": lines(seq("1E+1000")),
+  "number-exponent-leading-zeros-over-limit": lines(seq("1e-0001000")),
+  "number-exponent-on-zero": lines(sized("0e1000")),
+  "number-exponent-in-unknown-key": lines(u('"unknown":1e1000')),
+  "number-exponent-in-nested-array": lines(a('"usage":{"a":[1,[2,{"b":-2.5E-1000}]]}')),
+  "number-exponent-in-other-event": lines('{"type":"tool_result","tool":"t","result":1e1000}', user("after")),
+  "number-exponent-in-non-object": lines("-1e1000", user("after")),
+  "number-exponent-in-overwritten-value": lines(u('"k":1e1000,"k":1')),
+  "number-exponent-in-overwritten-runtime": lines(u('"runtime":{"eventId":"e","eventSeq":1e-1000},"runtime":{"eventId":"e","eventSeq":1}')),
+  // 101 个数字字符：整数部分、小数部分、两部分合计、整数部分只有一个 0。
+  "number-mantissa-over-limit-integer": lines(u(`"n":1${zeros(100)}`)),
+  "number-mantissa-over-limit-fraction": lines(sized(`1.${zeros(100)}`)),
+  "number-mantissa-over-limit-split": lines(u(`"n":${nines(50)}.${nines(51)}`)),
+  "number-mantissa-over-limit-after-zero": lines(u(`"n":-0.${zeros(99)}1`)),
+  // 值是 1，两端求值相同，但写法超出范围，仍然拒绝。
+  "number-mantissa-over-limit-with-exponent": lines(seq(`1${zeros(100)}e-100`)),
+  "number-mantissa-in-other-event": lines(`{"type":"tool_result","tool":"t","result":[${nines(101)}]}`, user("after")),
+  "number-mantissa-in-overwritten-value": lines(u(`"k":[{"n":1${zeros(100)}}],"k":1`))
+};
+
 const field: Record<string, CaseInput> = {
   "context-state-on-user-message": lines(user("before"), u('"contextState":{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0}')),
   "context-state-on-assistant-message": lines(a('"contextState":{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0}')),
@@ -52,9 +89,11 @@ const field: Record<string, CaseInput> = {
 
 const order: Record<string, CaseInput> = {
   // 同一行里有多种原因时按固定顺序取第一种；不同行时取行号最小的那一行的原因。
-  "refusal-order-within-line": lines(raw`{"type":"user_message","content":"\ud800","contextState":null,"__proto__":1,"metadata":{"a":` + `${nested(9_995)}}}`),
+  "refusal-order-within-line": lines(raw`{"type":"user_message","content":"\ud800","contextState":null,"n":1e1000,"__proto__":1,"metadata":{"a":` + `${nested(9_995)}}}`),
   "refusal-order-depth-before-proto": lines(`{"type":"user_message","content":"user","contextState":null,"__proto__":1,"metadata":{"a":${nested(9_995)}}}`),
   "refusal-order-proto-before-field": lines(u('"contextState":null,"__proto__":1')),
+  "refusal-order-proto-before-number": lines(u('"contextState":null,"n":1e1000,"__proto__":1')),
+  "refusal-order-number-before-field": lines(u(`"contextState":null,"n":1${zeros(100)}`)),
   "refusal-order-across-lines": lines(user("valid"), u('"contextState":null'), raw`{"type":"user_message","content":"\ud800"}`, u('"__proto__":1'))
 };
 
@@ -68,6 +107,22 @@ export const acceptedNearRefusals: Record<string, CaseInput> = {
   "brackets-inside-strings-are-not-nesting": lines(user("[".repeat(12_000)), user("{".repeat(12_000), { messageId: "]".repeat(12_000) })),
   "proto-key-in-damaged-line": lines('{"type":"user_message","content":"damaged","__proto__":1', user("damaged lines are skipped, not refused")),
   "proto-key-near-misses": lines(u('"__proto":1,"_proto__":2,"__Proto__":3,"__proto__ ":4,"prototype":5,"constructor":6'), user("__proto__ as a value", { messageId: "__proto__", metadata: { key: "__proto__" } })),
+  // 范围的边界：指数的绝对值 999，前导零不算指数的位数。
+  "number-exponent-at-limit": lines(
+    sized("1e999"), sized("1e-999"), sized("0E+999"), seq("1E-999"), seq("1e+0000001"), seq("10e-0000001"), seq("1e0000000"), seq(`1000e-${zeros(200)}3`),
+    u('"n":1e+0000999,"m":-1E-0000999,"k":[1e999,{"x":999e-999}]'), '{"type":"tool_result","tool":"t","result":[1e999,-1E-999]}', "1e999", user("after")
+  ),
+  // 恰好 100 个数字字符：整数部分、小数部分、两部分合计、整数部分只有一个 0，带不带指数。
+  "number-mantissa-at-limit": lines(
+    seq(`1${zeros(99)}e-99`), sized(`1.${zeros(99)}`), sized(`0.${zeros(99)}`), sized(`0.${zeros(98)}1`), seq(`${nines(50)}.${nines(50)}e-49`), seq(`9007199254740991.${zeros(84)}`),
+    seq(`9007199254740992.${zeros(84)}`), seq(`1${zeros(99)}E-${zeros(200)}99`), u(`"n":-${nines(100)}e999,"m":[${nines(100)}]`), nines(100), user("after")
+  ),
+  "number-text-in-strings": lines(
+    user(`1e1000 and 1E-1000 and 1${zeros(150)}`, { messageId: "1e1000", time: `0.${zeros(150)}` }), u(`"n":"1e1000","1e1000":"key","${nines(101)}":1,"k":["-1${zeros(150)}e-1000"]`),
+    raw`{"type":"user_message","content":"quote \" 1e1000","k":"\\","n":"1e1000\\"}`, assistant(`1${zeros(150)}e1000`)
+  ),
+  "number-exponent-in-damaged-line": lines(`${u('"n":1e1000')},`, `{"type":"user_message","content":"damaged","n":1${zeros(100)}`, '{"type":"user_message","content":"damaged","n":1e1000.5}', user("damaged lines are skipped, not refused")),
+  "number-exponent-in-incomplete-last-line": { text: `${JSON.stringify(user("complete"))}\n${u('"n":1e1000')}` },
   "context-state-near-misses": lines(
     u('"ContextState":1,"contextstate":2,"contextState ":3,"metadata":{"contextState":{}}'), '{"type":"tool_result","tool":"t","contextState":1}', '{"type":"tool_call","tool":"t","contextState":{}}',
     '{"contextState":1}', '[{"type":"user_message","content":"x","contextState":1}]', '{"type":"user_message","content":"last type is another event","contextState":1,"type":"tool_result","tool":"t"}',
@@ -76,7 +131,8 @@ export const acceptedNearRefusals: Record<string, CaseInput> = {
 };
 
 const refused: [string, Record<string, CaseInput>][] = [
-  ["unsupported_lone_surrogate", surrogate], ["unsupported_nesting_depth", depth], ["unsupported_proto_key", proto], ["unsupported_message_field", field]
+  ["unsupported_lone_surrogate", surrogate], ["unsupported_nesting_depth", depth], ["unsupported_proto_key", proto], ["unsupported_number_notation", notation],
+  ["unsupported_message_field", field]
 ];
 
 export const refusedCases: Record<string, CaseInput> = { ...Object.assign({}, ...refused.map(([, cases]) => cases)) as Record<string, CaseInput>, ...order };
@@ -87,5 +143,7 @@ export const goErrors: Record<string, string> = {
   "refusal-order-within-line": "unsupported_lone_surrogate",
   "refusal-order-depth-before-proto": "unsupported_nesting_depth",
   "refusal-order-proto-before-field": "unsupported_proto_key",
+  "refusal-order-proto-before-number": "unsupported_proto_key",
+  "refusal-order-number-before-field": "unsupported_number_notation",
   "refusal-order-across-lines": "unsupported_message_field"
 };

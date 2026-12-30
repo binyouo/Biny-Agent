@@ -1,0 +1,58 @@
+{
+  "name": "number-exponent-at-limit",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a\",\"mimeType\":\"b\",\"path\":\"c\",\"size\":1e999}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a\",\"mimeType\":\"b\",\"path\":\"c\",\"size\":1e-999}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a\",\"mimeType\":\"b\",\"path\":\"c\",\"size\":0E+999}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":1E-999}}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":1e+0000001}}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":10e-0000001}}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":1e0000000}}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":1000e-000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003}}\n{\"type\":\"user_message\",\"content\":\"user\",\"n\":1e+0000999,\"m\":-1E-0000999,\"k\":[1e999,{\"x\":999e-999}]}\n{\"type\":\"tool_result\",\"tool\":\"t\",\"result\":[1e999,-1E-999]}\n1e999\n{\"type\":\"user_message\",\"content\":\"after\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 9,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  }
+}

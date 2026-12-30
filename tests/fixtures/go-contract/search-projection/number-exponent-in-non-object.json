@@ -1,0 +1,17 @@
+{
+  "name": "number-exponent-in-non-object",
+  "input": {
+    "text": "-1e1000\n{\"type\":\"user_message\",\"content\":\"after\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}
