@@ -26,6 +26,8 @@ import type { AgentRuntimeUpdate } from "../agentEvents.js";
 
 export interface RuntimeHostBusinessComposition {
   hasActiveWork(): boolean;
+  /** 没有正在做的，但桌面端开着时要留着看的：项目里的事开的 PR。 */
+  isWatching(): boolean;
   start(): void;
   stop(): void;
   handleRuntimeUpdate(update: AgentRuntimeUpdate): void;
@@ -194,6 +196,7 @@ export function createRuntimeHostBusinessComposition(
   return {
     hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
       || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || projectWork.hasActiveWork() || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
+    isWatching: () => projectWork.isWatching(),
     personalRuns,
     projectWork,
     sideReplies,

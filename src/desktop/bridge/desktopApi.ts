@@ -290,7 +290,7 @@ export class BridgeDesktopApi {
       await projectWork.message(projectIdOf(projectId), workIdOf(workId), z.string().max(8_000).parse(text), z.array(attachmentSchema).max(20).parse(attachments ?? []));
     });
     handlers.set(desktopIpc.projectWorkAct, async (_event, projectId, workId, action) => {
-      await projectWork.act(projectIdOf(projectId), z.enum(["stop", "accept", "merge"]).parse(action), workIdOf(workId));
+      await projectWork.act(projectIdOf(projectId), z.enum(["stop", "accept", "merge", "handle"]).parse(action), workIdOf(workId));
     });
     registerDesktopIpc({
       host,

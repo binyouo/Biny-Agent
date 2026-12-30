@@ -112,12 +112,13 @@ MyGo 里每个项目只有一个固定对话。你在里面直接说要做什么
 - **提醒**：窗口不在前台时，有事停下来等你会发一条系统通知，同一次只发一回，同时来的几件合成一条，点开直接看到那件事。
 - **先对照检查**：改过东西的事做完后，先在原会话里对照你的要求逐条检查一遍，漏掉的补上，再变成「等你看」。每次交代只检查一遍，会多用一轮模型；只看不改的、只回答问题的不检查。
 - **做完以后**：卡片变成「等你看」。「合并到项目」把分支合进你当前的目录并清理工作树；「没问题」只标记看过，分支留着；没做完或中断的可以「接着做」或「不用做了」。项目目录有未提交的改动、不在派出时的分支上，或有冲突时不会合并，并说明原因。
+- **跟进 PR**：它开的 PR 由原来那件事盯着，卡片写明检查到哪了。检查没过时回到原会话自己找原因、修好再推送，不算新的「等你看」，对话里也不发消息；同一次提交只修一遍，连续修三次还不过，或它认为和这次改动无关，就停下来告诉你。别人的评论和冲突不自己动手，先变成「等你看」并说明内容，点「让它处理」才交过去；它不会替你在 PR 上回复。PR 合并后这件事自动算做完；分支上的提交已经在本地主分支里时一并清理工作树，还没拉下来或用压缩合并的先留着。只盯 Biny 自己开的 PR，用的是电脑上 `gh` 的登录，只读；普通留言里机器人发的不提醒，审查意见照常提醒。检查在跑时约每分钟看一次，之后越来越疏，两周没有动静就不再看；Biny 退出后不看，下次打开接着看。读不到时卡片上写「读不到状态」。
 - **从个人助手转来**：在个人助手主对话里说这个项目的活，那句要求会像你在这里说的一样发进来，接着照常分派，见[个人助手](AUTOMATION.md#今日与例行任务)。
-- **先问你**：推送、开 PR、合并 PR、发布和删除分支前，先发出授权请求，见[工具与权限](PERMISSIONS.md#一次批准覆盖什么)。
+- **先问你**：推送、开 PR、合并 PR、发布和删除分支前，先发出授权请求，见[工具与权限](PERMISSIONS.md#一次批准覆盖什么)。自己修 PR 时的推送也一样：同一件事里你同意过的不再问，重启 Biny 后第一次推送会再问一次。
 - **重启**：没开始的继续排队；做到一半的标成「中断了」，点「接着做」从原会话继续。
 - **以前的会话**：原来的会话都在侧栏「以前的会话」里，按项目分组，默认收起，照常打开、搜索和继续。项目菜单的「开始新的对话」换一个空的项目对话，旧的也收进这里，派出去的事不受影响，但旧对话里记着的「做完以后」不再自动接着派。
 
-做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。Electron 版和终端没有项目对话，照旧一个会话一件事。
+做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。Electron 版和终端没有项目对话，照旧一个会话一件事。
 
 ## 终端对话（TUI 与 CLI Chat）
 

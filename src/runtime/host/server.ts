@@ -260,7 +260,7 @@ export class RuntimeHostServer {
 
   async retireIfIdle(graceMs = 30_000): Promise<boolean> {
     if (this.closePromise || this.lifecycle !== "ready") return false;
-    if (this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork()) {
+    if (this.hasRetainingConnections() || this.pendingRequests || this.hasBusinessWork()) {
       this.idleSince = undefined;
       return false;
     }
@@ -269,7 +269,7 @@ export class RuntimeHostServer {
       this.idleSince = undefined;
       return false;
     }
-    if (this.closePromise || this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork() || revision !== this.activityRevision) {
+    if (this.closePromise || this.hasRetainingConnections() || this.pendingRequests || this.hasBusinessWork() || revision !== this.activityRevision) {
       this.idleSince = undefined;
       return false;
     }
@@ -278,6 +278,11 @@ export class RuntimeHostServer {
     this.retiring = true;
     await this.closeOwner();
     return true;
+  }
+
+  /** 要盯的 PR 只在有客户端连着时留住 Host；Biny 退出后不在后台继续。 */
+  private hasBusinessWork(): boolean {
+    return this.businessComposition.hasActiveWork() || this.connections.size > 0 && this.businessComposition.isWatching();
   }
 
   private hasRetainingConnections(): boolean {
