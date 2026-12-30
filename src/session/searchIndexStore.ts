@@ -30,8 +30,8 @@ const sqliteBusyTimeoutMs = 5_000;
 const sessionSearchIndexVersion = 2;
 export const sessionSearchDatabaseFileName = "sessions-v2.sqlite";
 const sessionSearchReadChunkBytes = 64 * 1024;
-const sessionSearchBatchBytes = 256 * 1024;
-const sessionSearchBatchEvents = 128;
+export const sessionSearchBatchBytes = 256 * 1024;
+export const sessionSearchBatchEvents = 128;
 export const sessionSearchRefreshMaxAgeMs = 1_000;
 
 export interface SessionSearchRefreshOptions {
