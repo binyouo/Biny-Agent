@@ -291,3 +291,59 @@ func TestProjectIgnoresIncompleteLastLine(t *testing.T) {
 		t.Fatalf("rows = %+v", result.Rows)
 	}
 }
+
+func TestProjectRefusalsScanOverwrittenDuplicateKeys(t *testing.T) {
+	refused := []struct {
+		name string
+		line string
+		code string
+	}{
+		{
+			name: "lone surrogate overwritten value",
+			line: `{"type":"user_message","content":"user","k":"\ud800","k":1}`,
+			code: protocol.CodeUnsupportedLoneSurrogate,
+		},
+		{
+			name: "depth overwritten value",
+			line: `{"type":"user_message","content":"user","k":` + strings.Repeat("[", 9996) + strings.Repeat("]", 9996) + `,"k":1}`,
+			code: protocol.CodeUnsupportedNestingDepth,
+		},
+		{
+			name: "proto key overwritten value",
+			line: `{"type":"user_message","content":"user","x":{"a":[{"__proto__":null}]},"x":1}`,
+			code: protocol.CodeUnsupportedProtoKey,
+		},
+		{
+			name: "proto key overwritten metadata",
+			line: `{"type":"user_message","content":"user","metadata":{"__proto__":1},"metadata":{}}`,
+			code: protocol.CodeUnsupportedProtoKey,
+		},
+		{
+			name: "proto key overwritten value of other event",
+			line: `{"type":"tool_result","tool":"t","result":{"__proto__":1},"result":null}`,
+			code: protocol.CodeUnsupportedProtoKey,
+		},
+	}
+	for _, test := range refused {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := Project(context.Background(), lines(test.line))
+			var perr *protocol.Error
+			if !errors.As(err, &perr) || perr.Code != test.code {
+				t.Fatalf("err = %v, want %s", err, test.code)
+			}
+		})
+	}
+
+	accepted := lines(
+		`{"type":"user_message","content":"user","k":"__proto__","k":1}`,
+		`{"type":"user_message","content":"user","__proto__x":1,"__proto__x":2}`,
+		`{"type":"user_message","content":"user","contextState":1,"type":"tool_result","tool":"t"}`,
+	)
+	result, err := Project(context.Background(), accepted)
+	if err != nil {
+		t.Fatalf("accepted near misses: %v", err)
+	}
+	if len(result.Rows) != 2 || result.Rows[0].Line != 1 || result.Rows[1].Line != 2 {
+		t.Fatalf("accepted near misses rows = %+v", result.Rows)
+	}
+}

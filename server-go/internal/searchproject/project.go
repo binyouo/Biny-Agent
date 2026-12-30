@@ -104,15 +104,15 @@ func projectLine(lineBytes []byte, lineNumber int) (Row, bool, error) {
 			fmt.Sprintf("line %d exceeds the JSON nesting depth limit of %d", lineNumber, maxLineNestingDepth),
 		)
 	}
-	value, ok := parseJSONValue(text)
-	if !ok {
-		return Row{}, false, nil
-	}
-	if hasProtoKey(value) {
+	if analysis.protoKey {
 		return Row{}, false, protocol.NewError(
 			protocol.CodeUnsupportedProtoKey,
 			fmt.Sprintf("line %d contains a __proto__ key", lineNumber),
 		)
+	}
+	value, ok := parseJSONValue(text)
+	if !ok {
+		return Row{}, false, nil
 	}
 	event, ok := value.(map[string]any)
 	if !ok {
@@ -171,28 +171,6 @@ func parseJSONValue(text string) (any, bool) {
 		return nil, false
 	}
 	return value, true
-}
-
-// hasProtoKey reports whether any object anywhere in value has a __proto__
-// key after JSON key unescaping. Iterative to avoid recursion on deep lines.
-func hasProtoKey(value any) bool {
-	stack := []any{value}
-	for len(stack) > 0 {
-		item := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		switch node := item.(type) {
-		case map[string]any:
-			if _, ok := node["__proto__"]; ok {
-				return true
-			}
-			for _, child := range node {
-				stack = append(stack, child)
-			}
-		case []any:
-			stack = append(stack, node...)
-		}
-	}
-	return false
 }
 
 func validateMessageEvent(event map[string]any, eventType string) error {

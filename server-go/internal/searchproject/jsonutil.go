@@ -9,11 +9,13 @@ type jsonAnalysis struct {
 	valid         bool
 	maxDepth      int
 	loneSurrogate bool
+	protoKey      bool
 }
 
 // analyzeJSON validates the JSON grammar iteratively, counts object/array
-// nesting depth without relying on encoding/json error text, and scans every
-// JSON string (keys and values) for unpaired surrogate escapes.
+// nesting depth without relying on encoding/json error text, scans every JSON
+// string (keys and values) for unpaired surrogate escapes, and checks every
+// object key, including overwritten duplicates, for the decoded name __proto__.
 func analyzeJSON(text string) jsonAnalysis {
 	i := 0
 	n := len(text)
@@ -50,6 +52,9 @@ func analyzeJSON(text string) jsonAnalysis {
 				next, ok, lone := scanJSONString(text, i)
 				if !ok {
 					return analysis
+				}
+				if jsonKeyIsProto(text, i, next) {
+					analysis.protoKey = true
 				}
 				i = next
 				analysis.loneSurrogate = analysis.loneSurrogate || lone
@@ -146,6 +151,9 @@ func analyzeJSON(text string) jsonAnalysis {
 			if !ok {
 				return analysis
 			}
+			if jsonKeyIsProto(text, i, next) {
+				analysis.protoKey = true
+			}
 			i = next
 			analysis.loneSurrogate = analysis.loneSurrogate || lone
 			skipSpace()
@@ -240,6 +248,58 @@ func parseHex4(text string, start int) (uint16, bool) {
 		value = value<<4 | digit
 	}
 	return value, true
+}
+
+// jsonKeyIsProto decodes a validated JSON string token and checks whether it
+// equals __proto__. It only handles the ASCII target and stops early otherwise.
+func jsonKeyIsProto(text string, start, end int) bool {
+	const target = "__proto__"
+	if end-start < 2 {
+		return false
+	}
+	content := text[start+1 : end-1]
+	if len(content) == len(target) && content == target {
+		return true
+	}
+	decoded := make([]byte, 0, len(target))
+	for i := 0; i < len(content); {
+		c := content[i]
+		if c != '\\' {
+			if c >= 0x80 || len(decoded) >= len(target) {
+				return false
+			}
+			decoded = append(decoded, c)
+			i++
+			continue
+		}
+		i++
+		if i >= len(content) {
+			return false
+		}
+		switch content[i] {
+		case '"', '\\', '/':
+			if len(decoded) >= len(target) {
+				return false
+			}
+			decoded = append(decoded, content[i])
+			i++
+		case 'b', 'f', 'n', 'r', 't':
+			return false
+		case 'u':
+			code, ok := parseHex4(content, i+1)
+			if !ok || code > 0x7f {
+				return false
+			}
+			if len(decoded) >= len(target) {
+				return false
+			}
+			decoded = append(decoded, byte(code))
+			i += 5
+		default:
+			return false
+		}
+	}
+	return string(decoded) == target
 }
 
 func scanJSONNumber(text string, start int) (int, bool) {
