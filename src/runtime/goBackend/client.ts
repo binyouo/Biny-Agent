@@ -19,10 +19,13 @@ export interface GoBackendClientOptions {
   handshakeTimeoutMs?: number;
   /** 关闭标准输入后等待服务端自行退出的上限，默认略长于服务端 2 秒的收尾时间。 */
   closeTimeoutMs?: number;
-  /** 连续多少次请求超时后结束进程，默认 2。 */
+  /** 连续多少次请求超时后结束进程，默认 2。全部请求合计一次，每个方法再各计一次，见 countTimeout。 */
   maxConsecutiveTimeouts?: number;
-  /** 连接因失败而结束时调用一次，正常关闭不调用。ready 表示握手已经完成。 */
-  onFailure?: (error: GoBackendError, ready: boolean) => void;
+  /**
+   * 连接因失败而结束时调用一次，正常关闭不调用。ready 表示握手已经完成。
+   * stalledMethod 是连续超时达到阈值的那个方法，其他原因的失败没有。
+   */
+  onFailure?: (error: GoBackendError, ready: boolean, stalledMethod?: string) => void;
 }
 
 export interface GoBackendRequestOptions {
@@ -53,6 +56,8 @@ export class GoBackendClient {
   private ready = false;
   private consecutiveTimeouts = 0;
   private timeoutsCountFrom = 0;
+  /** 每个方法自己的连续超时次数，只在这个方法成功时清零。 */
+  private readonly methodTimeouts = new Map<string, { count: number; countFrom: number }>();
   private stderrTail = "";
   private drainTimer: NodeJS.Timeout | undefined;
   private failure: GoBackendError | undefined;
@@ -162,9 +167,12 @@ export class GoBackendClient {
         if (this.child.pid !== undefined) this.child.stdin.write(frame);
       });
       this.consecutiveTimeouts = 0;
+      // 只清次数，保留“同一批”的起点：只用一个方法时，两个计数的每一步都相同。
+      const own = this.methodTimeouts.get(method);
+      if (own) own.count = 0;
       return result;
     } catch (error) {
-      if (error instanceof GoBackendError && error.reason === "deadline_exceeded") this.countTimeout(Number(id));
+      if (error instanceof GoBackendError && error.reason === "deadline_exceeded") this.countTimeout(method, Number(id));
       throw error;
     } finally {
       clearTimeout(timer);
@@ -173,12 +181,25 @@ export class GoBackendClient {
     }
   }
 
-  /** 上一次计数之前就已发出的请求属于同一批，一起超时只算一次。 */
-  private countTimeout(id: number): void {
-    if (id < this.timeoutsCountFrom) return;
-    this.timeoutsCountFrom = this.nextId;
-    this.consecutiveTimeouts += 1;
-    if (this.consecutiveTimeouts >= this.maxConsecutiveTimeouts) {
+  /**
+   * 上一次计数之前就已发出的请求属于同一批，一起超时只算一次。
+   * 计两个数，任何一个达到阈值就结束进程：全部请求合计的，任何请求成功都清零，用来认出整个进程卡死；
+   * 每个方法自己的，只在这个方法成功时清零。只有一个方法卡住而别的方法还在成功时，合计的那个永远到不了阈值。
+   */
+  private countTimeout(method: string, id: number): void {
+    const own = this.methodTimeouts.get(method) ?? { count: 0, countFrom: 0 };
+    this.methodTimeouts.set(method, own);
+    if (id >= own.countFrom) {
+      own.countFrom = this.nextId;
+      own.count += 1;
+    }
+    if (id >= this.timeoutsCountFrom) {
+      this.timeoutsCountFrom = this.nextId;
+      this.consecutiveTimeouts += 1;
+    }
+    const stalled = own.count >= this.maxConsecutiveTimeouts;
+    if (stalled) this.fail(new GoBackendError("process_unresponsive", `Go backend timed out ${String(own.count)} times in a row on ${method}.`), method);
+    else if (this.consecutiveTimeouts >= this.maxConsecutiveTimeouts) {
       this.fail(new GoBackendError("process_unresponsive", `Go backend timed out ${String(this.consecutiveTimeouts)} times in a row.`));
     }
   }
@@ -210,10 +231,10 @@ export class GoBackendClient {
     this.fail(new GoBackendError("process_exited", `Go backend exited (${signalCode ?? `code ${String(exitCode)}`}).${log ? ` ${log}` : ""}`));
   }
 
-  private fail(error: GoBackendError): void {
+  private fail(error: GoBackendError, stalledMethod?: string): void {
     if (this.failure) return;
     this.end(error, 0);
-    this.onFailure?.(error, this.ready);
+    this.onFailure?.(error, this.ready, stalledMethod);
   }
 
   private end(error: GoBackendError, graceMs: number): void {

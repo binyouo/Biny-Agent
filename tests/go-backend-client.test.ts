@@ -392,6 +392,36 @@ test("卡死的进程在连续超时达到阈值后被结束并重建，同一�
   assert.deepEqual(all.filter(isAlive), []);
 });
 
+test("只有一个方法连续超时、别的方法还在成功时，进程同样被结束并重建；再来一次后只暂停这个方法，到期后重试", limit, async context => {
+  let clock = 0;
+  const { backend, pids } = await fixture(context, {}, {}, { cooldownMs: 500, now: () => clock });
+  const hang = call("test.hang", { timeoutMs: 50 });
+  const ping = async () => assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+  for (const processes of [2, 3]) {
+    assertFallback(await backend.run("usageScan", hang), "deadline_exceeded");
+    await ping();
+    assertFallback(await backend.run("usageScan", hang), "deadline_exceeded");
+    await ping();
+    assert.equal((await pids()).length, processes);
+  }
+  assert.match(assertFallback(await backend.run("usageScan", hang), "cooling_down"), /test\.hang is paused/u);
+  await ping();
+  assert.equal((await pids()).length, 3);
+  clock = 500;
+  assertFallback(await backend.run("usageScan", hang), "deadline_exceeded");
+});
+
+test("一个方法成功之后，它的连续超时重新计数", limit, async context => {
+  const { backend, pids } = await fixture(context);
+  const slow = call("debug.sleep", { params: { ms: 60_000 }, timeoutMs: 50 });
+  for (let round = 0; round < 3; round += 1) {
+    assertFallback(await backend.run("usageScan", slow), "deadline_exceeded");
+    assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+    assert.equal((await backend.run("usageScan", call("debug.sleep", { params: { ms: 1 } }))).source, "go");
+  }
+  assert.equal((await pids()).length, 1);
+});
+
 test("重建后的进程没有成功过又失效时进入冷却，成功过则重新计数", limit, async context => {
   const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
   const crash = async () => assertFallback(await backend.run("usageScan", call("test.crash")), "process_exited");
