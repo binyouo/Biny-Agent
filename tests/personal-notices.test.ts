@@ -75,6 +75,32 @@ function fakeMain(): FakeMain {
   return { runtime, posted, setBusy: (value) => { busy = value; } };
 }
 
+/** 按真实顺序把结论写进会话文件；可以在写之前或写完之后失败。 */
+function sessionMain(root: string, sessionId: string, outcomes: Array<"completed" | "failed" | "written-but-failed"> = []): { runtime: InteractiveRuntimeHandle; runIds: string[] } {
+  const runIds: string[] = [];
+  const runtime = {
+    getSnapshot: () => ({ state: { kind: "idle" }, queuedMessages: [] }),
+    submitNoticeTurn: (notice: AssistantNotice, ids: { runId?: string }): SubmittedAgentRun => {
+      runIds.push(ids.runId!);
+      const result = outcomes.shift() ?? "completed";
+      const completion = (async (): Promise<AgentRunOutcome> => {
+        if (result !== "failed") {
+          const recorder = new SessionRecorder(root, sessionId);
+          await recorder.recordAndFlush({ type: "assistant_message", content: notice.content, metadata: notice.metadata });
+          await recorder.close();
+        }
+        return { runId: ids.runId!, durationMs: 1, status: result === "completed" ? "completed" : "failed", stopReason: "model_stop", steps: 0, output: "" } as AgentRunOutcome;
+      })();
+      return { runId: ids.runId!, completion } as SubmittedAgentRun;
+    }
+  } as unknown as InteractiveRuntimeHandle;
+  return { runtime, runIds };
+}
+
+async function postedIn(root: string, sessionId: string): Promise<string[]> {
+  return (await readSessionEvents(sessionFilePath(root, sessionId))).flatMap(event => event.type === "assistant_message" ? [event.content] : []);
+}
+
 async function settle(deliverer: PersonalNoticeDeliverer): Promise<void> {
   for (let index = 0; index < 50 && deliverer.hasActiveWork(); index += 1) await new Promise(resolve => setTimeout(resolve, 10));
 }
@@ -200,4 +226,78 @@ test("only a later user message in the current main conversation releases deferr
   assert.equal((await listPersonalNotices())[0]?.status, "deferred");
   await releaseDeferredNotices(root, session, now.toISOString());
   assert.equal((await listPersonalNotices())[0]?.status, "pending");
+});
+
+test("a result that fails to post is retried under a new run and does not hold back the next one", async t => {
+  const root = await temporaryRoot(t);
+  await createMain(root);
+  const main = sessionMain(root, "main-chat", ["failed"]);
+  let now = Date.now();
+  const deliverer = new PersonalNoticeDeliverer({ persistenceRoot: () => root, resolveRuntime: async () => main.runtime, canStart: () => true,
+    admit: async (_id, execute) => await execute(), intervalMs: 60_000, now: () => now });
+  t.after(() => deliverer.stop());
+  await enqueuePersonalNotice({ key: "task:a", kind: "task", title: "一", content: "第一条" });
+  await enqueuePersonalNotice({ key: "task:b", kind: "task", title: "二", content: "第二条" });
+  deliverer.start();
+  await settle(deliverer);
+  assert.deepEqual(await postedIn(root, "main-chat"), ["第二条"]);
+  assert.deepEqual((await listPersonalNotices()).map(notice => notice.status), ["pending", "delivered"]);
+  deliverer.requestTick();
+  await settle(deliverer);
+  assert.equal(main.runIds.length, 2, "the failed one waits before it is tried again");
+  now += 20_000;
+  deliverer.requestTick();
+  await settle(deliverer);
+  assert.deepEqual(await postedIn(root, "main-chat"), ["第二条", "第一条"]);
+  assert.deepEqual(main.runIds, [personalNoticeRunId("task:a"), personalNoticeRunId("task:b"), personalNoticeRunId("task:a", 2)]);
+});
+
+test("a result already in the conversation only gets its receipt, also after the main conversation moved", async t => {
+  const root = await temporaryRoot(t);
+  await createMain(root, "old-main");
+  const old = sessionMain(root, "old-main", ["written-but-failed"]);
+  const start = (runtime: InteractiveRuntimeHandle, now = Date.now()): PersonalNoticeDeliverer => {
+    const deliverer = new PersonalNoticeDeliverer({ persistenceRoot: () => root, resolveRuntime: async () => runtime, canStart: () => true,
+      admit: async (_id, execute) => await execute(), intervalMs: 60_000, now: () => now });
+    t.after(() => deliverer.stop());
+    deliverer.start();
+    return deliverer;
+  };
+  await enqueuePersonalNotice({ key: "task:a", kind: "task", title: "一", content: "只该出现一次" });
+  const before = start(old.runtime);
+  await settle(before);
+  before.stop();
+  assert.equal((await listPersonalNotices())[0]?.status, "pending");
+
+  await createMain(root, "new-main");
+  const next = sessionMain(root, "new-main");
+  await settle(start(next.runtime));
+  assert.deepEqual(next.runIds, []);
+  assert.deepEqual(await postedIn(root, "old-main"), ["只该出现一次"]);
+  assert.deepEqual((await listPersonalNotices()).map(notice => [notice.status, notice.sessionId]), [["delivered", "old-main"]]);
+});
+
+test("a result that never reached the previous main conversation is posted to the new one after a grace period", async t => {
+  const root = await temporaryRoot(t);
+  await createMain(root, "old-main");
+  const old = sessionMain(root, "old-main", ["failed"]);
+  let now = Date.now();
+  let current = old.runtime;
+  const deliverer = new PersonalNoticeDeliverer({ persistenceRoot: () => root, resolveRuntime: async () => current, canStart: () => true,
+    admit: async (_id, execute) => await execute(), intervalMs: 60_000, now: () => now });
+  t.after(() => deliverer.stop());
+  await enqueuePersonalNotice({ key: "task:a", kind: "task", title: "一", content: "换了主对话也要到" });
+  deliverer.start();
+  await settle(deliverer);
+  await createMain(root, "new-main");
+  const next = sessionMain(root, "new-main");
+  current = next.runtime;
+  now += 60_000;
+  deliverer.requestTick();
+  await settle(deliverer);
+  assert.deepEqual(next.runIds, [], "another Host could still be writing it");
+  now += 5 * 60_000;
+  deliverer.requestTick();
+  await settle(deliverer);
+  assert.deepEqual(await postedIn(root, "new-main"), ["换了主对话也要到"]);
 });

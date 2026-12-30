@@ -35,6 +35,8 @@ function load(handoff: (updates: Update[]) => Promise<void>): { bridge: Bridge; 
     processTelegramUpdate: handoff,
     patrolTelegramGroups: async () => {},
     triageTelegramInbox: async () => {},
+    deliverTelegramReplies: async () => {},
+    secondsUntilTelegramRetry: () => undefined,
     waitBeforeRetry: async () => { throw new Error("unexpected polling retry"); },
     redactSecrets: (value: string) => value
   };
