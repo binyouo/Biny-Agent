@@ -1,0 +1,34 @@
+{
+  "name": "public-fence-backticks",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"```\\n<think>kept in fence</think>\\n```\\n<think>hidden</think>after\"}\n{\"type\":\"assistant_message\",\"content\":\"```ts\\n</think>\\n```\\nafter\"}\n{\"type\":\"assistant_message\",\"content\":\"text\\n```\\n<thi\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n<think>unclosed fence keeps everything</think>\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "```\n<think>kept in fence</think>\n```\nafter",
+        "tokens": "think kept in fence /think after"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "```ts\n</think>\n```\nafter",
+        "tokens": "ts /think after"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "text\n```\n<thi",
+        "tokens": "text thi"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "```\n<think>unclosed fence keeps everything</think>",
+        "tokens": "think unclosed fence keeps everything /think"
+      }
+    ]
+  }
+}

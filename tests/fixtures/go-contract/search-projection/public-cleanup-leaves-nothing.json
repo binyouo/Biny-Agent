@@ -1,0 +1,16 @@
+{
+  "name": "public-cleanup-leaves-nothing",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"<think>only</think>\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>only</think>  \\n\"}\n{\"type\":\"assistant_message\",\"content\":\"<biny_notification>only</biny_notification>\"}\n{\"type\":\"assistant_message\",\"content\":\" <biny_notification>only\"}\n{\"type\":\"assistant_message\",\"content\":\"<\"}\n{\"type\":\"assistant_message\",\"content\":\"</think>\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>\"}\n{\"type\":\"assistant_message\",\"content\":\"﻿<biny_notif\"}\n{\"type\":\"assistant_message\",\"content\":\"\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>a</think>\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 10,
+        "role": "assistant",
+        "content": "",
+        "tokens": ""
+      }
+    ]
+  }
+}

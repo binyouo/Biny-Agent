@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import { GoBackend, type GoBackendModule } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
+import { projectSessionSearchBatch } from "../src/session/searchProjection.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
 import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
 import { randomGlob, randomPath, seededRandom } from "./helpers/globCases.js";
 import { withWorkspaceTree, type TreeEntry } from "./helpers/workspaceTree.js";
+import { buildUnicodeTable, serializeUnicodeTable } from "./fixtures/go-contract/search-projection/unicode/table.js";
 
 /** 样例格式和比较规则见各目录的 README.txt。 */
 interface ContractCase {
@@ -19,7 +21,7 @@ interface ContractCase {
   goError?: string;
 }
 
-interface UsageCase extends ContractCase {
+interface BytesCase extends ContractCase {
   input: { text: string } | { base64: string };
 }
 
@@ -37,7 +39,8 @@ interface ContractInput {
 interface ContractModule<Case extends ContractCase> {
   /** fixtures/go-contract 下的目录名。 */
   directory: string;
-  name: GoBackendModule;
+  /** 模块开关的名字。还没有接入开关的模块没有，这时只核对 Go 的拒绝，不核对回退。 */
+  name?: GoBackendModule;
   method: string;
   /** 准备输入，run 结束后清理。 */
   withInput: (contract: Case, run: (input: ContractInput) => Promise<void>) => Promise<void>;
@@ -47,9 +50,9 @@ interface ContractModule<Case extends ContractCase> {
   goOnlyCases?: Case[];
 }
 
-const bytesOf = ({ input }: UsageCase) => "text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64");
+const bytesOf = ({ input }: BytesCase) => "text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64");
 
-const usageScan: ContractModule<UsageCase> = {
+const usageScan: ContractModule<BytesCase> = {
   directory: "usage-scan",
   name: "usageScan",
   method: "usage.scan",
@@ -63,6 +66,15 @@ const usageScan: ContractModule<UsageCase> = {
     const input = { text: `{"type":"assistant_message","usage":${usage}}\n` };
     return { name: `usage 嵌套使整行深 ${String(depth)} 层`, input, expected: JSON.parse(`{"contributions":[{"usage":[${usage}]}],"invalidLines":0}`), goError: "unsupported_nesting_depth" };
   })
+};
+
+const searchProjection: ContractModule<BytesCase> = {
+  directory: "search-projection",
+  method: "search.project",
+  withInput: async (contract, run) => {
+    const bytes = bytesOf(contract);
+    await run({ params: { contentBase64: bytes.toString("base64") }, typescript: () => projectSessionSearchBatch(bytes) });
+  }
 };
 
 const globIgnoreCase = path.matchesGlob("A", "a*");
@@ -120,6 +132,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
             return;
           }
           await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
+          if (module.name === undefined) return;
           const outcome = await backend.run(module.name, { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
           // 大小写规则与当前系统不同的样例，回退后得不到 expected。
           if (module.appliesToTypescript?.(contract) ?? true) assertSame(outcome.value, contract.expected);
@@ -134,6 +147,13 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
 checkContract(usageScan);
 checkContract(workspaceScan);
+checkContract(searchProjection);
+
+// Go 按这张表核对自己的实现。表由生成它的 Node 决定，换了 Node 之后不一致就要重新生成并检查差异，见 README.txt 第八节。
+test("search-projection 的 Unicode 对照表与当前 Node 一致", () => {
+  const file = fileURLToPath(new URL("./fixtures/go-contract/search-projection/unicode/table.json", import.meta.url));
+  assert.ok(serializeUnicodeTable(buildUnicodeTable()) === readFileSync(file, "utf8"), `unicode/table.json 与 Node ${process.version} 的实测结果不同`);
+});
 
 test("发送前对 glob 的判断与样例里 Go 的拒绝一致", () => {
   const directory = fileURLToPath(new URL("./fixtures/go-contract/workspace-scan/", import.meta.url));

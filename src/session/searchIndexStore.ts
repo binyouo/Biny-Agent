@@ -6,11 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { globalAgentDir } from "../config/paths.js";
 import { tokenizeMemoryText } from "../agent/context/memoryFormat.js";
 import { maxSessionEventLineBytes } from "./limits.js";
-import { parseSessionEvents, type SessionEvent } from "./events.js";
 import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
 import { publicAssistantMessage } from "./publicMessage.js";
-import { isQueuedMessageReceipt } from "./queuedMessages.js";
 import { deleteSessionSearchRows, type SessionSearchCleanupScope } from "./searchCleanup.js";
+import { projectSessionSearchLine, type SessionSearchProjectedMessage } from "./searchProjection.js";
 import { enableWal } from "../utils/sqlite.js";
 
 export interface SessionTranscriptHit {
@@ -57,7 +56,7 @@ interface IndexStateRow {
 }
 
 interface SessionSearchBatch {
-  events: Array<{ event?: SessionEvent; endOffset: number }>;
+  events: Array<{ message?: SessionSearchProjectedMessage; endOffset: number }>;
   source: Pick<Stats, "dev" | "ino" | "size" | "mtimeMs">;
 }
 
@@ -296,20 +295,11 @@ export class SessionSearchStore {
           retry = true;
           break;
         }
-        for (const { event, endOffset } of batch.events) {
+        for (const { message, endOffset } of batch.events) {
           signal?.throwIfAborted();
           offset = endOffset;
-          if (event?.type !== "user_message" && event?.type !== "assistant_message" || isQueuedMessageReceipt(event)) continue;
-          const content = event.type === "assistant_message" ? publicAssistantMessage(event.content) : event.content;
-          if (!content.trim()) continue;
-          const inserted = insert.run(
-            sessionId,
-            event.messageId ?? null,
-            event.type === "user_message" ? "user" : "assistant",
-            event.time ?? null,
-            content,
-            tokenizeMemoryText(content, maxSessionEventLineBytes).join(" ")
-          );
+          if (!message) continue;
+          const inserted = insert.run(sessionId, message.messageId ?? null, message.role, message.time ?? null, message.content, message.tokens);
           insertSource.run(inserted.lastInsertRowid, sourcePath);
           indexed += 1;
         }
@@ -485,7 +475,7 @@ async function* readAppendedEventBatches(
     let offset = startOffset;
     let batchBytes = 0;
     let yieldedBatch = false;
-    let batch: Array<{ event?: SessionEvent; endOffset: number }> = [];
+    let batch: SessionSearchBatch["events"] = [];
     while (offset < size) {
       signal?.throwIfAborted();
       const read = await handle.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
@@ -503,8 +493,7 @@ async function* readAppendedEventBatches(
           ? undefined
           : lineParts.length ? Buffer.concat([...lineParts, segment], completeLineBytes) : segment;
         const endOffset = offset + newline + 1;
-        const appended = parseAppendedEventLine(line, oversized, endOffset);
-        batch.push(appended);
+        batch.push({ message: line && projectSessionSearchLine(line), endOffset });
         batchBytes += completeLineBytes + 1;
         if (batch.length >= sessionSearchBatchEvents || batchBytes >= sessionSearchBatchBytes) {
           yield { events: batch, source };
@@ -535,21 +524,5 @@ async function* readAppendedEventBatches(
     if (batch.length || !yieldedBatch) yield { events: batch, source };
   } finally {
     await handle.close();
-  }
-}
-
-function parseAppendedEventLine(
-  line: Buffer | undefined,
-  oversized: boolean,
-  endOffset: number
-): { event?: SessionEvent; endOffset: number } {
-  if (oversized) return { event: { type: "error", message: "unparsable" } as SessionEvent, endOffset };
-  const trimmed = line?.toString("utf8").trim() ?? "";
-  if (!trimmed) return { endOffset };
-  try {
-    const [event] = parseSessionEvents(trimmed);
-    return event ? { event, endOffset } : { endOffset };
-  } catch {
-    return { event: { type: "error", message: "unparsable" } as SessionEvent, endOffset };
   }
 }

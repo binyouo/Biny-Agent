@@ -1,0 +1,23 @@
+{
+  "name": "proto-key-near-misses",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"__proto\":1,\"_proto__\":2,\"__Proto__\":3,\"__proto__ \":4,\"prototype\":5,\"constructor\":6}\n{\"type\":\"user_message\",\"content\":\"__proto__ as a value\",\"messageId\":\"__proto__\",\"metadata\":{\"key\":\"__proto__\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "messageId": "__proto__",
+        "role": "user",
+        "content": "__proto__ as a value",
+        "tokens": "__proto__ as value"
+      }
+    ]
+  }
+}

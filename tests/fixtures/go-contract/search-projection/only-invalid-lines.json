@@ -1,0 +1,9 @@
+{
+  "name": "only-invalid-lines",
+  "input": {
+    "text": "not json\n{\n{\"type\":\"user_message\",\"content\":\"cut\n[]\nnull\n"
+  },
+  "expected": {
+    "rows": []
+  }
+}

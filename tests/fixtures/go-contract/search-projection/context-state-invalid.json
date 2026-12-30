@@ -1,0 +1,10 @@
+{
+  "name": "context-state-invalid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_message_field"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "metadata-forms",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":{}}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":{\"source\":\"subagent\",\"nested\":{\"a\":[1,2]}}}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":[]}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":\"text\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":1}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"metadata\":{\"memoryInjectedCount\":0}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"metadata\":[{}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":[],\"preparationUsage\":[]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

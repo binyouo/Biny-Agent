@@ -1,0 +1,17 @@
+{
+  "name": "lone-surrogate-reversed-pair",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"\\ude42\\ud83d\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "\ude42\ud83d",
+        "tokens": ""
+      }
+    ]
+  },
+  "goError": "unsupported_lone_surrogate"
+}

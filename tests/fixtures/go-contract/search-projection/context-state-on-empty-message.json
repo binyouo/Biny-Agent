@@ -1,0 +1,10 @@
+{
+  "name": "context-state-on-empty-message",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"\",\"contextState\":null}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_message_field"
+}

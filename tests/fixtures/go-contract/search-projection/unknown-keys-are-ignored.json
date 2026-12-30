@@ -1,0 +1,40 @@
+{
+  "name": "unknown-keys-are-ignored",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"usage\":5,\"reasoningBlocks\":5,\"relatedUsage\":\"x\",\"replyToMessageId\":1,\"retryOfMessageId\":null,\"reasoningContent\":1,\"extra\":{\"nested\":[1,null]}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"skills\":5,\"attachments\":5,\"preparationUsage\":5,\"extra\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"constructor\":1,\"toString\":2,\"hasOwnProperty\":3,\"valueOf\":null,\"__proto\":{\"auditOnly\":true}}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":{\"constructor\":{},\"toString\":[],\"hasOwnProperty\":\"x\"},\"preparationUsage\":[{\"constructor\":1}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"preparationUsage\":[],\"constructor\":null,\"prototype\":{\"content\":1}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

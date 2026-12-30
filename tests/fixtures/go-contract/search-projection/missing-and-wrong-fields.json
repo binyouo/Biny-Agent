@@ -1,0 +1,22 @@
+{
+  "name": "missing-and-wrong-fields",
+  "input": {
+    "text": "{\"type\":\"user_message\"}\n{\"type\":\"user_message\",\"content\":1}\n{\"type\":\"user_message\",\"content\":null}\n{\"type\":\"user_message\",\"content\":[\"x\"]}\n{\"type\":\"user_message\",\"content\":{\"text\":\"x\"}}\n{\"type\":\"user_message\",\"content\":\"user\",\"messageId\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"messageId\":1}\n{\"type\":\"user_message\",\"content\":\"user\",\"time\":1}\n{\"type\":\"user_message\",\"content\":\"user\",\"time\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"auditOnly\":\"true\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"auditOnly\":1}\n{\"type\":\"user_message\",\"content\":\"user\",\"auditOnly\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"parentMessageId\":1}\n{\"type\":\"user_message\",\"content\":\"user\",\"slotId\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"parentMessageId\":\"p\",\"slotId\":\"s\",\"auditOnly\":false}\n{\"type\":\"assistant_message\"}\n{\"type\":\"assistant_message\",\"content\":1}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"replyToMessageId\":1}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"retryOfMessageId\":null}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningContent\":1}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningContent\":null}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"replyToMessageId\":\"r\",\"retryOfMessageId\":\"o\",\"reasoningContent\":\"thought\",\"parentMessageId\":\"p\",\"slotId\":\"s\",\"auditOnly\":true}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 15,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 22,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

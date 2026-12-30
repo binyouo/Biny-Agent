@@ -1,0 +1,58 @@
+{
+  "name": "public-notification-partial-tag-at-end",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"before<biny_notif\"}\n{\"type\":\"assistant_message\",\"content\":\"before<\"}\n{\"type\":\"assistant_message\",\"content\":\"before<biny_notification\"}\n{\"type\":\"assistant_message\",\"content\":\"before<<\"}\n{\"type\":\"assistant_message\",\"content\":\"before<biny_notifx\"}\n{\"type\":\"assistant_message\",\"content\":\"before <b\"}\n{\"type\":\"assistant_message\",\"content\":\"before<biny_notif \"}\n{\"type\":\"assistant_message\",\"content\":\"before<biny_notif\\n\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "before<",
+        "tokens": "before"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "before<biny_notifx",
+        "tokens": "before biny_notifx"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "before ",
+        "tokens": "before"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "before<biny_notif ",
+        "tokens": "before biny_notif"
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "content": "before<biny_notif\n",
+        "tokens": "before biny_notif"
+      }
+    ]
+  }
+}

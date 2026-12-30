@@ -1,0 +1,28 @@
+{
+  "name": "preparation-usage-forms",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[{}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[{\"inputTokens\":1,\"nested\":[null]},{}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[[]]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[null]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[1]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[\"x\"]}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":{}}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[{},1]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  }
+}

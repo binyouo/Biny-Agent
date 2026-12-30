@@ -1,0 +1,46 @@
+{
+  "name": "public-think-case-and-near-misses",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"<Think>kept</Think>\"}\n{\"type\":\"assistant_message\",\"content\":\"<THINKING>kept</THINKING>\"}\n{\"type\":\"assistant_message\",\"content\":\"<think >kept</think >\"}\n{\"type\":\"assistant_message\",\"content\":\"< think>kept\"}\n{\"type\":\"assistant_message\",\"content\":\"<thinks>kept</thinks>\"}\n{\"type\":\"assistant_message\",\"content\":\"<think/>kept\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "<Think>kept</Think>",
+        "tokens": "think kept /think"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "<THINKING>kept</THINKING>",
+        "tokens": "thinking kept /thinking"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "<think >kept</think >",
+        "tokens": "think kept /think"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "< think>kept",
+        "tokens": "think kept"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "<thinks>kept</thinks>",
+        "tokens": "thinks kept /thinks"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "<think/>kept",
+        "tokens": "think/ kept"
+      }
+    ]
+  }
+}

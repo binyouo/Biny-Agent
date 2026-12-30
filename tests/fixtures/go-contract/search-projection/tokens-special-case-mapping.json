@@ -1,0 +1,52 @@
+{
+  "name": "tokens-special-case-mapping",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"İstanbul\"}\n{\"type\":\"user_message\",\"content\":\"İ\"}\n{\"type\":\"user_message\",\"content\":\"aİb İİ xİ\"}\n{\"type\":\"user_message\",\"content\":\"İstanbul i̇stanbul\"}\n{\"type\":\"user_message\",\"content\":\"Kelvin K KK aK\"}\n{\"type\":\"user_message\",\"content\":\"ſlong ıdotless ẞ ﬁ Ω Å\"}\n{\"type\":\"user_message\",\"content\":\"DİKKAT TITLE title\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "İstanbul",
+        "tokens": "stanbul"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "İ",
+        "tokens": ""
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "aİb İİ xİ",
+        "tokens": "ai xi"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "İstanbul i̇stanbul",
+        "tokens": "stanbul"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "Kelvin K KK aK",
+        "tokens": "kelvin kk ak"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "ſlong ıdotless ẞ ﬁ Ω Å",
+        "tokens": "long dotless"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "DİKKAT TITLE title",
+        "tokens": "di kkat title"
+      }
+    ]
+  }
+}
