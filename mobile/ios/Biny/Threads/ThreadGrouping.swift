@@ -242,11 +242,10 @@ enum ThreadGrouping {
 
     /// Effective GTD status for a thread in the GTD view: persisted non-inbox
     /// statuses are always respected; an inbox thread that is actively
-    /// generating, running a background subagent, actively leading, or a Lead
-    /// child of an in_progress Lead surfaces under `in_progress` instead of
-    /// piling up in Inbox.
+    /// generating, running a background subagent, or the child of an
+    /// in_progress chat surfaces under `in_progress` instead of piling up in
+    /// Inbox.
     static func effectiveGtdStatus(for thread: ChatThread, in byId: [String: ChatThread],
-                                   activeLeadIds: Set<String> = [],
                                    subagentWorkingIds: Set<String> = [],
                                    memo: inout [String: String]) -> String {
         if let cached = memo[thread.id] { return cached }
@@ -254,13 +253,13 @@ enum ThreadGrouping {
             memo[thread.id] = thread.gtdStatus
             return thread.gtdStatus
         }
-        if thread.isGenerating || subagentWorkingIds.contains(thread.id) || activeLeadIds.contains(thread.id) {
+        if thread.isGenerating || subagentWorkingIds.contains(thread.id) {
             memo[thread.id] = "in_progress"
             return "in_progress"
         }
         memo[thread.id] = "inbox" // cycle guard
         if let pid = thread.leadParentId, let parent = byId[pid] {
-            if effectiveGtdStatus(for: parent, in: byId, activeLeadIds: activeLeadIds, subagentWorkingIds: subagentWorkingIds, memo: &memo) == "in_progress" {
+            if effectiveGtdStatus(for: parent, in: byId, subagentWorkingIds: subagentWorkingIds, memo: &memo) == "in_progress" {
                 memo[thread.id] = "in_progress"
                 return "in_progress"
             }
@@ -276,7 +275,6 @@ enum ThreadGrouping {
     static func gtdSections(threads: [ChatThread], labels: [ThreadLabel],
                             sort: ChatListSort = .recent,
                             isFavorited: (ChatThread) -> Bool = { $0.isFavorited },
-                            activeLeadIds: Set<String> = [],
                             subagentWorkingIds: Set<String> = []) -> [GTDSection] {
         let newest = threads.sorted { a, b in a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : a.id < b.id }
         // Status and label sections: newest first, or favorites first then newest.
@@ -293,7 +291,7 @@ enum ThreadGrouping {
                                   threads: pinnedFavs + favs.filter { !$0.isFavoritePinned }))
         }
         for st in gtdStatuses {
-            let list = listed.filter { effectiveGtdStatus(for: $0, in: byId, activeLeadIds: activeLeadIds, subagentWorkingIds: subagentWorkingIds, memo: &memo) == st.id }
+            let list = listed.filter { effectiveGtdStatus(for: $0, in: byId, subagentWorkingIds: subagentWorkingIds, memo: &memo) == st.id }
             if list.isEmpty { continue }
             out.append(GTDSection(id: "status-" + st.id, kind: .status, title: st.title, symbol: st.symbol, threads: list))
         }

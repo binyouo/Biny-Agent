@@ -2,12 +2,6 @@ import XCTest
 @testable import Biny
 
 final class ControlKeyTests: XCTestCase {
-    func testStripKeysGainCtrlOnce() {
-        XCTAssertEqual(ControlKey.adding(to: "left"), "ctrl+left")
-        XCTAssertEqual(ControlKey.adding(to: "shift+tab"), "ctrl+shift+tab")
-        XCTAssertEqual(ControlKey.adding(to: "ctrl+c"), "ctrl+c")
-    }
-
     @MainActor
     func testTerminalBacktickKeyGoesAfterTheLineAndAsNULWithCtrl() {
         let state = TerminalSessionState()

@@ -543,7 +543,7 @@ struct ThreadsView: View {
                 s.nestedShown = ThreadGrouping.nested(s.shown)
             }
         } else if layout == .gtd {
-            s.gtd = ThreadGrouping.gtdSections(threads: s.shown, labels: app.threadLabels, sort: ChatListSort.gtd(raw: gtdSortRaw), isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds)
+            s.gtd = ThreadGrouping.gtdSections(threads: s.shown, labels: app.threadLabels, sort: ChatListSort.gtd(raw: gtdSortRaw), isFavorited: app.isFavorited, subagentWorkingIds: app.subagentWorkingIds)
         } else {
             s.nestedShown = ThreadGrouping.nested(s.shown)
         }
