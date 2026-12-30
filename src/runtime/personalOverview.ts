@@ -51,6 +51,8 @@ export interface PersonalOverviewRoutine {
   projectId: string;
   automationId: string;
   name: string;
+  /** 只做一次的提醒，桌面端列在「替你记着」。 */
+  once?: boolean;
   scheduleText: string;
   /** 结束条件：跑几次、到哪天为止。 */
   endText?: string;
@@ -145,6 +147,7 @@ export function buildPersonalOverview(input: PersonalOverviewInput): PersonalOve
     });
     return {
       projectId: automation.projectId, automationId: automation.automationId, name: automation.name,
+      once: automation.triggerType === "once" || undefined,
       scheduleText: personalScheduleText(automation.triggerType, automation.schedule),
       endText: personalEndText(automation, input.now),
       status: automation.status, nextFireAt: automation.nextFireAt, lastFireAt: automation.lastFireAt, prompt: automation.prompt,

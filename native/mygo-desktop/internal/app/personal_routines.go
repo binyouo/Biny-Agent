@@ -41,104 +41,68 @@ func (p *personalUI) routineSwitch(r personalRoutine) {
 	settings.Toggle(label+"「"+r.Name+"」", active, func() { p.routineAction(r, action, nil) }, p.busy.Get)
 }
 
-func (p *personalUI) routines() {
-	detail := ui.NewSignal(routineKey{})
-	if data := p.data.Peek(); data != nil && p.routine != "" {
-		for _, r := range data.Routines {
-			if r.AutomationID == p.routine {
-				detail = ui.NewSignal(routineKey{r.ProjectID, r.AutomationID})
-			}
+// routine 是一项例行任务或提醒的详情；它被删掉后回到列表。
+func (p *personalUI) routine(key routineKey) {
+	confirm := ui.NewSignal(false)
+	back := func() {
+		if p.view.Peek().routine == key {
+			p.view.Set(personalView{})
 		}
 	}
-	p.routine = ""
-	sessions, all := ui.NewSignal(false), ui.NewSignal(false)
-	confirm := ui.NewSignal(false)
-	back := func() { detail.Set(routineKey{}); sessions.Set(false); confirm.Set(false) }
+	ui.Dynamic(func() {
+		o := p.data.Get()
+		if o == nil {
+			return
+		}
+		for _, r := range o.Routines {
+			if r.key() == key {
+				p.routineDetail(r, time.Now(), back, confirm)
+				return
+			}
+		}
+		personalBack(back)
+		personalEmpty("这一项已经不在了。")
+	})
+}
+
+// runs 是全部后台运行，以及它们各自的会话。
+func (p *personalUI) runs() {
+	all, sessions := ui.NewSignal(false), ui.NewSignal(false)
 	ui.Dynamic(func() {
 		o := p.data.Get()
 		if o == nil {
 			return
 		}
 		now := time.Now()
-		if sessions.Get() {
-			personalBack(back)
-			ui.Text("后台会话").Style(kit.Font(20), st.FontWeight(st.Semibold))
-			for _, item := range o.Sessions {
-				p.historyRow(item.ProjectID, item.SessionID, personalWhen(item.StartedAt, now), item.Title, "")
-			}
-			return
-		}
-		if key := detail.Get(); key.id != "" {
-			for _, r := range o.Routines {
-				if key == (routineKey{r.ProjectID, r.AutomationID}) {
-					p.routineDetail(r, now, func() {
-						if detail.Peek() == key {
-							back()
-						}
-					}, confirm)
-					return
+		personalBack(func() { p.view.Set(personalView{}) })
+		const few = 8
+		expanded := all.Get()
+		personalGroup("后台运行", func() {
+			if len(o.Runs) > few {
+				label := "全部"
+				if expanded {
+					label = "收起"
 				}
+				kit.GhostButton(label, func() { all.Set(!all.Peek()) }).Style(personalMuted)
 			}
-		}
-		running := 0
-		for _, r := range o.Runs {
-			if r.Status == "running" {
-				running++
-			}
-		}
-		ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Margin(4, 2), kit.Font(20), st.FontWeight(st.Semibold)).Children(func() {
-			ui.Text(fmt.Sprintf("%d 项例行任务。", len(o.Routines)))
-			ui.Text("做完会在对话里告诉你。").Style(st.TextColor(kit.Tertiary))
-		})
-		ui.Row().Style(personalBox, st.Align(st.Center), st.Gap(12), st.Padding(12, 14)).Children(func() {
-			ui.Text("今天").Style(personalMuted)
-			ui.Text(firstOf(personalCost(o.CostToday), "$0")).Style(kit.Font(18), st.FontWeight(st.Semibold), kit.Tabular)
-			ui.Text(fmt.Sprintf("%d 个在运行 · %d 件等你确认", running, len(o.Approvals))).Style(kit.Grow, personalMuted)
-			personalButton("shield", "规则", func() { p.s.OpenSettings("个人助手") })
-		})
-		if len(o.Approvals) > 0 {
-			personalGroup("等你确认", nil, func() { p.approvals(o.Approvals) })
-		}
-		if len(o.Runs) > 0 {
-			expanded := all.Get()
-			personalGroup("后台运行", func() {
-				if len(o.Runs) > 5 {
-					label := "全部"
-					if expanded {
-						label = "收起"
-					}
-					kit.GhostButton(label, func() { all.Set(!all.Peek()) }).Style(personalMuted)
+		}, func() {
+			for i, r := range o.Runs {
+				if i >= few && !expanded {
+					break
 				}
-			}, func() {
-				for i, r := range o.Runs {
-					if i >= 5 && !expanded {
-						break
-					}
-					p.runRow(r, now, nil)
+				p.runRow(r, now, nil)
+			}
+			if len(o.Runs) == 0 {
+				personalEmpty("还没有。派到后台的事和例行任务的每次运行会列在这里。")
+			}
+		})
+		if len(o.Sessions) > 0 {
+			personalFold(fmt.Sprintf("后台会话 %d", len(o.Sessions)), sessions, func() {
+				for _, item := range o.Sessions {
+					p.historyRow(item.ProjectID, item.SessionID, personalWhen(item.StartedAt, now), item.Title, "")
 				}
 			})
 		}
-		personalGroup("例行任务", nil, func() {
-			for _, r := range o.Routines {
-				ui.Row().Style(personalLine, personalDivider, st.Padding(10, 14)).Children(func() {
-					ui.ButtonBase().Label(r.Name).OnClick(func() { confirm.Set(false); detail.Set(routineKey{r.ProjectID, r.AutomationID}) }).Style(kit.Grow, personalClick, st.Direction(st.Vertical), st.Align(st.Start), st.Gap(2)).Children(func() {
-						kit.Ellipsis(r.Name).Style(personalTitle, st.MaxWidth(st.Fill))
-						tail := r.next(now)
-						if r.Status == "active" && len(r.Runs) == 0 && r.LastFireAt.IsZero() {
-							tail = "尚未运行"
-						}
-						kit.Ellipsis(personalJoin(r.ScheduleText, r.EndText, tail)).Style(personalMuted, st.MaxWidth(st.Fill))
-					})
-					p.routineSwitch(r)
-				})
-			}
-			ui.Row().Style(personalLine, personalDivider, st.Padding(10, 14)).Children(func() {
-				personalButton("add", "新建", func() { p.chat(); p.s.currentComposer().AppendText("帮我建一个例行任务：每天") })
-				ui.Text("或者直接在对话里说「每天…帮我…」").Style(kit.Grow, personalMuted, st.MaxLines(2))
-				kit.GhostButton(fmt.Sprintf("后台会话 %d", len(o.Sessions)), func() { sessions.Set(true) }).Disabled(len(o.Sessions) == 0).Style(personalMuted)
-			})
-		})
-		kit.GhostButton("回到对话", p.chat).Style(st.AlignSelf(st.Start), personalMuted)
 	})
 }
 
@@ -147,7 +111,7 @@ func personalButton(icon, label string, run func()) ui.Element {
 }
 
 func personalBack(back func()) {
-	personalButton("arrow-left", "例行任务", back).Style(st.AlignSelf(st.Start), st.Background(st.RGBA(0, 0, 0, 0)), personalMuted)
+	personalButton("arrow-left", "返回", back).Style(st.AlignSelf(st.Start), st.Background(st.RGBA(0, 0, 0, 0)), personalMuted)
 }
 
 func (p *personalUI) historyRow(project, session, at, summary, cost string) {
@@ -163,7 +127,7 @@ func (p *personalUI) historyRow(project, session, at, summary, cost string) {
 func (p *personalUI) routineDetail(r personalRoutine, now time.Time, back func(), confirm *ui.Signal[bool]) {
 	personalBack(back)
 	ui.Row().Style(personalLine).Children(func() {
-		ui.Text(r.Name).Style(kit.Grow, kit.Font(20), st.FontWeight(st.Semibold))
+		ui.Text(r.Name).Style(kit.Grow, kit.Font(16), st.LineHeight(1.4), st.FontWeight(st.Semibold))
 		p.routineSwitch(r)
 	})
 	source := ""
@@ -191,7 +155,11 @@ func (p *personalUI) routineDetail(r personalRoutine, now time.Time, back func()
 		})
 	}
 	line("时间", personalJoin(r.ScheduleText, r.next(now)))
-	line("结束", firstOf(r.EndText, "不会自己结束，做到了 Biny 会告诉你并删掉它"))
+	end := "不会自己结束，做到了 Biny 会告诉你并删掉它"
+	if r.Once {
+		end = "提醒这一次就结束"
+	}
+	line("结束", firstOf(r.EndText, end))
 	line("运行", "在所属文件夹里单独运行，结果贴回主对话")
 	ui.Column().Style(personalBox, st.Padding(10, 12), st.Gap(6), st.Radius(10)).Children(func() {
 		ui.Text("每次做什么").Style(personalMuted)
@@ -209,7 +177,7 @@ func (p *personalUI) routineDetail(r personalRoutine, now time.Time, back func()
 			kit.Button("取消", func() { confirm.Set(false) }).Disabled(p.busy)
 			kit.Button("确认删除", func() { p.routineAction(r, "delete", back) }).Disabled(p.busy).Style(st.TextColor(kit.Red))
 		}, func() {
-			personalButton("trash", "删除例行任务", func() { confirm.Set(true) }).Disabled(p.busy).Style(st.TextColor(kit.Red))
+			personalButton("trash", "删除", func() { confirm.Set(true) }).Disabled(p.busy).Style(st.TextColor(kit.Red))
 		})
 	})
 	personalSection("最近运行")
@@ -298,7 +266,7 @@ func (p *personalUI) runningButton() {
 		}
 		return n
 	}
-	ui.Show(func() bool { return p.tab.Get() == "对话" && (count() > 0 || open.Get()) }, func() {
+	ui.Show(func() bool { return count() > 0 || open.Get() }, func() {
 		label := func() string { return fmt.Sprintf("%d 个在运行", count()) }
 		anchor := ui.ButtonBase().Label(label).Expanded(open).OnClick(func() { open.Set(!open.Peek()) }).Style(personalClick, st.NoShrink(true), st.Direction(st.Horizontal), st.Height(kit.Scaled(26)), st.Padding(0, 9), st.Align(st.Center), st.Gap(6), kit.Font(12), st.TextColor(kit.Secondary), st.Radius(999), st.When(open, st.Background(kit.Hover))).Children(func() { personalDot("后台运行"); ui.Text(label) })
 		kit.Popover(anchor, open, "运行中的任务", 400, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
@@ -334,7 +302,7 @@ func (p *personalUI) runningButton() {
 					}
 				})
 			})
-			kit.GhostButton("全部后台运行和例行任务", func() { open.Set(false); p.tab.Set("例行任务") }).Style(st.Width(st.Fill), st.Justify(st.Start), personalMuted)
+			kit.GhostButton("全部后台运行", func() { open.Set(false); p.show(personalView{kind: "runs"}) }).Style(st.Width(st.Fill), st.Justify(st.Start), personalMuted)
 		})
 	})
 }

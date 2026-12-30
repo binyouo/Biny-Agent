@@ -79,6 +79,15 @@ export interface BridgeRunStatus {
   suppressed: boolean;
 }
 
+/** 主动说的话下面的一行：快捷回应、为什么现在说，以及「少说这类」。 */
+export interface BridgePersonalNote {
+  why?: string;
+  /** 「少说这类」指的是哪一类。 */
+  topic: string;
+  /** 只有最后一轮才有：你接着说过话之后，这些回应就过时了。 */
+  replies?: string[];
+}
+
 /** 不是由用户消息开头的一轮从哪里来：后台贴回来的结论，或在这条会话里定时触发的一轮。 */
 export type BridgeLabelSource = TimelineNotice["kind"] | "schedule" | "check";
 
@@ -90,6 +99,8 @@ export type BridgeRowContent =
   | { kind: "assistant"; text: string; done: boolean; messageId?: string }
   | { kind: "task"; task: BridgeTask }
   | { kind: "work"; work: HandedWork }
+  | { kind: "project"; project: { projectId: string; name: string } }
+  | { kind: "note"; note: BridgePersonalNote }
   | { kind: "question"; question: BridgeQuestion; permission?: BridgePermission }
   | { kind: "permission"; permission: BridgePermission }
   | { kind: "compaction"; compaction: { title: string; summary?: string } }
@@ -149,7 +160,7 @@ export function buildTimelineRows(turns: readonly TimelineTurn[], cache: WeakMap
     if (cached) return cached;
     const last = index === turns.length - 1;
     const active = last && run !== undefined && (run.messageId === undefined || run.messageId === turn.userMessageId) ? run : undefined;
-    const built = turnRows(turn, context, active, last ? context.resume : undefined);
+    const built = turnRows(turn, context, active, last ? context.resume : undefined, last && !context.readOnly);
     // 最后一轮的运行状态和继续入口取决于它是不是末轮，不缓存。
     if (!last) cache.set(turn, built);
     return built;
@@ -173,7 +184,7 @@ export function visibleSteps(turn: TimelineTurn): TimelineStep[] {
   return turn.steps.filter((step) => step.kind === "reasoning" ? step.notice ?? step.content.trim() : step.kind === "assistant" ? step.content.trim() : true);
 }
 
-function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: BridgeRunState | undefined, resume: string | undefined): BridgeRow[] {
+function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: BridgeRunState | undefined, resume: string | undefined, last: boolean): BridgeRow[] {
   const writer = new RowWriter(timelineTurnKey(turn), "turn");
   if (turn.recoveryOnly) {
     writer.push("section", "saved", savedMessages(turn));
@@ -221,6 +232,8 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
       path, description: `${operation === "write" ? "写入文件" : "更新文件"} · ${path}`, location: fileResourceLocation(path), ...changedLines(turn, path)
     })) });
   }
+  const note = turn.notice && personalNote(turn.notice, last);
+  if (note) writer.push("part", "note", { kind: "note", note });
   if (turn.assistantMessageId) writer.push("part", "reactions", { kind: "reactions", messageId: turn.assistantMessageId });
   const version = turn.versionCount !== undefined && turn.versionCount > 1 && turn.versionIndex !== undefined ? { index: turn.versionIndex, count: turn.versionCount } : undefined;
   const withActions = hasText || turn.status === "completed" && turn.tools.length > 0;
@@ -250,7 +263,7 @@ interface ExecutionOptions {
 
 export function executionRows(writer: RowWriter, steps: readonly TimelineStep[], options: ExecutionOptions): void {
   const { running, readOnly, sessionId } = options;
-  const entries = executionEntries(steps, (tool) => !readOnly && handedWork(tool) !== undefined);
+  const entries = executionEntries(steps, (tool) => !readOnly && (handedWork(tool) ?? handedProject(tool)) !== undefined);
   if (entries.length) writer.enter("part");
   let activities = 0;
   let texts = 0;
@@ -278,6 +291,8 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: activityOf([entry], { running: false, interactive: false }) });
     } else if (handedWork(entry.tool)) {
       writer.push("step", `w:${entry.tool.id}`, { kind: "work", work: handedWork(entry.tool)! });
+    } else if (handedProject(entry.tool)) {
+      writer.push("step", `h:${entry.tool.id}`, { kind: "project", project: handedProject(entry.tool)! });
     } else if (entry.tool.tool === "AskUserQuestion") {
       writer.push("step", `q:${entry.tool.id}`, {
         kind: "question", question: questionView(entry.tool, running, options.activeRunId), permission: entry.tool.permission && permissionView(entry.tool)
@@ -316,6 +331,14 @@ function handedWork(tool: TimelineTool): HandedWork | undefined {
   const raw = typeof tool.result === "string" ? parseJson(tool.result) : tool.result;
   const { workId, title } = (raw ?? {}) as { workId?: unknown; title?: unknown };
   return typeof workId === "string" && typeof title === "string" ? { workId, title, ...(action === "message" ? { followUp: true as const } : {}) } : undefined;
+}
+
+/** 个人助手主对话转给某个项目的一句话；进展留在那个项目里，这里只有入口。 */
+function handedProject(tool: TimelineTool): { projectId: string; name: string } | undefined {
+  if (tool.tool !== "ProjectHandoff" || tool.status !== "success") return undefined;
+  const raw = typeof tool.result === "string" ? parseJson(tool.result) : tool.result;
+  const { projectId, projectName } = (raw ?? {}) as { projectId?: unknown; projectName?: unknown };
+  return typeof projectId === "string" && typeof projectName === "string" ? { projectId, name: projectName } : undefined;
 }
 
 function parseJson(text: string): unknown {
@@ -417,6 +440,13 @@ function noticeLabel({ kind, title }: TimelineNotice): { text: string; tip?: str
   if (kind === "heartbeat") return { text: "例行检查" };
   const source = kind === "task" ? "后台运行" : "例行任务";
   return title ? { text: title, tip: `${source} · ${title}` } : { text: source };
+}
+
+/** 后台运行是你让它做的，来源行已经引用了你那句话，不用再说明原因。 */
+function personalNote({ kind, title, why, topic, replies }: TimelineNotice, last: boolean): BridgePersonalNote | undefined {
+  const answers = last ? replies : undefined;
+  if (kind === "task" ? !answers : !why && !answers) return undefined;
+  return { why: kind === "task" ? undefined : why, topic: topic ?? (kind === "heartbeat" ? "例行检查发现的事" : title), replies: answers };
 }
 
 function savedMessages(turn: TimelineTurn): BridgeRowContent {
