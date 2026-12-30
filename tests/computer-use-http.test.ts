@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, stat, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { NativeProcessDriver } from "../src/computer/nativeDriver.js";
 import { startComputerUseHttpServer } from "../src/computer/httpMcpServer.js";
+
+const helper = NativeProcessDriver.resolveBinary();
+const nativeHelperSkip = process.platform !== "darwin" ? "requires macOS"
+  : existsSync(helper) ? false : `computer-use helper is not built: ${helper} is missing (run pnpm build:activity-sidecar)`;
 
 test("loopback MCP authenticates before dispatch, isolates client targets, and removes its token on shutdown", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-http-mcp-"));
@@ -61,7 +66,7 @@ test("loopback MCP authenticates before dispatch, isolates client targets, and r
   assert.equal(created, 2); assert.equal(detached, 2);
 });
 
-test("HTTP MCP reaches the real native daemon without capturing or changing the desktop", { skip: process.platform !== "darwin" }, async () => {
+test("HTTP MCP reaches the real native daemon without capturing or changing the desktop", { skip: nativeHelperSkip }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-http-cu-"));
   const drivers: NativeProcessDriver[] = [];
   const server = await startComputerUseHttpServer({ tokenPath: path.join(directory, "token"), createPolicy: () => ({ run: async (_tool, _args, operation) => await operation() }), createDriver: () => {
