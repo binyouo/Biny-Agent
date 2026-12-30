@@ -7,7 +7,7 @@ import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { GoBackendError } from "../src/runtime/goBackend/protocol.js";
 import { projectSessionSearchBatch } from "../src/session/searchProjection.js";
 import { seededRandom } from "./helpers/globCases.js";
-import { canonicalJson, expectedGoRefusal, randomSearchBatch } from "./helpers/searchProjectionCases.js";
+import { canonicalJson, expectedGoRefusal, longLineBatches, randomSearchBatch } from "./helpers/searchProjectionCases.js";
 
 const seed = 20_261_231;
 const batches = 4_000;
@@ -34,7 +34,7 @@ test("随机会话行覆盖各类输入", () => {
   const seen = new Map<string, number>();
   const count = (name: string, hit: boolean) => { if (hit) seen.set(name, (seen.get(name) ?? 0) + 1); };
   for (let index = 0; index < batches; index += 1) {
-    const bytes = randomSearchBatch(random);
+    const bytes = randomSearchBatch(random, longLineBatches.get(index));
     const text = bytes.toString("utf8");
     const { rows } = projectSessionSearchBatch(bytes);
     const refusal = expectedGoRefusal(bytes);
@@ -69,14 +69,55 @@ test("随机会话行覆盖各类输入", () => {
     count("code fence", rows.some(row => /```|~~~/u.test(row.content)));
     count("notification tag", text.includes("<biny_notification>"));
     count("number notation", /"(?:eventSeq|record|size)":(?:1e0|100e-2|0\.9999999999999999999|9007199254740991\.4)/u.test(text));
+    // 数字写法的范围：指数的绝对值 999 和 1000 以上，指数之前恰好 100 个和超过 100 个数字字符。
+    const numbers = [...text.matchAll(/"(eventSeq|record|size|n)":\[?(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/gu)].map(([, key, token]) => {
+      const [, whole, fraction, exponent] = /^-?(\d+)(?:\.(\d+))?(?:[eE][+-]?0*(\d*))?$/u.exec(token!)!;
+      return { validated: key !== "n", whole: whole!.length, fraction: fraction?.length ?? 0, exponent: exponent ?? "" };
+    });
+    count("exponent 999", numbers.some(number => number.exponent === "999"));
+    count("exponent 1000 or more", numbers.some(number => number.exponent.length > 3));
+    count("exponent 100000 or more", numbers.some(number => number.exponent.length > 5));
+    count("exactly 100 digits", numbers.some(number => number.whole + number.fraction === 100));
+    count("exactly 100 integer digits", numbers.some(number => number.whole === 100 && number.fraction === 0));
+    count("exactly 100 digits with a fraction", numbers.some(number => number.whole + number.fraction === 100 && number.fraction > 0));
+    count("more than 100 digits", numbers.some(number => number.whole + number.fraction > 100));
+    count("more than 800 integer digits", numbers.some(number => number.whole > 800));
+    count("long fraction", numbers.some(number => number.fraction > 100));
+    count("out of range number in a validated field", numbers.some(number => number.validated && (number.whole + number.fraction > 100 || number.exponent.length > 3)));
+    count("out of range number in an unknown key", numbers.some(number => !number.validated && (number.whole + number.fraction > 100 || number.exponent.length > 3)));
+    count("row beside a long in-range number", rows.length > 0 && refusal === undefined && numbers.some(number => number.validated && number.whole + number.fraction >= 99));
+    count("rounding tie with 100 integer digits", /"(?:eventSeq|record|size)":(?:4503599627370497[459]|450359962737049[68]|9007199254740993)\d{82,84}[eE]/u.test(text));
+    count("rounding tie with more than 800 integer digits", /"(?:eventSeq|record|size)":(?:4503599627370497[459]|450359962737049[68]|9007199254740993)\d{783,}[eE]/u.test(text));
+    count("vertical tab or form feed around a line", /(?:^|\n)[\u000b\u000c]|[\u000b\u000c]\r?\n/u.test(text));
+    count("en quad to hair space around a line", /(?:^|\n)[\u2000-\u200a]|[\u2000-\u200a]\r?\n/u.test(text));
+    count("unicode space between tokens", /[:,][\u000b\u000c\u2000-\u200a]|[\u000b\u000c\u2000-\u200a][:,]/u.test(text));
+    count("en quad to hair space in a row", rows.some(row => /[\u2000-\u200a]/u.test(row.content)));
+    count("capital sharp s", rows.some(row => row.content.includes("\u1e9e")));
+    count("angstrom or ohm sign", rows.some(row => /[\u212b\u2126]/u.test(row.content)));
+    count("titlecase digraph", rows.some(row => row.content.includes("\u01c5")));
+    count("cased supplementary letter", rows.some(row => /[\u{10400}-\u{1044f}\u{1e900}-\u{1e943}\u{118a0}-\u{118df}\u{16e40}-\u{16e7f}\u{10c80}-\u{10cb2}]/u.test(row.content)));
+    count("key repeated three times", /"(type|content|messageId|time|runtime|metadata)":.*"\1":.*"\1":/u.test(text));
+    let lineCount = 0;
+    for (let at = bytes.indexOf(0x0a); at !== -1 && lineCount < 128; at = bytes.indexOf(0x0a, at + 1)) lineCount += 1;
+    count("128 lines or more", lineCount >= 128);
+    count("256 KiB or more", bytes.length >= 256 * 1024);
+    count("1 MiB or more", bytes.length >= 1024 * 1024);
+    assert.ok(bytes.length <= 4 * 1024 * 1024, `batch ${String(index)} is larger than the delegated limit`);
   }
   const expected = [
+    "exponent 999", "exponent 1000 or more", "exponent 100000 or more", "exactly 100 digits", "exactly 100 integer digits", "exactly 100 digits with a fraction", "more than 100 digits",
+    "more than 800 integer digits", "long fraction", "out of range number in a validated field", "out of range number in an unknown key", "row beside a long in-range number", "unsupported_number_notation",
+    "rounding tie with 100 integer digits", "rounding tie with more than 800 integer digits",
+    "vertical tab or form feed around a line", "en quad to hair space around a line", "unicode space between tokens", "en quad to hair space in a row", "capital sharp s", "angstrom or ohm sign",
+    "titlecase digraph", "cased supplementary letter", "key repeated three times", "128 lines or more", "256 KiB or more",
     "empty batch", "no rows", "rows", "many rows", "accepted", "accepted with rows", "unsupported_lone_surrogate", "unsupported_nesting_depth", "unsupported_proto_key", "unsupported_message_field",
     "skipped line between rows", "incomplete last line", "crlf", "byte order mark", "invalid utf-8", "user row", "assistant row", "row without messageId", "row with empty messageId", "row with time",
     "row without tokens", "han tokens", "kana tokens", "dotted capital i", "kelvin sign", "final sigma", "supplementary plane", "long content", "duplicate key", "escaped key", "queued receipt",
     "think tag in row", "code fence", "notification tag", "number notation"
   ];
   assert.deepEqual(expected.filter(name => (seen.get(name) ?? 0) < 5), [], JSON.stringify(Object.fromEntries(seen)));
+  // 很大的批只放几个，差分才不会明显变慢。
+  assert.ok((seen.get("1 MiB or more") ?? 0) >= 2, JSON.stringify(Object.fromEntries(seen)));
   // 至少三分之一的批要走到 Go 的计算并产生行，否则差分只是在比较拒绝和空结果。
   assert.ok(seen.get("accepted with rows")! > batches / 3, JSON.stringify(Object.fromEntries(seen)));
 });
@@ -88,7 +129,7 @@ test("随机会话行：真实的 biny-server 与 TypeScript 一致", { skip, ti
   const differences: unknown[] = [];
   let refused = 0;
   try {
-    const queue = Array.from({ length: batches }, (_value, index) => ({ index, bytes: randomSearchBatch(random) }));
+    const queue = Array.from({ length: batches }, (_value, index) => ({ index, bytes: randomSearchBatch(random, longLineBatches.get(index)) }));
     await Promise.all(Array.from({ length: 8 }, async () => {
       for (let item = queue.pop(); item !== undefined; item = queue.pop()) {
         const { index, bytes } = item;
