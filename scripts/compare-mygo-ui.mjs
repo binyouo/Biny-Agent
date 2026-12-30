@@ -247,22 +247,24 @@ async function comparePages() {
     stdio: "inherit",
     env: { ...process.env, BINY_MYGO_PAGE_FIXTURE: fixture, BINY_MYGO_SHOTS: tmp }
   });
-  const html = [];
+  // MyGo 的个人助手把例行任务放在对话右侧，没有对应的 Electron 页面，由原生测试核对内容，这里只留截图。
+  const personal = ["personal-plan", "personal-runs"].map((name) => {
+    cpSync(path.join(tmp, name + ".png"), path.join(output, name + ".png"));
+    return `<a href="${name}.png"><img src="${name}.png" alt="MyGo ${name}"></a>`;
+  });
+  const html = [`<section><h2>个人助手 · 只有 MyGo</h2><div>${personal.join("")}</div></section>`];
   for (const { name } of cases) {
-    const title = { routines: "例行任务", history: "Computer History", computer: "Computer Use" }[name];
+    const title = { history: "Computer History", computer: "Computer Use" }[name];
     const dir = path.join(output, name);
     // 原版设置是主窗口里的弹层，MyGo 是同样大小的独立窗口，各取自己的内容区。
-    const crop = name === "routines"
-      ? { left: 502, top: 0, width: 730, height: 920 }
-      : { left: 463, top: 91, width: 766, height: 738 };
-    const crops = { electron: crop, mygo: name === "routines" ? crop : { ...crop, left: 213, top: 1 } };
-    const source = name === "routines" ? "routines.png" : "settings-" + name + "-dark-new.png";
-    cpSync(path.join(tmp, source), path.join(dir, "mygo.png"));
+    const crop = { left: 463, top: 91, width: 766, height: 738 };
+    const crops = { electron: crop, mygo: { ...crop, left: 213, top: 1 } };
+    cpSync(path.join(tmp, "settings-" + name + "-dark-new.png"), path.join(dir, "mygo.png"));
     const expected = read(path.join(dir, "electron.json"));
     const actual = read(path.join(tmp, name + ".json"));
     const failures = [];
     const labels = Object.keys(actual);
-    if (labels.length !== { routines: 2, history: 1, computer: 4 }[name]) throw Error("缺少测量项 " + name);
+    if (labels.length !== { history: 1, computer: 4 }[name]) throw Error("缺少测量项 " + name);
     for (const label of labels) if (!expected[label]) failures.push("Electron 缺少 " + label);
     const checked = checkLayout(name, actual, labels, () => 3);
     failures.push(...checked.failures);

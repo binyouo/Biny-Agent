@@ -19,7 +19,10 @@ import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "..
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
 import { createAskUserQuestionTool } from "../tools/askUserQuestion.js";
+import { createProjectHandoffTool, projectHandoffToolName } from "../tools/projectHandoff.js";
 import { createProjectWorkTool, projectWorkToolName, type ProjectWorkActions } from "../tools/projectWork.js";
+import { listPersonalPreferences, personalPreferencesPrompt } from "./personalPreferences.js";
+import { listHandoffProjects } from "./projectHandoff.js";
 import { readProjectMainPointer } from "./projectMain.js";
 import { UserInputRequests } from "./userInput.js";
 
@@ -61,7 +64,7 @@ import { evaluateTaskRetry } from "./TaskRetryPolicy.js";
 import { readWorkerAttemptCheckpoint, runTaskClosure, type TaskClosureResult } from "./TaskClosure.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "./SessionLease.js";
 import { resolveHeartbeatSessionId, rotateHeartbeatSession } from "./heartbeatSession.js";
-import { isPersonalWorkspace } from "./personalMain.js";
+import { isPersonalWorkspace, readPersonalMainPointer } from "./personalMain.js";
 import { enqueuePersonalNotice } from "./personalNotices.js";
 import { personalToolGate } from "./personalPolicy.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
@@ -122,8 +125,8 @@ export interface CommandRuntime {
   setUserInputRun?(run?: { sessionId: string; runId: string }): void;
   /** Runtime Host 提供「项目里的事」服务。 */
   setProjectWork?(service: () => ProjectWorkActions): void;
-  /** 每轮开始前：这条会话是项目对话时提供分派工具，否则收回。 */
-  prepareProjectMain?(sessionId: string): Promise<void>;
+  /** 每轮开始前：这条会话是项目对话或个人助手主对话时提供对应的分派工具，否则收回。 */
+  prepareMainConversation?(sessionId: string): Promise<void>;
   setOwnerNotificationSink?(sink: ((notification: string) => Promise<void>) | undefined): void;
   extensionReport(section?: ExtensionSection): string;
   extensionStatus(): ExtensionStatus;
@@ -858,7 +861,8 @@ async function initializeCommandRuntime(
           const sessionId = await resolveHeartbeatSessionId(persistenceRoot);
           leases.acquire(sessionId);
           const taskReview = await buildHeartbeatTaskReview(persistenceRoot, agent.getSessionRecorder().sessionId, sessionGoals, graphs, taskRuns);
-          const basePrompt = taskReview ? `${prompt}\n\n${taskReview}` : prompt;
+          const preferences = await isPersonalWorkspace(persistenceRoot).catch(() => false) ? personalPreferencesPrompt(await listPersonalPreferences().catch(() => [])) : "";
+          const basePrompt = [prompt, taskReview, preferences].filter(Boolean).join("\n\n");
           const heartbeatPrompt = heartbeatCarryover
             ? `${basePrompt}\n\nPREVIOUS HEARTBEAT REPORT (earlier heartbeat history was archived):\n${heartbeatCarryover}`
             : basePrompt;
@@ -896,7 +900,8 @@ async function initializeCommandRuntime(
             let delivered = false;
             if (await isPersonalWorkspace(persistenceRoot).catch(() => false)) {
               try {
-                await enqueuePersonalNotice({ key: `heartbeat:${randomUUID()}`, kind: "heartbeat", title: "心跳", content: heartbeatNotification });
+                await enqueuePersonalNotice({ key: `heartbeat:${randomUUID()}`, kind: "heartbeat", title: "心跳", content: heartbeatNotification,
+                  why: "Biny 例行检查时发现的。" });
                 delivered = true;
               } catch (error) { console.warn(`[biny] Heartbeat note for the personal assistant failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
             }
@@ -1494,7 +1499,10 @@ async function initializeCommandRuntime(
     userInput,
     setOwnerNotificationSink(sink) { ownerNotificationSink = sink; },
     setProjectWork(service) { projectWork = service; },
-    async prepareProjectMain(sessionId) {
+    async prepareMainConversation(sessionId) {
+      const personal = await readPersonalMainPointer(persistenceRoot).catch(() => undefined);
+      toolRegistry.unregister(projectHandoffToolName);
+      if (personal === sessionId && (await listHandoffProjects().catch(() => [])).length) toolRegistry.registerBuiltinTool(createProjectHandoffTool());
       const main = projectWork && await readProjectMainPointer(persistenceRoot).catch(() => undefined);
       toolRegistry.unregister(projectWorkToolName);
       if (projectWork && main === sessionId) toolRegistry.registerBuiltinTool(createProjectWorkTool(projectWork));

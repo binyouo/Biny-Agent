@@ -14,8 +14,6 @@ type personalOverview struct {
 	Approvals []personalApproval
 	Runs      []personalRun
 	Routines  []personalRoutine
-	Results   []personalResult
-	CostToday *float64
 	Sessions  []struct {
 		ProjectID, SessionID, Title string
 		StartedAt                   time.Time
@@ -34,15 +32,10 @@ type personalRun struct {
 	CostUSD                                                *float64
 }
 
-type personalResult struct {
-	Title, Content, Status, Kind string
-	CreatedAt                    time.Time
-}
-
 type personalRoutine struct {
 	ProjectID, AutomationID, Name, ScheduleText, EndText, Status, Prompt string
 	NextFireAt, LastFireAt                                               time.Time
-	CheckIn                                                              bool
+	CheckIn, Once                                                        bool
 	Source                                                               *struct {
 		CreatedAt       time.Time
 		SessionID, Text string
@@ -51,14 +44,26 @@ type personalRoutine struct {
 }
 
 type routineKey struct{ project, id string }
+
+func (r personalRoutine) key() routineKey { return routineKey{r.ProjectID, r.AutomationID} }
+
+// personalView 是右侧那一栏正在显示的内容：空值是今天的安排，runs 是全部后台运行，routine 是一项的详情。
+type personalView struct {
+	kind    string
+	routine routineKey
+}
+
 type personalUI struct {
 	s        *Store
+	c        *ui.Context
 	ref      desk.SessionRef
-	tab      *ui.Signal[string]
+	view     *ui.Signal[personalView]
+	over     *ui.Signal[bool]
 	data     *ui.Signal[*personalOverview]
 	failure  *ui.Signal[string]
 	busy     *ui.Signal[bool]
-	routine  string // 打开「例行任务」页时直接显示的那一项
+	notes    *personalNotes
+	crossing *crossing
 	seq      int
 	schedule func()
 }
@@ -79,7 +84,8 @@ func (s *Store) mountPersonal() {
 		if ref.SessionID == "" {
 			return
 		}
-		p := &personalUI{s: s, ref: ref, tab: ui.NewSignal("对话"), data: ui.NewSignal[*personalOverview](nil), failure: ui.NewSignal(""), busy: ui.NewSignal(false)}
+		p := &personalUI{s: s, c: c, ref: ref, view: ui.NewSignal(personalView{}), over: ui.NewSignal(false), notes: newPersonalNotes(), data: ui.NewSignal[*personalOverview](nil), failure: ui.NewSignal(""), busy: ui.NewSignal(false)}
+		p.crossing = newCrossing(p)
 		s.personal.Set(p)
 		// 侧栏推送包含后台回合开始、结束和授权变化。连续推送只读一次。
 		var settle, cancel func()
@@ -97,6 +103,7 @@ func (s *Store) mountPersonal() {
 			if settle != nil {
 				settle()
 			}
+			p.crossing.flush()
 			s.personal.Set(nil)
 		})
 	})
@@ -151,26 +158,30 @@ func (p *personalUI) act(action params, done func()) {
 	}, "personalAction", action)
 }
 
-// openSource 从对话里的一条后台结论打开「例行任务」页；例行任务直接显示它的详情，已删除的留在列表。
+// openSource 从对话里的一条后台结论打开右侧的详情：例行任务显示它自己，后台运行和已删除的例行任务显示全部运行。
 func (p *personalUI) openSource(source, id string) {
-	if source == "routine" {
-		p.routine = id
+	if o := p.data.Peek(); o != nil && source == "routine" {
+		for _, r := range o.Routines {
+			if r.AutomationID == id {
+				p.show(personalView{kind: "routine", routine: r.key()})
+				return
+			}
+		}
 	}
-	p.tab.Set("例行任务")
+	p.show(personalView{kind: "runs"})
 }
 
-func (p *personalUI) chat() { p.tab.Set("对话") }
+// show 把右侧换成 view，收着的也打开；工具面板占着位置时让它收起。
+func (p *personalUI) show(view personalView) {
+	p.view.Set(view)
+	p.s.panels.Close()
+	p.showRail(true)
+}
+
 func (p *personalUI) open(project, session string) {
-	if project == "" || session == "" {
-		return
+	if project != "" && session != "" {
+		p.s.OpenSession(desk.SessionRef{ProjectID: project, SessionID: session})
 	}
-	p.chat()
-	p.s.OpenSession(desk.SessionRef{ProjectID: project, SessionID: session})
-}
-
-func (s *Store) personalPageOpen() bool {
-	p := s.personal.Get()
-	return p != nil && p.tab.Get() != "对话"
 }
 
 func (s *Store) sessionOpenParams(ref desk.SessionRef) params {
@@ -279,15 +290,34 @@ func (r personalRoutine) next(now time.Time) string {
 	return next.Format("下次 1 月 2 日 ") + personalClock(next)
 }
 
-func (o *personalOverview) attention(day string, now time.Time) int {
-	n := 0
-	if day == "今天" {
-		n = len(o.Approvals)
-	}
+// failed 是今天没做成的后台运行，要你看一眼。
+func (o *personalOverview) failed(now time.Time) []personalRun {
+	var runs []personalRun
 	for _, r := range o.Runs {
-		if r.Status == "failed" && personalDay(r.when(), now) == day {
-			n++
+		if r.Status == "failed" && personalDay(r.when(), now) == "今天" {
+			runs = append(runs, r)
 		}
 	}
-	return n
+	return runs
+}
+
+func (o *personalOverview) attention(now time.Time) int {
+	return len(o.Approvals) + len(o.failed(now))
+}
+
+func (r personalRoutine) running() bool { return r.Status == "active" || r.Status == "paused" }
+
+// due 是只做一次的提醒的时间，「今天 18:00」「明天 9:00」「1 月 7 日 9:00」。
+func (r personalRoutine) due(now time.Time) string {
+	if r.NextFireAt.IsZero() {
+		return r.ScheduleText
+	}
+	at := r.NextFireAt.Local()
+	switch at.Format(time.DateOnly) {
+	case now.Format(time.DateOnly):
+		return "今天 " + personalClock(at)
+	case now.AddDate(0, 0, 1).Format(time.DateOnly):
+		return "明天 " + personalClock(at)
+	}
+	return at.Format("1 月 2 日 ") + personalClock(at)
 }

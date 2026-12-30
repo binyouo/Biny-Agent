@@ -804,25 +804,6 @@
       "tools-expanded": 0.061
     }
   },
-  "routines": {
-    "boxes": {
-      "例行任务": {
-        "X": 503,
-        "Y": 627.3,
-        "W": 680,
-        "H": 206.8
-      },
-      "后台运行": {
-        "X": 503,
-        "Y": 172.2,
-        "W": 680,
-        "H": 447.1
-      }
-    },
-    "pixels": {
-      "routines": 0.0846
-    }
-  },
   "history": {
     "boxes": {
       "启用 Computer History": {
