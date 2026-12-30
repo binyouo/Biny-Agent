@@ -68,7 +68,7 @@ func Project(ctx context.Context, content []byte) (Result, error) {
 		if len(lineBytes) > MaxSessionEventLineBytes {
 			continue
 		}
-		row, ok, err := projectLine(lineBytes, lineNumber)
+		row, ok, err := projectLine(ctx, lineBytes, lineNumber)
 		if err != nil {
 			return Result{}, err
 		}
@@ -80,15 +80,31 @@ func Project(ctx context.Context, content []byte) (Result, error) {
 
 var errInvalidEvent = fmt.Errorf("invalid session event")
 
-func projectLine(lineBytes []byte, lineNumber int) (Row, bool, error) {
+func projectLine(ctx context.Context, lineBytes []byte, lineNumber int) (Row, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
+	}
 	if len(lineBytes) > MaxSessionEventLineBytes {
 		return Row{}, false, nil
 	}
-	text := trimJS(decodeUTF8(lineBytes))
+	decoded, err := decodeUTF8Context(ctx, lineBytes)
+	if err != nil {
+		return Row{}, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
+	}
+	text := trimJS(decoded)
 	if text == "" {
 		return Row{}, false, nil
 	}
-	analysis := analyzeJSON(text)
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
+	}
+	analysis, err := analyzeJSONContext(ctx, text)
+	if err != nil {
+		return Row{}, false, err
+	}
 	if !analysis.valid {
 		return Row{}, false, nil
 	}
@@ -110,9 +126,15 @@ func projectLine(lineBytes []byte, lineNumber int) (Row, bool, error) {
 			fmt.Sprintf("line %d contains a __proto__ key", lineNumber),
 		)
 	}
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
+	}
 	value, ok := parseJSONValue(text)
 	if !ok {
 		return Row{}, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
 	}
 	event, ok := value.(map[string]any)
 	if !ok {
@@ -136,16 +158,29 @@ func projectLine(lineBytes []byte, lineNumber int) (Row, bool, error) {
 	}
 	content, _ := event["content"].(string)
 	if eventType == "assistant_message" {
-		content = publicAssistantMessage(content)
+		content, err = publicAssistantMessageContext(ctx, content)
+		if err != nil {
+			return Row{}, false, err
+		}
 	}
 	if trimJS(content) == "" {
 		return Row{}, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
+	}
+	tokens, err := tokenizeMemoryTextContext(ctx, content, MaxSessionEventLineBytes)
+	if err != nil {
+		return Row{}, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Row{}, false, err
 	}
 	row := Row{
 		Line:    lineNumber,
 		Role:    "user",
 		Content: content,
-		Tokens:  strings.Join(tokenizeMemoryText(content, MaxSessionEventLineBytes), " "),
+		Tokens:  strings.Join(tokens, " "),
 	}
 	if eventType == "assistant_message" {
 		row.Role = "assistant"

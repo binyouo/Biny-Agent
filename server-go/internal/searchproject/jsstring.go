@@ -1,6 +1,7 @@
 package searchproject
 
 import (
+	"context"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -44,13 +45,26 @@ func isJSCaseIgnorable(r rune) bool {
 // case conversion): full single-code-point mappings, U+0130 -> i + U+0307,
 // and the context-sensitive Greek final sigma rule.
 func toLowerJS(s string) string {
+	lowered, _ := toLowerJSContext(context.Background(), s)
+	return lowered
+}
+
+func toLowerJSContext(ctx context.Context, s string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if s == "" {
-		return ""
+		return "", nil
 	}
 	runes := []rune(s)
 	var builder strings.Builder
 	builder.Grow(len(s))
 	for i, r := range runes {
+		if i&0xFFF == 0 {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
 		switch r {
 		case 0x0130:
 			builder.WriteString("i\u0307")
@@ -68,7 +82,10 @@ func toLowerJS(s string) string {
 			}
 		}
 	}
-	return builder.String()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return builder.String(), nil
 }
 
 // isFinalSigma implements the Unicode Final_Sigma condition for U+03A3.
@@ -98,7 +115,21 @@ func isFinalSigma(runes []rune, index int) bool {
 // so matching runs over the encoded code units keeps supplementary characters
 // as two non-matching units, like the un-flagged JS regexes.
 func tokenizeMemoryText(value string, maxTokens int) []string {
-	lower := toLowerJS(value)
+	tokens, _ := tokenizeMemoryTextContext(context.Background(), value, maxTokens)
+	return tokens
+}
+
+func tokenizeMemoryTextContext(ctx context.Context, value string, maxTokens int) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	lower, err := toLowerJSContext(ctx, value)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	units := utf16.Encode([]rune(lower))
 	seen := make(map[string]struct{})
 	out := make([]string, 0, 16)
@@ -111,6 +142,11 @@ func tokenizeMemoryText(value string, maxTokens int) []string {
 	}
 
 	for i := 0; i < len(units); {
+		if i&0xFFF == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		if !isASCIIWordUnit(units[i]) {
 			i++
 			continue
@@ -125,6 +161,11 @@ func tokenizeMemoryText(value string, maxTokens int) []string {
 	}
 
 	for i := 0; i < len(units); {
+		if i&0xFFF == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		if !isCJKUnit(units[i]) {
 			i++
 			continue
@@ -138,6 +179,11 @@ func tokenizeMemoryText(value string, maxTokens int) []string {
 			add(unitsToString(run))
 		}
 		for index := 0; index+1 < len(run); index++ {
+			if index&0xFFF == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
 			add(unitsToString(run[index : index+2]))
 		}
 	}
@@ -145,7 +191,10 @@ func tokenizeMemoryText(value string, maxTokens int) []string {
 	if maxTokens >= 0 && len(out) > maxTokens {
 		out = out[:maxTokens]
 	}
-	return out
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func isASCIIWordUnit(u uint16) bool {
@@ -172,10 +221,24 @@ const (
 
 // publicAssistantMessage mirrors publicAssistantMessage in publicMessage.ts.
 func publicAssistantMessage(content string) string {
-	content = stripReasoningEnvelope(content)
-	content = removeNotificationBlocks(content)
+	cleaned, _ := publicAssistantMessageContext(context.Background(), content)
+	return cleaned
+}
+
+func publicAssistantMessageContext(ctx context.Context, content string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	content, err := stripReasoningEnvelopeContext(ctx, content)
+	if err != nil {
+		return "", err
+	}
+	content, err = removeNotificationBlocksContext(ctx, content)
+	if err != nil {
+		return "", err
+	}
 	if index := strings.Index(content, notificationOpenTag); index >= 0 {
-		return content[:index]
+		return content[:index], nil
 	}
 	maxLength := len(notificationOpenTag) - 1
 	if n := utf16Length(content); n < maxLength {
@@ -183,30 +246,44 @@ func publicAssistantMessage(content string) string {
 	}
 	for length := maxLength; length > 0; length-- {
 		if strings.HasSuffix(content, notificationOpenTag[:length]) {
-			return content[:len(content)-length]
+			return content[:len(content)-length], nil
 		}
 	}
-	return content
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return content, nil
 }
 
 func removeNotificationBlocks(content string) string {
+	cleaned, _ := removeNotificationBlocksContext(context.Background(), content)
+	return cleaned
+}
+
+func removeNotificationBlocksContext(ctx context.Context, content string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !strings.Contains(content, notificationOpenTag) {
-		return content
+		return content, nil
 	}
 	var builder strings.Builder
 	rest := content
 	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		openIndex := strings.Index(rest, notificationOpenTag)
 		if openIndex < 0 {
 			builder.WriteString(rest)
-			return builder.String()
+			return builder.String(), nil
 		}
 		builder.WriteString(rest[:openIndex])
 		afterOpen := rest[openIndex+len(notificationOpenTag):]
 		closeIndex := strings.Index(afterOpen, notificationCloseTag)
 		if closeIndex < 0 {
 			builder.WriteString(rest[openIndex:])
-			return builder.String()
+			return builder.String(), nil
 		}
 		rest = afterOpen[closeIndex+len(notificationCloseTag):]
 	}
@@ -225,13 +302,26 @@ func utf16Length(s string) int {
 }
 
 func stripReasoningEnvelope(content string) string {
+	cleaned, _ := stripReasoningEnvelopeContext(context.Background(), content)
+	return cleaned
+}
+
+func stripReasoningEnvelopeContext(ctx context.Context, content string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if content == "" {
-		return ""
+		return "", nil
 	}
 	var output strings.Builder
 	thinking := false
 	fence := ""
-	for _, sourceLine := range splitLinesWithNewline(content) {
+	for lineIndex, sourceLine := range splitLinesWithNewline(content) {
+		if lineIndex&0xFFF == 0 {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
 		line := sourceLine
 		fenceMatch := leadingFence(line)
 		if !thinking && fenceMatch != "" {
@@ -270,7 +360,10 @@ func stripReasoningEnvelope(content string) string {
 		}
 		output.WriteString(line)
 	}
-	return output.String()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return output.String(), nil
 }
 
 // splitLinesWithNewline matches /[^\n]*\n|[^\n]+$/gu.

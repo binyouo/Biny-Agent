@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/frame"
 	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
@@ -1083,6 +1084,65 @@ func TestE2ESearchProjectCancelAndDeadline(t *testing.T) {
 		Pong bool `json:"pong"`
 	}](t, c.read(3*time.Second)); !pong.Pong {
 		t.Fatal("server did not keep serving after search.project cancel/deadline")
+	}
+	c.shutdown()
+}
+
+func TestE2ESearchProjectSingleLineCancelAndDeadline(t *testing.T) {
+	var content strings.Builder
+	const alphabet = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥春夏秋冬东南西北金木水火土日月星辰山川河海风雨雷电"
+	for content.Len() < 4_000_000 {
+		content.WriteString(alphabet)
+	}
+	text := content.String()
+	for len(text) > 4_000_000 {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = text[:len(text)-size]
+	}
+	line := `{"type":"user_message","content":"` + text + `"}` + "\n"
+	params, err := json.Marshal(map[string]string{"contentBase64": base64.StdEncoding.EncodeToString([]byte(line))})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := startServer(t)
+	c.hello("h1")
+
+	start := time.Now()
+	c.sendRawRequest("sp-single-cancel", "search.project", params)
+	c.send(map[string]any{"id": "sp-single-cancel-op", "method": "cancel", "params": map[string]any{"targetId": "sp-single-cancel"}})
+	responses := map[string]wireResponse{}
+	for range 2 {
+		resp := c.read(5 * time.Second)
+		responses[resp.ID] = resp
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("single-line cancel took %s, want < 500ms", elapsed)
+	}
+	cancelResp := responses["sp-single-cancel-op"]
+	if !cancelResp.OK {
+		t.Fatalf("cancel failed: %+v", cancelResp.Error)
+	}
+	var cancelResult struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := json.Unmarshal(cancelResp.Result, &cancelResult); err != nil || !cancelResult.Cancelled {
+		t.Fatalf("cancel result = %s err=%v, want cancelled:true", cancelResp.Result, err)
+	}
+	requireError(t, responses["sp-single-cancel"], "sp-single-cancel", "cancelled")
+
+	deadlineStart := time.Now()
+	c.sendRawRequestDeadline("sp-single-deadline", "search.project", params, 50)
+	requireError(t, c.read(5*time.Second), "sp-single-deadline", "deadline_exceeded")
+	if elapsed := time.Since(deadlineStart); elapsed > 500*time.Millisecond {
+		t.Fatalf("single-line deadline took %s, want < 500ms", elapsed)
+	}
+
+	c.send(map[string]any{"id": "ping-after-single", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(3*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after single-line cancel/deadline")
 	}
 	c.shutdown()
 }

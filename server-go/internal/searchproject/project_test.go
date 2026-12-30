@@ -171,6 +171,7 @@ func TestProjectContextCancellation(t *testing.T) {
 type cancelAfterChecks struct {
 	calls    int
 	cancelAt int
+	err      error
 }
 
 func (c *cancelAfterChecks) Deadline() (time.Time, bool) { return time.Time{}, false }
@@ -178,6 +179,9 @@ func (c *cancelAfterChecks) Done() <-chan struct{}       { return nil }
 func (c *cancelAfterChecks) Err() error {
 	c.calls++
 	if c.calls >= c.cancelAt {
+		if c.err != nil {
+			return c.err
+		}
 		return context.Canceled
 	}
 	return nil
@@ -345,5 +349,19 @@ func TestProjectRefusalsScanOverwrittenDuplicateKeys(t *testing.T) {
 	}
 	if len(result.Rows) != 2 || result.Rows[0].Line != 1 || result.Rows[1].Line != 2 {
 		t.Fatalf("accepted near misses rows = %+v", result.Rows)
+	}
+}
+
+func TestProjectCancelsWithinSingleLine(t *testing.T) {
+	content := strings.Repeat("\u4e2d", 400000)
+	input := []byte(`{"type":"user_message","content":"` + content + `"}` + "\n")
+
+	ctx := &cancelAfterChecks{cancelAt: 50}
+	if _, err := Project(ctx, input); !errors.Is(err, context.Canceled) {
+		t.Fatalf("single-line cancel err = %v", err)
+	}
+	deadlineCtx := &cancelAfterChecks{cancelAt: 50, err: context.DeadlineExceeded}
+	if _, err := Project(deadlineCtx, input); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("single-line deadline err = %v", err)
 	}
 }
