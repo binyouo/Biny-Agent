@@ -248,6 +248,8 @@ test("finished changes are compared with what the user asked once per request, a
   const check = session.submitted[1]!;
   assert.equal(check.source, `project-work-check:${workId}`);
   assert.match(check.context ?? "", /compare what they asked for/u);
+  // 检查开始时进度文字是排队落盘的，提交检查那一刻不一定已经写下。
+  await until(async () => /对照你的要求/u.test((await find(root, workId)).progress ?? ""), "the saved record says it is being compared with the request");
   const checking = await find(root, workId);
   assert.equal(checking.status, "running", "nothing is shown to the user yet");
   assert.match(checking.progress ?? "", /对照你的要求/u);
