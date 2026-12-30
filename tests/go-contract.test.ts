@@ -11,7 +11,7 @@ import { scanUsageContributions } from "../src/session/usageScan.js";
 import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
 import { randomGlob, randomPath, seededRandom } from "./helpers/globCases.js";
 import { withWorkspaceTree, type TreeEntry } from "./helpers/workspaceTree.js";
-import { buildUnicodeTable, serializeUnicodeTable } from "./fixtures/go-contract/search-projection/unicode/table.js";
+import { buildUnicodeTable, serializeUnicodeTable, type UnicodeTable } from "./fixtures/go-contract/search-projection/unicode/table.js";
 
 /** 样例格式和比较规则见各目录的 README.txt。 */
 interface ContractCase {
@@ -150,10 +150,25 @@ checkContract(usageScan);
 checkContract(workspaceScan);
 checkContract(searchProjection);
 
-// Go 按这张表核对自己的实现。表由生成它的 Node 决定，换了 Node 之后不一致就要重新生成并检查差异，见 README.txt 第八节。
-test("search-projection 的 Unicode 对照表与当前 Node 一致", () => {
+// Go 按这张表核对自己的实现。表由生成它的 Node 决定，见 README.txt 第八节。
+// 只硬性核对决定索引内容的部分：空白集合决定哪些行和正文算空，tokenKinds 决定每个码点小写之后属于哪一类，
+// 小写结果里有词字符的码点还决定词的文字，前后文相关的两项保证可以逐码点归类。
+// 其余码点的小写映射只是把一个分隔换成另一个分隔，新的 Unicode 版本增加这样的映射不改变 content 和 tokens。
+test("search-projection 的 Unicode 对照表里决定索引内容的部分与当前 Node 一致", context => {
   const file = fileURLToPath(new URL("./fixtures/go-contract/search-projection/unicode/table.json", import.meta.url));
-  assert.ok(serializeUnicodeTable(buildUnicodeTable()) === readFileSync(file, "utf8"), `unicode/table.json 与 Node ${process.version} 的实测结果不同`);
+  const text = readFileSync(file, "utf8");
+  const stored = JSON.parse(text) as UnicodeTable;
+  const current = buildUnicodeTable();
+  for (const key of ["trimWhitespace", "regexWhitespace", "contextDependentLowerCase", "finalSigmaSamples", "tokenKinds"] as const) {
+    assert.deepEqual(current[key], stored[key], `unicode/table.json 的 ${key} 与 Node ${process.version} 的实测结果不同`);
+  }
+  const inToken = ([codePoint]: [number, number[]]) => stored.tokenKinds.some(([from, to]) => codePoint >= from && codePoint <= to);
+  assert.deepEqual(current.lowerCase.filter(inToken), stored.lowerCase.filter(inToken), `小写结果里有词字符的码点，映射与 Node ${process.version} 的实测结果不同`);
+  if (serializeUnicodeTable(current) !== text) {
+    const known = new Set(stored.lowerCase.map(entry => JSON.stringify(entry)));
+    const now = new Set(current.lowerCase.map(entry => JSON.stringify(entry)));
+    context.diagnostic(`Node ${process.version}（Unicode ${process.versions.unicode}）的 lowerCase 比对照表多 ${String([...now].filter(entry => !known.has(entry)).length)} 条、少 ${String([...known].filter(entry => !now.has(entry)).length)} 条，都不涉及词字符`);
+  }
 });
 
 test("发送前对 glob 的判断与样例里 Go 的拒绝一致", () => {

@@ -20,6 +20,7 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   contentBase64  string，必填。一批行的字节的标准 base64（带填充）。缺少、不是字符串、为 null 或不是合法 base64 时
                  返回 invalid_request。不认识的字段忽略。
   TypeScript 不发送超过 4 MiB（4194304 字节，编码前）的批，这样的批直接由 TypeScript 计算。
+  Go 自己也检查：解码后的字节超过 4194304 时返回 invalid_request，恰好 4194304 字节的照常处理。
 
 三、result
   { "rows": [ { "line", "messageId"?, "role", "time"?, "content", "tokens" } ] }
@@ -35,6 +36,9 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
 四、分行和解码
   1. 按字节 0x0A 分行。只处理以 0x0A 结束的行；最后一个 0x0A 之后的字节还不是完整的行，不处理、不报错、
      不参与任何拒绝判断（last-line-*、lone-surrogate-in-incomplete-last-line）。0x0D 不是行结束符。
+     一行的字节（不含 0x0A）超过 16777215（16 MiB 减 1，src/session/limits.ts 的 maxSessionEventLineBytes）时跳过
+     这一行：占行号，不解码，不产生结果，也不参与拒绝判断。两端都写了这个判断（projectSessionSearchBatch 和 Go 的
+     Project）。Go 先拒绝超过 4 MiB 的批，search.project 走不到这里，所以没有样例。
   2. 每一行的字节（不含 0x0A）按 WHATWG 规则解码成文字：不合法的 UTF-8 换成 U+FFFD，被截断的多字节序列整体
      换成一个，开头的 EF BB BF 不删除（invalid-utf8）。与 usage-scan 的解码相同。
   3. 去掉两端的空白。空白是第八节 trimWhitespace 的 25 个码点，包括 U+FEFF、U+00A0、U+2028、U+3000，
@@ -83,7 +87,7 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   写法超出第九节第 4 条范围的数字（指数的绝对值不小于 1000，或者指数之前的数字字符多于 100 个）走不到这里：
   不论它在哪个键上，Go 整批拒绝。在范围之内，Go 的 strconv.ParseFloat 与 JSON.parse 得到的双精度值逐位相同
   （number-exponent-at-limit、number-mantissa-at-limit）。范围之外实测有不相同的写法，既会漏行也会多行
-  （number-exponent-go-*、number-mantissa-go-*），证据见第九节第 4 条。
+  （number-exponent-go-*、number-mantissa-tie-go-*），证据见第九节第 4 条。
 
   排队回执不产生结果：type 是 user_message，auditOnly 是 true，并且 metadata 里 queuedDelivery 的值是字符串
   "steer" 或 "queue"（queued-receipts）。assistant_message 没有这条规则。
@@ -148,8 +152,14 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   Go 的测试对全部码点逐个核对自己的实现：空白集合、tokenKinds，以及用到 toLowerCase 时的 lowerCase 和
   finalSigmaSamples。按第七节实现分词时不需要 lowerCase，只需要核对 tokenKinds。
   Node 22.23.2（Unicode 17.0，ICU 78.2）和 Node 26.12.1（Unicode 17.0，ICU 78.3）生成的文件逐字节相同，所以没有
-  需要 Go 额外拒绝的码点。tests/go-contract.test.ts 核对这个文件与当前运行的 Node 一致；将来不一致时，要把有差异的
-  码点列进第九节并提高修订号。
+  需要 Go 额外拒绝的码点。
+  tests/go-contract.test.ts 核对这个文件里决定索引内容的部分与当前运行的 Node 一致：trimWhitespace、regexWhitespace、
+  tokenKinds、contextDependentLowerCase、finalSigmaSamples，以及 lowerCase 里落在 tokenKinds 范围内的码点（它们的
+  小写结果里有词字符，决定词的文字）。这些部分不一致时，要把有差异的码点列进第九节并提高修订号。
+  lowerCase 的其余条目不做硬性核对。理由：小写只用在分词里（第七节），content 不做小写；一个码点和它的小写结果都
+  属于分隔时，有没有这条映射不改变 tokens。Node 26.13.1（Unicode 18.0，ICU 79.1）的 lowerCase 比这张表多 20 条
+  （U+A7DD、U+A7E2、U+AB6C、U+AB6D 和 U+1DF40 至 U+1DF7E 之间的 16 个），原字符和小写结果全部是分隔，其余各项
+  与表相同；把它们放进分词，结果与换成普通分隔符时相同。
   生成：在仓库根目录运行 node --import tsx tests/fixtures/go-contract/search-projection/unicode/generate.ts
 
 九、Go 必须拒绝的输入
@@ -178,15 +188,20 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
      被后面的重复键覆盖掉的都拒绝（number-exponent-*、number-mantissa-*）。字符串（键或值）里同样的字符不是数字
      记号，不算（number-text-in-strings）。损坏的行和最后一个 LF 之后的内容不检查，与前三种相同。
      原因：eventSeq、record、size 要判断数字的值是不是整数，Go 用 strconv.ParseFloat 求值。范围之外它的结果会与
-     JSON.parse 不同而且不报错，于是漏行或多行（number-exponent-go-*、number-mantissa-go-*）。
-     实测（Node 22.23.2、Node 26.12.1、Go 1.26.5，比较双精度值的位模式；两个 Node 版本在全部记号上相同）：
+     JSON.parse 不同而且不报错，于是漏行或多行（number-exponent-go-*、number-mantissa-tie-go-*）。
+     实测比较双精度值的位模式。Node 22.23.2 与 Node 26.12.1 在全部记号上相同。Go 量了两个版本：server-go 的 go.mod
+     指定的 1.27.3（biny-server 由它构建）和 1.26.5。
        - 范围之内的 765516 个记号（舍入分界的两侧、安全整数的分界、上溢和下溢的边缘、随机写法；数字字符最多
-         100 个，指数的绝对值最大 999），三者完全相同。
-       - 不限范围的 26220 个记号里，Node 与 Go 有 1075 个不同，全部在范围之外：1073 个的整数部分超过 800 位数字，
-         其余 2 个的指数绝对值不小于 100000。整数部分 800 位的一致，801 位的出错（1 后面 800 个 0 再写 e-800，
-         Node 得 1，Go 得 0.1）；小数部分到 4000001 位都一致。
-       - 出错的原因没有完全查清。有一个观察与“整数部分超过 800 位就出错”对不上：1 后面 820 个 0 再写 e-799，
-         两端都得 1e21。
+         100 个，指数的绝对值最大 999），Node 与两个 Go 版本完全相同。
+       - 不限范围的 26220 个记号里，Node 与 Go 1.27.3 有 999 个不同，与 Go 1.26.5 有 1075 个不同，全部在范围之外：
+         整数部分超过 800 位数字的分别是 997 个和 1073 个，其余各 2 个的指数绝对值不小于 100000。不同的记号里没有
+         整数部分 800 位以内并且指数绝对值小于 100000 的；小数部分到 4000001 位都一致。
+       - 两个版本出错的写法不一样。Go 1.27.3：贴着舍入分界的整数写到 801 位时出错，漏行和多行都有
+         （number-mantissa-tie-go-*）；1 后面补 0 的写法到 5000 位都一致。Go 1.26.5：1 后面 800 个 0 再写 e-800，
+         Node 得 1，Go 得 0.1（number-mantissa-go-*，这两个样例在 Go 1.27.3 上两端一致）。指数 100000 的两个样例
+         （number-exponent-go-*）在 Go 1.27.3 上出错，指数 99999 的同样写法一致。
+       - 出错的原因没有查清。Go 1.26.5 上有一个观察与“整数部分超过 800 位就出错”对不上：1 后面 820 个 0 再写
+         e-799，两端都得 1e21。
      规则的范围远在出错的位置之内，不依赖对原因的解释。按最短写法写出的双精度数最多 17 位有效数字，指数的绝对值
      不超过 324，正常写入的会话文件碰不到这条规则。
   5. unsupported_message_field：根是对象，最后一个 type 是 "user_message" 或 "assistant_message"，并且根对象有键
@@ -194,12 +209,15 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
      原因：contextState 里的时间字段用 Date.parse 校验，它接受的写法取决于 JavaScript 引擎（"1"、"x 2026" 都算合法），
      Go 不能精确复现，而校验不通过时 TypeScript 不索引这条消息。
      其他位置的 contextState 不算：其他类型的事件、metadata 里面、键名大小写不同（context-state-near-misses）。
-     代价：src/agent/AgentSession.ts 写入每轮最终的 assistant_message 时都带 contextState，压缩过上下文之后的
-     user_message 也带，所以含有这些消息的批都由 TypeScript 计算。要让 Go 处理它们，需要移植 contextState 的校验并
-     只接受固定格式的时间字符串，那时提高修订号。
+     代价：src/agent/AgentSession.ts 写入每轮最终的 assistant_message 时都带 contextState（检查点没能保存时除外）。
+     user_message 在 ContextMemory.persistedState() 有值时也带，条件是下面任意一条成立：有摘要、有过一次被采信的
+     服务商用量（usageAnchor）、有压缩失败的记录、压缩过消息、有个性化内容、提示词换过代。不只是压缩过上下文之后：
+     按源码，会话里只要有过一次用量，之后的 user_message 就带。所以真实会话里几乎每一批都含有这样的消息，
+     都由 TypeScript 计算。要让 Go 处理它们，需要移植 contextState 的校验并只接受固定格式的时间字符串，
+     那时提高修订号。
   invalid_request、cancelled、deadline_exceeded、frame_too_large 沿用协议原有的含义。结果放不进一帧（16 MiB）时
   服务端对这条请求返回 frame_too_large，调用方改用 TypeScript。以上错误都带请求 id，不关闭连接。
-  取消和超时要在处理途中生效，不能等整批算完。
+  取消和超时要在处理途中生效，不能等整批算完；一行很长时也不能等这一行算完。
 
 十、比较规则：解析后逐项比较
   rows 的长度、顺序和每一行的每个字段必须完全相同。字符串按 UTF-16 码元逐个比较，不做规范化，不忽略空白和大小写。

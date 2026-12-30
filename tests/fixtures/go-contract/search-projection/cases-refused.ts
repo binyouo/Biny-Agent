@@ -48,10 +48,15 @@ const notation: Record<string, CaseInput> = {
   "number-exponent-go-drops-row": lines(`{"type":"user_message","content":"hello world","runtime":{"eventId":"e","eventSeq":1${zeros(100_000)}e-100000}}`),
   // TypeScript 得 1.5，不是整数，不产生行。
   "number-exponent-go-adds-row": lines(`{"type":"user_message","content":"hello world","attachments":[{"name":"a","mimeType":"b","path":"c","size":0.${zeros(99_999)}15e100000}]}`),
-  // 整数部分 801 位、指数很小：TypeScript 得 1，Go 实测得 0.1。
+  // 整数部分 801 位、指数很小：TypeScript 得 1。Go 1.26.5 的 strconv 实测得 0.1；Go 1.27.3 上两端一致。
   "number-mantissa-go-drops-row": lines(seq(`1${zeros(800)}e-800`)),
-  // TypeScript 得 1e16，超过安全整数，不产生行；Go 实测得 1e15。
+  // TypeScript 得 1e16，超过安全整数，不产生行。Go 1.26.5 实测得 1e15；Go 1.27.3 上两端一致。
   "number-mantissa-go-adds-row": lines(sized(`1${zeros(800)}e-784`)),
+  // 贴着舍入分界、整数部分 801 位：Go 1.27.3（server-go 的 go.mod 指定的版本）实测在这两个写法上与 JSON.parse 不同。
+  // 值略小于 4503599627370497.5，TypeScript 得 4503599627370497，产生一行。
+  "number-mantissa-tie-go-drops-row": lines(seq(`45035996273704974${nines(784)}e-785`)),
+  // 值略大于 45035996273704980，TypeScript 得 45035996273704984，超过安全整数，不产生行。
+  "number-mantissa-tie-go-adds-row": lines(sized(`45035996273704980${zeros(783)}1e-784`)),
   "number-exponent-over-limit": lines(user("before"), seq("1e1000")),
   "number-exponent-negative": lines(sized("1e-1000")),
   "number-exponent-uppercase": lines(seq("1E+1000")),

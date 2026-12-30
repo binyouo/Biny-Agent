@@ -25,6 +25,7 @@ const modules = { usageScan: false, workspaceScan: false, searchProjection: true
 
 interface ServerOptions {
   searchProject?: { hang?: boolean; error?: string; result?: unknown };
+  workspaceScan?: { hang?: boolean; error?: string; result?: unknown };
   revisions?: Record<string, number> | null;
 }
 
@@ -249,6 +250,40 @@ test("Go 不回应时每批只等一个超时，连续超时后结束进程并�
   const started2 = await pids();
   assert.equal(started2.length, 2);
   for (const pid of started2) await waitForExit(pid);
+});
+
+test("只有 search.project 不回应、workspace.scan 照常成功时，同样在连续超时后结束进程，并且只暂停 search.project", limit, async context => {
+  const { backend, indexed, project, requests, pids, records } = await fixture(
+    context, { searchProject: { hang: true }, workspaceScan: {} }, { modules: { usageScan: false, workspaceScan: true, searchProjection: true } }, 150
+  );
+  const scan = async () => (await backend.run("workspaceScan", { method: "workspace.scan", timeoutMs: 10_000, parse: result => result, typescript: () => undefined })).source;
+  // 2500 行分成 20 批。每一批之前都有一次成功的 workspace.scan：超时不按方法计数的话，每批都要等满一个超时。
+  const text = Array.from({ length: 2_500 }, (_item, index) => event({ type: "user_message", messageId: `m${String(index)}`, content: `stall marker ${String(index)}` })).join("");
+  const typescript = await indexed(text);
+  assert.equal(typescript.length, 2_500);
+  const scans: string[] = [];
+  const interleaved: SessionSearchBatchProjector = async (batch, signal) => {
+    scans.push(await scan());
+    return await project(batch, signal);
+  };
+  const started = performance.now();
+  assert.deepEqual(await indexed(text, interleaved), typescript);
+  const elapsed = performance.now() - started;
+  context.diagnostic(`indexing 20 batches with only search.project hung took ${String(Math.round(elapsed))} ms`);
+  assert.deepEqual(scans, Array.from({ length: 20 }, () => "go"));
+  // 两次超时结束进程，重建后再两次，之后的 16 批不再发给 Go。
+  assert.equal((await requests()).filter(({ bytes }) => typeof bytes === "number").length, 4);
+  assert.ok(elapsed < 5_000, `indexing took ${String(Math.round(elapsed))} ms`);
+  assert.equal(await scan(), "go", "其他方法不受暂停影响");
+  const [first, second, third, ...rest] = await pids() as [number, number, number, ...number[]];
+  assert.deepEqual(rest, []);
+  await waitForExit(first);
+  await waitForExit(second);
+  assert.equal(isAlive(third), true);
+  assert.deepEqual((await records()).map(({ module, reason, count }) => `${module}:${reason}:${String(count)}`), [
+    "searchProjection:deadline_exceeded:1", "searchProjection:deadline_exceeded:2", "searchProjection:deadline_exceeded:4",
+    "searchProjection:cooling_down:1", "searchProjection:cooling_down:2", "searchProjection:cooling_down:4", "searchProjection:cooling_down:8", "searchProjection:cooling_down:16"
+  ]);
 });
 
 test("取消时直接结束，不改用 TypeScript 重算，也不留记录", limit, async context => {
