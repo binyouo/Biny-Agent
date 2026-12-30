@@ -83,7 +83,7 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   写法超出第九节第 4 条范围的数字（指数的绝对值不小于 1000，或者指数之前的数字字符多于 100 个）走不到这里：
   不论它在哪个键上，Go 整批拒绝。在范围之内，Go 的 strconv.ParseFloat 与 JSON.parse 得到的双精度值逐位相同
   （number-exponent-at-limit、number-mantissa-at-limit）。范围之外实测有不相同的写法，既会漏行也会多行
-  （number-exponent-go-*、number-mantissa-go-*），证据见第九节第 4 条。
+  （number-exponent-go-*、number-mantissa-tie-go-*），证据见第九节第 4 条。
 
   排队回执不产生结果：type 是 user_message，auditOnly 是 true，并且 metadata 里 queuedDelivery 的值是字符串
   "steer" 或 "queue"（queued-receipts）。assistant_message 没有这条规则。
@@ -178,15 +178,20 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
      被后面的重复键覆盖掉的都拒绝（number-exponent-*、number-mantissa-*）。字符串（键或值）里同样的字符不是数字
      记号，不算（number-text-in-strings）。损坏的行和最后一个 LF 之后的内容不检查，与前三种相同。
      原因：eventSeq、record、size 要判断数字的值是不是整数，Go 用 strconv.ParseFloat 求值。范围之外它的结果会与
-     JSON.parse 不同而且不报错，于是漏行或多行（number-exponent-go-*、number-mantissa-go-*）。
-     实测（Node 22.23.2、Node 26.12.1、Go 1.26.5，比较双精度值的位模式；两个 Node 版本在全部记号上相同）：
+     JSON.parse 不同而且不报错，于是漏行或多行（number-exponent-go-*、number-mantissa-tie-go-*）。
+     实测比较双精度值的位模式。Node 22.23.2 与 Node 26.12.1 在全部记号上相同。Go 量了两个版本：server-go 的 go.mod
+     指定的 1.27.3（biny-server 由它构建）和 1.26.5。
        - 范围之内的 765516 个记号（舍入分界的两侧、安全整数的分界、上溢和下溢的边缘、随机写法；数字字符最多
-         100 个，指数的绝对值最大 999），三者完全相同。
-       - 不限范围的 26220 个记号里，Node 与 Go 有 1075 个不同，全部在范围之外：1073 个的整数部分超过 800 位数字，
-         其余 2 个的指数绝对值不小于 100000。整数部分 800 位的一致，801 位的出错（1 后面 800 个 0 再写 e-800，
-         Node 得 1，Go 得 0.1）；小数部分到 4000001 位都一致。
-       - 出错的原因没有完全查清。有一个观察与“整数部分超过 800 位就出错”对不上：1 后面 820 个 0 再写 e-799，
-         两端都得 1e21。
+         100 个，指数的绝对值最大 999），Node 与两个 Go 版本完全相同。
+       - 不限范围的 26220 个记号里，Node 与 Go 1.27.3 有 999 个不同，与 Go 1.26.5 有 1075 个不同，全部在范围之外：
+         整数部分超过 800 位数字的分别是 997 个和 1073 个，其余各 2 个的指数绝对值不小于 100000。不同的记号里没有
+         整数部分 800 位以内并且指数绝对值小于 100000 的；小数部分到 4000001 位都一致。
+       - 两个版本出错的写法不一样。Go 1.27.3：贴着舍入分界的整数写到 801 位时出错，漏行和多行都有
+         （number-mantissa-tie-go-*）；1 后面补 0 的写法到 5000 位都一致。Go 1.26.5：1 后面 800 个 0 再写 e-800，
+         Node 得 1，Go 得 0.1（number-mantissa-go-*，这两个样例在 Go 1.27.3 上两端一致）。指数 100000 的两个样例
+         （number-exponent-go-*）在 Go 1.27.3 上出错，指数 99999 的同样写法一致。
+       - 出错的原因没有查清。Go 1.26.5 上有一个观察与“整数部分超过 800 位就出错”对不上：1 后面 820 个 0 再写
+         e-799，两端都得 1e21。
      规则的范围远在出错的位置之内，不依赖对原因的解释。按最短写法写出的双精度数最多 17 位有效数字，指数的绝对值
      不超过 324，正常写入的会话文件碰不到这条规则。
   5. unsupported_message_field：根是对象，最后一个 type 是 "user_message" 或 "assistant_message"，并且根对象有键

@@ -134,7 +134,7 @@ function nearTie(random: Random, within: boolean): string {
   return `${head}${above ? `${zeros(fill - 1)}1` : "9".repeat(fill)}${exponentPart(random, -(fill + scale))}`;
 }
 
-/** 指数 100000：Go 1.27.3 实测把它当成 10000，值变成 0。前一个在 TypeScript 里是 1，后一个是 1.5。 */
+/** 指数 100000：Go 1.27.3 实测在这两个写法上与 JSON.parse 不同。前一个在 TypeScript 里是 1，后一个是 1.5。 */
 const exponentTraps = [() => `1${zeros(100_000)}e-100000`, () => `0.${zeros(99_999)}15e100000`];
 const zeros = (count: number) => "0".repeat(count);
 const exponentPart = (random: Random, value: number) => `${pick(random, ["e", "E"])}${value < 0 ? "-" : pick(random, ["", "+"])}${zeros(pick(random, [0, 0, 0, 1, 7, 300]))}${String(Math.abs(value))}`;
