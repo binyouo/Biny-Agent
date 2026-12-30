@@ -152,8 +152,14 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   Go 的测试对全部码点逐个核对自己的实现：空白集合、tokenKinds，以及用到 toLowerCase 时的 lowerCase 和
   finalSigmaSamples。按第七节实现分词时不需要 lowerCase，只需要核对 tokenKinds。
   Node 22.23.2（Unicode 17.0，ICU 78.2）和 Node 26.12.1（Unicode 17.0，ICU 78.3）生成的文件逐字节相同，所以没有
-  需要 Go 额外拒绝的码点。tests/go-contract.test.ts 核对这个文件与当前运行的 Node 一致；将来不一致时，要把有差异的
-  码点列进第九节并提高修订号。
+  需要 Go 额外拒绝的码点。
+  tests/go-contract.test.ts 核对这个文件里决定索引内容的部分与当前运行的 Node 一致：trimWhitespace、regexWhitespace、
+  tokenKinds、contextDependentLowerCase、finalSigmaSamples，以及 lowerCase 里落在 tokenKinds 范围内的码点（它们的
+  小写结果里有词字符，决定词的文字）。这些部分不一致时，要把有差异的码点列进第九节并提高修订号。
+  lowerCase 的其余条目不做硬性核对。理由：小写只用在分词里（第七节），content 不做小写；一个码点和它的小写结果都
+  属于分隔时，有没有这条映射不改变 tokens。Node 26.13.1（Unicode 18.0，ICU 79.1）的 lowerCase 比这张表多 20 条
+  （U+A7DD、U+A7E2、U+AB6C、U+AB6D 和 U+1DF40 至 U+1DF7E 之间的 16 个），原字符和小写结果全部是分隔，其余各项
+  与表相同；把它们放进分词，结果与换成普通分隔符时相同。
   生成：在仓库根目录运行 node --import tsx tests/fixtures/go-contract/search-projection/unicode/generate.ts
 
 九、Go 必须拒绝的输入
