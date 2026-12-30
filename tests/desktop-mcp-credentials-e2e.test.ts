@@ -1,4 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
+import { isolateMacHome } from "./helpers/isolatedMacHome.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -52,6 +53,7 @@ test("built Desktop Host reloads encrypted MCP authentication and continues a pe
   assert.ok(address && typeof address !== "string");
   let host: Awaited<ReturnType<typeof spawnRuntimeHost>> | undefined;
   try {
+    await isolateMacHome(path.join(globalConfigDir(), "home"));
     await saveConfigFile(globalConfigDir(), {
       ...structuredClone(defaultConfig), defaultModel: "fixture",
       agent: { ...defaultConfig.agent, toolExecutionMode: "code_mode" },
@@ -72,6 +74,7 @@ test("built Desktop Host reloads encrypted MCP authentication and continues a pe
       const { app, safeStorage, BrowserWindow } = require("electron");
       const fs = require("node:fs/promises");
       app.setName("Biny"); app.disableHardwareAcceleration();
+      app.commandLine.appendSwitch("use-mock-keychain");
       app.whenReady().then(async () => {
         app.setActivationPolicy("prohibited");
         if (!safeStorage.isEncryptionAvailable() || BrowserWindow.getAllWindows().length) throw new Error("Headless cipher unavailable");

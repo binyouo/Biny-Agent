@@ -196,10 +196,31 @@ function matchesNoProxy(url: URL, entries: readonly string[]): boolean {
     const hostPattern = hasPort ? entry.slice(0, separator) : entry;
     if (hasPort && entry.slice(separator + 1) !== port) return false;
     const normalizedPattern = hostPattern.replace(/^\*\./u, ".");
+    if (normalizedPattern.includes("*")) return matchesWildcard(hostname, hostPattern);
     return normalizedPattern.startsWith(".")
       ? hostname.endsWith(normalizedPattern) || hostname === normalizedPattern.slice(1)
       : hostname === normalizedPattern;
   });
+}
+
+/**
+ * `*` 匹配任意长度的字符，整个写法要匹配整个主机名，所以 `*jd.com` 也会匹配 `notjd.com`。
+ * 这与 macOS 系统接口和 curl 不同：它们不会让 `*jd.com` 匹配 `www.jd.com`。
+ * 每次请求都会同步执行，因此逐段查找，不用会随星号数量急剧变慢的正则。
+ */
+function matchesWildcard(hostname: string, pattern: string): boolean {
+  const segments = pattern.split("*");
+  const prefix = segments.shift()!;
+  const suffix = segments.pop()!;
+  const end = hostname.length - suffix.length;
+  if (end < prefix.length || !hostname.startsWith(prefix) || !hostname.endsWith(suffix)) return false;
+  let position = prefix.length;
+  for (const segment of segments) {
+    const found = hostname.indexOf(segment, position);
+    if (found < 0 || found + segment.length > end) return false;
+    position = found + segment.length;
+  }
+  return true;
 }
 
 function requestUrl(input: RequestInfo | URL): URL | undefined {

@@ -1,4 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
+import { isolateMacHome } from "./helpers/isolatedMacHome.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -37,6 +38,7 @@ test("cold TUI Host reads Desktop encrypted credentials and persists a reply", {
   let host: Awaited<ReturnType<typeof spawnRuntimeHost>> | undefined;
   let app: BinyTui | undefined;
   try {
+    await isolateMacHome(path.join(globalConfigDir(), "home"));
     await saveConfigFile(globalConfigDir(), {
       ...structuredClone(defaultConfig), defaultModel: "local-test",
       providers: { local: { type: "openai-compatible", baseUrl: `http://127.0.0.1:${address.port}/v1`, requiresApiKey: true, retry: { maxAttempts: 1 } } },
@@ -52,6 +54,7 @@ test("cold TUI Host reads Desktop encrypted credentials and persists a reply", {
       const fs = require("node:fs/promises");
       app.setName("Biny");
       app.disableHardwareAcceleration();
+      app.commandLine.appendSwitch("use-mock-keychain");
       app.whenReady().then(async () => {
         app.setActivationPolicy("prohibited");
         if (!safeStorage.isEncryptionAvailable() || BrowserWindow.getAllWindows().length) throw new Error("Headless cipher unavailable");

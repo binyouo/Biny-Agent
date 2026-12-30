@@ -16,6 +16,10 @@ import { readSessionEvents } from "../src/session/events.js";
 import { readToolResultArchive } from "../src/session/toolResultArchive.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
+// 环境变量优先于系统代理；NO_PROXY=* 让本地 MCP 请求在任何代理设置下都直连。
+process.env.HTTP_PROXY = "http://127.0.0.1:9";
+process.env.NO_PROXY = "*";
+
 const credential = "fixture-actual-connection-credential";
 const bearer = "fixture-actual-bearer-credential";
 const cookie = "fixture-actual-cookie-credential";
