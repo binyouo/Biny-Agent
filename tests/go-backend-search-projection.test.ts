@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,7 +8,10 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { GoBackendConfig } from "../src/config/schema.js";
+import { workspaceAgentDir } from "../src/config/paths.js";
+import { defaultConfig, type AgentConfig, type GoBackendConfig } from "../src/config/schema.js";
+import type { AgentConfigStore } from "../src/config/store.js";
+import { createCommandRuntime } from "../src/runtime/CommandRuntime.js";
 import { GoBackend } from "../src/runtime/goBackend/backend.js";
 import { GoBackendFallbackLog } from "../src/runtime/goBackend/fallbackLog.js";
 import { createGoSearchProjector, searchProjectTimeoutMs } from "../src/runtime/goBackend/searchProjection.js";
@@ -14,6 +19,7 @@ import { SessionSearchIndex, sessionSearchDatabaseFileName } from "../src/sessio
 import type { SessionSearchBatchProjector } from "../src/session/searchProjection.js";
 
 const serverScript = fileURLToPath(new URL("./go-backend-client-server.mjs", import.meta.url));
+const ownerScript = fileURLToPath(new URL("./go-backend-search-projection-owner.ts", import.meta.url));
 const limit = { timeout: 30_000 };
 const modules = { usageScan: false, workspaceScan: false, searchProjection: true };
 
@@ -241,3 +247,132 @@ test("索引 worker 超时被强制终止时，还在计算的那一批被取消
   }
   assert.deepEqual(stored(root), []);
 });
+
+test("索引 worker 超时被强制终止后，Go 进程收到取消并继续由后端持有，后端关闭时退出", limit, async context => {
+  const { base, backend, requests, pids, records } = await fixture(context, { searchProject: { hang: true } });
+  const root = path.join(base, "agent-deadline");
+  await fs.mkdir(root);
+  const file = path.join(root, "session.jsonl");
+  await fs.writeFile(file, session);
+  // 这一批的超时比 worker 的 30 秒上限长，先到的是 worker 被终止。
+  const index = new SessionSearchIndex(root, createGoSearchProjector(backend, 600_000));
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const pending = index.indexSessionFile("session", file);
+    pending.catch(() => undefined);
+    while (!(await requests()).length) await new Promise(resolve => setImmediate(resolve));
+    context.mock.timers.tick(30_000);
+    await assert.rejects(pending, /indexing timed out/u);
+  } finally {
+    context.mock.timers.reset();
+    await index.close();
+  }
+  assert.deepEqual(stored(root), []);
+  const [server] = await pids() as [number];
+  assert.equal((await pids()).length, 1);
+  assert.equal(isAlive(server), true, "进程属于后端，不随 worker 结束");
+  await backend.close();
+  await waitForExit(server);
+  assert.deepEqual(await records(), [], "被取消的一批不算回退");
+});
+
+async function owner(context: TestContext, mode: "stay" | "close") {
+  const value = await fixture(context);
+  const root = path.join(value.base, "agent-owner");
+  await fs.mkdir(root);
+  const file = path.join(root, "session.jsonl");
+  await fs.writeFile(file, session);
+  const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), ownerScript, JSON.stringify({ options: value.options, root, file, mode })], { stdio: ["ignore", "pipe", "inherit"] });
+  context.after(() => { child.kill("SIGKILL"); });
+  return { ...value, child };
+}
+
+test("宿主进程被强制结束后，Go 进程读到标准输入关闭而退出", limit, async context => {
+  const { child, pids } = await owner(context, "stay");
+  await once(child.stdout, "data");
+  const [server] = await pids() as [number];
+  assert.equal(isAlive(server), true);
+  child.kill("SIGKILL");
+  await waitForExit(server);
+});
+
+test("索引和后端关闭后宿主进程自然结束，没有遗留的进程和句柄", limit, async context => {
+  const { child, pids } = await owner(context, "close");
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+  const [code] = await once(child, "exit") as [number | null];
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(output), { count: 0 });
+  const started = await pids();
+  assert.equal(started.length, 1);
+  assert.deepEqual(started.filter(isAlive), []);
+});
+
+async function runtimeFixture(context: TestContext, goBackend: Omit<GoBackendConfig, "binaryPath">) {
+  const rows = [{ line: 1, role: "user", content: "from go runtime", tokens: "from go runtime" }];
+  const value = await fixture(context, { searchProject: { result: { rows } }, workspaceScan: {} } as ServerOptions);
+  const workspace = path.join(value.base, "workspace");
+  await fs.mkdir(workspace);
+  await fs.writeFile(path.join(workspace, "a.ts"), "needle\n");
+  // 命令运行时只能从配置得到路径，用一个脚本代替二进制。
+  const binaryPath = path.join(value.base, "biny-server");
+  await fs.writeFile(binaryPath, `#!/bin/sh\nexec '${process.execPath}' '${value.options.args[0]!}' '${value.options.args[1]!}'\n`, { mode: 0o755 });
+  const agentRoot = path.join(value.base, "agent");
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = agentRoot;
+  context.after(() => { if (previous === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previous; });
+  const config: AgentConfig = {
+    ...structuredClone(defaultConfig),
+    goBackend: { ...goBackend, binaryPath },
+    defaultModel: "local-test",
+    providers: { local: { type: "ollama", baseUrl: "http://127.0.0.1:1/v1", requiresApiKey: false } },
+    models: { "local-test": { ...defaultConfig.models["deepseek-v4-flash"]!, provider: "local", model: "local-test" } }
+  };
+  config.checkpoints.enabled = false;
+  const configStore: AgentConfigStore = { load: async () => structuredClone(config), save: async () => undefined };
+  const runtime = await createCommandRuntime(workspace, { configStore });
+  /** 写一条用户消息并让会话更新索引，返回索引里这个会话的正文。 */
+  const indexMessage = async (content: string) => {
+    const recorder = runtime.agent.getSessionRecorder();
+    recorder.record({ type: "user_message", content });
+    await recorder.flush();
+    await runtime.agent.flushSessionSearchIndex();
+    return stored(agentRoot).map(({ body }) => Buffer.from(String(body), "hex").toString("utf8"));
+  };
+  return { ...value, runtime, indexMessage, log: path.join(workspaceAgentDir(workspace), "logs/go-backend.jsonl") };
+}
+
+const posixOnly = { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" };
+
+test("运行时的会话索引和文件扫描共用一个 Go 进程，首次用到才启动，关闭后进程退出", posixOnly, async context => {
+  const { runtime, indexMessage, pids, requests, log } = await runtimeFixture(context, { enabled: true, modules: { usageScan: false, workspaceScan: true, searchProjection: true } });
+  try {
+    assert.deepEqual(await pids(), [], "没有用到之前不启动进程");
+    assert.deepEqual(await indexMessage("runtime marker one"), ["from go runtime"]);
+    await runtime.sessionCommand("ToolCall", { name: "Glob", input: {} });
+    assert.equal((await indexMessage("runtime marker two")).length, 2);
+    assert.equal((await requests()).length, 3);
+    assert.equal((await pids()).length, 1);
+    assert.equal(isAlive((await pids())[0]!), true);
+  } finally {
+    await runtime.close();
+  }
+  assert.deepEqual((await pids()).filter(isAlive), []);
+  await assert.rejects(fs.stat(log), { code: "ENOENT" });
+});
+
+for (const [name, goBackend] of [
+  ["总开关", { enabled: false, modules: { usageScan: true, workspaceScan: true, searchProjection: true } }],
+  ["模块开关", { enabled: true, modules: { usageScan: true, workspaceScan: false, searchProjection: false } }],
+  ["只开文件扫描", { enabled: true, modules: { usageScan: false, workspaceScan: true, searchProjection: false } }]
+] as const) {
+  test(`${name}时运行时的会话索引不起进程、不写记录，索引内容来自 TypeScript`, posixOnly, async context => {
+    const { runtime, indexMessage, pids, requests, log } = await runtimeFixture(context, goBackend);
+    try {
+      assert.deepEqual(await indexMessage("runtime marker off"), ["runtime marker off"]);
+    } finally { await runtime.close(); }
+    assert.deepEqual(await pids(), []);
+    assert.deepEqual(await requests(), []);
+    await assert.rejects(fs.stat(log), { code: "ENOENT" });
+  });
+}
