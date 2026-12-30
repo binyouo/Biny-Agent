@@ -1,0 +1,22 @@
+{
+  "name": "crlf-line-endings",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"first\"}\r\n\r\n{\"type\":\"assistant_message\",\"content\":\"second\"}\r\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "first",
+        "tokens": "first"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "second",
+        "tokens": "second"
+      }
+    ]
+  }
+}

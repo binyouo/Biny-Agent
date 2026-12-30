@@ -1,0 +1,17 @@
+{
+  "name": "context-state-on-assistant-message",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"budget\":{\"maxTokens\":1,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  },
+  "goError": "unsupported_message_field"
+}

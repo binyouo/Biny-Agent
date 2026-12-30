@@ -1,0 +1,16 @@
+{
+  "name": "proto-key-in-damaged-line",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"damaged\",\"__proto__\":1\n{\"type\":\"user_message\",\"content\":\"damaged lines are skipped, not refused\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "damaged lines are skipped, not refused",
+        "tokens": "damaged lines are skipped not refused"
+      }
+    ]
+  }
+}

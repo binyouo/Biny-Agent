@@ -1,0 +1,77 @@
+{
+  "name": "queued-receipts",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"steer receipt\",\"messageId\":\"q1\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"queue receipt\",\"messageId\":\"q2\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"queue\",\"other\":1}}\n{\"type\":\"user_message\",\"content\":\"delivered message\",\"messageId\":\"q1\"}\n{\"type\":\"user_message\",\"content\":\"audit only without metadata\",\"auditOnly\":true}\n{\"type\":\"user_message\",\"content\":\"audit only with other delivery\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"other\"}}\n{\"type\":\"user_message\",\"content\":\"audit only with empty metadata\",\"auditOnly\":true,\"metadata\":{}}\n{\"type\":\"user_message\",\"content\":\"delivery without audit only\",\"metadata\":{\"queuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"audit only false\",\"auditOnly\":false,\"metadata\":{\"queuedDelivery\":\"queue\"}}\n{\"type\":\"user_message\",\"content\":\"delivery is not a string\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":[\"steer\"]}}\n{\"type\":\"user_message\",\"content\":\"delivery differs in case\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"Steer\"}}\n{\"type\":\"user_message\",\"content\":\"delivery has a space\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer \"}}\n{\"type\":\"user_message\",\"content\":\"delivery is nested\",\"auditOnly\":true,\"metadata\":{\"nested\":{\"queuedDelivery\":\"steer\"}}}\n{\"type\":\"assistant_message\",\"content\":\"assistant messages are never receipts\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"receipt on the full validation path\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"queue\"},\"preparationUsage\":[],\"attachments\":[]}\n{\"type\":\"user_message\",\"content\":\"\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"invalid receipt is skipped either way\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"},\"time\":1}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 3,
+        "messageId": "q1",
+        "role": "user",
+        "content": "delivered message",
+        "tokens": "delivered message"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "audit only without metadata",
+        "tokens": "audit only without metadata"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "audit only with other delivery",
+        "tokens": "audit only with other delivery"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "audit only with empty metadata",
+        "tokens": "audit only with empty metadata"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "delivery without audit only",
+        "tokens": "delivery without audit only"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "audit only false",
+        "tokens": "audit only false"
+      },
+      {
+        "line": 9,
+        "role": "user",
+        "content": "delivery is not a string",
+        "tokens": "delivery is not string"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "delivery differs in case",
+        "tokens": "delivery differs in case"
+      },
+      {
+        "line": 11,
+        "role": "user",
+        "content": "delivery has a space",
+        "tokens": "delivery has space"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "delivery is nested",
+        "tokens": "delivery is nested"
+      },
+      {
+        "line": 13,
+        "role": "assistant",
+        "content": "assistant messages are never receipts",
+        "tokens": "assistant messages are never receipts"
+      }
+    ]
+  }
+}

@@ -9,7 +9,7 @@ const headerBytes = 4;
  * 业务方法的修订号，与服务端握手返回的 revisions 逐项核对。方法的行为改变时两端一起加一，
  * 用来认出方法名相同、行为已经不同的旧二进制。内置方法和测试方法不在这里，不核对。
  */
-export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1 };
+export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1, "search.project": 1 };
 
 /** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
 const serverErrorCodes = [
@@ -17,7 +17,9 @@ const serverErrorCodes = [
   "frame_too_large", "cancelled", "deadline_exceeded", "internal",
   // Go 不能给出与 TypeScript 相同的结果，因此拒绝这一次输入。连接正常，不算失败。
   "unsupported_lone_surrogate", "unsupported_nesting_depth",
-  "unsupported_glob", "unsupported_filename_encoding"
+  "unsupported_glob", "unsupported_filename_encoding",
+  // search.project：见 tests/fixtures/go-contract/search-projection/README.txt。
+  "unsupported_proto_key", "unsupported_message_field"
 ] as const;
 
 export type GoBackendFailureReason =

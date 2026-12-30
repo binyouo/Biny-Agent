@@ -1,0 +1,62 @@
+{
+  "name": "message-id-and-time",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"neither\"}\n{\"type\":\"user_message\",\"content\":\"both\",\"messageId\":\"m1\",\"time\":\"2026-01-01T00:00:00.000Z\"}\n{\"type\":\"user_message\",\"content\":\"id only\",\"messageId\":\"m2\"}\n{\"type\":\"assistant_message\",\"content\":\"time only\",\"time\":\"2026-01-01T00:00:00.000Z\"}\n{\"type\":\"user_message\",\"content\":\"empty strings are kept\",\"messageId\":\"\",\"time\":\"\"}\n{\"type\":\"user_message\",\"content\":\"not validated\",\"messageId\":\" spaced id \\n\",\"time\":\"not a time\"}\n{\"type\":\"assistant_message\",\"content\":\"unicode\",\"messageId\":\"消息-🙂\",\"time\":\"２０２６\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "neither",
+        "tokens": "neither"
+      },
+      {
+        "line": 2,
+        "messageId": "m1",
+        "role": "user",
+        "time": "2026-01-01T00:00:00.000Z",
+        "content": "both",
+        "tokens": "both"
+      },
+      {
+        "line": 3,
+        "messageId": "m2",
+        "role": "user",
+        "content": "id only",
+        "tokens": "id only"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "time": "2026-01-01T00:00:00.000Z",
+        "content": "time only",
+        "tokens": "time only"
+      },
+      {
+        "line": 5,
+        "messageId": "",
+        "role": "user",
+        "time": "",
+        "content": "empty strings are kept",
+        "tokens": "empty strings are kept"
+      },
+      {
+        "line": 6,
+        "messageId": " spaced id \n",
+        "role": "user",
+        "time": "not a time",
+        "content": "not validated",
+        "tokens": "not validated"
+      },
+      {
+        "line": 7,
+        "messageId": "消息-🙂",
+        "role": "assistant",
+        "time": "２０２６",
+        "content": "unicode",
+        "tokens": "unicode"
+      }
+    ]
+  }
+}

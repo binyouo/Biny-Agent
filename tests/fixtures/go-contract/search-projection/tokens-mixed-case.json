@@ -1,0 +1,28 @@
+{
+  "name": "tokens-mixed-case",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"LoginController FOO Foo foo fOO\"}\n{\"type\":\"user_message\",\"content\":\"HTTP/2 And UTF-8\"}\n{\"type\":\"user_message\",\"content\":\"ÀÉÎ Straße ǅ ǆ Ａｂｃ\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "LoginController FOO Foo foo fOO",
+        "tokens": "logincontroller foo"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "HTTP/2 And UTF-8",
+        "tokens": "http/2 and utf-8"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "ÀÉÎ Straße ǅ ǆ Ａｂｃ",
+        "tokens": "stra"
+      }
+    ]
+  }
+}

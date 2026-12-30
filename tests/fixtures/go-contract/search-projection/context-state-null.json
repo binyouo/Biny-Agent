@@ -1,0 +1,10 @@
+{
+  "name": "context-state-null",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":null}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_message_field"
+}

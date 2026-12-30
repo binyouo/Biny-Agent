@@ -1,0 +1,24 @@
+{
+  "name": "damaged-line-in-the-middle",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\",\"messageId\":\"m1\"}\n{\"type\":\"user_message\",\"content\":\"damaged\"\n{\"type\":\"user_message\",\"content\":\"after\",\"messageId\":\"m3\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "messageId": "m1",
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 3,
+        "messageId": "m3",
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  }
+}

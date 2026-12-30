@@ -1,0 +1,40 @@
+{
+  "name": "public-user-content-is-not-cleaned",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"<think>kept</think> visible\"}\n{\"type\":\"user_message\",\"content\":\"before<biny_notification>kept</biny_notification>after\"}\n{\"type\":\"user_message\",\"content\":\"```\\n<think>kept</think>\\n\"}\n{\"type\":\"user_message\",\"content\":\"</think>\\nkept\"}\n{\"type\":\"user_message\",\"content\":\"kept<biny_notif\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "<think>kept</think> visible",
+        "tokens": "think kept /think visible"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "before<biny_notification>kept</biny_notification>after",
+        "tokens": "before biny_notification kept /biny_notification after"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "```\n<think>kept</think>\n",
+        "tokens": "think kept /think"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "</think>\nkept",
+        "tokens": "/think kept"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "kept<biny_notif",
+        "tokens": "kept biny_notif"
+      }
+    ]
+  }
+}

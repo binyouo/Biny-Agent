@@ -1,0 +1,28 @@
+{
+  "name": "unicode-whitespace-around-line",
+  "input": {
+    "text": " {\"type\":\"user_message\",\"content\":\"no-break space\"} \n {\"type\":\"user_message\",\"content\":\"line separator\"} \n　     {\"type\":\"user_message\",\"content\":\"other spaces\"}\u000b\f\n{\"type\":\"user_message\",\"content\":\"next line is not trimmed\"}\n{\"type\":\"user_message\",\"content\":\"zero width space is not trimmed\"}​\n᠎{\"type\":\"user_message\",\"content\":\"mongolian vowel separator is not trimmed\"}\n\u001f{\"type\":\"user_message\",\"content\":\"unit separator is not trimmed\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "no-break space",
+        "tokens": "no-break space"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "line separator",
+        "tokens": "line separator"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "other spaces",
+        "tokens": "other spaces"
+      }
+    ]
+  }
+}

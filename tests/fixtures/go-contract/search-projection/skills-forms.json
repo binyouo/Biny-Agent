@@ -1,0 +1,22 @@
+{
+  "name": "skills-forms",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"skills\":[]}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":[\"a\",\"\"]}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":[1]}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":[\"a\",null]}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":\"a\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":{}}\n{\"type\":\"user_message\",\"content\":\"user\",\"skills\":[1],\"attachments\":[]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  }
+}

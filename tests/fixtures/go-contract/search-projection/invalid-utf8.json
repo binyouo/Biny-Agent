@@ -1,0 +1,17 @@
+{
+  "name": "invalid-utf8",
+  "input": {
+    "base64": "eyJ0eXBlIjoidXNlcl9tZXNzYWdlIiwiY29udGVudCI6ImHigmL/Y+2ggGTwn2XAgCIsIm1lc3NhZ2VJZCI6Iv4ifQr/eyJ0eXBlIjoidXNlcl9tZXNzYWdlIiwiY29udGVudCI6ImludmFsaWQgYnl0ZSBiZWZvcmUgdGhlIGxpbmUifQo="
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "messageId": "�",
+        "role": "user",
+        "content": "a�b�c���d�e��",
+        "tokens": ""
+      }
+    ]
+  }
+}

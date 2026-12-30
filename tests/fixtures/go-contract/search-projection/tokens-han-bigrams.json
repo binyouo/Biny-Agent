@@ -1,0 +1,46 @@
+{
+  "name": "tokens-han-bigrams",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"中文\"}\n{\"type\":\"user_message\",\"content\":\"空指针异常\"}\n{\"type\":\"user_message\",\"content\":\"部署回滚部署回滚\"}\n{\"type\":\"user_message\",\"content\":\"今天，我们核对发布。准备好了\"}\n{\"type\":\"user_message\",\"content\":\"㐀䶿一鿿豈﫿\"}\n{\"type\":\"user_message\",\"content\":\"䷀鿿ꀀ ㏿㐀\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "中文",
+        "tokens": "中文"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "空指针异常",
+        "tokens": "空指 指针 针异 异常"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "部署回滚部署回滚",
+        "tokens": "部署 署回 回滚 滚部"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "今天，我们核对发布。准备好了",
+        "tokens": "今天 我们 们核 核对 对发 发布 准备 备好 好了"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "㐀䶿一鿿豈﫿",
+        "tokens": "㐀䶿 䶿一 一鿿 鿿豈 豈﫿"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "䷀鿿ꀀ ㏿㐀",
+        "tokens": "鿿 㐀"
+      }
+    ]
+  }
+}
