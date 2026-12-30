@@ -20,6 +20,7 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   contentBase64  string，必填。一批行的字节的标准 base64（带填充）。缺少、不是字符串、为 null 或不是合法 base64 时
                  返回 invalid_request。不认识的字段忽略。
   TypeScript 不发送超过 4 MiB（4194304 字节，编码前）的批，这样的批直接由 TypeScript 计算。
+  Go 自己也检查：解码后的字节超过 4194304 时返回 invalid_request，恰好 4194304 字节的照常处理。
 
 三、result
   { "rows": [ { "line", "messageId"?, "role", "time"?, "content", "tokens" } ] }
@@ -35,6 +36,9 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
 四、分行和解码
   1. 按字节 0x0A 分行。只处理以 0x0A 结束的行；最后一个 0x0A 之后的字节还不是完整的行，不处理、不报错、
      不参与任何拒绝判断（last-line-*、lone-surrogate-in-incomplete-last-line）。0x0D 不是行结束符。
+     一行的字节（不含 0x0A）超过 16777215（16 MiB 减 1，src/session/limits.ts 的 maxSessionEventLineBytes）时跳过
+     这一行：占行号，不解码，不产生结果，也不参与拒绝判断。两端都写了这个判断（projectSessionSearchBatch 和 Go 的
+     Project）。Go 先拒绝超过 4 MiB 的批，search.project 走不到这里，所以没有样例。
   2. 每一行的字节（不含 0x0A）按 WHATWG 规则解码成文字：不合法的 UTF-8 换成 U+FFFD，被截断的多字节序列整体
      换成一个，开头的 EF BB BF 不删除（invalid-utf8）。与 usage-scan 的解码相同。
   3. 去掉两端的空白。空白是第八节 trimWhitespace 的 25 个码点，包括 U+FEFF、U+00A0、U+2028、U+3000，
@@ -199,12 +203,15 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
      原因：contextState 里的时间字段用 Date.parse 校验，它接受的写法取决于 JavaScript 引擎（"1"、"x 2026" 都算合法），
      Go 不能精确复现，而校验不通过时 TypeScript 不索引这条消息。
      其他位置的 contextState 不算：其他类型的事件、metadata 里面、键名大小写不同（context-state-near-misses）。
-     代价：src/agent/AgentSession.ts 写入每轮最终的 assistant_message 时都带 contextState，压缩过上下文之后的
-     user_message 也带，所以含有这些消息的批都由 TypeScript 计算。要让 Go 处理它们，需要移植 contextState 的校验并
-     只接受固定格式的时间字符串，那时提高修订号。
+     代价：src/agent/AgentSession.ts 写入每轮最终的 assistant_message 时都带 contextState（检查点没能保存时除外）。
+     user_message 在 ContextMemory.persistedState() 有值时也带，条件是下面任意一条成立：有摘要、有过一次被采信的
+     服务商用量（usageAnchor）、有压缩失败的记录、压缩过消息、有个性化内容、提示词换过代。不只是压缩过上下文之后：
+     按源码，会话里只要有过一次用量，之后的 user_message 就带。所以真实会话里几乎每一批都含有这样的消息，
+     都由 TypeScript 计算。要让 Go 处理它们，需要移植 contextState 的校验并只接受固定格式的时间字符串，
+     那时提高修订号。
   invalid_request、cancelled、deadline_exceeded、frame_too_large 沿用协议原有的含义。结果放不进一帧（16 MiB）时
   服务端对这条请求返回 frame_too_large，调用方改用 TypeScript。以上错误都带请求 id，不关闭连接。
-  取消和超时要在处理途中生效，不能等整批算完。
+  取消和超时要在处理途中生效，不能等整批算完；一行很长时也不能等这一行算完。
 
 十、比较规则：解析后逐项比较
   rows 的长度、顺序和每一行的每个字段必须完全相同。字符串按 UTF-16 码元逐个比较，不做规范化，不忽略空白和大小写。
