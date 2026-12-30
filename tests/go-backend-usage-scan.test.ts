@@ -15,7 +15,7 @@ import { readGlobalUsage } from "../src/session/inspection.js";
 const serverScript = fileURLToPath(new URL("./go-backend-client-server.mjs", import.meta.url));
 const cli = fileURLToPath(new URL("../src/cli/index.ts", import.meta.url));
 const limit = { timeout: 30_000 };
-const enabled = { enabled: true, modules: { usageScan: true, workspaceScan: false } };
+const enabled = { enabled: true, modules: { usageScan: true, workspaceScan: false, searchProjection: false } };
 
 const line = (inputTokens: number, padding = "") => `${JSON.stringify({ type: "assistant_message", content: padding, usage: { operation: "agent", modelAlias: "main", provider: "fixture", model: "from-ts", inputTokens, totalTokens: inputTokens, pricingKnown: false, time: "2026-01-01T00:00:00.000Z" } })}\n`;
 
@@ -89,9 +89,9 @@ test("开关关闭或配置损坏时，biny usage 的输出不变，不改动配
   };
   await sameOutput("没有配置文件");
   await assert.rejects(stat(configFile), { code: "ENOENT" });
-  await configure({ enabled: false, modules: { usageScan: true, workspaceScan: false }, binaryPath });
+  await configure({ enabled: false, modules: { usageScan: true, workspaceScan: false, searchProjection: false }, binaryPath });
   await unchanged("总开关关闭");
-  await configure({ enabled: true, modules: { usageScan: false, workspaceScan: false }, binaryPath });
+  await configure({ enabled: true, modules: { usageScan: false, workspaceScan: false, searchProjection: false }, binaryPath });
   await unchanged("模块开关关闭");
   await writeFile(configFile, JSON.stringify({ goBackend: { enabled: "true", modules: { usageScan: 1 }, binaryPath } }));
   await unchanged("开关的值不是 true");

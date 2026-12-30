@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+import { DatabaseSync } from "node:sqlite";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import type { GoBackendConfig } from "../src/config/schema.js";
+import { GoBackend } from "../src/runtime/goBackend/backend.js";
+import { GoBackendFallbackLog } from "../src/runtime/goBackend/fallbackLog.js";
+import { createGoSearchProjector, searchProjectTimeoutMs } from "../src/runtime/goBackend/searchProjection.js";
+import { SessionSearchIndex, sessionSearchDatabaseFileName } from "../src/session/searchIndex.js";
+import type { SessionSearchBatchProjector } from "../src/session/searchProjection.js";
+
+const serverScript = fileURLToPath(new URL("./go-backend-client-server.mjs", import.meta.url));
+const limit = { timeout: 30_000 };
+const modules = { usageScan: false, workspaceScan: false, searchProjection: true };
+
+interface ServerOptions {
+  searchProject?: { hang?: boolean; error?: string; result?: unknown };
+  revisions?: Record<string, number> | null;
+}
+
+const event = (value: object) => `${JSON.stringify(value)}\n`;
+/** 五行，TypeScript 算出两行索引内容（第 1 行和第 5 行）。 */
+const session = [
+  event({ type: "user_message", messageId: "u1", time: "2026-12-31T00:00:00.000Z", content: "第一条 projection marker" }),
+  "not json\n", "\n",
+  event({ type: "tool_result", content: "ignored" }),
+  event({ type: "assistant_message", messageId: "a1", content: "<think>hidden</think>可见的回答 visible answer" })
+].join("");
+const hex = (text: string) => Buffer.from(text).toString("hex").toUpperCase();
+
+async function fixture(context: TestContext, server: ServerOptions = {}, settings: Partial<GoBackendConfig> = {}, timeoutMs?: number) {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "go-search-projection-")));
+  const logs = path.join(base, "logs");
+  await fs.mkdir(logs);
+  const markerFile = path.join(base, "started");
+  const requestsFile = path.join(base, "requests");
+  const options = { settings: { enabled: true, modules, binaryPath: process.execPath, ...settings }, args: [serverScript, JSON.stringify({ searchProject: {}, ...server, markerFile, requestsFile })] };
+  const log = new GoBackendFallbackLog(logs);
+  const backend = new GoBackend({ ...options, onFallback: fallback => log.record(fallback) });
+  const lines = async (file: string) => (await fs.readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean);
+  const pids = async () => (await lines(markerFile)).map(Number);
+  context.after(async () => {
+    await backend.close();
+    await log.close();
+    for (const pid of (await pids()).filter(isAlive)) process.kill(pid, "SIGKILL");
+    await fs.rm(base, { recursive: true, force: true });
+  });
+  let roots = 0;
+  /** 在一个新的数据目录里建一次索引，返回库里保存的内容。 */
+  const indexed = async (text: string, project?: SessionSearchBatchProjector, signal?: AbortSignal) => {
+    const root = path.join(base, `agent-${String(roots += 1)}`);
+    await fs.mkdir(root);
+    const file = path.join(root, "session.jsonl");
+    await fs.writeFile(file, text);
+    const index = new SessionSearchIndex(root, project);
+    try { await index.indexSessionFile("session", file, signal); } finally { await index.close(); }
+    return stored(root);
+  };
+  return {
+    base, options, backend, indexed, pids, project: createGoSearchProjector(backend, timeoutMs),
+    requests: async () => (await lines(requestsFile)).map(line => JSON.parse(line) as { bytes: number; deadlineMs: number }),
+    records: async () => { await log.close(); return (await lines(path.join(logs, "go-backend.jsonl"))).map(line => JSON.parse(line) as { module: string; reason: string; count: number }); }
+  };
+}
+
+/** 按字节读出，Node 22 的 node:sqlite 读文字时在 U+0000 处截断。 */
+function stored(root: string): Array<Record<string, unknown>> {
+  const database = new DatabaseSync(path.join(root, "search", sessionSearchDatabaseFileName));
+  try {
+    return database.prepare("SELECT message_id, role, time, hex(CAST(body AS BLOB)) AS body, hex(CAST(tokens AS BLOB)) AS tokens FROM session_transcripts ORDER BY rowid").all().map(row => ({ ...row }));
+  } finally {
+    database.close();
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+async function waitForExit(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 100 && isAlive(pid); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(isAlive(pid), false, `process ${String(pid)} is still running`);
+}
+
+test("两个开关都打开时索引写入 Go 算出的行，一批一个请求，共用一个子进程", limit, async context => {
+  const rows = [
+    { line: 1, messageId: "g1", role: "user", time: "t", content: "from go one", tokens: "from go one" },
+    { line: 5, role: "assistant", content: "from go five", tokens: "from go five" }
+  ];
+  const { indexed, project, requests, pids, records } = await fixture(context, { searchProject: { result: { rows } } });
+  const expected = [
+    { message_id: "g1", role: "user", time: "t", body: hex("from go one"), tokens: hex("from go one") },
+    { message_id: null, role: "assistant", time: null, body: hex("from go five"), tokens: hex("from go five") }
+  ];
+  assert.deepEqual(await indexed(session, project), expected);
+  assert.deepEqual(await indexed(session, project), expected);
+  assert.deepEqual(await requests(), Array.from({ length: 2 }, () => ({ bytes: Buffer.byteLength(session), deadlineMs: searchProjectTimeoutMs })));
+  assert.equal((await pids()).length, 1);
+  assert.deepEqual(await records(), []);
+});
+
+for (const [name, settings] of [
+  ["总开关", { enabled: false }],
+  ["模块开关", { modules: { usageScan: true, workspaceScan: true, searchProjection: false } }]
+] as const) {
+  test(`${name}关闭时不起子进程、不写记录，索引内容来自 TypeScript`, limit, async context => {
+    const { indexed, project, pids, records } = await fixture(context, { searchProject: { result: { rows: [{ line: 1, role: "user", content: "from go", tokens: "from go" }] } } }, settings);
+    const typescript = await indexed(session);
+    assert.equal(typescript.length, 2);
+    assert.deepEqual(await indexed(session, project), typescript);
+    assert.deepEqual(await pids(), []);
+    assert.deepEqual(await records(), []);
+  });
+}
+
+const row = { line: 1, role: "user", content: "from go", tokens: "from go" };
+for (const [name, result] of [
+  ["行号为 0", { rows: [{ ...row, line: 0 }] }],
+  ["行号不是整数", { rows: [{ ...row, line: 1.5 }] }],
+  ["行号超出这一批", { rows: [{ ...row, line: 6 }] }],
+  ["行号重复", { rows: [row, row] }],
+  ["行号倒序", { rows: [{ ...row, line: 5 }, row] }],
+  ["行数超过输入行数", { rows: [1, 2, 3, 4, 5, 6].map(line => ({ ...row, line })) }],
+  ["role 不在允许的集合", { rows: [{ ...row, role: "system" }] }],
+  ["tokens 是数组", { rows: [{ ...row, tokens: ["from", "go"] }] }],
+  ["content 缺失", { rows: [{ line: 1, role: "user", tokens: "from go" }] }],
+  ["messageId 为 null", { rows: [{ ...row, messageId: null }] }],
+  ["time 不是文字", { rows: [{ ...row, time: 1 }] }],
+  ["行里有多余字段", { rows: [{ ...row, extra: true }] }],
+  ["结果里有多余字段", { rows: [row], more: 1 }],
+  ["rows 不是数组", { rows: {} }],
+  ["没有 rows", {}]
+] as const) {
+  test(`Go 的结果不合格（${name}）时整批作废，改由 TypeScript 计算并留记录`, limit, async context => {
+    const { indexed, project, requests, records } = await fixture(context, { searchProject: { result } });
+    assert.deepEqual(await indexed(session, project), await indexed(session));
+    assert.equal((await requests()).length, 1);
+    assert.deepEqual((await records()).map(({ module, reason, count }) => ({ module, reason, count })), [{ module: "searchProjection", reason: "invalid_result", count: 1 }]);
+  });
+}
+
+for (const [name, server, reason, sent] of [
+  ["Go 拒绝这一批", { searchProject: { error: "unsupported_message_field" } }, "unsupported_message_field", 1],
+  ["Go 内部出错", { searchProject: { error: "internal" } }, "internal", 1],
+  ["修订号不同", { revisions: { "search.project": 2 } }, "method_revision_mismatch", 0],
+  ["服务端没有报告修订号", { revisions: null }, "method_revision_mismatch", 0]
+] as const) {
+  test(`${name}时改由 TypeScript 计算，记录里只有原因`, limit, async context => {
+    const { base, indexed, project, requests, records } = await fixture(context, server);
+    assert.deepEqual(await indexed(session, project), await indexed(session));
+    assert.equal((await requests()).length, sent);
+    assert.deepEqual((await records()).map(({ module, reason, count }) => ({ module, reason, count })), [{ module: "searchProjection", reason, count: 1 }]);
+    assert.doesNotMatch(await fs.readFile(path.join(base, "logs/go-backend.jsonl"), "utf8"), /marker|session text|visible/u);
+  });
+}
+
+test("超过 4 MiB 的一批不发给 Go，也不起进程，原因单独记录；同一个文件里之后的批照常交给 Go", limit, async context => {
+  const { indexed, project, requests, pids, records } = await fixture(context, { searchProject: { result: { rows: [row] } } });
+  // 这一行 4.5 MB，自己成一批。
+  const large = event({ type: "user_message", content: "word ".repeat(900_000) });
+  const typescript = await indexed(large);
+  assert.equal(typescript.length, 1);
+  assert.deepEqual(await indexed(large, project), typescript);
+  assert.deepEqual(await requests(), []);
+  assert.deepEqual(await pids(), []);
+  assert.deepEqual(await indexed(large + session, project), [...typescript, { message_id: null, role: "user", time: null, body: hex("from go"), tokens: hex("from go") }]);
+  assert.deepEqual((await requests()).map(({ bytes }) => bytes), [Buffer.byteLength(session)]);
+  assert.equal((await pids()).length, 1);
+  assert.deepEqual((await records()).map(({ reason, count }) => ({ reason, count })), [{ reason: "search_batch_too_large", count: 1 }, { reason: "search_batch_too_large", count: 2 }]);
+});
+
+test("Go 不回应时每批只等一个超时，连续超时后结束进程并暂停尝试，索引照常完成且不卡住调用方", limit, async context => {
+  const { indexed, project, requests, pids, records } = await fixture(context, { searchProject: { hang: true } }, {}, 150);
+  // 600 行分成 5 批。
+  const text = Array.from({ length: 600 }, (_item, index) => event({ type: "user_message", messageId: `m${String(index)}`, content: `hang marker ${String(index)}` })).join("");
+  const typescript = await indexed(text);
+  assert.equal(typescript.length, 600);
+  let previous = performance.now();
+  let longestGap = 0;
+  const tick = (): void => { const now = performance.now(); longestGap = Math.max(longestGap, now - previous); previous = now; };
+  const heartbeat = setInterval(tick, 5);
+  const started = performance.now();
+  try { assert.deepEqual(await indexed(text, project), typescript); } finally { clearInterval(heartbeat); }
+  const elapsed = performance.now() - started;
+  context.diagnostic(`indexing with a hung server took ${String(Math.round(elapsed))} ms, longest caller gap ${String(Math.round(longestGap))} ms`);
+  assert.ok(longestGap < 400, `caller timer blocked for ${String(Math.round(longestGap))} ms`);
+  assert.ok(elapsed < 5_000, `indexing took ${String(Math.round(elapsed))} ms`);
+  assert.equal((await requests()).length, 4);
+  assert.deepEqual((await records()).map(({ reason, count }) => `${reason}:${String(count)}`), ["deadline_exceeded:1", "deadline_exceeded:2", "deadline_exceeded:4", "cooling_down:1"]);
+  const started2 = await pids();
+  assert.equal(started2.length, 2);
+  for (const pid of started2) await waitForExit(pid);
+});
+
+test("取消时直接结束，不改用 TypeScript 重算，也不留记录", limit, async context => {
+  const { base, indexed, project, requests, pids, records, backend } = await fixture(context, { searchProject: { hang: true } });
+  const controller = new AbortController();
+  const reason = new Error("caller cancelled indexing");
+  const pending = indexed(session, project, controller.signal);
+  pending.catch(() => undefined);
+  while (!(await requests()).length) await new Promise(resolve => setTimeout(resolve, 20));
+  controller.abort(reason);
+  await assert.rejects(pending, error => error === reason);
+  assert.deepEqual(stored(path.join(base, "agent-1")), []);
+  assert.deepEqual(await records(), []);
+  const [server] = await pids() as [number];
+  assert.equal(isAlive(server), true, "取消一批不结束进程");
+  await backend.close();
+  await waitForExit(server);
+});
+
+test("索引 worker 超时被强制终止时，还在计算的那一批被取消", limit, async context => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "go-search-projection-deadline-"));
+  context.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, "session.jsonl");
+  await fs.writeFile(file, session);
+  let batchSignal: AbortSignal | undefined;
+  let called: () => void = () => undefined;
+  const reached = new Promise<void>(resolve => { called = resolve; });
+  const index = new SessionSearchIndex(root, async (_batch, signal) => await new Promise((_resolve, reject) => {
+    batchSignal = signal;
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    called();
+  }));
+  try {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const pending = index.indexSessionFile("session", file);
+    pending.catch(() => undefined);
+    await reached;
+    assert.equal(batchSignal?.aborted, false);
+    context.mock.timers.tick(30_000);
+    await assert.rejects(pending, /indexing timed out/u);
+    assert.equal(batchSignal?.aborted, true);
+  } finally {
+    context.mock.timers.reset();
+    await index.close();
+  }
+  assert.deepEqual(stored(root), []);
+});
