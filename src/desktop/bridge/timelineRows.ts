@@ -1,6 +1,6 @@
 import type { AttachmentReference } from "../../attachments/store.js";
 import { splitAttachmentReferences } from "../../attachments/references.js";
-import { projectWorkCheckInput } from "../../runtime/projectWork.js";
+import { projectWorkCheckInput, projectWorkNextInput, projectWorkSummaryInput } from "../../runtime/projectWork.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
@@ -184,6 +184,11 @@ export function visibleSteps(turn: TimelineTurn): TimelineStep[] {
   return turn.steps.filter((step) => step.kind === "reasoning" ? step.notice ?? step.content.trim() : step.kind === "assistant" ? step.content.trim() : true);
 }
 
+/** 项目里的事自动触发的几种回合：输入换成你看得懂的说法。 */
+const projectWorkLabels = new Map([
+  [projectWorkCheckInput, "对照你的要求检查"], [projectWorkNextInput, "上一步做完了，接着安排"], [projectWorkSummaryInput, "都做完了"]
+]);
+
 function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: BridgeRunState | undefined, resume: string | undefined, last: boolean): BridgeRow[] {
   const writer = new RowWriter(timelineTurnKey(turn), "turn");
   if (turn.recoveryOnly) {
@@ -193,7 +198,7 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   const running = active !== undefined || turn.status === "running" || turn.status === "waiting_permission";
   const retry = turn.user ? turn.assistantMessageId ?? turn.userMessageId : undefined;
   if (turn.notice) writer.push("section", "notice", { kind: "label", ...noticeLabel(turn.notice), time: turn.timestamp, source: turn.notice.kind, sourceId: turn.notice.sourceId });
-  else if (turn.automated && turn.user === projectWorkCheckInput) writer.push("section", "auto", { kind: "label", text: "对照你的要求检查", time: turn.timestamp, source: "check" });
+  else if (turn.automated && projectWorkLabels.has(turn.user)) writer.push("section", "auto", { kind: "label", text: projectWorkLabels.get(turn.user)!, time: turn.timestamp, source: "check" });
   else if (turn.automated) writer.push("section", "auto", { kind: "label", text: "定时触发", time: turn.timestamp, tip: turn.user, source: "schedule" });
   else if (turn.user || turn.userAttachments?.length) {
     const { text, attachments } = splitAttachmentReferences(turn.user);

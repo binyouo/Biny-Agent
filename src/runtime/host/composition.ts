@@ -36,7 +36,7 @@ import { isPersonalWorkspace } from "../personalMain.js";
 import { recordPersonalRoutineSource } from "../personalRoutines.js";
 import { listPersonalRuns } from "../personalRuns.js";
 import type { HostRegistration, RuntimeHostFactory, RuntimeHostFactoryOptions } from "./types.js";
-import { asRecord, optionalSafeInteger, optionalString, publicError, publicErrorCode, publicErrorData, readAttachments, readAutomationCreateInput, readCapabilityOwnerType, readCapabilitySelection, readFastMode, readLocalEmbeddingModel, readModelRoute, readOptionalRunStatus, readOptionalTaskStatus, readPermissionMode, readPermissionResult, readPromptContext, readPromptInput, readRequestIds, readRuntimeIsolation, readStringArray, readSurface, readTaskRetrySafety, readThinking, requiredInteger, requiredString } from "./validation.js";
+import { asRecord, optionalSafeInteger, optionalString, publicError, publicErrorCode, publicErrorData, readAttachments, readAutomationCreateInput, readCapabilityOwnerType, readCapabilitySelection, readFastMode, readLocalEmbeddingModel, readModelRoute, readOptionalRunStatus, readOptionalTaskStatus, readPermissionMode, readPermissionResult, readPromptContext, readPromptInput, readRequestIds, readRuntimeIsolation, readStoredFiles, readStringArray, readSurface, readTaskRetrySafety, readThinking, requiredInteger, requiredString } from "./validation.js";
 import type { ProjectWorkRuntime } from "../projectWork.js";
 import { WorktreeDirtyError, WorktreeManager, WorktreeUnavailableError } from "./worktree.js";
 import { runReflection, type ReflectionResult } from "../reflectionOperation.js";
@@ -1022,7 +1022,7 @@ export class RuntimeHostExecution {
         return await this.businessComposition.projectWork.list();
       case "project.work.message":
         return await this.host.executeControl(async () => await this.businessComposition.projectWork.message(
-          requiredString(payload.workId, "workId"), optionalString(payload.message) ?? "", readAttachments(payload.attachments)), runtime);
+          requiredString(payload.workId, "workId"), optionalString(payload.message) ?? "", readStoredFiles(payload.attachments)), runtime);
       case "project.work.stop":
         return await this.host.executeControl(async () => await this.businessComposition.projectWork.stopWork(requiredString(payload.workId, "workId")), runtime);
       case "project.work.accept":

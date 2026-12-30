@@ -33,6 +33,8 @@ type workItem struct {
 	WorkID, Title, Mode, Status, SessionID, Branch, Progress, Result, Reason string
 	Requests                                                                 []workRequest
 	CreatedAt, UpdatedAt, EndedAt, MergedAt                                  time.Time
+	// Then 是做完以后你还要做的事。
+	Then string
 	// Key 是这一次停在你这里的编号，不等你时为空。
 	Key string
 	// Approval 和 Question 是正在等的请求。
@@ -46,8 +48,9 @@ type workQuestion struct {
 }
 
 type workRequest struct {
-	Text string
-	At   time.Time
+	Text  string
+	At    time.Time
+	Files []string
 }
 
 func (w workItem) active() bool {

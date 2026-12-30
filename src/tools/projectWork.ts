@@ -4,7 +4,7 @@ import { ToolAccesses } from "./access.js";
 import type { Tool } from "./types.js";
 
 export const projectWorkToolName = "ProjectWork";
-export type ProjectWorkActions = Pick<ProjectWorkService, "dispatch" | "message" | "stopWork" | "accept" | "merge" | "list">;
+export type ProjectWorkActions = Pick<ProjectWorkService, "dispatch" | "relayMessage" | "stopWork" | "accept" | "merge" | "list">;
 
 const actions = ["start", "message", "stop", "accept", "merge", "list"] as const;
 const schema = z.object({
@@ -13,7 +13,9 @@ const schema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
   task: z.string().trim().min(1).max(8_000).optional(),
   message: z.string().trim().min(1).max(8_000).optional(),
-  mode: z.enum(projectWorkModes).optional()
+  mode: z.enum(projectWorkModes).optional(),
+  files: z.array(z.string().trim().min(1)).max(20).optional(),
+  then: z.string().trim().max(1_900).optional()
 }).strict().superRefine((value, context) => {
   const need = value.action === "list" ? [] : value.action === "start" ? ["title", "task"] as const
     : value.action === "message" ? ["workId", "message"] as const : ["workId"] as const;
@@ -41,7 +43,9 @@ export function createProjectWorkTool(service: () => ProjectWorkActions): Tool<P
         title: { type: "string", description: "start: a short title in the user's language, a few words, starting with a verb." },
         task: { type: "string", description: "start: the self-contained job: what to do, the user's specifics and constraints, what done looks like, and useful findings." },
         message: { type: "string", description: "message: what the user added or changed, in full." },
-        mode: { type: "string", enum: [...projectWorkModes], description: "start: isolated (default) changes files in its own worktree and branch; read only looks and checks; in_place changes the user's own checkout directly." }
+        mode: { type: "string", enum: [...projectWorkModes], description: "start: isolated (default) changes files in its own worktree and branch; read only looks and checks; in_place changes the user's own checkout directly." },
+        files: { type: "array", items: { type: "string" }, description: "start and message: paths of files the user sent in this conversation to hand over. Leave out to send the files of the message you are answering; [] sends none." },
+        then: { type: "string", description: "start and message: what the user wants done after this work is finished. You are called again with its result to do it. Leave out when nothing follows; an empty string on message removes it." }
       }, required: ["action"], additionalProperties: false
     },
     schema,
@@ -56,9 +60,9 @@ export function createProjectWorkTool(service: () => ProjectWorkActions): Tool<P
           switch (args.action) {
             case "start": {
               if (!context.sessionId) throw new Error("ProjectWork needs the project conversation.");
-              return summary(await work.dispatch({ title: args.title!, task: args.task!, mode: args.mode ?? "isolated", parentSessionId: context.sessionId }));
+              return summary(await work.dispatch({ title: args.title!, task: args.task!, mode: args.mode ?? "isolated", parentSessionId: context.sessionId, runId: context.runId, files: args.files, then: args.then }));
             }
-            case "message": return summary(await work.message(workId, args.message!));
+            case "message": return summary(await work.relayMessage(workId, { message: args.message!, sessionId: context.sessionId, runId: context.runId, files: args.files, then: args.then }));
             case "stop": return summary(await work.stopWork(workId));
             case "accept": return summary(await work.accept(workId));
             case "merge": return summary(await work.merge(workId));
@@ -70,6 +74,6 @@ export function createProjectWorkTool(service: () => ProjectWorkActions): Tool<P
   };
 }
 
-function summary({ workId, title, status, mode, branch, reason, result, updatedAt }: ProjectWork) {
-  return { workId, title, status, mode, branch, reason, result: result?.slice(0, 1_500), updatedAt };
+function summary({ workId, title, status, mode, branch, reason, result, updatedAt, then, requests }: ProjectWork) {
+  return { workId, title, status, mode, branch, then, files: requests.at(-1)?.files, reason, result: result?.slice(0, 1_500), updatedAt };
 }

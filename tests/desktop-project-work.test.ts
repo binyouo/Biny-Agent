@@ -9,7 +9,7 @@ import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
 import { DesktopProjectWork, summarize } from "../src/desktop/electron/main/DesktopProjectWork.js";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
 import { readProjectMainPointer } from "../src/runtime/projectMain.js";
-import type { ProjectWork } from "../src/runtime/projectWork.js";
+import { projectWorkNextInput, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { readSessionCatalogRecord } from "../src/session/catalog.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 import { agentDir, listSessionFiles, sessionFilePath } from "../src/session/store.js";
@@ -77,6 +77,15 @@ test("the overview says what needs the user first, and resumes a project with un
   assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [] });
 });
 
+test("a next step that was not arranged before Biny quit brings the project back up", async (t) => {
+  const { service, connects, save } = await fixture(t);
+  await save(work("a", "review", { batch: "ask-1", then: "再改" }));
+  await service.overview();
+  assert.deepEqual(connects, ["p1"]);
+  const { items } = await service.work("p1");
+  assert.equal(items[0]?.then, "再改");
+});
+
 test("dispatched work becomes a card in the project conversation; follow-ups name the work they went to", () => {
   const events = [
     { type: "user_message", content: "改颜色，写说明", messageId: "u1" },
@@ -93,4 +102,16 @@ test("dispatched work becomes a card in the project conversation; follow-ups nam
   const rows = buildTimelineRows(view.turnsOf(), new WeakMap(), { sessionId: "s1", readOnly: false });
   assert.deepEqual(rows.flatMap((row) => row.kind === "work" ? [row.work] : []), [{ workId: "work-aaaaaaaa", title: "改颜色" }, { workId: "work-aaaaaaaa", title: "改颜色", followUp: true }]);
   assert.equal(rows.filter((row) => row.kind === "activity").length, 1);
+});
+
+test("turns that follow finished work are labelled, not shown as the user's words", () => {
+  const events = [{ type: "user_message", content: "查完再改", messageId: "u-1" }, ...[projectWorkNextInput, projectWorkSummaryInput].flatMap((content, index) => [
+    { type: "user_message", content, messageId: `u${String(index)}`, parentMessageId: `u${String(index - 1)}`, metadata: { source: "auto" } },
+    { type: "assistant_message", content: "好了。", messageId: `a${String(index)}`, parentMessageId: `u${String(index)}` }
+  ])] as SessionEvent[];
+  const view = new BridgeSessionView("p1", "s1", 1, false);
+  view.completeLoad({ session: { id: "s1" }, events, liveEvents: [] } as unknown as DesktopSessionDocument);
+  const rows = buildTimelineRows(view.turnsOf(), new WeakMap(), { sessionId: "s1", readOnly: false });
+  assert.deepEqual(rows.flatMap((row) => row.kind === "label" ? [row.text] : []), ["上一步做完了，接着安排", "都做完了"]);
+  assert.deepEqual(rows.flatMap((row) => row.kind === "user" ? [row.user.text] : []), ["查完再改"]);
 });
