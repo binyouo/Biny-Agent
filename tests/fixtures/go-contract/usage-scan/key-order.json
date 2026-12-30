@@ -1,0 +1,23 @@
+{
+  "name": "key-order",
+  "input": {
+    "text": "{\"usage\":{\"time\":\"2026-01-01T00:00:00.000Z\",\"model\":\"m\",\"10\":\"ten\",\"2\":\"two\",\"alpha\":1,\"Zeta\":2},\"type\":\"assistant_message\"}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "2": "two",
+            "10": "ten",
+            "time": "2026-01-01T00:00:00.000Z",
+            "model": "m",
+            "alpha": 1,
+            "Zeta": 2
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

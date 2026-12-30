@@ -5,7 +5,7 @@ import { readBoundSessionBytes, readSessionEvents } from "./events.js";
 import { replaySessionEvents } from "./replay.js";
 import { listAllSessionFiles, resolveSessionFile } from "./store.js";
 import { openGlobalUsageProjection, usageFingerprintKey, type UsageProjection } from "./usageProjection.js";
-import { scanUsageContributions, type UsageContribution } from "./usageScan.js";
+import { scanUsageContributions, type UsageContribution, type UsageScanResult } from "./usageScan.js";
 import { maxSessionFileBytes } from "./limits.js";
 import { createConcurrencyLimiter, mapConcurrent } from "../utils/concurrency.js";
 import { formatUsageSummary, summarizeUsage } from "../observability/usage.js";
@@ -57,21 +57,25 @@ interface ScannedUsageFile {
   /** 候选行里解析失败的行数；该文件不进入派生缓存，下次重新扫。 */
   damaged: number;
 }
+
+export type UsageScanner = (bytes: Buffer) => UsageScanResult | Promise<UsageScanResult>;
 /**
  * 全局用量汇总。
  *
  * 旧实现串行读取每个 session 并完整校验所有事件，本地 2 GB 历史实测 11 秒且期间磁盘大半时间空转。
  * 现在分三步：并行遍历目录、并行按文件取用量贡献（未改动的文件直接命中派生缓存）、
  * 最后按文件顺序线性去重。去重顺序必须保持，否则同一运行事件在不同副本里的归属会变。
+ *
+ * 上层可以注入另一种扫描实现。它的结果不写入派生缓存，停用后不会继续读到它算出的值。
  */
-export async function readGlobalUsage() {
+export async function readGlobalUsage(scan?: UsageScanner) {
   const files = await listAllSessionFiles();
   const projection = await openGlobalUsageProjection();
   // 大文件走单独的单槽队列，避免八个接近上限的原文缓冲区同时驻留。
   const readLarge = createConcurrencyLimiter(1);
   let scanned: ScannedUsageFile[];
   try {
-    scanned = await mapConcurrent(files, globalUsageScanConcurrency, (file) => scanUsageFile(file, projection, readLarge));
+    scanned = await mapConcurrent(files, globalUsageScanConcurrency, (file) => scanUsageFile(file, projection, readLarge, scan));
   } finally {
     projection?.close();
   }
@@ -98,7 +102,7 @@ export async function readGlobalUsage() {
 }
 
 async function scanUsageFile(file: string, projection: UsageProjection | undefined,
-  readLarge: ReturnType<typeof createConcurrencyLimiter>): Promise<ScannedUsageFile> {
+  readLarge: ReturnType<typeof createConcurrencyLimiter>, scan?: UsageScanner): Promise<ScannedUsageFile> {
   try {
     // 派生缓存键取 lstat 指纹；真正的读取仍会再做一次描述符与路径绑定校验。
     const stat = await fs.lstat(file);
@@ -107,8 +111,8 @@ async function scanUsageFile(file: string, projection: UsageProjection | undefin
     if (cached) return { contributions: cached, damaged: 0 };
     const { bytes, fingerprint } = stat.size > maxSessionFileBytes / globalUsageScanConcurrency
       ? await readLarge(() => readBoundSessionBytes(file)) : await readBoundSessionBytes(file);
-    const { contributions, invalidLines } = scanUsageContributions(bytes);
-    if (!invalidLines) projection?.put(file, usageFingerprintKey(fingerprint), contributions);
+    const { contributions, invalidLines } = scan ? await scan(bytes) : scanUsageContributions(bytes);
+    if (!invalidLines && !scan) projection?.put(file, usageFingerprintKey(fingerprint), contributions);
     return { contributions, damaged: invalidLines };
   } catch (error) {
     return { contributions: [], unreadable: error instanceof Error ? error.message : String(error), damaged: 0 };

@@ -1,0 +1,30 @@
+{
+  "name": "usage-is-not-validated",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{}}\n{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":\"12\",\"time\":5,\"unknown\":{\"nested\":[1,null]}}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {}
+        ]
+      },
+      {
+        "usage": [
+          {
+            "inputTokens": "12",
+            "time": 5,
+            "unknown": {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

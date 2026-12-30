@@ -1,0 +1,10 @@
+{
+  "name": "marker-outside-usage-fields",
+  "input": {
+    "text": "{\"type\":\"tool_result\",\"result\":{\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"relatedUsage\":[{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}]}}\n{\"type\":\"user_message\",\"content\":\"quoted \\\"usage\\\":{} and \\\"relatedUsage\\\":[]\"}\n[{\"type\":\"assistant_message\",\"usage\":{\"model\":\"inside array\"}}]\n"
+  },
+  "expected": {
+    "contributions": [],
+    "invalidLines": 0
+  }
+}

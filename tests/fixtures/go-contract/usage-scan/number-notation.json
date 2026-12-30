@@ -1,0 +1,24 @@
+{
+  "name": "number-notation",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":1.0,\"outputTokens\":1e3,\"totalTokens\":1E+2,\"costUsd\":0.1,\"reasoningTokens\":1e-7,\"cacheReadTokens\":0.30000000000000004,\"cacheMissTokens\":1e21}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "inputTokens": 1,
+            "outputTokens": 1000,
+            "totalTokens": 100,
+            "costUsd": 0.1,
+            "reasoningTokens": 1e-7,
+            "cacheReadTokens": 0.30000000000000004,
+            "cacheMissTokens": 1e+21
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

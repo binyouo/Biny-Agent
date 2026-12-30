@@ -1,0 +1,10 @@
+{
+  "name": "empty-input",
+  "input": {
+    "text": ""
+  },
+  "expected": {
+    "contributions": [],
+    "invalidLines": 0
+  }
+}

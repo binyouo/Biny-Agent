@@ -1,0 +1,22 @@
+{
+  "name": "large-numbers",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":9007199254740991,\"outputTokens\":9007199254740993,\"totalTokens\":123456789012345678901234567890,\"cacheReadTokens\":1.7976931348623157e308,\"cacheWriteTokens\":-9223372036854775809}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "inputTokens": 9007199254740991,
+            "outputTokens": 9007199254740992,
+            "totalTokens": 1.2345678901234568e+29,
+            "cacheReadTokens": 1.7976931348623157e+308,
+            "cacheWriteTokens": -9223372036854776000
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

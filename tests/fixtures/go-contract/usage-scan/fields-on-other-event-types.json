@@ -1,0 +1,37 @@
+{
+  "name": "fields-on-other-event-types",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\n{\"type\":\"assistant_message\",\"preparationUsage\":[{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}]}\n{\"type\":\"tool_result\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":3,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"},\"preparationUsage\":[{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":4,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}]}\n{\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":5,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\n{\"type\":null,\"relatedUsage\":[{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":6,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}]}\n{\"relatedUsage\":[{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":7,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}]}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 6,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 7,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "marker-must-match-bytes",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\" :{\"model\":\"space before colon\"}}\n{\"type\":\"assistant_message\",\"\\u0075sage\":{\"model\":\"escaped key\"}}\n{\"type\":\"assistant_message\",\"usage\" :{\"model\":\"line selected by another marker\"},\"relatedUsage\":[]}\n{\"type\":\"assistant_message\",\"usage\": {\"model\":\"space after colon\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "model": "line selected by another marker"
+          }
+        ]
+      },
+      {
+        "usage": [
+          {
+            "model": "space after colon"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}
