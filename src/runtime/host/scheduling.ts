@@ -19,6 +19,7 @@ import { PersonalSideReplies } from "../personalSideReply.js";
 import { PersonalSoulGrowth } from "../personalSoulGrowth.js";
 import { markBackgroundSession, personalApprovalTimeoutMs, PersonalRunService, recordPersonalRoutineRun } from "../personalRuns.js";
 import { ProjectWorkService, type ProjectWorkServiceOptions } from "../projectWork.js";
+import { attachmentRoot, readAttachmentFromRoot } from "../../attachments/store.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
 import type { AgentRuntimeUpdate } from "../agentEvents.js";
@@ -106,6 +107,11 @@ export function createRuntimeHostBusinessComposition(
   const projectWork = new ProjectWorkService({
     ...options.projectWork,
     persistenceRoot: () => options.getCommands().persistenceRoot,
+    loadFile: async (file) => {
+      const { attachmentRoot: root, persistenceRoot } = options.getCommands();
+      return await readAttachmentFromRoot(root ?? attachmentRoot(persistenceRoot), file);
+    },
+    resolveMain: options.resolveSessionRuntime,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onActivity: options.onActivity
   });

@@ -1,5 +1,6 @@
 import { hasNativeMediaContent } from "../../attachments/input.js";
 import { randomUUID } from "node:crypto";
+import type { AttachmentReference } from "../../attachments/store.js";
 import type { AgentAttachment } from "../../agent/AgentSession.js";
 import { agentCapabilitySelectionSchema, type AgentCapabilitySelection } from "../../agent/capabilitySelection.js";
 import type { AgentRunOutcome, RuntimeRequestIds } from "../InteractiveAgentRuntime.js";
@@ -155,6 +156,14 @@ export function readAttachments(value: unknown): AgentAttachment[] {
       path: optionalString(record.path),
       size: Number.isSafeInteger(record.size) ? record.size as number : undefined
     };
+  });
+}
+
+/** 已经存好的附件的引用；内容由 Host 用到时自己读。 */
+export function readStoredFiles(value: unknown): AttachmentReference[] {
+  return readAttachments(value).map(({ name, mimeType, path, size }) => {
+    if (path === undefined) throw new Error("Runtime Host attachment is not stored.");
+    return { name, mimeType, path, ...size === undefined ? {} : { size } };
   });
 }
 

@@ -1,6 +1,6 @@
 /** 项目对话派出的事：隐藏会话、排队、补充要求回到原会话、重启后接着做、合并、先问你的步骤，以及给项目对话看的清单。 */
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -10,32 +10,34 @@ import type { AgentRuntimeUpdate } from "../src/runtime/agentEvents.js";
 import { WorktreeDirtyError } from "../src/runtime/host/worktree.js";
 import type { InteractiveRuntimeHandle } from "../src/runtime/InteractiveAgentRuntime.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../src/runtime/projectMain.js";
-import { attentionKey, listProjectWork, projectWorkGate, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
+import { attentionKey, conversationAsks, listProjectWork, projectFileRules, projectWorkGate, projectWorkNextInput, projectWorkSummaryInput, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
 
 /** 只记录调用、由测试推动回合的会话；事件和真实 Host 一样交给 service.handle。 */
 class FakeSession {
-  readonly submitted: Array<{ input: string; source?: string; context?: string }> = [];
+  readonly submitted: Array<{ input: string; source?: string; context?: string; files: string[]; runId: string }> = [];
   readonly steered: string[] = [];
   readonly cancelled: string[] = [];
   service?: ProjectWorkService;
   waiting = false;
   current: string | undefined;
   private count = 0;
+  private finish?: (outcome: unknown) => void;
 
   constructor(readonly sessionId: string) {}
 
   readonly runtime = {
     getSnapshot: () => this.snapshot(),
-    submitPrompt: (input: string, _attachments: unknown, ids?: { continuationSource?: string }, context?: string) => {
-      this.submitted.push({ input, source: ids?.continuationSource, context });
-      return { runId: this.start(), completion: new Promise(() => undefined) };
+    submitPrompt: (input: string, attachments: Array<{ name: string }> = [], ids?: { runId?: string; continuationSource?: string }, context?: string) => {
+      const runId = this.start(ids?.runId);
+      this.submitted.push({ input, source: ids?.continuationSource, context, files: attachments.map(({ name }) => name), runId });
+      return { runId, completion: new Promise(resolve => { this.finish = resolve; }) };
     },
     steer: async (input: string) => { if (!this.current) throw new Error("There is no active run to receive a queued message."); this.steered.push(input); },
     cancelRun: (runId: string) => { this.cancelled.push(runId); this.end("cancelled"); return true; }
   } as unknown as InteractiveRuntimeHandle;
 
-  start(): string {
-    this.current = `${this.sessionId}-run-${++this.count}`;
+  start(runId?: string): string {
+    this.current = runId ?? `${this.sessionId}-run-${++this.count}`;
     this.emit({ type: "run.started" });
     return this.current;
   }
@@ -50,6 +52,7 @@ class FakeSession {
     this.current = undefined;
     this.waiting = false;
     this.emit(status === "completed" ? { type: "run.completed" } : status === "failed" ? { type: "run.failed", error: "model unavailable" } : { type: "run.cancelled", reason: "cancelled" }, runId);
+    this.finish?.({ status });
   }
 
   private snapshot(): ReturnType<InteractiveRuntimeHandle["getSnapshot"]> {
@@ -212,6 +215,149 @@ test("work interrupted by a restart is marked and continues in its conversation;
   await until(async () => (await find(root, works[0]!.workId)).status === "review", "and finishes");
 });
 
+/** 真正的项目对话：指针指向它，你说的话写进它的记录。 */
+async function mainConversation(root: string): Promise<{ say(id: string, text: string, files?: string[]): Promise<void> }> {
+  await writeFile(sessionFilePath(root, "main"), "");
+  await writeProjectMainPointer(root, "main");
+  return {
+    say: async (id, text, files = []) => await appendFile(sessionFilePath(root, "main"), `${JSON.stringify({
+      type: "user_message", messageId: id, content: text, time: new Date().toISOString(), sessionId: "main",
+      attachments: files.map(name => ({ name, mimeType: "image/png", path: `.biny/attachments/${id}-${name}`, size: 3 }))
+    })}\n`)
+  };
+}
+const loadFile: ProjectWorkServiceOptions["loadFile"] = async (file) => file.name === "gone.png" ? undefined : { ...file, data: "AAAA" };
+
+test("files sent with a message go along with the work, also after waiting in the queue across a restart", async (t) => {
+  const { root, sessions, service, restart } = await fixture(t, { loadFile });
+  const { say } = await mainConversation(root);
+  await say("ask-1", "按这张图改首页", ["home.png", "logo.png"]);
+  const read = async (title: string, files?: string[]): Promise<ProjectWork> => await service.dispatch({ title, task: title, mode: "read", parentSessionId: "main", files });
+  const home = await read("改首页");
+  await until(() => sessions[0]?.submitted.length === 1, "it starts");
+  assert.deepEqual(sessions[0]!.submitted[0]!.files, ["home.png", "logo.png"]);
+  await until(async () => (await find(root, home.workId)).pendingFiles === undefined, "handed over once");
+  assert.deepEqual((await find(root, home.workId)).requests[0]!.files, ["home.png", "logo.png"]);
+
+  // 只挑一部分、用以前的、一个都不带；没发过的不认。
+  await say("ask-2", "另外两件事", ["home.png"]);
+  await read("挑一张", [".biny/attachments/ask-1-logo.png"]);
+  await read("不带图", []);
+  await until(() => sessions.length === 3 && sessions.every(session => session.submitted.length === 1), "both start");
+  assert.deepEqual(sessions.map(session => session.submitted[0]!.files), [["home.png", "logo.png"], ["logo.png"], []]);
+  await assert.rejects(read("乱写的", ["/etc/passwd"]), /has not sent a file/u);
+
+  const queued = await read("排队的");
+  await until(async () => (await find(root, queued.workId))?.pendingFiles?.length === 1, "the queued one keeps its file");
+  service.stop();
+  for (const session of sessions) session.current = undefined;
+  const next = restart();
+  await until(() => sessions[3]?.submitted.length === 1, "it starts after the restart");
+  assert.deepEqual(sessions[3]!.submitted[0]!.files, ["home.png"]);
+
+  // 补充要求也带上这句话里的；文件不在了照样交代清楚。
+  await say("ask-3", "换成这张", ["new.png", "gone.png"]);
+  await next.relayMessage(queued.workId, { message: "换成新的图", sessionId: "main" });
+  assert.deepEqual(sessions[3]!.steered, ["换成新的图\n\n（附件「gone.png」找不到了。）"]);
+  assert.match(projectFileRules(await conversationAsks(root, "main")) ?? "", /ask-3-new\.png[^]*ask-2-home\.png[^]*ask-1-logo\.png/u);
+  assert.equal(projectFileRules([{ id: "a", text: "没有文件", files: [] }]), undefined);
+});
+
+test("finished work wakes the project conversation for the next step, then once more when everything is done", async (t) => {
+  const main = new FakeSession("main");
+  const { root, sessions, service } = await fixture(t, { loadFile, resolveMain: async () => main.runtime, relayRetryMs: 5 });
+  const conversation = await mainConversation(root);
+  const read = async (title: string, options: { then?: string; runId?: string } = {}): Promise<ProjectWork> =>
+    await service.dispatch({ title, task: title, mode: "read", parentSessionId: "main", ...options });
+
+  await conversation.say("ask-1", "先查两处为什么慢，都查完再一起修", ["trace.png"]);
+  const [first, second] = [await read("查列表", { then: "一起修" }), await read("查详情", { then: "一起修" })];
+  await until(() => sessions.length === 2 && sessions.every(session => session.submitted.length === 1), "both start");
+  sessions[0]!.end("completed", "列表没有索引。");
+  await until(async () => (await find(root, first.workId)).status === "review", "one is done");
+  await tick(30);
+  assert.equal(main.submitted.length, 0, "the next step waits for both");
+
+  // 你正在说话时先不打扰。
+  main.start();
+  sessions[1]!.end("completed", "详情查了两遍。");
+  await tick(40);
+  assert.equal(main.submitted.length, 0);
+  assert.equal(service.hasActiveWork(), true, "the Host stays up until the next step is arranged");
+  main.end("completed");
+  await until(() => main.submitted.length === 1, "it is woken once it is free");
+  const [relay] = main.submitted;
+  assert.equal(relay!.input, projectWorkNextInput);
+  assert.match(relay!.source ?? "", /^project-work-relay:/u);
+  assert.match(relay!.context ?? "", /都查完再一起修[^]*列表没有索引[^]*详情查了两遍[^]*next: 一起修/u);
+
+  const fix = await read("一起修", { runId: relay!.runId });
+  assert.equal(fix.requests[0]!.text, "先查两处为什么慢，都查完再一起修", "the card still quotes the user");
+  main.end("completed", "接着修了。");
+  await until(() => sessions[2]?.submitted.length === 1, "the next step starts");
+  assert.deepEqual(sessions[2]!.submitted[0]!.files, ["trace.png"], "with the files of the original request");
+  await until(async () => (await find(root, first.workId)).then === undefined, "the step is not arranged twice");
+  sessions[2]!.end("completed", "修好了。");
+  await until(() => main.submitted.length === 2, "everything is done");
+  assert.equal(main.submitted[1]!.input, projectWorkSummaryInput);
+  assert.match(main.submitted[1]!.context ?? "", /查列表[^]*一起修/u);
+  main.end("completed", "都修好了。");
+  await until(async () => (await find(root, second.workId)).summarized === true, "summed up once");
+
+  // 之后再补充、或者单独做一件，卡片已经够了。
+  await service.message(fix.workId, "再快一点");
+  await until(() => sessions[2]!.submitted.length === 2, "it continues");
+  sessions[2]!.end("completed", "更快了。");
+  await conversation.say("ask-2", "再查一下日志");
+  await read("查日志");
+  await until(() => sessions[3]?.submitted.length === 1, "a single one starts");
+  sessions[3]!.end("completed", "没问题。");
+  await tick(40);
+  assert.equal(main.submitted.length, 2);
+  assert.equal(service.hasActiveWork(), false);
+});
+
+test("the next step survives a restart, waits for failed work, and is dropped with stopped work", async (t) => {
+  const main = new FakeSession("main");
+  const { root, sessions, service, restart } = await fixture(t, { resolveMain: async () => main.runtime, relayRetryMs: 5 });
+  const conversation = await mainConversation(root);
+  await conversation.say("ask-1", "查完再改");
+  const check = await service.dispatch({ title: "查", task: "查", mode: "read", parentSessionId: "main", then: "按结论改" });
+  await until(() => sessions[0]?.submitted.length === 1, "it starts");
+  sessions[0]!.end("failed");
+  await until(async () => (await find(root, check.workId)).status === "failed", "it fails");
+  await tick(30);
+  assert.equal(main.submitted.length, 0, "the card already shows the failure");
+  await service.message(check.workId, "接着做");
+  await until(() => sessions[0]!.submitted.length === 2, "it continues");
+  sessions[0]!.end("completed", "找到了。");
+  await until(() => main.submitted.length === 1, "then the next step is arranged");
+
+  // 安排到一半 Host 退出：下次启动再安排。
+  service.stop();
+  main.end("cancelled");
+  await tick(20);
+  assert.equal((await find(root, check.workId)).then, "按结论改");
+  const next = restart();
+  await until(() => main.submitted.length === 2, "it is arranged again");
+  // 下一步就是让原来那件接着做：旧的下一步到此为止，不会绕回来。
+  await next.relayMessage(check.workId, { message: "按结论改", sessionId: "main", runId: main.submitted[1]!.runId });
+  main.end("completed");
+  await until(() => sessions[0]!.submitted.length === 3, "the same work continues");
+  sessions[0]!.end("completed", "改好了。");
+  await until(async () => (await find(root, check.workId)).status === "review", "it finishes");
+  await tick(30);
+  assert.equal(main.submitted.length, 2);
+
+  await conversation.say("ask-2", "再查一处，查完再改");
+  const dropped = await next.dispatch({ title: "再查", task: "再查", mode: "read", parentSessionId: "main", then: "再改" });
+  await until(() => sessions[1]?.submitted.length === 1, "it starts");
+  await next.stopWork(dropped.workId);
+  await until(async () => (await find(root, dropped.workId)).status === "cancelled", "it is stopped");
+  await tick(30);
+  assert.equal(main.submitted.length, 2, "nothing follows work the user stopped");
+});
+
 test("approvals, stopping, and turns the user starts inside the conversation all show on the card", async (t) => {
   const { root, sessions, service } = await fixture(t);
   const { workId } = await start(service, "发布前检查");
@@ -248,9 +394,9 @@ test("finished changes are compared with what the user asked once per request, a
   const check = session.submitted[1]!;
   assert.equal(check.source, `project-work-check:${workId}`);
   assert.match(check.context ?? "", /compare what they asked for/u);
+  await until(async () => /对照你的要求/u.test((await find(root, workId)).progress ?? ""), "the card says it is being checked");
   const checking = await find(root, workId);
   assert.equal(checking.status, "running", "nothing is shown to the user yet");
-  assert.match(checking.progress ?? "", /对照你的要求/u);
   assert.equal(checking.requests.length, 1, "the check is not something the user said");
   session.emit({ type: "tool.change_committed" });
   session.end("completed", "两处都改好了，漏掉的提示也补上了。");

@@ -107,9 +107,9 @@ function isUserWritten(continuationSource: string | undefined): boolean {
   return /^(?:goal:|auto:message_queue$)/u.test(continuationSource ?? "");
 }
 
-/** 不是用户写的输入：不在场的回合，以及项目里的事交给你看之前的那遍检查（用户在场，工具规则不变）。 */
+/** 不是用户写的输入：不在场的回合，以及项目里的事交给你看之前的那遍检查、做完后项目对话接着安排的那一轮（用户在场，工具规则不变）。 */
 function isAutomaticMessage(continuationSource: string | undefined): boolean {
-  return isUnattendedContinuation(continuationSource) && !isUserWritten(continuationSource) || /^project-work-check:/u.test(continuationSource ?? "");
+  return isUnattendedContinuation(continuationSource) && !isUserWritten(continuationSource) || /^project-work-(?:check|relay):/u.test(continuationSource ?? "");
 }
 
 export interface InteractiveRuntimeHandle {

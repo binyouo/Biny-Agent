@@ -14,9 +14,11 @@ import { defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { createRuntimeHostFactory } from "../src/runtime/host/runtimeFactory.js";
 import { writeProjectMainPointer } from "../src/runtime/projectMain.js";
-import { listProjectWork, type ProjectWork } from "../src/runtime/projectWork.js";
+import { listProjectWork, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { connectRuntimeHost, startRuntimeHost } from "../src/runtime/RuntimeHost.js";
-import { createSessionFile, ensureAgentDirs, listSessionFiles } from "../src/session/store.js";
+import { readAttachment, saveAttachment } from "../src/attachments/store.js";
+import { readSessionEvents } from "../src/session/events.js";
+import { createSessionFile, ensureAgentDirs, listSessionFiles, sessionFilePath } from "../src/session/store.js";
 import { readyHostClient } from "./helpers/readyHostClient.js";
 
 type Message = { role: string; content: unknown };
@@ -39,8 +41,10 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   const mainPrompts: string[] = [];
   const itemPrompts: string[] = [];
   let toolNames: string[] = [];
+  let looked = "";
   let sequence = 0;
   let checks = 0;
+  const followThroughs: string[] = [];
   const provider = createServer((request, response) => { void (async () => {
     let source = "";
     for await (const chunk of request) source += String(chunk);
@@ -53,9 +57,14 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
     if (!names.length) delta = { content: JSON.stringify({ tools: [], skillIds: [] }) };
     else if (names.includes("ProjectWork")) {
       toolNames = names;
-      if (!afterTool) mainPrompts.push(textOf(body.messages));
+      const follow = lastUser.includes("PROJECT FOLLOW-THROUGH");
+      if (follow && !afterTool) followThroughs.push(lastUser);
+      if (!afterTool && !follow) mainPrompts.push(textOf(body.messages));
       const workId = /work-[a-f0-9]{8}(?= 「把按钮改成蓝色」)/u.exec(lastUser)?.[0];
       delta = afterTool ? { content: "安排好了。" }
+        : follow && lastUser.includes("next: 照着改") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "照着改", task: "TASK-NOTES 照着改" })] }
+        : follow ? { content: "都做完了。" }
+        : lastUser.includes("先看图") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "看图", task: "TASK-LOOK", mode: "read", then: "照着改" })] }
         : lastUser.includes("改成红色") ? { tool_calls: [call(id, "ProjectWork", { action: "message", workId, message: "按钮改成红色" })] }
           : { tool_calls: [
             call(`${id}-a`, "ProjectWork", { action: "start", title: "把按钮改成蓝色", task: "TASK-BUTTON color blue" }),
@@ -68,6 +77,7 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
           : "echo notes > notes.txt && git add -A && git commit -qm notes";
       const checking = textOf(body.messages).includes("PROJECT WORK CHECK") && lastUser.includes("对照要求检查一遍");
       if (checking) checks += 1;
+      if (!afterTool && lastUser.includes("TASK-LOOK")) looked = JSON.stringify(body.messages);
       const instead = textOf(body.messages.at(-1)?.content ?? "").includes("保持原样");
       const ask = !checking && !instead && lastUser.includes("TASK-ASK");
       delta = instead ? { content: "没有改。" } : checking ? { content: "做好了，对照过了。" } : afterTool ? { content: ask ? `收到：${textOf(body.messages.at(-1)!.content)}` : "做好了。" } : ask ? { tool_calls: [call(id, "AskUserQuestion", {
@@ -88,7 +98,7 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   await configStore.save({
     ...structuredClone(defaultConfig), defaultModel: "local-test",
     providers: { local: { type: "openai-compatible", baseUrl: `http://127.0.0.1:${address.port}/v1`, requiresApiKey: false, retry: { maxAttempts: 1 } } },
-    models: { "local-test": { provider: "local", model: "local-test", contextWindow: 128000, capabilities: { tools: true, reasoning: false, streaming: true } } },
+    models: { "local-test": { provider: "local", model: "local-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } } },
     thinking: { ...defaultConfig.thinking, enabled: false },
     chat: { ...defaultConfig.chat, defaultToolSelection: "auto", defaultSkillSelection: "none" },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
@@ -144,6 +154,12 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   assert.equal(await readFile(path.join(root, "button.txt"), "utf8"), "green\n", "the user's folder is untouched");
   assert.equal(git("show", `${button.branch}:button.txt`), "blue\n");
 
+  // 一句话派出的两件都做完，项目对话自己总结一句，记成自动触发的一轮。
+  await until((entries) => entries.every((entry) => entry.summarized), "it sums up once both are done");
+  assert.equal(followThroughs.length, 1);
+  const recorded = (await readSessionEvents(sessionFilePath(root, "project-main-chat"))).filter((event) => event.type === "user_message");
+  assert.deepEqual(recorded.map((event) => [event.content, event.metadata?.source]), [["按钮改成蓝色，再写一份说明", undefined], [projectWorkSummaryInput, "auto"]]);
+
   // Host 重启：两件事都还在，后续消息仍然回到原来的会话。
   await live.client.close();
   await live.host.close();
@@ -178,4 +194,13 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   assert.equal(named(all, "把按钮改成蓝色").result, "没有改。");
   assert.equal((await listSessionFiles(root)).filter((name) => name.includes(button.sessionId!)).length, 1);
   assert.equal(existsSync(path.join(root, "notes.txt")), false);
+
+  // 图片跟着派出去；看完以后项目对话接着派下一件，图片也跟着。
+  const image = await saveAttachment(root, "home.png", "image/png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  assert.equal((await live.client.submitPrompt("先看图，看完照着改", [(await readAttachment(root, image))!]).completion).status, "completed");
+  all = await until((entries) => entries.length === 4 && named(entries, "照着改")?.status === "review" && entries.filter((entry) => entry.batch === named(entries, "看图").batch).every((entry) => entry.summarized), "the next step follows by itself and is summed up");
+  assert.match(looked, /iVBORw0KGgo/u, "the work sees the image itself");
+  assert.equal(named(all, "看图").then, undefined);
+  assert.deepEqual(named(all, "照着改").requests[0], { ...named(all, "照着改").requests[0], text: "先看图，看完照着改", files: ["home.png"] });
+  assert.equal(followThroughs.length, 3);
 });

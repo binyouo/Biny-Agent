@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -270,12 +271,19 @@ func (w *projectWork) detail() {
 			heading(label)
 			w.s.markdownView(result, w.s.markdownOptions(13))
 		})
+		ui.Show(func() bool { return item().Then != "" && item().Status != "cancelled" }, func() {
+			heading("做完以后")
+			ui.Text(func() string { return item().Then }).Selectable().Style(kit.Font(13), st.LineHeight(1.55), st.TextColor(kit.Text))
+		})
 		heading("你说的")
 		ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
 			ui.Dynamic(func() {
 				for _, request := range item().Requests {
 					ui.Column().Style(st.Width(st.Fill), st.Gap(3), st.Padding(8, 11), st.Radius(10), st.Background(kit.Soft)).Children(func() {
 						ui.Text(request.Text).Selectable().Style(kit.Font(13), st.LineHeight(1.5), st.TextColor(kit.Text))
+						if len(request.Files) > 0 {
+							ui.Text("附件："+strings.Join(request.Files, "、")).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Secondary))
+						}
 						ui.Text(personalWhen(request.At, time.Now())).Style(kit.Font(11), st.TextColor(kit.Tertiary))
 					})
 				}

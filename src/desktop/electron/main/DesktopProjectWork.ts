@@ -3,7 +3,7 @@
  * 补充要求、停下、收下和合并交给这个项目的 Host。
  */
 import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
-import { attentionKey, projectWorkActive, listProjectWork, type ProjectWork } from "../../../runtime/projectWork.js";
+import { attentionKey, listProjectWork, nextRelay, projectWorkActive, type ProjectWork } from "../../../runtime/projectWork.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../../../session/catalog.js";
 import { createSessionId } from "../../../session/recorder.js";
@@ -27,7 +27,7 @@ export interface DesktopProjectWorkSummary {
 }
 
 /** 界面看到的一件事。 */
-export interface DesktopProjectWorkItem extends Omit<ProjectWork, "pending"> {
+export interface DesktopProjectWorkItem extends Omit<ProjectWork, "pending" | "pendingFiles"> {
   key?: string;
   /** 正在等你同意的请求，内容和会话里的审批卡片一样；Host 没连上时为空。 */
   approval?: unknown;
@@ -82,7 +82,7 @@ export class DesktopProjectWork {
   async work(projectId: string): Promise<{ mainSessionId?: string; items: DesktopProjectWorkItem[] }> {
     const dataRoot = await this.projects.dataRoot(projectId);
     const [mainSessionId, items] = await Promise.all([readProjectMainPointer(dataRoot), listProjectWork(dataRoot)]);
-    return { mainSessionId, items: items.map(({ pending: _pending, ...item }) => ({
+    return { mainSessionId, items: items.map(({ pending: _pending, pendingFiles: _files, ...item }) => ({
       ...item, key: attentionKey(item), approval: item.status === "waiting" && item.sessionId ? this.hosts.approval(projectId, item.sessionId) : undefined
     })) };
   }
@@ -96,7 +96,7 @@ export class DesktopProjectWork {
   }
 
   private recover(projectId: string, works: readonly ProjectWork[]): void {
-    if (this.recovered.has(projectId) || !works.some(projectWorkActive)) return;
+    if (this.recovered.has(projectId) || !works.some(projectWorkActive) && !nextRelay(works)) return;
     this.recovered.add(projectId);
     if (this.hosts.connected(projectId)) return;
     void this.hosts.connect(projectId).catch((error: unknown) => {

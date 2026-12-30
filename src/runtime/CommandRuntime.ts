@@ -102,6 +102,8 @@ import {
 export interface CommandRuntime {
   workspaceRoot: string;
   persistenceRoot: string;
+  /** 对话附件的存放目录；没有单独指定时在 persistenceRoot 下。 */
+  attachmentRoot?: string;
   config: AgentConfig;
   agent: AgentSession;
   managedProcesses: ManagedProcessService;
@@ -1455,6 +1457,7 @@ async function initializeCommandRuntime(
   const runtime: CommandRuntime = {
     workspaceRoot,
     persistenceRoot,
+    attachmentRoot: projectAttachmentRoot,
     config,
     agent,
     resolveToolModelForRun: async (signal) => {

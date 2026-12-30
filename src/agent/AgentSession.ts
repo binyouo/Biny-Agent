@@ -163,7 +163,7 @@ import {
 import { listPersonalRuns } from "../runtime/personalRuns.js";
 import { readProjectMainPointer } from "../runtime/projectMain.js";
 import { projectHandoffRules } from "../runtime/projectHandoff.js";
-import { listProjectWork, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
+import { conversationAsks, listProjectWork, projectFileRules, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { personalConversationLines } from "../runtime/personalConversation.js";
@@ -839,11 +839,15 @@ export class AgentSession {
     return undefined;
   }
 
-  /** 贴在用户消息前的规则：个人助手主对话是怎么说话、还在跑的后台运行和有哪些项目，项目对话是项目里现有的事。其它会话返回空串。 */
+  /** 贴在用户消息前的规则：个人助手主对话是怎么说话、还在跑的后台运行和有哪些项目，项目对话是项目里现有的事和你发过的文件。其它会话返回空串。 */
   private async mainTurnRules(): Promise<string> {
     const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
     if (main !== this.recorder.sessionId) {
-      return await this.isProjectMain() ? projectWorkRules(await listProjectWork(this.persistenceRoot()).catch(() => [])) ?? "" : "";
+      if (!await this.isProjectMain()) return "";
+      return [
+        projectWorkRules(await listProjectWork(this.persistenceRoot()).catch(() => [])),
+        projectFileRules(await conversationAsks(this.persistenceRoot(), this.recorder.sessionId))
+      ].filter(Boolean).join("\n\n");
     }
     const runs = await listPersonalRuns().catch(() => []);
     return [
