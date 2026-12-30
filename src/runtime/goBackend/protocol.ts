@@ -19,7 +19,7 @@ const serverErrorCodes = [
   "unsupported_lone_surrogate", "unsupported_nesting_depth",
   "unsupported_glob", "unsupported_filename_encoding",
   // search.project：见 tests/fixtures/go-contract/search-projection/README.txt。
-  "unsupported_proto_key", "unsupported_message_field"
+  "unsupported_proto_key", "unsupported_number_notation", "unsupported_message_field"
 ] as const;
 
 export type GoBackendFailureReason =
