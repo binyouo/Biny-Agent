@@ -660,15 +660,13 @@ func TestSearchProjectOversizedResultReturnsFrameTooLarge(t *testing.T) {
 	c := newTestClient(t, server.Options{})
 	c.hello("h1")
 
-	const line = "{\"type\":\"user_message\",\"content\":\"a\"}\n"
-	var content strings.Builder
-	for content.Len() < 11<<20 {
-		content.WriteString(line)
-	}
+	// 2.7 MiB of '<' is under the 4 MiB input limit, but JSON encoding expands
+	// each '<' to \u003c, pushing the response past the 16 MiB frame limit.
+	line := `{"type":"user_message","content":"` + strings.Repeat("<", 2_831_155) + `"}` + "\n"
 	c.send(map[string]any{
 		"id":     "sp-large",
 		"method": "search.project",
-		"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString([]byte(content.String()))},
+		"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString([]byte(line))},
 	})
 	resp := c.read(10 * time.Second)
 	requireError(t, resp, "sp-large", "frame_too_large")
