@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, realpathSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { changedFilesBetween, checkResults, createPlan, resolveComparison, documentationOnly } from "./ci-test-plan.mjs";
+import { changedFilesBetween, checkResults, createPlan, macLaneOutcomes, macLaneSteps, resolveComparison, documentationOnly } from "./ci-test-plan.mjs";
 
 function fixture(t, extra = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "biny-ci-plan-"));
@@ -547,14 +547,24 @@ test("renames retain both old and new paths, forcing coverage of the removed dep
   assert.equal((await createPlan(root, files)).full, true);
 });
 
-const skippedRetries = Object.fromEntries(["mygo", "mygo_compare", "mygo_replay", "mygo_native"]
-  .flatMap(lane => [`${lane}_retry`, `${lane}_retry2`]).map(lane => [lane, { result: "skipped" }]));
+const macLanes = ["mygo", "mygo_compare", "mygo_replay", "mygo_native"];
+const otherJobs = ["plan", "static", "test", "e2e", "build", "renderer", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"];
+const jobResults = result => Object.fromEntries(otherJobs.map(job => [job, { result: typeof result === "function" ? result(job) : result }]));
+// Mac 任务跑完时为每条 lane 报告一个结论；没有运行、没分到机器或被取消时没有。
+const macUnused = { result: "skipped", outputs: {} };
+const macAbandoned = { result: "abandoned", outputs: {} };
+const macPassed = { result: "success", outputs: { mygo: "success", mygo_compare: "success", mygo_replay: "success", mygo_native: "success" } };
+const macSkipped = { mygo_macos: macUnused, mygo_macos_retry: macUnused };
+const macRan = { mygo_macos: macPassed, mygo_macos_retry: macUnused };
+const rejection = (plan, needs) => { try { checkResults(plan, needs); return ""; } catch (error) { return error.message; } };
+const everyLane = received => macLanes.map(lane => `${lane}: expected success, received ${received}`).join("\n");
+const macStepIds = ["checkout", "setup", "mygo_build", "compare_chat", "compare_upload", "replay_sessions", "replay_panels", "replay_upload",
+  "parity_protocol", "parity_vet", "parity_timeline", "parity_code_mode", "parity_build", "parity_pages", "parity_upload", "native_race", "native_rest"];
+const macSteps = (changes = {}) => Object.fromEntries(macStepIds.map(id => [id, { outcome: changes[id] ?? "success", conclusion: changes[id] ?? "success", outputs: {} }]));
 
 test("Validate accepts only planned skips and rejects failed, cancelled, missing or skipped required lanes", async t => {
   const plan = await createPlan(fixture(t), ["docs/README.md"]);
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [
-    lane, { result: ["plan", "static"].includes(lane) ? "success" : "skipped" }
-  ])) };
+  const needs = { ...macSkipped, ...jobResults(job => ["plan", "static"].includes(job) ? "success" : "skipped") };
   assert.doesNotThrow(() => checkResults(plan, needs));
   for (const result of ["failure", "cancelled", "skipped", undefined]) {
     assert.throws(() => checkResults(plan, { ...needs, static: { result } }), /static/u);
@@ -565,46 +575,104 @@ test("Validate accepts only planned skips and rejects failed, cancelled, missing
 
 test("Validate rejects static-gated skips and fail-fast cancellations in a full plan", async t => {
   const plan = await createPlan(fixture(t), [], { full: true });
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
+  const needs = { ...macRan, ...jobResults("success") };
   assert.doesNotThrow(() => checkResults(plan, needs));
   const blocked = Object.fromEntries(Object.keys(needs).map(lane => [lane, {
     result: lane === "plan" ? "success" : lane === "static" ? "failure" : "skipped"
   }]));
   assert.throws(() => checkResults(plan, blocked), /static/u);
-  for (const lane of ["test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"]) {
+  for (const [job, lane] of [["test", "test"], ["e2e", "e2e"], ["build", "build"], ["renderer", "renderer"], ["mygo_macos", "mygo"], ["mygo_windows", "mygo_windows"], ["windows", "windows"]]) {
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
-      assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }), new RegExp(lane, "u"));
+      assert.throws(() => checkResults(plan, { ...needs, [job]: { result } }), new RegExp(`${lane}: expected success`, "u"), `${job} ${result}`);
     }
   }
 });
 
-test("Validate accepts a Mac lane whose unassigned runs were replaced by a passing retry", async t => {
+test("Validate accepts a Mac job that never got a runner only when its single retry passes", async t => {
   const plan = await createPlan(fixture(t), [], { full: true });
-  const passed = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
-  for (const lane of ["mygo", "mygo_compare", "mygo_replay", "mygo_native"]) {
-    const attempts = (...results) => ({ ...passed, [lane]: { result: results[0] }, [`${lane}_retry`]: { result: results[1] }, [`${lane}_retry2`]: { result: results[2] } });
-    for (const results of [["success", "skipped", "skipped"], ["abandoned", "success", "skipped"], ["abandoned", "abandoned", "success"]]) {
-      assert.doesNotThrow(() => checkResults(plan, attempts(...results)), results.join());
-    }
-    for (const results of [["failure", "skipped", "skipped"], ["cancelled", "skipped", "skipped"], ["cancelled", "success", "skipped"], ["failure", "success", "skipped"], ["abandoned", "skipped", "skipped"], ["abandoned", "failure", "skipped"],
-      ["abandoned", "failure", "success"], ["abandoned", "abandoned", "abandoned"], ["abandoned", "abandoned", "skipped"], ["abandoned", "success", undefined]]) {
-      assert.throws(() => checkResults(plan, attempts(...results)), new RegExp(`${lane}: expected success`, "u"), results.join());
-    }
+  const attempts = (first, retry) => ({ ...jobResults("success"), mygo_macos: first, mygo_macos_retry: retry });
+  const ended = result => ({ result, outputs: {} });
+  for (const [first, retry] of [[macPassed, macUnused], [macAbandoned, macPassed]]) {
+    assert.equal(rejection(plan, attempts(first, retry)), "", `${first.result}, ${retry.result}`);
   }
-  assert.throws(() => checkResults(plan, { ...passed, mygo_race: { result: "cancelled" } }), /mygo_race/u);
+  for (const [first, retry, received] of [
+    [macAbandoned, macUnused, "abandoned"], [macAbandoned, macAbandoned, "abandoned"], [macAbandoned, ended("failure"), "failure"],
+    [macAbandoned, ended("cancelled"), "cancelled"], [macAbandoned, undefined, "missing"], [ended("cancelled"), macUnused, "cancelled"],
+    [ended("failure"), macPassed, "inconsistent retries"], [ended("cancelled"), macPassed, "inconsistent retries"], [macPassed, undefined, "inconsistent retries"]]) {
+    assert.equal(rejection(plan, attempts(first, retry)), everyLane(received), `${first.result}, ${retry?.result}`);
+  }
+  assert.equal(rejection(plan, { ...attempts(macPassed, macUnused), mygo_race: { result: "cancelled" } }), "mygo_race: expected success, received cancelled");
+});
+
+test("Validate names every failed Mac lane with its step and never passes a failed job on lane reports alone", async t => {
+  const plan = await createPlan(fixture(t), [], { full: true });
+  const ran = (result, outputs) => ({ ...jobResults("success"), mygo_macos: { result, outputs }, mygo_macos_retry: macUnused });
+  assert.equal(rejection(plan, ran("failure", { mygo: "success", mygo_compare: "failure (compare_chat)", mygo_replay: "success", mygo_native: "failure (native_race, native_rest)" })),
+    "mygo_compare: expected success, received failure (compare_chat)\nmygo_native: expected success, received failure (native_race, native_rest)");
+  // 任务失败但读不到 lane 的结论，或者 lane 都报告通过，四条 lane 都不算通过。
+  assert.equal(rejection(plan, ran("failure", {})), everyLane("failure"));
+  assert.equal(rejection(plan, ran("failure", macPassed.outputs)), everyLane("failure"));
+  // 超时和取消不看 lane 的结论。
+  assert.equal(rejection(plan, ran("cancelled", macPassed.outputs)), everyLane("cancelled"));
+  assert.equal(rejection(plan, ran("success", { ...macPassed.outputs, mygo_replay: "not run (replay_sessions)" })), "mygo_replay: expected success, received not run (replay_sessions)");
+  assert.equal(rejection(plan, ran("success", { mygo: "success", mygo_compare: "success", mygo_replay: "success" })), "mygo_native: expected success, received missing");
+  assert.equal(rejection(plan, { ...jobResults("success"), mygo_macos: macAbandoned,
+    mygo_macos_retry: { result: "failure", outputs: { ...macPassed.outputs, mygo: "failure (parity_build)" } } }), "mygo: expected success, received failure (parity_build)");
+});
+
+test("a Mac lane reports its own failed steps; shared preparation fails every lane that uses it", () => {
+  const passed = { mygo: "success", mygo_compare: "success", mygo_replay: "success", mygo_native: "success" };
+  const skipped = ids => Object.fromEntries(ids.map(id => [id, "skipped"]));
+  for (const [changes, expected] of [
+    [{}, {}],
+    [{ compare_chat: "failure" }, { mygo_compare: "failure (compare_chat)" }],
+    [{ compare_upload: "failure" }, { mygo_compare: "failure (compare_upload)" }],
+    [{ replay_sessions: "failure", replay_panels: "failure" }, { mygo_replay: "failure (replay_sessions, replay_panels)" }],
+    [{ parity_vet: "failure", ...skipped(["parity_timeline", "parity_code_mode", "parity_build", "parity_pages"]) }, { mygo: "failure (parity_vet)" }],
+    [{ native_race: "failure" }, { mygo_native: "failure (native_race)" }],
+    [{ native_rest: "cancelled" }, { mygo_native: "cancelled (native_rest)" }],
+    [{ mygo_build: "failure", ...skipped(["compare_chat", "replay_sessions", "replay_panels"]) }, { mygo_compare: "failure (mygo_build)", mygo_replay: "failure (mygo_build)" }],
+    [{ setup: "failure", ...skipped(macStepIds.slice(2).filter(id => !id.endsWith("_upload"))) },
+      { mygo: "failure (setup)", mygo_compare: "failure (setup)", mygo_replay: "failure (setup)", mygo_native: "failure (setup)" }],
+    // 条件写错而没有运行的步骤不算通过。
+    [{ parity_pages: "skipped" }, { mygo: "not run (parity_pages)" }]
+  ]) assert.deepEqual(macLaneOutcomes(macSteps(changes)), { ...passed, ...expected }, JSON.stringify(changes));
+  const partial = macSteps();
+  delete partial.native_rest;
+  assert.deepEqual(macLaneOutcomes(partial), { ...passed, mygo_native: "not run (native_rest)" });
+});
+
+test("the lane report sets one job output per lane and fails the job when a lane did not pass", t => {
+  const root = fixture(t);
+  const report = changes => {
+    const output = path.join(root, "output");
+    const summary = path.join(root, "summary");
+    for (const file of [output, summary]) writeFileSync(file, "");
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL("./ci-test-plan.mjs", import.meta.url)), "--mac-lanes"],
+      { env: { ...process.env, STEPS_JSON: JSON.stringify(macSteps(changes)), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary }, encoding: "utf8" });
+    return { status: result.status, stdout: result.stdout, output: readFileSync(output, "utf8"), summary: readFileSync(summary, "utf8") };
+  };
+  const passed = report({});
+  assert.equal(passed.status, 0);
+  assert.equal(passed.output, "mygo=success\nmygo_compare=success\nmygo_replay=success\nmygo_native=success\n");
+  const failed = report({ parity_build: "failure", parity_pages: "skipped" });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.output, "mygo=failure (parity_build)\nmygo_compare=success\nmygo_replay=success\nmygo_native=success\n");
+  assert.match(failed.summary, /Desktop parity.*failure \(parity_build\)/u);
+  assert.match(failed.stdout, /^::error title=MyGo macOS: Desktop parity::failure \(parity_build\)$/mu);
 });
 
 test("Validate command fails for a static-blocked run or cancelled test matrix", t => {
   const root = fixture(t);
   const planFile = path.join(root, "plan.json");
   writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, mygo: true, windows: true }));
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: "success" }])) };
+  const needs = { ...macRan, ...jobResults("success") };
   const validate = results => execFileSync(process.execPath, [fileURLToPath(new URL("./ci-test-plan.mjs", import.meta.url)),
     "--check-results", "--output", planFile], { env: { ...process.env, NEEDS_JSON: JSON.stringify(results) }, stdio: "pipe" });
   assert.match(validate(needs).toString(), /All selected validation lanes passed/u);
   for (const [lane, result] of [["static", "failure"], ["test", "cancelled"]]) {
     const results = { ...needs, [lane]: { result } };
-    if (lane === "static") for (const dependent of ["test", "e2e", "build", "renderer", "mygo", "mygo_windows", "windows"]) results[dependent] = { result: "skipped" };
+    if (lane === "static") for (const dependent of ["test", "e2e", "build", "renderer", "mygo_macos", "mygo_windows", "windows"]) results[dependent] = { result: "skipped" };
     assert.throws(() => validate(results), error => error.status === 1 && error.stderr.toString().includes(`${lane}: expected success, received ${result}`));
   }
 });
@@ -614,8 +682,8 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const workflow = parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
   assert.ok("workflow_dispatch" in workflow.on);
   assert.ok(workflow.on.schedule.length);
-  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", mygo: "mygo", mygo_compare: "mygo", mygo_replay: "mygo",
-    mygo_native: "mygo", mygo_race: "mygo", mygo_windows: "mygo", mygo_windows_runtime: "mygo", windows: "windows", windows_desktop: "windows" };
+  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", mygo_macos: "mygo",
+    mygo_race: "mygo", mygo_windows: "mygo", mygo_windows_runtime: "mygo", windows: "windows", windows_desktop: "windows" };
   for (const [lane, output] of Object.entries(outputs)) {
     assert.deepEqual(workflow.jobs[lane].needs, ["plan"]);
     assert.equal(workflow.jobs[lane].if, `needs.plan.outputs.${output} == 'true'`);
@@ -634,44 +702,79 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(workflow.jobs.test.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(workflow.jobs.validate.if, "${{ always() }}");
   assert.ok(workflow.jobs.validate.needs.includes("static"));
-  const { mygo, mygo_compare: compare, mygo_replay: replay, mygo_native: native, mygo_race: race } = workflow.jobs;
-  const running = (job, text) => job.steps.findIndex(step => step.run?.includes(text));
-  assert.ok(running(mygo, "tests/message-timeline-tool-results.test.ts") >= 0);
-  assert.ok(running(mygo, "go tool mygo vet .\ngo vet ./...") >= 0);
-  assert.ok(running(mygo, "pnpm mygo:build") >= 0);
+  const { mygo_macos: mac, mygo_macos_retry: macRetry, mygo_race: race } = workflow.jobs;
+  const at = id => mac.steps.findIndex(item => item.id === id);
+  const step = id => mac.steps[at(id)];
+  const running = (job, text) => job.steps.findIndex(item => item.run?.includes(text));
+  const inLane = (lane, text) => macLaneSteps[lane].find(id => step(id).run?.includes(text));
+  // 一次运行只有这两个任务使用 Mac，后一个只在前一个没分到机器时运行，自己不再重试。
+  assert.deepEqual(Object.keys(workflow.jobs).filter(name => workflow.jobs[name]["runs-on"] === "macos-15"), ["mygo_macos", "mygo_macos_retry"]);
+  assert.deepEqual(macRetry.needs, ["mygo_macos"]);
+  assert.equal(macRetry.if, "${{ !cancelled() && needs.mygo_macos.result == 'abandoned' }}", "only a job that never got a runner is queued again");
+  for (const key of ["runs-on", "timeout-minutes", "outputs", "env", "steps"]) assert.deepEqual(macRetry[key], mac[key], `mygo_macos_retry ${key}`);
+  assert.deepEqual(Object.keys(workflow.jobs).filter(name => [workflow.jobs[name].needs].flat().includes("mygo_macos_retry")), ["validate"]);
+  assert.ok(workflow.jobs.validate.needs.includes("mygo_macos_retry"));
+  // 四条 lane 依次运行，时限要容得下它们的总时长。
+  assert.ok(mac["timeout-minutes"] >= 40);
+  // 每个步骤都登记在某条 lane 里，否则它失败时没有 lane 报告。
+  assert.deepEqual(mac.steps.map(item => item.id).filter(id => id !== "lanes").sort(), [...new Set(Object.values(macLaneSteps).flat())].sort());
+  for (const [lane, ids] of Object.entries(macLaneSteps)) {
+    assert.deepEqual(ids.map(at), ids.map(at).sort((a, b) => a - b), `${lane} steps run in the registered order`);
+    assert.equal(mac.outputs[lane], `\${{ steps.lanes.outputs.${lane} }}`);
+    // 一条 lane 的步骤只等本 lane 里更早的步骤，其他 lane 失败时照常运行。
+    for (const [index, id] of ids.entries()) {
+      const condition = step(id).if;
+      if (["checkout", "setup", "mygo_build"].includes(id)) assert.equal(condition, undefined, id);
+      else if (condition === "always()") assert.match(step(id).uses ?? "", /^actions\/upload-artifact@/u, id);
+      else {
+        const [, previous] = /^\$\{\{ !cancelled\(\) && steps\.(\w+)\.outcome == 'success' \}\}$/u.exec(condition) ?? [];
+        assert.ok(ids.slice(0, index).includes(previous), `${id} waits for ${previous}`);
+      }
+    }
+  }
+  assert.equal(at("lanes"), mac.steps.length - 1);
+  assert.equal(step("lanes").if, "always()");
+  assert.equal(step("lanes").run, "node scripts/ci-test-plan.mjs --mac-lanes");
+  assert.equal(step("lanes").env.STEPS_JSON, "${{ toJSON(steps) }}");
+  // 原来四个任务运行的命令都保留，并留在原来的 lane 里。
+  assert.ok(inLane("mygo", "node scripts/audit-mygo-parity.mjs --check"));
+  assert.ok(inLane("mygo", "tests/message-timeline-tool-results.test.ts"));
+  assert.ok(inLane("mygo", "go tool mygo vet .\ngo vet ./..."));
+  assert.ok(inLane("mygo", "node scripts/run-tests.mjs code-mode-runtime\nnode scripts/run-tests.mjs code-mode-timing"));
   const afterBuild = "${{ !cancelled() && steps.mygo_build.outcome == 'success' }}";
   const runtimeOnly = "node scripts/build-mygo-beta.mjs --runtime-only";
-  const compared = running(compare, "node scripts/compare-mygo-ui.mjs");
-  assert.ok(running(compare, runtimeOnly) >= 0 && running(compare, runtimeOnly) < compared);
-  assert.equal(compare.steps[compared].run, "node scripts/compare-mygo-ui.mjs");
-  assert.ok(running(mygo, "node scripts/compare-mygo-ui.mjs --pages") > running(mygo, "pnpm mygo:build"));
-  assert.equal(mygo.steps.find(step => step.with?.name === "mygo-parity-pages").if, "always()");
-  assert.equal(compare.steps.find(step => step.with?.name === "mygo-parity").if, "always()");
-  assert.ok(replay.env.BINY_MYGO_TEST_RUNTIME);
-  const toured = running(replay, "tests/mygo-bridge-*.test.ts");
-  assert.ok(running(replay, runtimeOnly) >= 0 && running(replay, runtimeOnly) < toured);
-  assert.equal(replay.steps[toured].env.BINY_MYGO_TEST_UI, "1");
-  assert.equal(replay.steps[toured].env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-parity/tour");
-  assert.ok(replay.steps[toured].run.indexOf("node scripts/check-mygo-tour.mjs") > replay.steps[toured].run.indexOf("tests/mygo-bridge-*.test.ts"));
-  const panels = replay.steps[running(replay, "./internal/panels")];
+  for (const lane of ["mygo_compare", "mygo_replay"]) assert.equal(inLane(lane, runtimeOnly), "mygo_build", lane);
+  assert.equal(step(inLane("mygo_compare", "node scripts/compare-mygo-ui.mjs")).run, "node scripts/compare-mygo-ui.mjs");
+  assert.ok(at(inLane("mygo", "node scripts/compare-mygo-ui.mjs --pages")) > at(inLane("mygo", "pnpm mygo:build")));
+  const toured = step(inLane("mygo_replay", "tests/mygo-bridge-*.test.ts"));
+  assert.equal(toured.env.BINY_MYGO_TEST_UI, "1");
+  assert.equal(toured.env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-tour/tour");
+  assert.ok(toured.env.BINY_MYGO_TEST_RUNTIME);
+  assert.ok(toured.run.indexOf("node scripts/check-mygo-tour.mjs") > toured.run.indexOf("tests/mygo-bridge-*.test.ts"));
+  const panels = step(inLane("mygo_replay", "-count=1 ./internal/panels"));
   assert.match(panels.run, /-race/u);
   assert.equal(panels.if, afterBuild);
   assert.equal(panels.env.BINY_MYGO_TEST_PTY, "1");
+  assert.ok(panels.env.BINY_MYGO_TEST_RUNTIME);
+  // 完整构建会重建运行时，排在使用运行时的步骤之后。
+  for (const id of [toured.id, panels.id, inLane("mygo_compare", "node scripts/compare-mygo-ui.mjs")]) assert.ok(at(inLane("mygo", "pnpm mygo:build")) > at(id), id);
+  // 三条 lane 在同一台机器上各用各的截图目录，上传的名称不变。
+  const shotLanes = ["mygo", "mygo_compare", "mygo_replay"];
+  const uploads = ["mygo-parity-pages", "mygo-parity", "mygo-tour"]
+    .map((artifact, index) => step(macLaneSteps[shotLanes[index]].find(id => step(id).with?.name === artifact)));
+  for (const upload of uploads) assert.equal(upload.if, "always()");
+  assert.equal(new Set(uploads.map(upload => upload.with.path)).size, 3);
+  const shooting = mac.steps.filter(item => item.env?.BINY_MYGO_SHOTS);
+  assert.equal(shooting.length, 3);
+  for (const item of shooting) {
+    const upload = uploads[shotLanes.findIndex(lane => macLaneSteps[lane].includes(item.id))];
+    assert.ok(`${item.env.BINY_MYGO_SHOTS}/`.startsWith(`${upload.with.path}/`), item.id);
+  }
   // 每个包都在 macOS 上运行，也都做一次竞态检测；两处排除的包必须在别处单独列出。
   const rest = "$(go list ./internal/... | grep -vE '/internal/(panels|settings)$')";
-  assert.match(native.steps[running(native, "./internal/settings")].run, /-race .* \. \.\/internal\/settings$/u);
-  assert.ok(native.steps[running(native, rest)].run.startsWith("go test "));
+  assert.match(step(inLane("mygo_native", "./internal/settings")).run, /-race .* \. \.\/internal\/settings$/u);
+  assert.ok(step(inLane("mygo_native", rest)).run.startsWith("go test "));
   assert.match(race.steps[running(race, rest)].run, /-race/u);
-  for (const job of [mygo, compare, replay, native]) assert.equal(job["runs-on"], "macos-15");
-  for (const lane of ["mygo", "mygo_compare", "mygo_replay", "mygo_native"]) {
-    for (const [previous, retry] of [[lane, `${lane}_retry`], [`${lane}_retry`, `${lane}_retry2`]]) {
-      const job = workflow.jobs[retry];
-      assert.deepEqual(job.needs, [previous]);
-      assert.equal(job.if, `\${{ !cancelled() && needs.${previous}.result == 'abandoned' }}`, "only a job that never got a runner is queued again");
-      for (const key of ["runs-on", "timeout-minutes", "env", "steps"]) assert.deepEqual(job[key], workflow.jobs[lane][key], `${retry} ${key}`);
-      assert.ok(workflow.jobs.validate.needs.includes(retry));
-    }
-  }
   const setup = workflow.jobs.mygo_windows;
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
@@ -829,7 +932,7 @@ test("documentation probe skips only a verified documentation-only event", t => 
 
 test("documentation Validate accepts only explicit skipped lanes and a successful plan", async t => {
   const plan = { ...await createPlan(fixture(t), ["README.md"]), documentationOnly: true };
-  const needs = { ...skippedRetries, ...Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }])) };
+  const needs = { ...macSkipped, ...jobResults(job => job === "plan" ? "success" : "skipped") };
   assert.doesNotThrow(() => checkResults(plan, needs));
   for (const lane of Object.keys(needs)) {
     for (const result of ["failure", "cancelled", undefined]) assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }));

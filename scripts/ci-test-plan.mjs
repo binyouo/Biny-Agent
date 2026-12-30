@@ -323,25 +323,59 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
   };
 }
 
-const macLanes = ["mygo", "mygo_compare", "mygo_replay", "mygo_native"];
+// MyGo macOS 任务里每条 lane 的步骤 id，按运行顺序排列。公共的准备步骤登记在用到它的每条 lane 里，它失败时这些 lane 都失败。
+export const macLaneSteps = {
+  mygo: ["checkout", "setup", "parity_protocol", "parity_vet", "parity_timeline", "parity_code_mode", "parity_build", "parity_pages", "parity_upload"],
+  mygo_compare: ["checkout", "setup", "mygo_build", "compare_chat", "compare_upload"],
+  mygo_replay: ["checkout", "setup", "mygo_build", "replay_sessions", "replay_panels", "replay_upload"],
+  mygo_native: ["checkout", "setup", "native_race", "native_rest"]
+};
+const macLanes = Object.keys(macLaneSteps);
+const macLaneNames = { mygo: "Desktop parity", mygo_compare: "Rendering comparison", mygo_replay: "Packaged replay", mygo_native: "Native UI" };
 
-// 分不到 Mac 的任务结果是 abandoned，由后一次重试代替；真实失败、超时和取消不能靠重试通过。
+// 一条 lane 的每个步骤都成功才算通过，没有运行的步骤不算通过。结论里带上出问题的步骤 id。
+export function macLaneOutcomes(steps) {
+  return Object.fromEntries(macLanes.map(lane => {
+    const ids = macLaneSteps[lane];
+    for (const outcome of ["failure", "cancelled"]) {
+      const found = ids.filter(id => steps[id]?.outcome === outcome);
+      if (found.length) return [lane, `${outcome} (${found.join(", ")})`];
+    }
+    const missing = ids.filter(id => steps[id]?.outcome !== "success");
+    return [lane, missing.length ? `not run (${missing.join(", ")})` : "success"];
+  }));
+}
+
+// 分不到 Mac 的任务结果是 abandoned，由唯一的一次重试代替；真实失败、超时和取消不能靠重试通过。
+function macJob(needs) {
+  const first = needs.mygo_macos;
+  const retry = needs.mygo_macos_retry;
+  if (retry?.result === "skipped") return first;
+  return first?.result === "abandoned" ? retry : { result: "inconsistent retries" };
+}
+
+// 任务跑完后按各 lane 报告的结论判断。任务失败却没有哪条 lane 报告问题，或者超时、取消、没分到机器时，四条 lane 都按任务的结果算。
 export function macLaneResult(lane, needs) {
-  const attempts = [lane, `${lane}_retry`, `${lane}_retry2`].map(name => needs[name]?.result);
-  const last = attempts.findIndex(result => result !== "abandoned");
-  if (last < 0 || (last > 0 && attempts[last] === "skipped")) return "abandoned";
-  return attempts.slice(last + 1).every(result => result === "skipped") ? attempts[last] : "inconsistent retries";
+  const job = macJob(needs);
+  const result = job?.result ?? "missing";
+  const reported = name => job.outputs?.[name];
+  if (result === "success") return reported(lane) || "missing";
+  if (result === "failure" && macLanes.some(name => reported(name) && reported(name) !== "success")) return reported(lane) || "failure";
+  return result;
 }
 
 export function checkResults(plan, needs) {
   const required = { plan: true, static: plan.documentationOnly !== true, test: plan.standard.length > 0, e2e: plan.e2e.length > 0,
     build: plan.build, renderer: plan.renderer, windows: plan.windows, windows_desktop: plan.windows,
     ...Object.fromEntries(["mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime"].map(lane => [lane, plan.mygo])) };
+  // 一次列出所有未通过的 lane，Mac 的几条 lane 同时失败时不用逐个重跑才看全。
+  const failures = [];
   for (const [lane, selected] of Object.entries(required)) {
     const expected = selected ? "success" : "skipped";
     const received = macLanes.includes(lane) ? macLaneResult(lane, needs) : needs[lane]?.result;
-    if (received !== expected) throw new Error(`${lane}: expected ${expected}, received ${received ?? "missing"}`);
+    if (received !== expected) failures.push(`${lane}: expected ${expected}, received ${received ?? "missing"}`);
   }
+  if (failures.length) throw new Error(failures.join("\n"));
 }
 
 function readTimings(directory) {
@@ -373,7 +407,19 @@ async function main() {
   const { parseArgs } = await import("node:util");
   const { values } = parseArgs({ options: { base: { type: "string" },
     full: { type: "boolean" }, ci: { type: "boolean" }, output: { type: "string", default: ".ci/plan.json" },
-    "probe-docs": { type: "boolean" }, "check-results": { type: "boolean" } } });
+    "probe-docs": { type: "boolean" }, "check-results": { type: "boolean" }, "mac-lanes": { type: "boolean" } } });
+  if (values["mac-lanes"]) {
+    const outcomes = Object.entries(macLaneOutcomes(JSON.parse(process.env.STEPS_JSON)));
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outcomes.map(([lane, outcome]) => `${lane}=${outcome}\n`).join(""));
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+      `| MyGo macOS lane | Result |\n| --- | --- |\n${outcomes.map(([lane, outcome]) => `| ${macLaneNames[lane]} | ${outcome} |\n`).join("")}`);
+    for (const [lane, outcome] of outcomes) {
+      console.log(outcome === "success" ? `${macLaneNames[lane]}: success` : `::error title=MyGo macOS: ${macLaneNames[lane]}::${outcome}`);
+    }
+    // 步骤因条件写错而没有运行时任务本身不会失败，在这里让它失败。
+    if (outcomes.some(([, outcome]) => outcome !== "success")) process.exitCode = 1;
+    return;
+  }
   if (values["check-results"]) {
     checkResults(JSON.parse(readFileSync(values.output, "utf8")), JSON.parse(process.env.NEEDS_JSON));
     console.log("All selected validation lanes passed; unselected lanes were skipped.");
