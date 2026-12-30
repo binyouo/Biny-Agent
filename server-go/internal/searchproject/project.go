@@ -36,7 +36,8 @@ type Result struct {
 	Rows []Row `json:"rows"`
 }
 
-// Project projects a batch of session JSONL bytes into index rows.
+// Project projects a batch of LF-terminated session JSONL lines into index
+// rows. Bytes after the last LF are not a complete line and are ignored.
 func Project(ctx context.Context, content []byte) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -46,25 +47,26 @@ func Project(ctx context.Context, content []byte) (Result, error) {
 		return Result{}, err
 	}
 	lineNumber := 0
-	for start := 0; start < len(content); {
+	start := 0
+	for {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
 		}
-		lineNumber++
-		end := -1
+		newline := -1
 		for i := start; i < len(content); i++ {
 			if content[i] == '\n' {
-				end = i
+				newline = i
 				break
 			}
 		}
-		var lineBytes []byte
-		if end < 0 {
-			lineBytes = content[start:]
-			start = len(content)
-		} else {
-			lineBytes = content[start:end]
-			start = end + 1
+		if newline < 0 {
+			return result, nil
+		}
+		lineNumber++
+		lineBytes := content[start:newline]
+		start = newline + 1
+		if len(lineBytes) > MaxSessionEventLineBytes {
+			continue
 		}
 		row, ok, err := projectLine(lineBytes, lineNumber)
 		if err != nil {
@@ -74,7 +76,6 @@ func Project(ctx context.Context, content []byte) (Result, error) {
 			result.Rows = append(result.Rows, row)
 		}
 	}
-	return result, nil
 }
 
 var errInvalidEvent = fmt.Errorf("invalid session event")
@@ -107,6 +108,12 @@ func projectLine(lineBytes []byte, lineNumber int) (Row, bool, error) {
 	if !ok {
 		return Row{}, false, nil
 	}
+	if hasProtoKey(value) {
+		return Row{}, false, protocol.NewError(
+			protocol.CodeUnsupportedProtoKey,
+			fmt.Sprintf("line %d contains a __proto__ key", lineNumber),
+		)
+	}
 	event, ok := value.(map[string]any)
 	if !ok {
 		return Row{}, false, nil
@@ -114,6 +121,12 @@ func projectLine(lineBytes []byte, lineNumber int) (Row, bool, error) {
 	eventType, ok := event["type"].(string)
 	if !ok || (eventType != "user_message" && eventType != "assistant_message") {
 		return Row{}, false, nil
+	}
+	if _, present := event["contextState"]; present {
+		return Row{}, false, protocol.NewError(
+			protocol.CodeUnsupportedMessageField,
+			fmt.Sprintf("line %d contains an unsupported contextState field", lineNumber),
+		)
 	}
 	if err := validateMessageEvent(event, eventType); err != nil {
 		if err == errInvalidEvent {
@@ -158,6 +171,28 @@ func parseJSONValue(text string) (any, bool) {
 		return nil, false
 	}
 	return value, true
+}
+
+// hasProtoKey reports whether any object anywhere in value has a __proto__
+// key after JSON key unescaping. Iterative to avoid recursion on deep lines.
+func hasProtoKey(value any) bool {
+	stack := []any{value}
+	for len(stack) > 0 {
+		item := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		switch node := item.(type) {
+		case map[string]any:
+			if _, ok := node["__proto__"]; ok {
+				return true
+			}
+			for _, child := range node {
+				stack = append(stack, child)
+			}
+		case []any:
+			stack = append(stack, node...)
+		}
+	}
+	return false
 }
 
 func validateMessageEvent(event map[string]any, eventType string) error {
@@ -212,9 +247,6 @@ func validateMessageEvent(event map[string]any, eventType string) error {
 				return errInvalidEvent
 			}
 		}
-		if _, present := event["contextState"]; present {
-			return protocol.NewError("unsupported_message_field", "contextState is not supported")
-		}
 	} else {
 		if value, present := event["reasoningContent"]; present {
 			if _, ok := value.(string); !ok {
@@ -242,9 +274,6 @@ func validateMessageEvent(event map[string]any, eventType string) error {
 			if !validateRecordArray(value) {
 				return errInvalidEvent
 			}
-		}
-		if _, present := event["contextState"]; present {
-			return protocol.NewError("unsupported_message_field", "contextState is not supported")
 		}
 	}
 	return nil

@@ -224,3 +224,70 @@ func TestProjectSafeIntegerFields(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectRejectsProtoKey(t *testing.T) {
+	reject := []string{
+		`{"type":"user_message","content":"x","__proto__":1}`,
+		`{"type":"user_message","content":"x","\u005f_proto__":1}`,
+		`{"type":"user_message","content":"x","usage":{"a":[{"b":{"__proto__":null}}]}}`,
+		`{"type":"tool_result","tool":"t","result":{"__proto__":1}}`,
+		`[{"__proto__":1}]`,
+	}
+	for _, line := range reject {
+		_, err := Project(context.Background(), lines(line))
+		var perr *protocol.Error
+		if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedProtoKey {
+			t.Fatalf("line %s: err = %v", line, err)
+		}
+	}
+	accept := lines(
+		`{"type":"user_message","content":"x","__proto":1,"_proto__":2,"__Proto__":3,"prototype":4}`,
+		`{"type":"user_message","content":"x","metadata":{"value":"__proto__"}}`,
+	)
+	if _, err := Project(context.Background(), accept); err != nil {
+		t.Fatalf("near misses: %v", err)
+	}
+}
+
+func TestProjectRejectsContextStateField(t *testing.T) {
+	reject := []string{
+		`{"type":"user_message","content":"x","contextState":null}`,
+		`{"type":"assistant_message","content":"x","contextState":{}}`,
+		`{"type":"user_message","contextState":null}`,
+		`{"type":"assistant_message","content":"","contextState":null}`,
+		`{"type":"user_message","content":"x","auditOnly":true,"metadata":{"queuedDelivery":"steer"},"contextState":null}`,
+		`{"type":"user_message","content":"x","context\u0053tate":1}`,
+		`{"type":"tool_result","type":"user_message","content":"x","contextState":1}`,
+	}
+	for _, line := range reject {
+		_, err := Project(context.Background(), lines(line))
+		var perr *protocol.Error
+		if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedMessageField {
+			t.Fatalf("line %s: err = %v", line, err)
+		}
+	}
+	accept := lines(
+		`{"type":"tool_result","tool":"t","contextState":1}`,
+		`{"contextState":1}`,
+		`{"type":"user_message","content":"x","ContextState":1,"metadata":{"contextState":{}}}`,
+		`{"type":"user_message","content":"x","contextState":1,"type":"tool_result","tool":"t"}`,
+	)
+	result, err := Project(context.Background(), accept)
+	if err != nil {
+		t.Fatalf("near misses: %v", err)
+	}
+	if len(result.Rows) != 1 || result.Rows[0].Line != 3 {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+}
+
+func TestProjectIgnoresIncompleteLastLine(t *testing.T) {
+	input := []byte(`{"type":"user_message","content":"complete"}` + "\n" + `{"type":"user_message","content":"\ud800"}`)
+	result, err := Project(context.Background(), input)
+	if err != nil {
+		t.Fatalf("incomplete last line must not be checked: %v", err)
+	}
+	if len(result.Rows) != 1 || result.Rows[0].Content != "complete" {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+}
