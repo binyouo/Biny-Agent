@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
+	"github.com/binyouo/Biny-Agent/server-go/internal/searchproject"
 	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
 	"github.com/binyouo/Biny-Agent/server-go/internal/workspacescan"
 )
@@ -20,12 +21,14 @@ const (
 	methodShutdown      = "shutdown"
 	methodUsageScan     = "usage.scan"
 	methodWorkspaceScan = "workspace.scan"
+	methodSearchProject = "search.project"
 	methodDebugSleep    = "debug.sleep"
 )
 
 const (
 	usageScanRevision     = 1
 	workspaceScanRevision = 1
+	searchProjectRevision = 1
 )
 
 // Handler implements one protocol method.
@@ -55,6 +58,7 @@ func (s *Server) builtinMethods() (map[string]method, error) {
 		shutdown,
 		businessMethod(methodUsageScan, usageScanRevision, s.handleUsageScan),
 		businessMethod(methodWorkspaceScan, workspaceScanRevision, s.handleWorkspaceScan),
+		businessMethod(methodSearchProject, searchProjectRevision, s.handleSearchProject),
 	}
 	if s.enableDebugMethods {
 		table = append(table, builtinMethod(methodDebugSleep, s.handleDebugSleep))
@@ -276,6 +280,36 @@ func (s *Server) handleWorkspaceScan(ctx context.Context, req protocol.Request) 
 		return nil, err
 	}
 	result, err := workspacescan.Scan(ctx, request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, causeToError(context.Cause(ctx))
+		}
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Server) handleSearchProject(ctx context.Context, req protocol.Request) (any, error) {
+	fields, err := paramsObject(req.Params)
+	if err != nil {
+		return nil, err
+	}
+	raw, ok := fields["contentBase64"]
+	if !ok {
+		return nil, protocol.InvalidRequest("params.contentBase64 is required")
+	}
+	if isNull(raw) {
+		return nil, protocol.InvalidRequest("params.contentBase64 must be a string")
+	}
+	var encoded string
+	if err := json.Unmarshal(raw, &encoded); err != nil {
+		return nil, protocol.InvalidRequest("params.contentBase64 must be a string")
+	}
+	content, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, protocol.InvalidRequest("params.contentBase64 is not valid base64")
+	}
+	result, err := searchproject.Project(ctx, content)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, causeToError(context.Cause(ctx))

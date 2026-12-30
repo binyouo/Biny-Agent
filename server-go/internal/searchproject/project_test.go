@@ -1,0 +1,226 @@
+package searchproject
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
+)
+
+func lines(parts ...string) []byte {
+	return []byte(strings.Join(parts, "\n") + "\n")
+}
+
+func TestProjectBasicRows(t *testing.T) {
+	input := lines(
+		"",
+		"not json",
+		`{"type":"tool_call","tool":"read"}`,
+		`{"type":"user_message","content":"  Hello World  ","messageId":"u1","time":"2025-01-01T00:00:00.000Z"}`,
+		`{"type":"assistant_message","content":"<think>secret</think>Hello 中文"}`,
+		`{"type":"user_message","content":"   \u00a0\ufeff  "}`,
+		`{"type":"user_message","content":"receipt","auditOnly":true,"metadata":{"queuedDelivery":"steer"}}`,
+	)
+	result, err := Project(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rows) != 2 {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+	first := result.Rows[0]
+	if first.Line != 4 || first.Role != "user" || first.Content != "  Hello World  " {
+		t.Fatalf("first = %+v", first)
+	}
+	if first.MessageID == nil || *first.MessageID != "u1" || first.Time == nil || *first.Time != "2025-01-01T00:00:00.000Z" {
+		t.Fatalf("first metadata = %+v", first)
+	}
+	if first.Tokens != "hello world" {
+		t.Fatalf("first tokens = %q", first.Tokens)
+	}
+	second := result.Rows[1]
+	if second.Line != 5 || second.Role != "assistant" || second.Content != "Hello 中文" {
+		t.Fatalf("second = %+v", second)
+	}
+	if second.MessageID != nil || second.Time != nil {
+		t.Fatalf("second optional fields = %+v", second)
+	}
+	if second.Tokens != "hello 中文" {
+		t.Fatalf("second tokens = %q", second.Tokens)
+	}
+}
+
+func TestProjectEmptyResultIsArray(t *testing.T) {
+	result, err := Project(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != `{"rows":[]}` {
+		t.Fatalf("json = %s", raw)
+	}
+}
+
+func TestProjectLoneSurrogateLexical(t *testing.T) {
+	accept := []string{
+		`{"type":"user_message","content":"\\ud800"}`,
+		`{"type":"user_message","content":"\ud83d\ude00"}`,
+	}
+	for _, line := range accept {
+		if _, err := Project(context.Background(), lines(line)); err != nil {
+			t.Fatalf("line %s: unexpected error %v", line, err)
+		}
+	}
+	reject := []string{
+		`{"type":"user_message","content":"\ud800"}`,
+		`{"type":"user_message","content":"\udc00"}`,
+		`{"type":"user_message","content":"\\\ud800"}`,
+	}
+	for _, line := range reject {
+		_, err := Project(context.Background(), lines(line))
+		var perr *protocol.Error
+		if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedLoneSurrogate {
+			t.Fatalf("line %s: err = %v", line, err)
+		}
+	}
+}
+
+func deepEvent(depth int) string {
+	// Top object counts as depth 1; each nested array adds one.
+	prefix := `{"type":"tool_call","x":`
+	suffix := `}`
+	return prefix + strings.Repeat("[", depth-1) + strings.Repeat("]", depth-1) + suffix
+}
+
+func TestProjectNestingDepthBoundary(t *testing.T) {
+	if _, err := Project(context.Background(), lines(deepEvent(maxLineNestingDepth))); err != nil {
+		t.Fatalf("at limit: %v", err)
+	}
+	_, err := Project(context.Background(), lines(deepEvent(maxLineNestingDepth+1)))
+	var perr *protocol.Error
+	if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedNestingDepth {
+		t.Fatalf("over limit: err = %v", err)
+	}
+}
+
+func TestProjectInvalidEventShapeSkipped(t *testing.T) {
+	input := lines(
+		`{"Type":"user_message","content":"case"}`,
+		`{"type":"user_message","Content":"case"}`,
+		`{"type":"user_message","content":1}`,
+		`{"type":"user_message","content":"x","messageId":null}`,
+		`{"type":"user_message","content":"x","metadata":[]}`,
+		`{"type":"user_message","content":"x","runtime":{"eventId":"a","eventSeq":0}}`,
+		`{"type":"user_message","content":"x","runtime":{"eventId":"a","eventSeq":1,"runId":""}}`,
+		`{"type":"user_message","content":"x","type":"tool_call"}`,
+	)
+	result, err := Project(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rows) != 0 {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+}
+
+func TestProjectRuntimeValidationAccepted(t *testing.T) {
+	input := lines(`{"type":"user_message","content":"ok","runtime":{"eventId":"e1","eventSeq":2,"runId":"r","turnId":"t","extra":1}}`)
+	result, err := Project(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rows) != 1 {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+}
+
+func TestProjectInvalidUTF8Replacement(t *testing.T) {
+	input := append([]byte(`{"type":"user_message","content":"`), 0xff, 0xfe)
+	input = append(input, []byte(`"}`+"\n")...)
+	result, err := Project(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rows) != 1 || result.Rows[0].Content != "\ufffd\ufffd" {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+}
+
+func TestProjectContextCancellation(t *testing.T) {
+	input := lines(`{"type":"user_message","content":"x"}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Project(ctx, input); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-cancelled err = %v", err)
+	}
+	deadlineCtx, deadlineCancel := context.WithTimeout(context.Background(), -1)
+	defer deadlineCancel()
+	if _, err := Project(deadlineCtx, input); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("deadline err = %v", err)
+	}
+}
+
+type cancelAfterChecks struct {
+	calls    int
+	cancelAt int
+}
+
+func (c *cancelAfterChecks) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *cancelAfterChecks) Done() <-chan struct{}       { return nil }
+func (c *cancelAfterChecks) Err() error {
+	c.calls++
+	if c.calls >= c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+func (c *cancelAfterChecks) Value(any) any { return nil }
+
+func TestProjectCancelsMidBatch(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 10; i++ {
+		fmt.Fprintf(&b, "{\"type\":\"user_message\",\"content\":\"line %d\"}\n", i)
+	}
+	ctx := &cancelAfterChecks{cancelAt: 4}
+	_, err := Project(ctx, []byte(b.String()))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestProjectSafeIntegerFields(t *testing.T) {
+	linesInput := lines(
+		`{"type":"user_message","content":"x","runtime":{"eventId":"e","eventSeq":9007199254740991}}`,
+		`{"type":"user_message","content":"x","runtime":{"eventId":"e","eventSeq":9007199254740992}}`,
+		`{"type":"user_message","content":"x","runtime":{"eventId":"e","eventSeq":1e400}}`,
+		`{"type":"user_message","content":"x","runtime":{"eventId":"e","eventSeq":1e-400}}`,
+		`{"type":"user_message","content":"x","importSource":{"format":"claude","record":9007199254740991}}`,
+		`{"type":"user_message","content":"x","importSource":{"format":"claude","record":9007199254740992}}`,
+		`{"type":"user_message","content":"x","attachments":[{"name":"a","mimeType":"b","path":"c","size":0}]}`,
+		`{"type":"user_message","content":"x","attachments":[{"name":"a","mimeType":"b","path":"c","size":1e-400}]}`,
+		`{"type":"user_message","content":"x","attachments":[{"name":"a","mimeType":"b","path":"c","size":-1e-400}]}`,
+		`{"type":"user_message","content":"x","attachments":[{"name":"a","mimeType":"b","path":"c","size":9007199254740992}]}`,
+		`{"type":"user_message","content":"x","attachments":[{"name":"a","mimeType":"b","path":"c","size":1e300}]}`,
+	)
+	result, err := Project(context.Background(), linesInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLines := []int{1, 5, 7, 8, 9}
+	if len(result.Rows) != len(wantLines) {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+	for i, want := range wantLines {
+		if result.Rows[i].Line != want {
+			t.Fatalf("row %d line = %d, want %d", i, result.Rows[i].Line, want)
+		}
+	}
+}
