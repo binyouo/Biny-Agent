@@ -233,6 +233,12 @@ type TurnUsageItem struct {
 	Value string `json:"value"`
 }
 
+// PersonalNote 与 timelineRows.ts 的 BridgePersonalNote 对应。
+type PersonalNote struct {
+	Why, Topic string
+	Replies    []string
+}
+
 type RowData struct {
 	ReplyTo                         string `json:"-"`
 	Header                          ActivityHeader
@@ -288,6 +294,8 @@ type RowData struct {
 	WorkID string `json:"-"`
 	// WorkFollowUp 表示补充给已有的那件事，只显示一行去向，不再出一张卡片。
 	WorkFollowUp bool `json:"-"`
+	// Note 是主动说的话下面的快捷回应和原因。
+	Note *PersonalNote `json:"note,omitempty"`
 }
 
 type TimelineFrame struct {

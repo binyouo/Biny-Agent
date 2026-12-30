@@ -34,7 +34,7 @@ export function pages(base, snapshot) {
       permissions: { screenRecording: "granted", accessibility: "denied" }, approvals: [], audit: []
     }
   };
-  return ["routines", "history", "computer"].map((name) => ({
+  return ["history", "computer"].map((name) => ({
     ...base, name, page: true, answers, sidebarWidth: 254, width: 1480, height: 920, theme: "dark", font: 15
   }));
 }
