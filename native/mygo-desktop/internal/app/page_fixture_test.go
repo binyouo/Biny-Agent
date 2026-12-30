@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
@@ -38,24 +37,13 @@ func TestRoutinesFixture(t *testing.T) {
 	r.state("s1", func(*SessionState) {})
 	r.store.personalMain.Set(personalRef)
 	r.settle()
-	r.click("例行任务")
 	r.MoveTo(ui.Point{X: 2, Y: 2})
-	r.want("主动问候")
+	r.want("定期会做的", "主动问候", "每天 9:30、13:30、17:30、21:30")
+	r.wantNo("心跳提醒")
+	r.click("已结束 1")
 	r.want("心跳提醒")
-	r.shot("routines")
-	boxes := map[string]ui.Rect{}
-	for _, label := range []string{"后台运行", "例行任务"} {
-		group, ok := r.AccessByRole(ui.RoleGroup, label)
-		if !ok {
-			t.Fatal(label)
-		}
-		boxes[label] = group.Bounds
-	}
-	encoded, err := json.Marshal(boxes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(os.Getenv("BINY_MYGO_SHOTS"), "routines.json"), encoded, 0600); err != nil {
-		t.Fatal(err)
-	}
+	r.shot("personal-plan")
+	r.click("后台记录")
+	r.want("检查完成，今天有两项日程。", "后台会话 6")
+	r.shot("personal-runs")
 }

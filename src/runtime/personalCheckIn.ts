@@ -71,3 +71,12 @@ export async function personalRoutineContext(persistenceRoot: string, automation
     preferences
   ].filter(Boolean).join("\n");
 }
+
+/** 例行任务和主动问候没写明原因时，界面上「为什么现在说这个」用的说明。 */
+export async function personalRoutineReason(persistenceRoot: string, automation: { automationId: string; name: string }): Promise<string> {
+  if (automation.automationId === personalCheckInAutomationId) return "你开着「主动问候」。Biny 看了最近的对话和在办的事，觉得这件值得现在说。";
+  const source = (await readPersonalRoutineSources(persistenceRoot).catch(() => new Map<string, PersonalRoutineSource>())).get(automation.automationId);
+  if (!source) return `这是例行任务「${automation.name}」这次的结果。`;
+  const day = new Date(source.createdAt);
+  return `${String(day.getMonth() + 1)} 月 ${String(day.getDate())} 日${source.text ? `你说「${source.text}」，` : "你"}让 Biny 建了例行任务「${automation.name}」，这是这次的结果。`;
+}

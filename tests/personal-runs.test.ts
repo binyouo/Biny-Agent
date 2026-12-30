@@ -295,3 +295,18 @@ test("a result that could not be queued is retried while the Host keeps running"
   for (let index = 0; index < 200 && (await listPersonalNotices()).length === 0; index += 1) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal((await listPersonalNotices())[0]?.content, "第二家最便宜。");
 });
+
+test("shortening a long result keeps the reason and quick replies written at its end", async (t) => {
+  const root = await temporaryRoot(t);
+  const session = new FakeSession("bg-long");
+  const { runs } = service(root, [session]);
+  runs.start();
+  t.after(() => runs.stop());
+  await runs.dispatch({ title: "调研", task: "写一份调研。", parentSessionId: "main-chat" });
+  session.finishCurrent(`${"长".repeat(9_000)}\n[[why: 你昨天让我查的]]\n[[replies: 好 | 再细一点]]`);
+  await settled(runs);
+  const [notice] = await listPersonalNotices();
+  assert.equal(notice?.content, `${"长".repeat(8_000)}…`);
+  assert.equal(notice?.why, "你昨天让我查的");
+  assert.deepEqual(notice?.replies, ["好", "再细一点"]);
+});

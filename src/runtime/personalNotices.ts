@@ -19,6 +19,7 @@ import { redactSecrets } from "../utils/secrets.js";
 import { personalStateDir, readPersonalMainPointer } from "./personalMain.js";
 import { runtimeIsBusy } from "./agentEvents.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
+import { splitPersonalNote, type PersonalNoteExtras } from "./personalNote.js";
 
 /**
  * task：从主对话派出去的后台任务；routine：例行任务（含例行检查）；heartbeat：工作区心跳；
@@ -26,7 +27,7 @@ import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
  */
 export type PersonalNoticeKind = "task" | "routine" | "heartbeat" | "message";
 
-export interface PersonalNotice {
+export interface PersonalNotice extends PersonalNoteExtras {
   /** 幂等键：来源 ID 加类型。同一个键只入队一次。 */
   key: string;
   kind: PersonalNoticeKind;
@@ -63,7 +64,8 @@ export interface PersonalReplyTo {
   text: string;
 }
 
-export type PersonalNoticeInput = Pick<PersonalNotice, "key" | "kind" | "title" | "content" | "sourceId" | "replyTo">;
+/** why 是后备的原因：正文末尾自己写了原因时用正文里的。 */
+export type PersonalNoticeInput = Pick<PersonalNotice, "key" | "kind" | "title" | "content" | "sourceId" | "replyTo" | "why">;
 
 const noticeSchema = z.object({
   key: z.string().min(1).max(400),
@@ -78,11 +80,16 @@ const noticeSchema = z.object({
   sessionId: z.string().optional(),
   runId: z.string().optional(),
   replyTo: z.object({ sessionId: z.string().min(1).max(200), messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional(),
-  attempt: z.object({ persistenceRoot: z.string().min(1), sessionId: z.string().min(1).max(200), startedAt: z.string(), count: z.number().int().positive() }).strict().optional()
+  attempt: z.object({ persistenceRoot: z.string().min(1), sessionId: z.string().min(1).max(200), startedAt: z.string(), count: z.number().int().positive() }).strict().optional(),
+  why: z.string().max(400).optional(),
+  topic: z.string().max(100).optional(),
+  replies: z.array(z.string().min(1).max(100)).max(3).optional()
 }).strict();
 /** 已贴出或跳过的记录只留最近这些，供「今日」和排查使用；待投递的不受上限影响。 */
 const settledLimit = 200;
 const contentLimit = 8_000;
+/** 正文末尾写给界面的几行最多这么长，再长就不要了。 */
+const extrasLimit = 2_000;
 /** 单条投递失败后的重试间隔：从 15 秒起逐次加倍，最长 10 分钟。 */
 const retryBaseMs = 15_000;
 const retryMaxMs = 10 * 60_000;
@@ -166,21 +173,25 @@ async function pruneSettled(): Promise<void> {
   for (const notice of settled.slice(0, Math.max(0, settled.length - settledLimit))) await fs.rm(noticeFile(notice.key), { force: true });
 }
 
-/** 可以落盘的正文：去掉后台通知协议块，脱敏并截短。 */
+/** 可以落盘的正文：去掉后台通知协议块，脱敏并截短；末尾写给界面的几行不算正文，截短时留着。 */
 export function personalNoticeContent(content: string): string {
   const text = redactSecrets(publicAssistantMessage(content)).trim();
-  return text.length > contentLimit ? `${text.slice(0, contentLimit)}…` : text;
+  const { text: body } = splitPersonalNote(text);
+  if (body.length <= contentLimit) return text.length <= contentLimit + extrasLimit ? text : body;
+  const extras = text.slice(body.length);
+  return `${body.slice(0, contentLimit)}…${extras.length <= extrasLimit ? extras : ""}`;
 }
 
 /**
  * 入队一条结论。返回 queued（等待贴出）、deferred（下次说话时贴出）、skipped（没有新内容，只记下）或 duplicate（同一个键已经入过队）。
- * 正文先去掉后台通知协议块并脱敏，再按长度截断。
+ * 正文先去掉后台通知协议块并脱敏，按长度截断，再取下末尾写给界面的原因和快捷回应。
  */
 export async function enqueuePersonalNotice(input: PersonalNoticeInput, now = new Date(), defer = false): Promise<"deferred" | "queued" | "skipped" | "duplicate"> {
-  const content = personalNoticeContent(input.content);
+  const { text: content, ...extras } = splitPersonalNote(personalNoticeContent(input.content));
   const quiet = isQuietNotice(content);
   const created = await createNoticeFile({
     key: input.key, kind: input.kind, title: redactSecrets(input.title).slice(0, 200), sourceId: input.sourceId, replyTo: input.replyTo,
+    ...extras, why: extras.why ?? (input.why ? redactSecrets(input.why).slice(0, 400) : undefined),
     content,
     createdAt: now.toISOString(), order: `${now.getTime().toString().padStart(15, "0")}.${(sequence += 1).toString().padStart(9, "0")}`,
     status: quiet ? "skipped" : defer ? "deferred" : "pending"
@@ -230,9 +241,9 @@ export function noticeKey(metadata: Record<string, unknown> | undefined): string
   return typeof notice.key === "string" ? notice.key : undefined;
 }
 
-/** 贴出时写进助手消息的来源元数据；时间线和手机端据此显示「来自后台 · …」。 */
-export function personalNoticeMetadata(notice: PersonalNotice): Record<string, unknown> {
-  return { notice: { key: notice.key, kind: notice.kind, title: notice.title, sourceId: notice.sourceId, createdAt: notice.createdAt, replyTo: notice.replyTo } };
+/** 贴出时写进助手消息的来源元数据；时间线和手机端据此显示「来自后台 · …」，桌面端还显示原因和快捷回应。 */
+export function personalNoticeMetadata({ key, kind, title, sourceId, createdAt, replyTo, why, topic, replies }: PersonalNotice): Record<string, unknown> {
+  return { notice: { key, kind, title, sourceId, createdAt, replyTo, ...(why && { why }), ...(topic && { topic }), ...(replies && { replies }) } };
 }
 
 export interface PersonalNoticeDelivererOptions {

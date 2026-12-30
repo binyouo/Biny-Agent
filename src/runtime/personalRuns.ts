@@ -142,7 +142,7 @@ const runSchema = z.object({
   reason: z.string().max(1000).optional(),
   costUsd: z.number().nonnegative().optional(),
   replyTo: z.object({ messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional(),
-  unsentResult: z.string().max(8_100).optional()
+  unsentResult: z.string().max(10_100).optional()
 }).strict();
 /** 结束的记录只留最近这些。 */
 const settledLimit = 200;

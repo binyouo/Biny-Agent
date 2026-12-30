@@ -12,6 +12,7 @@ import { isReactionEmoji } from "../session/reactions.js";
 import { agentDir } from "../session/store.js";
 import { moveIntoPlace } from "../utils/fs.js";
 import { isPersonalWorkspace, personalStateDir } from "./personalMain.js";
+import { personalNotePrompt } from "./personalNote.js";
 
 export const personalPermissionCategories = ["web", "browser", "files", "send", "spend"] as const;
 export type PersonalPermissionCategory = typeof personalPermissionCategories[number];
@@ -309,7 +310,8 @@ export function personalUnattendedRules(settings: PersonalRunSettings): string {
     never.length ? `- Never: ${never.join("; ")}. Such a step is refused; do not look for another way to do it.` : "",
     "- Your final reply is posted to the user as a text from you: say what you found or did the way a friend would text it, a sentence or two first, then only the details they need. No headings, no report format.",
     "- In a routine (the reference data names it ROUTINE with its automation id): if there is nothing new worth telling, reply exactly (no output). If its task says when it is done (a price below a target, a parcel delivered) and that has happened, say so in your reply and delete the routine with `biny automation delete <automation id> --json`.",
-    "- Follow the user's preferences about when to speak up, when the reference data lists them."
+    "- Follow the user's preferences about when to speak up, when the reference data lists them.",
+    personalNotePrompt
   ].filter(Boolean).join("\n");
 }
 

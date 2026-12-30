@@ -38,18 +38,14 @@ async function measure(f, expanded) {
   if (f.page) {
     const button = (text) => [...document.querySelectorAll("button")].find((el) => el.innerText.trim() === text);
     await waitFor(() => button("例行任务") && window.fixtureMenu);
-    if (f.name === "routines") button("例行任务").click();
-    else {
-      window.fixtureMenu("activity-settings");
-      if (f.name === "computer") {
-        await waitFor(() => button("Computer Use"));
-        button("Computer Use").click();
-      }
+    window.fixtureMenu("activity-settings");
+    if (f.name === "computer") {
+      await waitFor(() => button("Computer Use"));
+      button("Computer Use").click();
     }
-    const target = { routines: "主动问候", history: "2235", computer: "1.2.3" }[f.name];
+    const target = { history: "2235", computer: "1.2.3" }[f.name];
     await waitFor(() => document.body.innerText.includes(target));
-    const selector = f.name === "routines" ? ".biny-personal-box"
-      : f.name === "computer" ? ".computer-use-settings [role=switch]" : ".activity-switch";
+    const selector = f.name === "computer" ? ".computer-use-settings [role=switch]" : ".activity-switch";
     const boxes = {};
     for (const element of document.querySelectorAll(selector)) {
       const { x: X, y: Y, width: W, height: H } = element.getBoundingClientRect();

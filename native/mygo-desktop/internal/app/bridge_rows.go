@@ -64,7 +64,8 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			WorkID, Title string
 			FollowUp      bool
 		}
-		Saved *struct {
+		Project *struct{ ProjectID, Name string }
+		Saved   *struct {
 			Messages []struct {
 				Label, Text string
 				Attachments []Attachment
@@ -118,6 +119,9 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 	}
 	if w := wire.Work; w != nil {
 		r.WorkID, r.Title, r.WorkFollowUp = w.WorkID, w.Title, w.FollowUp
+	}
+	if p := wire.Project; p != nil {
+		r.SourceID, r.Title = p.ProjectID, p.Name
 	}
 	if a := wire.Actions; a != nil {
 		if a.MessageID != "" {
