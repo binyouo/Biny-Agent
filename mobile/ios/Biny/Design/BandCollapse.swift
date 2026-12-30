@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// A phone's search field under the band over a list (the chats' and
-/// herdr's), scrolled away from with the rows, under the finger, the way a
+/// A phone's search field under the band over a list (the
+/// chats'), scrolled away from with the rows, under the finger, the way a
 /// system search bar goes (X: @Alex540545947, "向上滑动搜索框会消失卡顿").
 ///
 /// The field is not in the band. It hangs over the top of the list, at the
@@ -191,8 +191,8 @@ struct ListScrollViewFinder: UIViewRepresentable {
                     let c = queue.removeFirst()
                     if let list = c as? UICollectionView {
                         let r = list.convert(list.bounds, to: window)
-                        // Over its middle both ways: the chats' list beside
-                        // herdr's, a page to the left, is as wide and as
+                        // Over its middle both ways: another list beside
+                        // the chats', a page to the left, is as wide and as
                         // tall, and was found for it, so the room for the
                         // search field was made in the other list or none,
                         // and the field came to rest over the workspaces

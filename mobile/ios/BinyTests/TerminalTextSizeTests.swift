@@ -15,14 +15,6 @@ final class TerminalTextSizeTests: XCTestCase {
         XCTAssertFalse(fit.clamped)
     }
 
-    func testFitStopsAtTheFloorForAWidePane() {
-        // A Mac's full-width pane, 200 columns, would be ~3.1 pt.
-        let fit = TerminalTextSize.fit(columns: 200, width: 373, perPoint: perPoint)
-        XCTAssertEqual(fit.size, TerminalTextSize.fitFloor)
-        XCTAssertTrue(fit.clamped, "past the floor the screen pans sideways")
-        XCTAssertGreaterThanOrEqual(TerminalTextSize.fitFloor, 9)
-    }
-
     func testFitOfANarrowPaneIsNoLargerThanTheRange() {
         let fit = TerminalTextSize.fit(columns: 10, width: 373, perPoint: perPoint)
         XCTAssertEqual(fit.size, TerminalTextSize.range.upperBound)
@@ -45,23 +37,4 @@ final class TerminalTextSizeTests: XCTestCase {
         XCTAssertEqual(TerminalTextSize.clamped(.nan), TerminalTextSize.standard)
     }
 
-    func testStepsGoAWholePointAndStayInRange() {
-        XCTAssertEqual(TerminalTextSize.stepped(12, by: 1), 13)
-        XCTAssertEqual(TerminalTextSize.stepped(12, by: -1), 11)
-        // A pinched size steps to the next whole point that way.
-        XCTAssertEqual(TerminalTextSize.stepped(12.4, by: 1), 13)
-        XCTAssertEqual(TerminalTextSize.stepped(12.4, by: -1), 12)
-        XCTAssertEqual(TerminalTextSize.stepped(12.6, by: -1), 12)
-        XCTAssertEqual(TerminalTextSize.stepped(TerminalTextSize.range.upperBound, by: 1), TerminalTextSize.range.upperBound)
-        XCTAssertEqual(TerminalTextSize.stepped(TerminalTextSize.range.lowerBound, by: -1), TerminalTextSize.range.lowerBound)
-    }
-
-    func testPinchingAFittedScreenGoesToThePanesWidthAtTheFittedSize() {
-        let start = TerminalTextSize.pinchStart(mode: .fit, size: 14, fitted: 9)
-        XCTAssertEqual(start.mode, .original)
-        XCTAssertEqual(start.size, 9)
-        let reflow = TerminalTextSize.pinchStart(mode: .reflow, size: 14, fitted: 9)
-        XCTAssertEqual(reflow.mode, .reflow)
-        XCTAssertEqual(reflow.size, 14)
-    }
 }

@@ -3,7 +3,7 @@
 // page both carry a microphone: tap it, talk, watch the words appear in
 // the pill, tap send (or the microphone again) and they land in whatever
 // has focus on the Mac, through the same `text` input a typed message
-// uses. The agent chat's composer takes the words the same way.
+// uses.
 //
 // The engines, picked in Settings → Voice Input (DictationEngine):
 // Biny's, the default, which shows Apple's words as they come and sends

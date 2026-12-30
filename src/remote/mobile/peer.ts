@@ -24,6 +24,7 @@ const mimePattern = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/iu;
 const cachedImage = /^\/api\/gallery\/cache\/([a-f0-9]{64}\.(?:png|jpg|gif|webp))$/u;
 // 这些页面在 Biny 里没有对应功能，手机据此不显示入口。
 // 最后三项不在手机的「显示的功能」设置里，只用来隐藏按钮。
+// boards、legion、simulator 和设置里的 herdrEnabled 只有移除 herdr 之前安装的 App 才读，它们缺了会当作开启。
 const hiddenFeatures = ["bots", "boards", "legion", "goals", "scheduledSend", "promptOptimize", "git", "terminal", "browser", "outputs", "simulator", "providers", "projectEditing", "dedupeReplies"];
 
 // 手机断线重连后仍可能用先前上传得到的地址发送，所以按主机保存，不随一条通道释放。

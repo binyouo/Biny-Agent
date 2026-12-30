@@ -1,7 +1,7 @@
 // Home Screen and Lock Screen Quick Chat widgets for Biny.
 // Pure WidgetKit + `biny://widget/*` deep links so the widget needs no extra
-// entitlements and wakes straight into a new chat, Biny's main conversation,
-// hands-free voice input, or the Agents list.
+// entitlements and wakes straight into a new chat, Biny's main conversation
+// or hands-free voice input.
 
 import AppIntents
 import SwiftUI
@@ -12,7 +12,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
     case newChat
     case personalChat
     case voiceChat
-    case agents
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Action")
 
@@ -32,11 +31,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
             subtitle: "Open Biny ready to listen",
             image: .init(systemName: "waveform")
         ),
-        .agents: DisplayRepresentation(
-            title: "Agents",
-            subtitle: "Check running agents",
-            image: .init(systemName: "terminal")
-        ),
     ]
 
     var action: BinyWidgetAction {
@@ -44,7 +38,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         case .newChat: .newChat
         case .personalChat: .personalChat
         case .voiceChat: .voiceChat
-        case .agents: .agents
         }
     }
 
@@ -53,7 +46,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         case .newChat: "square.and.pencil"
         case .personalChat: "bubble.left.and.bubble.right"
         case .voiceChat: "waveform"
-        case .agents: "terminal"
         }
     }
 
@@ -61,7 +53,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         switch self {
         case .newChat, .personalChat: "arrow.up.circle.fill"
         case .voiceChat: "waveform.circle.fill"
-        case .agents: "chevron.right"
         }
     }
 
@@ -70,7 +61,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         case .newChat: "New Chat"
         case .personalChat: "Biny"
         case .voiceChat: "Voice Chat"
-        case .agents: "Agents"
         }
     }
 
@@ -79,7 +69,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         case .newChat: "Start a fresh conversation"
         case .personalChat: "Open Biny's main chat"
         case .voiceChat: "Tap and speak right away"
-        case .agents: "Check running agents"
         }
     }
 
@@ -88,7 +77,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         case .newChat: "Ask Biny…"
         case .personalChat: "Message Biny…"
         case .voiceChat: "Speak now…"
-        case .agents: "View agents"
         }
     }
 
@@ -97,7 +85,6 @@ enum QuickChatWidgetChoice: String, AppEnum, Sendable {
         case .newChat: "Biny · New Chat"
         case .personalChat: "Biny"
         case .voiceChat: "Biny · Voice"
-        case .agents: "Biny · Agents"
         }
     }
 }
@@ -137,7 +124,7 @@ struct BinyQuickChatWidget: Widget {
             QuickChatWidgetView(entry: entry)
         }
         .configurationDisplayName("Quick Chat")
-        .description("Jump straight into a new chat, Biny, voice input, or Agents.")
+        .description("Jump straight into a new chat, Biny or voice input.")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -262,7 +249,7 @@ private struct QuickChatWidgetView: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: entry.choice.badgeSymbol)
-                    .font(.system(size: entry.choice == .agents ? 11 : 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(ink)
                     .widgetAccentable()
             }
@@ -330,7 +317,6 @@ private struct QuickChatWidgetView: View {
             HStack(spacing: 8) {
                 quickPill(title: "Biny", symbol: "bubble.left.and.bubble.right", destination: BinyWidgetAction.personalChat.url)
                 quickPill(title: "Voice", symbol: "waveform", destination: BinyWidgetAction.voiceChat.url)
-                quickPill(title: "Agents", symbol: "terminal", destination: BinyWidgetAction.agents.url)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

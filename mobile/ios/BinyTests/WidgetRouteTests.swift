@@ -9,7 +9,6 @@ final class WidgetRouteTests: XCTestCase {
         XCTAssertEqual(BinyWidgetAction.newChat.url.absoluteString, "biny://widget/new-chat")
         XCTAssertEqual(BinyWidgetAction.personalChat.url.absoluteString, "biny://widget/personal")
         XCTAssertEqual(BinyWidgetAction.voiceChat.url.absoluteString, "biny://widget/voice")
-        XCTAssertEqual(BinyWidgetAction.agents.url.absoluteString, "biny://widget/agents")
     }
 
     func testWidgetActionParseNormalizesCaseAndTrailingSlash() throws {
@@ -27,6 +26,7 @@ final class WidgetRouteTests: XCTestCase {
             "biny://widget",
             "biny://widget/",
             "biny://widget/unknown",
+            "biny://widget/agents",
             "biny://widget/new-chat/extra",
             "biny://share",
         ]
@@ -40,10 +40,8 @@ final class WidgetRouteTests: XCTestCase {
         XCTAssertEqual(BinyWidgetAction.newChat.intentAction, .newChat)
         XCTAssertEqual(BinyWidgetAction.personalChat.intentAction, .personalChat)
         XCTAssertEqual(BinyWidgetAction.voiceChat.intentAction, .voiceChat)
-        XCTAssertEqual(BinyWidgetAction.agents.intentAction, .agents)
 
         XCTAssertFalse(PendingIntent.Action.newChat.targetsPersonal)
-        XCTAssertFalse(PendingIntent.Action.agents.targetsPersonal)
         XCTAssertTrue(PendingIntent.Action.personalChat.targetsPersonal)
         XCTAssertTrue(PendingIntent.Action.voiceChat.targetsPersonal)
         XCTAssertTrue(PendingIntent.Action.send("hi").targetsPersonal)

@@ -62,7 +62,6 @@ struct ImageLightboxView: View {
     @State private var box: CGSize = .zero
     @Environment(\.displayScale) private var displayScale
     @Environment(AppModel.self) private var app: AppModel?
-    @Environment(\.herdrComputer) private var computer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(item: Lightbox.Item, dismiss: @escaping () -> Void, drafts: Bool = false,
@@ -94,7 +93,7 @@ struct ImageLightboxView: View {
         let box: CGSize
     }
 
-    private var api: BinyAPI? { app?.api(on: computer) }
+    private var api: BinyAPI? { app?.api }
 
     var body: some View {
         ZStack {

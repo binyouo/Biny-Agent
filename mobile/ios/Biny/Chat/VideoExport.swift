@@ -86,14 +86,3 @@ enum VideoExport {
         return UIImage(cgImage: frame)
     }
 }
-
-/// The play mark over a video's still.
-struct VideoBadge: View {
-    var body: some View {
-        Image(systemName: "play.fill")
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(6)
-            .background(.black.opacity(0.45), in: Circle())
-    }
-}

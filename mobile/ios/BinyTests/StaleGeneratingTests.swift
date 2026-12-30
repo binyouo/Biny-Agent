@@ -107,25 +107,4 @@ final class StaleGeneratingTests: XCTestCase {
         XCTAssertTrue((8...14).contains(asked), "asked \(asked) times in ten minutes")
     }
 
-    /// Discord (Blues): a compaction of more than a minute lost the Stop button.
-    func testALongCompactionIsReadToItsEndAndPast() {
-        let start = Date(timeIntervalSince1970: 1_000)
-        func at(_ s: TimeInterval) -> Date { start.addingTimeInterval(s) }
-        func line(_ s: TimeInterval) -> AgentStatusLine { AgentStatusLine(text: "Compacting conversation…", elapsed: s, live: true) }
-        var w = IdleStatusWatch(start: start)
-        for s in 1...240 { XCTAssertTrue(w.goesOn(line(TimeInterval(s)), now: at(TimeInterval(s))), "after \(s) s") }
-        XCTAssertTrue(w.goesOn(nil, now: at(242)), "the next spinner gets a moment")
-        XCTAssertTrue(w.goesOn(line(1), now: at(242.4)))
-        XCTAssertTrue(w.goesOn(nil, now: at(244)))
-        XCTAssertFalse(w.goesOn(nil, now: at(246)))
-
-        var none = IdleStatusWatch(start: start)
-        XCTAssertTrue(none.goesOn(nil, now: at(2)))
-        XCTAssertFalse(none.goesOn(nil, now: at(3)))
-
-        var still = IdleStatusWatch(start: start)
-        XCTAssertTrue(still.goesOn(line(12), now: at(1)))
-        XCTAssertTrue(still.goesOn(line(12), now: at(60)))
-        XCTAssertFalse(still.goesOn(line(12), now: at(62)), "a dead screen")
-    }
 }

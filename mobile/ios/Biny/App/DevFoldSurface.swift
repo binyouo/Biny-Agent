@@ -1,7 +1,7 @@
 #if DEBUG
 import SwiftUI
 
-/// The agents list's folding sections, no pairing (BINY_DEV_SCREEN=folds):
+/// The chat list's folding sections, no pairing (BINY_DEV_SCREEN=folds):
 /// four sections that fold and unfold on their own every 1.6s, for a
 /// screen recording of the motion.
 struct DevFoldSurface: View {
@@ -50,7 +50,7 @@ struct DevFoldSurface: View {
                 }
             }
             .padding(.vertical, 4)
-            // The agents list's rows stand on the page, no card.
+            // Rows on the page, no card.
             .listRowBackground(Color.clear)
         }
     }

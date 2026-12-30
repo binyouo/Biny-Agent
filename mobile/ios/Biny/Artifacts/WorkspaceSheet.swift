@@ -176,10 +176,6 @@ struct FolderView<Route: Hashable>: View {
     @State private var exportError: String?
     @State private var shared: ExportedFiles?
     @State private var copied = false
-    /// An agent's folder (AgentDockSheet): Add to Chat puts the path in
-    /// the pane's composer. nil in a chat's project, and where the pane has
-    /// no chat to take it.
-    @Environment(\.herdrFileQuote) private var toChat
 
     var body: some View {
         Group {
@@ -220,9 +216,6 @@ struct FolderView<Route: Hashable>: View {
                         FileRow(node: n)
                     }
                     .contextMenu {
-                        if let toChat {
-                            Button("Add to Chat", systemImage: "at") { toChat(AgentFileQuote.mention(path: n.path, isDirectory: n.isDirectory)) }
-                        }
                         if !n.isDirectory {
                             Button("Copy", systemImage: "doc.on.doc") { Task { await export([n.path], share: false) } }
                             Button("Share", systemImage: "square.and.arrow.up") { Task { await export([n.path], share: true) } }

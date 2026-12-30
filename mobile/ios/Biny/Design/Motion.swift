@@ -20,6 +20,8 @@ enum Motion {
     static let pop = Animation.spring(response: 0.30, dampingFraction: 0.86)
     /// Front-loaded ease-out matching cubic-bezier(0.23, 1, 0.32, 1).
     static let enter = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)
+    /// A strip coming in over a chat's composer.
+    static let strip = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.24)
 
     /// Restrained desaturated sage matching desktop msgGreen (#62846d / #8db19a).
     static func copiedTint(_ scheme: ColorScheme) -> Color {
@@ -159,17 +161,6 @@ extension View {
         modifier(GlassButtonLook(shape: shape, tint: tint))
     }
 
-    /// No edge effect: a strip that scrolls sideways inside a page would
-    /// otherwise draw its own frosted band behind what it holds.
-    @ViewBuilder
-    func noScrollEdges() -> some View {
-        if #available(iOS 26, *) {
-            self.scrollEdgeEffectHidden(true, for: .all)
-        } else {
-            self
-        }
-    }
-
     /// A band pinned over the top of a scroll view. On iOS 26 it is a bar:
     /// the scroll edge effect runs under it the way it does under the
     /// toolbar, so rows blur out behind it instead of showing through.
@@ -194,27 +185,6 @@ extension View {
     /// bottom: the composer sits on the rows.)
     func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
         modifier(BottomBand(page: page, band: band()))
-    }
-
-    /// Soft scroll-edge fade under floating chrome instead of a hard line.
-    @ViewBuilder
-    func softScrollEdges() -> some View {
-        if #available(iOS 26, *) {
-            self.scrollEdgeEffectStyle(.soft, for: .all)
-        } else {
-            self
-        }
-    }
-
-    /// Reports whether the content has scrolled up past `distance` from its
-    /// top. Nothing before iOS 18, which cannot tell.
-    @ViewBuilder
-    func onScrolledPast(_ distance: CGFloat, _ action: @escaping (Bool) -> Void) -> some View {
-        if #available(iOS 18, *) {
-            self.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > distance } action: { _, past in action(past) }
-        } else {
-            self
-        }
     }
 
     /// Reports whether the scroll view is moving (finger, fling or a
@@ -259,32 +229,6 @@ extension View {
         }
     }
 
-    /// A terminal's screen: it opens at its last line and keeps it in view
-    /// as lines come, but a screen shorter than the page (a new shell's one
-    /// prompt) starts at the top, as in a terminal, not at the foot under an
-    /// empty page (Discord: XYenon).
-    @ViewBuilder
-    func terminalScrollAnchor() -> some View {
-        if #available(iOS 18, *) {
-            self.defaultScrollAnchor(.bottomLeading, for: .initialOffset)
-                .defaultScrollAnchor(.topLeading, for: .alignment)
-                .defaultScrollAnchor(.bottomLeading, for: .sizeChanges)
-        } else {
-            self.defaultScrollAnchor(.bottomLeading)
-        }
-    }
-
-    /// Calls `action` when the scroll view rests past the end of its
-    /// content: rows that shrank, or a shorter session, leave the offset
-    /// where nothing is drawn, and the page reads blank until scrolled.
-    @ViewBuilder
-    func onRestPastEnd(_ action: @escaping () -> Void) -> some View {
-        if #available(iOS 18, *) {
-            self.modifier(PastEndWatch(action: action))
-        } else {
-            self
-        }
-    }
 }
 
 /// Maps `ScrollPhase` transitions to user-scroll start (`true`) and rest
@@ -313,34 +257,6 @@ extension ScrollGeometry {
     var endOffsetY: CGFloat {
         let viewport = visibleRect.maxY - contentOffset.y
         return max(contentSize.height + contentInsets.bottom - viewport, -contentInsets.top)
-    }
-}
-
-@available(iOS 18, *)
-private struct PastEndWatch: ViewModifier {
-    let action: () -> Void
-    @State private var past = false
-    @State private var idle = true
-
-    func body(content: Content) -> some View {
-        content
-            .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y > g.endOffsetY + 1
-            } action: { _, now in
-                past = now
-                // Never scroll from inside this callback: it runs in the
-                // layout pass, and on iOS 27.0 a scrollTo there re-enters
-                // that pass for good (the launch hang of 6ecd05be). The next
-                // main-actor turn is after the commit.
-                if now && idle {
-                    Task { @MainActor in if past && idle { action() } }
-                }
-            }
-            // A pull past the end while dragging is the reader's bounce.
-            .onScrollPhaseChange { _, phase in
-                idle = phase == .idle
-                if idle && past { Task { @MainActor in if past && idle { action() } } }
-            }
     }
 }
 

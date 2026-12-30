@@ -21,8 +21,6 @@ struct PendingIntent: Equatable {
         case newChat
         /// Biny's personal conversation, ready to type.
         case personalChat
-        /// The Herdr / Agents list.
-        case agents
         /// Biny's conversation, these words sent.
         case send(String)
 
@@ -30,7 +28,7 @@ struct PendingIntent: Equatable {
         var targetsPersonal: Bool {
             switch self {
             case .voiceChat, .personalChat, .send: true
-            case .newChat, .agents: false
+            case .newChat: false
             }
         }
     }
@@ -51,7 +49,6 @@ extension BinyWidgetAction {
         case .newChat: .newChat
         case .personalChat: .personalChat
         case .voiceChat: .voiceChat
-        case .agents: .agents
         }
     }
 }

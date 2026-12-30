@@ -1,6 +1,5 @@
-// The chats Biny started on her own: dispatched background runs and herdr
-// follow-ups (`metadata.personalRun`). They used to fill the main list
-// with near-identical "herdr · <space>" rows; the list now keeps them one
+// The chats Biny started on her own: dispatched background runs
+// (`metadata.personalRun`). They would fill the main list; it keeps them one
 // row away ("Background sessions") and they are all here, newest first.
 // Favorite one and it goes back on the main list.
 
@@ -56,7 +55,7 @@ struct BackgroundSessionsView: View {
                         }
                     }
                 } footer: {
-                    Text("Chats Biny started for background tasks and herdr follow-ups. Favorite one to keep it on the main list.")
+                    Text("Chats Biny started for background tasks. Favorite one to keep it on the main list.")
                 }
             }
         }

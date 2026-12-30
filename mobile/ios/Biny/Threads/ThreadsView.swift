@@ -59,35 +59,10 @@ struct ThreadsView: View {
         get { app.settingsOpen }
         nonmutating set { app.settingsOpen = newValue }
     }
-    /// The computer's desktop, a tap away rather than inside an agent pane.
+    /// The computer's desktop, a tap away from the list.
     @State private var desktop: ScreenLiveModel?
-    /// The phone's tab on show (SideTabs) and herdr's own stack, held out
-    /// of this view's state: this body builds Biny's whole chat list, and
-    /// each tab switch or agent page pushed ran it again (PM-393). Read in
-    /// SideTabs and PhoneHerdrStack only.
-    @State private var phoneTabs = PhoneTabsNav(side: ThreadsView.keptShown == .herdr ? .herdr : .biny)
-    /// The phone's tab on show: Biny's stack or herdr's.
-    private var phoneSide: SidebarSide {
-        get { phoneTabs.side }
-        nonmutating set { phoneTabs.side = newValue }
-    }
-    /// A phone's herdr tab: its own stack over herdr's list, as each tab of
-    /// the system's tab bar has.
-    private var herdrPath: [String] {
-        get { phoneTabs.herdrPath }
-        nonmutating set { phoneTabs.herdrPath = newValue }
-    }
     /// The computer, opened from the tab bar's Remote Desktop.
     @State private var tabDesktop: ScreenLiveModel?
-    /// True once the off-screen herdr list has mounted (either pre-warmed after
-    /// first idle frame or immediately on first switch/drag).
-    @State private var herdrWarmed = ThreadsView.keptShown == .herdr
-    /// A Duo's herdr page goes live (and back to its frozen rows) once the
-    /// slide has landed, not on the tap: going live rebuilds the whole list
-    /// and its bar's menus, and on the tap that stalled the slide's first
-    /// frames, half a second with a few hundred chats (PM-376). Nil until
-    /// the list first shows: then it starts as the side does.
-    @State private var duoHerdrLive: Bool?
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
     /// How far the rail's safe area reaches into the list from the right.
@@ -119,41 +94,18 @@ struct ThreadsView: View {
         // Already open (the reply's notification, tapped after waiting on
         // the chat with the phone locked): stay where it is, the way back
         // with it. Made the one page over home, Back skipped the list.
-        // On a phone, the tab on show first, then the other one.
-        if sidebarLike, phoneSide == .herdr || herdrOnly, let kept = Self.stack(herdrPath, landingOn: id) {
-            if herdrPath != kept { herdrPath = kept }
-            return
-        }
-        if let kept = Self.stack(path, landingOn: id), !(sidebarLike && herdrOnly) {
-            if sidebarLike { phoneSide = .biny }
+        if let kept = Self.stack(path, landingOn: id) {
             if path != kept { path = kept }
-            return
-        }
-        if sidebarLike, let kept = Self.stack(herdrPath, landingOn: id) {
-            phoneSide = .herdr
-            if herdrPath != kept { herdrPath = kept }
             return
         }
         // Opened from a page (a card in Biny's conversation): over that
         // page, so Back returns to it.
         if push {
-            if sidebarLike, phoneSide == .herdr {
-                if herdrPath.last != id { herdrPath.append(id) }
-            } else if path.last != id {
-                path.append(id)
-            }
-            return
-        }
-        // Use herdr only: herdr's tab is the phone's one stack.
-        if sidebarLike, herdrOnly {
-            phoneSide = .herdr
-            let target = id == AgentRoute.home ? [] : [id]
-            if herdrPath != target { herdrPath = target }
+            if path.last != id { path.append(id) }
             return
         }
         // The personal conversation is home itself, not a page over it.
         if personalHomeShown, id == PersonalThread.stored(for: app.pairing?.id) {
-            phoneSide = .biny
             if !path.isEmpty { path = [] }
             return
         }
@@ -162,30 +114,7 @@ struct ThreadsView: View {
             if path != [PersonalRoute.home] { path = [PersonalRoute.home] }
             return
         }
-        // herdr's list itself (All Computers, from the device menu): as
-        // the switch over the list opens it.
-        if id == AgentRoute.home {
-            if sidebarLike {
-                phoneSide = .herdr
-                if !herdrPath.isEmpty { herdrPath = [] }
-            } else {
-                path = Self.agentsPath(path, overList: personalHomeShown)
-            }
-            return
-        }
-        // An agent's notification opens it over the agents list.
-        // The agents' indexes, opened from the agents page's menu, too.
-        let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id.hasPrefix(AgentRoute.creatingPrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents || id == AgentRoute.boards || id == AgentRoute.legion || id == AgentRoute.archived || id.hasPrefix(AgentRoute.archivedPrefix)
-        // A phone: over herdr's list, in its own tab.
-        if sidebarLike {
-            if overAgents {
-                phoneSide = .herdr
-                if herdrPath != [id] { herdrPath = [id] }
-                return
-            }
-            phoneSide = .biny
-        }
-        let target = overAgents ? [AgentRoute.home, id] : overList(id)
+        let target = overList(id)
         if path != target { path = target }
     }
     /// The stack for a chat opened while the chat list is showing. On a
@@ -212,20 +141,11 @@ struct ThreadsView: View {
         showSettings = false
         switch p.action {
         case .newChat:
-            if sidebarLike { phoneSide = .biny }
             path = [app.newDraftThread()]
             app.composerIntent = p
         case .personalChat, .voiceChat, .send:
-            if sidebarLike { phoneSide = .biny }
             openPersonal()
             app.composerIntent = p
-        case .agents:
-            if sidebarLike {
-                phoneSide = .herdr
-                herdrPath = []
-            } else {
-                path = Self.agentsPath(path, overList: personalHomeShown)
-            }
         }
     }
 
@@ -386,10 +306,6 @@ struct ThreadsView: View {
             }
             Button { newChat(in: nil, noProject: true) } label: { Label("No project", systemImage: "tray") }
             Divider()
-            Button { newLead() } label: {
-                Label(String(localized: "lead.new", defaultValue: "New Lead"), systemImage: "point.3.connected.trianglepath.dotted")
-            }
-            .accessibilityIdentifier("threadsNewLead")
             if app.settings.offers(.projectEditing) {
                 Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
             }
@@ -409,21 +325,19 @@ struct ThreadsView: View {
     /// followed half a beat behind (Discord: Been, "只有这组元素慢半拍").
     private var headerInPage: Bool { personalHomeShown && !split }
 
-    /// Back, Settings and the computer's name; then the screen, herdr and
-    /// (before iOS 26) the new-chat menu. The home's round glass buttons.
+    /// Back and the computer's name; then Settings, the layout and a new
+    /// chat. The home's round glass buttons.
     private var listHeader: some View {
         HStack(spacing: 8) {
             headerButton("Back", symbol: "chevron.left") { if !path.isEmpty { path.removeLast() } }
             // The computer whose chats these are, by name; a tap switches
-            // to another (Discord: Alex). Settings, the screen and herdr
-            // went to the foot and to the switch under this.
+            // to another (Discord: Alex).
             RouteTitleMenu(title: deviceTitle) {
                 MacSwitcherItems { addingMac = true }
             }
             .padding(.leading, 4)
             Spacer(minLength: 8)
-            // Settings, the layout and a new chat, as herdr's tab has its
-            // More and New Tab: the foot is the tab bar's.
+            // The foot is the tab bar's.
             PageHeaderGroup {
                 settingsButton.pageHeaderGlyph()
                 layoutMenu.pageHeaderGlyph()
@@ -518,39 +432,7 @@ struct ThreadsView: View {
     /// The computer whose chats these are.
     private var deviceTitle: String { app.switcherTitle ?? app.pairing?.title ?? "Biny" }
 
-    /// Goes to a side: on a phone, its tab (SideTabs); on a Duo, an iPad,
-    /// the agents' list in the list's place, or the chats back.
-    private func pickSide(_ side: SidebarSide) {
-        switch side {
-        case .screen:
-            openTabDesktop()
-        case .herdr:
-            if sidebarLike {
-                phoneSide = .herdr
-                return
-            }
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { path = Self.agentsPath(path, overList: personalHomeShown) }
-        case .biny:
-            if herdrOnly { return }
-            if sidebarLike {
-                phoneSide = .biny
-                return
-            }
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) {
-                if path.last == AgentRoute.home, path.count >= 2, path[path.count - 2] == PersonalRoute.threads {
-                    path.removeLast()
-                } else {
-                    path = personalHomeShown ? [PersonalRoute.threads] : []
-                }
-            }
-        }
-    }
-
-    /// The tab bar's Remote Desktop: the computer, over whichever tab.
+    /// The tab bar's Remote Desktop: the computer, over the page.
     private func openTabDesktop() {
         guard app.status.isOnline, app.hasScreen() else { return }
         Haptics.selection()
@@ -746,22 +628,14 @@ struct ThreadsView: View {
         path = overList(app.newDraftThread(workspaceId: workspaceId, noProject: noProject))
     }
 
-    /// A new lead: a chat in Lead mode, which splits the goal it is given
-    /// into threads. Lead mode goes on as its row is made.
-    private func newLead() {
-        Haptics.impact(.light)
-        let id = app.newDraftThread()
-        app.openThreadModel(id)?.startsLead = true
-        path = overList(id)
-    }
 
     /// A new chat in a group's card: its project, or no project at all.
     private func newChat(in g: ThreadGrouping.Group) {
         if g.isProject { newChat(in: g.id) } else { newChat(in: nil, noProject: true) }
     }
 
-    /// The list went off screen (a chat pushed over it on a phone, the
-    /// agents list in its place): back within a minute the cards stay as
+    /// The list went off screen (a chat pushed over it on a
+    /// phone): back within a minute the cards stay as
     /// they were; later, every card folds back to the recent five.
     private func forgetRevealed() {
         if revealCoveredAt == nil { revealCoveredAt = Date() }
@@ -874,7 +748,7 @@ struct ThreadsView: View {
     @State private var width: CGFloat = 1024
     /// A sidebar with no room for all five buttons (an open iPhone Duo's,
     /// an iPad mini's): past that the bar folds
-    /// them all, the Agents button with them, into one "…" menu. Read off
+    /// them all into one "…" menu. Read off
     /// the column as laid out: the split view can set it narrower than
     /// asked (an open Duo held sideways got 260 for 340). Kept as the
     /// side of 330 it is on, not the width: a width here changed on every
@@ -962,69 +836,24 @@ struct ThreadsView: View {
             RecentlyDeletedView()
         } else if id == PersonalRoute.archived {
             ArchivedThreadsView()
-        } else if AgentRoute.isAgentPage(id) {
-            // herdr's pages draw their headers too: pushed over the list's,
-            // a bar of their own came in apart from the page.
-            AgentRoute.page(for: id)
-                .environment(\.agentsListCovered, path.last != id)
-                .environment(\.chatHeaderInPage, headerInPage)
-                .environment(\.sidebarSidePick, sidebarLike && id == AgentRoute.home ? { pickSide($0) } : nil)
-                .environment(\.sidebarSettings, sidebarLike ? SidebarAction { showSettings = true } : nil)
-                .environment(\.sidebarAddMac, sidebarLike ? SidebarAction { addingMac = true } : nil)
         } else {
             ThreadPage(model: app.threadModel(for: id))
                 .environment(\.chatHeaderInPage, headerInPage)
         }
     }
 
-    /// On an iPad the agents take the list's place: herdr's spaces and
-    /// tabs beside the agent that's open, `[home, page, …]` in `path`.
-    private var inAgents: Bool { path.first == AgentRoute.home }
-
-    /// The stack the herdr button opens. On a phone whose home is Biny's
-    /// conversation the chat list is a page over it: herdr goes over the
-    /// list, so Back returns there, not to home (Discord: tangcuyu).
-    /// Elsewhere the list is the root and herdr takes the stack.
-    static func agentsPath(_ path: [String], overList: Bool) -> [String] {
-        overList && path.first == PersonalRoute.threads ? [PersonalRoute.threads, AgentRoute.home] : [AgentRoute.home]
-    }
-
-    /// A row tapped in the agents list opens its page beside it, alone.
-    private var agentsListPath: Binding<[String]> {
-        Binding(get: { [] }, set: { ids in if let id = ids.last { path = [AgentRoute.home, id] } })
-    }
-
-    private var agentSelection: Binding<String?> {
-        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in if Self.folds, id == nil { return }; steady { path = [AgentRoute.home] + (id.map { [$0] } ?? []) } })
-    }
-
-    private var agentsDetailPath: Binding<[String]> {
-        Binding(get: { Array(path.dropFirst(2)) }, set: { path = Array(path.prefix(2)) + $0 })
-    }
-
     var body: some View {
         let _ = BodyStats.threadsPage &+= 1
         Group {
             if Self.folds {
-                // The tabs down the outer display's rail; opened out, the
-                // list's own Agents and Chats buttons, as an iPad's. The
-                // home is built in the tab on show only: one DuoHome, its
-                // side read off `path`.
-                // One DuoHome, under the side picked; the other tab holds an
-                // empty stack (an empty page would drop its tab).
-                SideTabs(side: duoSide, biny: !herdrOnly || !duoHerdrTab, herdr: herdrShown, desktop: app.hasScreen(), screen: openTabDesktop) {
-                    ZStack { if !duoHerdrTab { duoHome } }
-                } herdrPage: {
-                    ZStack { if duoHerdrTab { duoHome } }
-                }
+                // The tabs down the outer display's rail.
+                SideTabs(desktop: app.hasScreen(), screen: openTabDesktop) { duoHome }
                 .computerCover(item: $tabDesktop) { desktop in
                     ComputerSheet(live: desktop) { tabDesktop = nil }
                 }
             } else if split {
                 NavigationSplitView(columnVisibility: columnsShown) {
-                    Group {
-                        if inAgents { agentsList } else { threadList }
-                    }
+                    threadList
                     .overlay(alignment: .trailing) {
                         // The system's divider doesn't drag by touch: this does.
                         ColumnResizeHandle(width: listWidth, range: 260...maxListWidth) { w in
@@ -1032,8 +861,7 @@ struct ThreadsView: View {
                             // the split view, not through this view's state.
                             // A state change here rebuilt the whole page
                             // (the list, and the chat beside it laid out
-                            // again) per touch, and with herdr's list the
-                            // edge moved a few times a second.
+                            // again) per touch.
                             if #available(iOS 26, *) {
                                 if !listColumn.live {
                                     listColumn.live = true
@@ -1070,11 +898,11 @@ struct ThreadsView: View {
                 // of a panel over it.
                 .navigationSplitViewStyle(.balanced)
             } else {
-                // A phone: Biny's stack and herdr's, each its own tab. The
-                // bar shows over the lists only: Biny's conversation and
-                // every page pushed over a list have their own foot.
-                let foot = path == (personalHomeShown ? [PersonalRoute.threads] : []) && (herdrShown || app.hasScreen())
-                PhoneSideTabs(nav: phoneTabs, biny: !herdrOnly, herdr: herdrShown, herdrUnknown: shownLive == nil, desktop: app.hasScreen(), screen: openTabDesktop) {
+                // A phone. The tab bar shows over the list only: Biny's
+                // conversation and every page pushed over the list have
+                // their own foot.
+                let foot = path == (personalHomeShown ? [PersonalRoute.threads] : []) && app.hasScreen()
+                SideTabs(desktop: app.hasScreen(), screen: openTabDesktop) {
                     NavigationStack(path: $path) {
                         rootPage
                             .navigationDestination(for: String.self) { id in page(id) }
@@ -1087,13 +915,8 @@ struct ThreadsView: View {
                     // The tabs only over the list: her conversation and an
                     // open chat have their composer at the foot. Set on the
                     // stack, as a root page's own setting doesn't take. No
-                    // bar for Biny alone: a server with no herdr either.
+                    // bar for Biny alone: a server with no screen.
                     .toolbar(foot ? .visible : .hidden, for: .tabBar)
-                    .onChange(of: foot, initial: true) { [phoneTabs] _, now in
-                        if phoneTabs.binyFoot != now { phoneTabs.binyFoot = now }
-                    }
-                } herdrPage: {
-                    herdrStack
                 }
                 .computerCover(item: $tabDesktop) { desktop in
                     ComputerSheet(live: desktop) { tabDesktop = nil }
@@ -1103,63 +926,25 @@ struct ThreadsView: View {
         .tint(Theme.accent)
         .overlay { paletteLayer }
         .onChange(of: app.keyRequest) { _, r in if let r { keyCommand(r.command) } }
-        #if DEBUG
-        .onChange(of: app.devSideRequest) { _, s in
-            guard let s else { return }
-            app.devSideRequest = nil
-            pickSide(s)
-        }
-        .onAppear { app.devPhoneTabs = phoneTabs }
-        #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A notification or a menu opens its page while the list is showing.
         // On a Duo the list can be off screen (an opened-out Duo held
         // upright hides it), and its own watch for these isn't running.
-        .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds || sidebarLike { openRequestedThread() } }
+        .onChange(of: app.requestedThreadId) { _, _ in if Self.folds || sidebarLike { openRequestedThread() } }
         // A shortcut's page; on a cold launch the intent ran before this.
         .task { openPendingIntent() }
         .onChange(of: app.pendingIntent) { _, _ in openPendingIntent() }
         .onChange(of: app.composeLink) { _, _ in openComposeLink() }
-        // On a phone set to herdr only Biny's side, which watches for these
-        // too, isn't there: its agents' notifications opened herdr's list and
-        // no further (PM-423).
         .task { if Self.folds || sidebarLike { openRequestedThread() } }
-        // Set to open on herdr, a cold launch goes straight to the agent
-        // that was open last, over herdr's list (back leads there); set to
-        // Chats, on the chat list over Biny's conversation.
+        // Set to Chats, a cold launch opens on the chat list over Biny's
+        // conversation.
         .task {
             guard !Self.launched else { return }
             Self.launched = true
             // Safe mode restores nothing: the page open last may be what
             // kept the app from opening.
-            // herdr is no launch page while the phone uses Biny only.
-            let page: LaunchPage = shown == .biny && launchPage == .herdr ? .home : launchPage
-            guard !LaunchGuard.shared.safeMode, page != .home, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
-            if page == .chats {
-                if personalHomeShown { path = [PersonalRoute.threads] }
-                return
-            }
-            if sidebarLike {
-                phoneSide = .herdr
-                if personalHomeShown { path = [PersonalRoute.threads] }
-                herdrPath = lastAgentPage.isEmpty ? [] : [lastAgentPage]
-            } else {
-                path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
-            }
-        }
-        // Use herdr only, set on the computer (or once its settings arrive):
-        // herdr's list is home; Biny's conversation and list are not shown.
-        // Biny only: back to her side. Only once the computer has said so:
-        // an agent's page asked for at launch (its notification) waits for
-        // the answer on herdr's side (PM-423).
-        .task(id: [shown, shownLive]) {
-            if shownLive == .biny, sidebarLike, phoneSide == .herdr { phoneSide = .biny }
-            guard herdrOnly else { return }
-            if sidebarLike {
-                phoneSide = .herdr
-            } else if path.isEmpty {
-                path = [AgentRoute.home]
-            }
+            guard !LaunchGuard.shared.safeMode, launchPage == .chats, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
+            if personalHomeShown { path = [PersonalRoute.threads] }
         }
         // Another computer picked while the chat list was open: its list,
         // not its home (this view is new for each computer).
@@ -1170,33 +955,9 @@ struct ThreadsView: View {
             }
             app.chatListOpen = path.first == PersonalRoute.threads
         }
-        .onChange(of: shownLive, initial: true) { _, now in
-            if let now, now != shownKept { shownKept = now }
-        }
         .onChange(of: path) { _, now in
             app.chatListOpen = now.first == PersonalRoute.threads
-            // Written only when it changes: each write tells every
-            // @AppStorage in the app, and herdr's list (with a dozen of them)
-            // was built again on every switch (PM-376).
-            var page: String?
-            if let home = now.firstIndex(of: AgentRoute.home) {
-                page = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
-            }
-            if let page, page != lastAgentPage { lastAgentPage = page }
         }
-        #if DEBUG && targetEnvironment(simulator)
-        // BINY_DEV_AGENTS: start on the herdr list (screenshot runs), or on
-        // a pane over it when set to its `herdr:<pane>` id.
-        .task {
-            guard let v = ProcessInfo.processInfo.environment["BINY_DEV_AGENTS"] else { return }
-            if sidebarLike {
-                phoneSide = .herdr
-                herdrPath = v.hasPrefix(AgentRoute.panePrefix) ? [v] : []
-                return
-            }
-            path = [AgentRoute.home] + (v.hasPrefix(AgentRoute.panePrefix) ? [v] : [])
-        }
-        #endif
     }
 
     /// Home is the personal conversation (search opens the chat list); off,
@@ -1205,45 +966,20 @@ struct ThreadsView: View {
     @AppStorage("home.personal") private var personalHome = true
     @Namespace private var searchZoom
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
-    /// The herdr pane or tab open last, for a launch that opens on herdr.
-    /// Per paired computer: herdr's pane and tab ids are each computer's own.
-    @AppStorage(MacScope.active("launch.lastAgentPage")) private var lastAgentPage = ""
     /// The launch page is opened once a run, not each time the list returns.
     private static var launched = false
     /// Safe mode (see LaunchGuard) opens on the list: Biny's conversation
     /// is the heaviest first page, and the one that hung iOS 27.0 at launch.
-    private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode && !herdrOnly }
-    /// herdr is set up on the computer and not turned off in its Use setting.
-    private var herdrShown: Bool { shown != .biny }
-    /// The computer is set to Use herdr only (desktop hds_off.go; Discord:
-    /// royce): the phone opens on herdr and has no Biny side. Only while
-    /// herdr is there to show, so the app never opens on nothing.
-    private var herdrOnly: Bool { shown == .herdr }
-    @AppStorage(PhoneUse.key) private var phoneUse: PhoneUse = .computer
-    /// Biny, herdr or both, as last seen on this computer until this
-    /// launch's settings and herdr's answer are in: the app opens on the
-    /// page it will stay on, not Biny's with every tab and then a jump
-    /// (Discord: royce). Never seen: Biny's, as before herdr answers.
-    private var shown: PhoneUse { shownLive ?? shownKept ?? .biny }
-    private var shownLive: PhoneUse? {
-        if phoneUse == .computer, !app.settingsKnown { return nil }
-        return phoneUse.shown(app.settings, herdrAvailable: app.agents?.available)
-    }
-    @AppStorage(MacScope.active(PhoneUse.shownKey)) private var shownKept: PhoneUse?
-    /// `shownKept`, read before the first frame for the side it opens on.
-    private static var keptShown: PhoneUse? {
-        if UserDefaults.standard.string(forKey: PhoneUse.key) == PhoneUse.biny.rawValue { return .biny }
-        return UserDefaults.standard.string(forKey: MacScope.active(PhoneUse.shownKey)).flatMap(PhoneUse.init(rawValue:))
-    }
+    private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode }
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
     private var personalEntryShown: Bool { personalHome && usesSplit }
 
-    /// A Duo's home, in whichever tab is on show.
+    /// A Duo's home.
     private var duoHome: some View {
         DuoHome(list: duoList, detail: detailColumn,
-                open: inAgents ? path.count > 1 : !path.isEmpty,
-                deep: path.count > (inAgents ? 2 : 1),
+                open: !path.isEmpty,
+                deep: path.count > 1,
                 onPop: closePage, onState: { duo = $0 })
             .ignoresSafeArea()
             // The tab bar's own showing is DuoHomeController's: SwiftUI's
@@ -1251,40 +987,13 @@ struct ThreadsView: View {
             // stayed up over an opened-out Duo's page).
     }
 
-    /// A Duo's tab: the side its list column shows.
-    private var duoSide: Binding<SidebarSide> {
-        Binding(get: { duoHerdrTab ? .herdr : .biny }, set: { side in
-            switch side {
-            case .herdr: if !inAgents { path = [AgentRoute.home] }
-            case .biny: if inAgents, !herdrOnly { path = [] }
-            case .screen: openTabDesktop()
-            }
-        })
-    }
-
     /// The tab bar on a Duo's rail: held shut, and opened out on its side
-    /// (the rail down the right edge). It is the way between the sides
-    /// there, and the bars leave their herdr, Chats and Control Computer
-    /// buttons out, which said each thing twice beside it (photo,
-    /// 2026-12-23 03:32). Opened out upright the system lays it across the
+    /// (the rail down the right edge). It holds Remote Desktop there, and
+    /// the bars leave their Control Computer button out, which said it twice
+    /// beside it (photo, 2026-12-23 03:32). Opened out upright the system lays it across the
     /// bottom, over the page's composer, so there it is hidden
-    /// (DuoHomeController) and those buttons are back.
+    /// (DuoHomeController) and that button is back.
     private var duoTabs: Bool { Self.folds && duo.layout != .tall }
-    /// The herdr tab holds the Duo's home. Without the tabs (opened out
-    /// upright) one home stays in the Biny tab and its list slides between
-    /// the sides (DuoSidePager): moved to the herdr tab, a fresh split came
-    /// up with its overlaid list put away, so the list's herdr button left
-    /// the list it was tapped in for an empty page.
-    private var duoHerdrTab: Bool { inAgents && duoTabs }
-
-    /// A phone's herdr tab: herdr's list, laid out as the chats' (the
-    /// computer's name on top), with its pages pushed over it.
-    private var herdrStack: some View {
-        PhoneHerdrStack(nav: phoneTabs, headerInPage: headerInPage, lastPageKey: MacScope.active("launch.lastAgentPage"),
-                        onBack: personalHomeShown && !herdrOnly ? { [phoneTabs, path = $path] in phoneTabs.side = .biny; path.wrappedValue = [] } : nil,
-                        settings: { showSettings = true }, addMac: { addingMac = true }) { id in page(id) }
-    }
-
     @ViewBuilder
     private var rootPage: some View {
         if personalHomeShown {
@@ -1300,107 +1009,32 @@ struct ThreadsView: View {
     }
 
     /// The page column: the open page, and the pages stacked over it.
-    @ViewBuilder
     private var detailColumn: some View {
-        if inAgents {
-            NavigationStack(path: agentsDetailPath) {
-                Group {
-                    if path.count > 1 {
-                        page(path[1]).id(path[1])
-                    } else {
-                        ContentUnavailableView {
-                            Label {
-                                Text("No agent open")
-                            } icon: {
-                                Image("HerdrMark").resizable().scaledToFit().frame(width: 48, height: 48)
-                            }
-                        } description: {
-                            Text("Pick a chat on the left.")
-                        }
+        NavigationStack(path: detailPath) {
+            Group {
+                if let first = path.first {
+                    page(first).id(first)
+                } else {
+                    ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
+                                           description: Text("Pick a chat, or start a new one."))
                         .background(Theme.Surface.background.ignoresSafeArea())
-                    }
                 }
-                .toolbar { duoLeading }
-                .navigationDestination(for: String.self) { page($0) }
             }
-        } else {
-            NavigationStack(path: detailPath) {
-                Group {
-                    if let first = path.first {
-                        page(first).id(first)
-                    } else {
-                        ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
-                                               description: Text("Pick a chat, or start a new one."))
-                            .background(Theme.Surface.background.ignoresSafeArea())
-                    }
-                }
-                .toolbar { duoLeading }
-                .toolbar { emptyPageTools }
-                .navigationDestination(for: String.self) { page($0) }
-            }
-            .computerCover(item: held($desktop, onPage: true)) { desktop in
-                ComputerSheet(live: desktop) { self.desktop = nil }
-            }
-            .addMacSheet(held($addingMac, onPage: true))
+            .toolbar { duoLeading }
+            .toolbar { emptyPageTools }
+            .navigationDestination(for: String.self) { page($0) }
         }
+        .computerCover(item: held($desktop, onPage: true)) { desktop in
+            ComputerSheet(live: desktop) { self.desktop = nil }
+        }
+        .addMacSheet(held($addingMac, onPage: true))
     }
 
-    /// A Duo's list column: the chats and the agents both kept alive, slid
-    /// between as the phone's sidebar is (SidePager). Swapping one for the
-    /// other built the whole agents page on the tap that opened it, and the
-    /// whole chat list (its avatars, its badges) on the tap back: a frozen
-    /// beat each way, then a cut.
-    @ViewBuilder private var duoList: some View {
-        if duoTabs {
-            // Under the rail's tabs each tab holds its own list alone: the
-            // other one kept alive beside it stood its bar's buttons in
-            // the rail too, herdr's More and New Tab over the chats.
-            if inAgents {
-                agentsColumn(active: true)
-            } else {
-                NavigationStack { threadList }
-                    .background { ThreadCacheWarmer() }
-                    .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
-            }
-        } else {
-            pagedDuoList
-        }
-    }
-
-    private var pagedDuoList: some View {
-        DuoSidePager(side: inAgents ? .herdr : .biny, herdrShown: herdrWarmed || inAgents) {
-            NavigationStack { threadList }
-        } herdr: {
-            // Re-run only when what the column shows changes: the side's
-            // switch re-runs this view a handful of times, and each handed
-            // the list a new selection binding, so all of herdr's rows were
-            // built again per pass (PM-376).
-            let active = duoHerdrLive ?? inAgents
-            Stable(key: [AnyHashable(active), AnyHashable(path.count > 1 ? path[1] : nil)]) {
-                agentsColumn(active: active)
-            }
-            .equatable()
-        }
-        .task(id: inAgents) {
-            // Once opened it stays built: torn down on the way back, the
-            // next switch built all of it again, every row (PM-376).
-            if inAgents, !herdrWarmed { herdrWarmed = true }
-            guard let live = duoHerdrLive else { duoHerdrLive = inAgents; return }
-            guard live != inAgents else { return }
-            // Motion.snappy's spring (response 0.28) is within a pixel.
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            duoHerdrLive = inAgents
-        }
-        // Built once the chats have settled, so the first tap finds it laid out.
-        .task(id: herdrShown) {
-            guard herdrShown, !herdrWarmed else { return }
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            herdrWarmed = true
-        }
-        .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
-        .background { ThreadCacheWarmer() }
+    /// A Duo's list column.
+    private var duoList: some View {
+        NavigationStack { threadList }
+            .background { ThreadCacheWarmer() }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
     }
 
     /// The personal page has no navigation bar: the column's button that
@@ -1419,7 +1053,7 @@ struct ThreadsView: View {
         }
     }
 
-    private func closePage() { path = inAgents ? [AgentRoute.home] : [] }
+    private func closePage() { path = [] }
 
     private func duoBack() {
         guard let controller = DuoHomeController.current else { return closePage() }
@@ -1429,7 +1063,7 @@ struct ThreadsView: View {
     /// A narrow list keeps Settings, the devices and the computer in its
     /// gear menu; with no chat open the page beside it stood empty, so they
     /// move out here, a tap each, and the list keeps just its sidebar button.
-    /// Only in the chats. With the list hidden they stay on the page, the
+    /// With the list hidden they stay on the page, the
     /// only way to them then, and the page holds the list's sheets
     /// (pageHoldsSheets). Not while the list slides in over the page (an
     /// open Duo held upright): the page lies under the dimming then, and a
@@ -1437,7 +1071,7 @@ struct ThreadsView: View {
     /// menu up; the list keeps them in its gear menu until it slides away
     /// again (Discord: Axel Burks).
     private var toolsBeside: Bool {
-        narrowBar && path.isEmpty && !inAgents && (Self.folds ? !duo.collapsed && (!duo.sidebarShown || duo.layout.sideBySide) : true)
+        narrowBar && path.isEmpty && (Self.folds ? !duo.collapsed && (!duo.sidebarShown || duo.layout.sideBySide) : true)
     }
 
     /// The list is out of sight, and a sheet hung off it wouldn't show: the
@@ -1504,33 +1138,6 @@ struct ThreadsView: View {
                 Button { DuoHomeController.current?.toggleSidebar() } label: { Image(systemName: "sidebar.left") }
                     .accessibilityLabel(duo.sidebarShown ? "Hide Sidebar" : "Show Sidebar")
             }
-        }
-    }
-
-    /// The agents' own list in the sidebar, with the way back to the chats.
-    private var agentsList: some View { agentsColumn(active: true) }
-
-    private func agentsColumn(active: Bool) -> some View {
-        NavigationStack(path: agentsListPath) {
-            AgentsHomeView(isActive: active)
-                .environment(\.agentSidebarSelection, agentSelection)
-                // No Biny | herdr | Remote Desktop tabs up here: the title
-                // already names the side, and the bar (down a Duo's rail)
-                // holds the way back to the chats. Tabs under the title said
-                // it twice (Discord: yetone, "这两块又感觉很冗余").
-                // On a Duo the list sits in a plain navigation column with no
-                // sidebar glass behind it: paint the same sidebar tone as the
-                // chats list, or the column's black shows through.
-                .background { if Self.folds { Theme.Surface.grouped.ignoresSafeArea() } }
-                .navigationDestination(for: String.self) { _ in EmptyView() }
-                .toolbar {
-                    if !duoTabs {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button { path = [] } label: { Label("Chats", systemImage: "chevron.backward") }
-                                .labelStyle(.titleAndIcon)
-                        }
-                    }
-                }
         }
     }
 
@@ -1730,9 +1337,8 @@ struct ThreadsView: View {
     @ToolbarContentBuilder
     private var narrowTools: some ToolbarContent {
         // Settings, the computer and hiding the list share one
-        // menu, the sidebar button steps out (below), so the Agents
-        // and new-chat buttons keep their place in the bar: at 260
-        // points there is room for three things, not four.
+        // menu and the sidebar button steps out (below), so the
+        // new-chat button keeps its place in the bar at 260 points.
         ToolbarItem(placement: .topBarLeading) {
             Menu {
                 Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
@@ -1820,9 +1426,6 @@ struct ThreadsView: View {
                 .disabled(!app.status.isOnline)
             }
         }
-        if herdrShown, #available(iOS 26.0, *) {
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        }
     }
 
     @ToolbarContentBuilder
@@ -1833,18 +1436,6 @@ struct ThreadsView: View {
             ToolbarItem(placement: .topBarLeading) { settingsButton.labelStyle(.iconOnly) }
             ToolbarItem(placement: .topBarTrailing) { layoutMenu.labelStyle(.iconOnly) }
             ToolbarItem(placement: .topBarTrailing) { composeMenu }
-        }
-        if herdrShown, !sidebarLike, !duoTabs {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
-                    // The herdr ram (herdr.dev logo), cut to a circle.
-                    Image("HerdrMark")
-                        .overlay(alignment: .topTrailing) {
-                            HerdrBlockedDot()
-                        }
-                }
-                .accessibilityLabel("Agents")
-            }
         }
         if !bottomBar, !sidebarLike {
             ToolbarItem(placement: .topBarTrailing) { composeMenu }
@@ -1918,7 +1509,7 @@ struct ThreadsView: View {
             VStack(spacing: 0) {
                 if headerInPage { listHeader }
                 if sidebarLike {
-                    // Biny | herdr | Remote Desktop are the tab bar's (SideTabs).
+                    // Biny | Remote Desktop are the tab bar's (SideTabs).
                     // The projects filter is in the layout menu: a row of its
                     // own here pushed Bots and Rooms down on Projects only.
                     if layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
@@ -1926,9 +1517,6 @@ struct ThreadsView: View {
                             .transition(.opacity)
                     }
                 } else {
-                    // Beside a page the bar's herdr and Control Computer
-                    // buttons go to the other sides; tabs here repeated
-                    // the title over them (Discord: yetone, "冗余").
                     if !app.threads.isEmpty {
                         let scoping = layout == .projects && projects.count > 1
                         let inSegment = scoping && scopeFitsInSegment
@@ -2494,7 +2082,6 @@ struct ThreadsView: View {
             }
         case .search:
             closePalette()
-            if inAgents { path = [] }
             searchFocus &+= 1
             if sidebarLike {
                 searchCollapse.reset()
@@ -2771,7 +2358,7 @@ extension ThreadsView {
         if Self.folds {
             // A Duo's list moves between the split view's sidebar and the
             // half-open arrangement, and the system draws a picked row
-            // differently in each. Like herdr's list, the row is a button
+            // differently in each. The row is a button
             // and the highlight is drawn here, the same in both.
             Button {
                 var t = Transaction()
@@ -2801,7 +2388,7 @@ extension ThreadsView {
                 PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
                                  thread: id.flatMap { id in app.threads.first { $0.id == id } },
                                  picked: picked,
-                                 workingOverride: id.map { app.subagentWorkingIds.contains($0) || app.workingLeadIds.contains($0) } ?? false)
+                                 workingOverride: id.map { app.subagentWorkingIds.contains($0) } ?? false)
                     .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
             }
             .accessibilityLabel("Biny, your conversation")
@@ -3845,7 +3432,7 @@ struct ListSearch: ViewModifier {
                 }
             }
             // Sunk into the home indicator's band the way the composer
-            // beside it sinks (ChatView, AgentPaneView): the band given up
+            // beside it sinks (ChatView): the band given up
             // and the part kept given back as safe area, not a negative
             // padding. So a keyboard lifting the page lifts both from one
             // edge and they stay level, and the field's lowest points stay
@@ -3911,21 +3498,9 @@ private struct BottomBarSearch<Compose: View>: ViewModifier {
     }
 }
 
-/// Isolated leaf view for the herdr blocked badge so `ThreadsView.body` does
-/// not observe herdr snapshot ticks every 1-2s.
-private struct HerdrBlockedDot: View {
-    @AppEnvironment private var app
-
-    var body: some View {
-        if app.anyAgentBlocked {
-            Circle().fill(Theme.Status.waiting).frame(width: 7, height: 7).offset(x: 3, y: -2)
-        }
-    }
-}
-
 /// Where a bar at the foot of the window ends: the sidebar's search field
-/// (ListSearch) and the composer beside it, a chat's or a herdr chat's,
-/// end on this one line, so on an iPad the two columns' bars sit level.
+/// (ListSearch) and the composer beside it end
+/// on this one line, so on an iPad the two columns' bars sit level.
 /// Over the home indicator's band a bar would float a full inset plus its
 /// margin above the edge, higher than the system's own bottom bars: it
 /// sinks part way into the band. On the keyboard it keeps its margin.
@@ -3979,7 +3554,7 @@ enum BottomLine {
 /// went down: ChatView's `composerBottomGap`). Nor from the keyboard's
 /// notices, their frame against the screen's edge: a third-party
 /// keyboard on an iPad failed that test while SwiftUI still lifted the
-/// page, so the sidebar's search sank 4pt into the keyboard and a herdr
+/// page, so the sidebar's search sank 4pt into the keyboard and a
 /// composer beside it stood 16pt above it; and a view that came in
 /// with the keyboard already up never heard a notice at all.
 struct KeyboardDocked: ViewModifier {
@@ -4107,59 +3682,11 @@ private struct WindowBottomInset: UIViewRepresentable {
     }
 }
 
-/// Where the app opens: Biny's home, or herdr for those who come to drive
-/// their agents.
+/// Where the app opens: Biny's home, or the chat list over it, for those
+/// who don't use her page (Discord: flydreamu2).
 enum LaunchPage: String {
-    /// Chats opens on the chat list over Biny's conversation, for those
-    /// who don't use her page (Discord: flydreamu2).
-    case home, chats, herdr
+    case home, chats
     static let key = "launch.page"
-}
-
-/// Use on this phone: Biny, herdr or both, or the same as the computer's
-/// Settings → General → Use (the default). The phone's own choice, kept
-/// here and never sent to the computer (Discord: royce).
-enum PhoneUse: String, CaseIterable {
-    case computer, both, biny, herdr
-    static let key = "phone.use"
-
-    var label: LocalizedStringKey {
-        switch self {
-        case .computer: "Same as computer"
-        case .both: "Biny and herdr"
-        case .biny: "Biny only"
-        case .herdr: "herdr only"
-        }
-    }
-
-    func biny(_ s: AppSettings) -> Bool {
-        switch self {
-        case .computer: s.binyEnabled
-        case .both, .biny: true
-        case .herdr: false
-        }
-    }
-
-    func herdr(_ s: AppSettings) -> Bool {
-        switch self {
-        case .computer: s.herdrEnabled
-        case .both, .herdr: true
-        case .biny: false
-        }
-    }
-
-    /// What the phone shows: both, Biny only or herdr only (never
-    /// .computer). herdr only while herdr is there, so the app never
-    /// opens on nothing; nil while herdr has yet to answer.
-    func shown(_ s: AppSettings, herdrAvailable: Bool?) -> PhoneUse? {
-        guard herdr(s) else { return .biny }
-        guard let herdrAvailable else { return nil }
-        guard herdrAvailable else { return .biny }
-        return biny(s) ? .both : .herdr
-    }
-
-    /// Where `shown` was last read, per computer.
-    static let shownKey = "launch.shown"
 }
 
 /// Biny's row on top of the list: the same live figure as over her
@@ -4395,104 +3922,6 @@ final class ListScrollMemory {
         let top = -s.adjustedContentInset.top
         let bottom = max(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
         s.setContentOffset(CGPoint(x: s.contentOffset.x, y: min(max(target, top), bottom)), animated: false)
-    }
-}
-
-/// The side switch's drag, as `SidePager` reads it.
-@Observable
-@MainActor
-final class SideDrag {
-    var progress: CGFloat?
-}
-
-/// A Duo's list column: the chats and the agents in a SidePager, slid by
-/// the Agents and Chats buttons. The change reaches here through DuoHome's
-/// UIKit hosting, which sets the new root without the animation: only the
-/// first switch slid, the rest cut. The pager takes the side up itself,
-/// animated, the frame after it changes.
-/// A view run again only when its key changes, not each time its parent's
-/// body runs (closures and bindings made fresh each pass are never equal).
-private struct Stable<Content: View>: View, Equatable {
-    let key: [AnyHashable]
-    @ViewBuilder let content: () -> Content
-
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.key == b.key }
-    var body: some View { content() }
-}
-
-private struct DuoSidePager<Biny: View, Herdr: View>: View {
-    let side: SidebarSide
-    let herdrShown: Bool
-    @ViewBuilder let biny: Biny
-    @ViewBuilder let herdr: Herdr
-    @State private var drag = SideDrag()
-    @State private var shown: SidebarSide?
-
-    var body: some View {
-        let at = shown ?? side
-        SidePager(drag: drag, side: at, herdrShown: herdrShown || at == .herdr) { biny } herdr: { herdr }
-            .onChange(of: side) { _, now in
-                withAnimation(Motion.snappy) { shown = now }
-            }
-    }
-}
-
-/// A clip at the left and right edges only, free above and below, and
-/// `trailing` points past the right edge: the safe area a Duo's rail takes,
-/// where the page's bar stands its buttons.
-private struct SideClip: Shape {
-    var trailing: CGFloat = 0
-
-    func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY - 10_000, width: rect.width + trailing, height: rect.height + 20_000))
-    }
-}
-
-/// The Biny list and the agents page side by side, slid by the side switch:
-/// the only view that reads the drag's every frame, so a drag moves the two
-/// pages and re-runs neither.
-private struct SidePager<Biny: View, Herdr: View>: View {
-    let drag: SideDrag
-    let side: SidebarSide
-    let herdrShown: Bool
-    @ViewBuilder let biny: Biny
-    @ViewBuilder let herdr: Herdr
-
-    var body: some View {
-        GeometryReader { geo in
-            // Beside a Duo's rail each page's bar stands its buttons down
-            // the rail, right of the page: the clip takes the rail in, and
-            // a page off to the side goes a rail further, so neither its
-            // rows nor its buttons show. Clipped at the page's edge, the
-            // rail stood empty, every button cut away (Discord: yetone,
-            // "右边这个侧边栏所有的功能按钮都看不到了").
-            let rail = geo.safeAreaInsets.trailing
-            let w = max(geo.size.width, 1)
-            let step = w + rail
-            let dragging = drag.progress != nil
-            let p = drag.progress ?? (side == .herdr ? 1 : 0)
-            ZStack {
-                biny
-                    .offset(x: -p * step)
-                    .opacity(Double(1 - p * 0.12))
-                    .allowsHitTesting(side == .biny && !dragging)
-                    .accessibilityHidden(side != .biny)
-                if herdrShown {
-                    herdr
-                        .offset(x: (1 - p) * step)
-                        .opacity(p <= 0.001 ? 0 : 0.88 + 0.12 * p)
-                        .allowsHitTesting(side == .herdr && !dragging)
-                        .accessibilityHidden(side != .herdr)
-                }
-            }
-            // Side to side only: the page off to one side stays hidden,
-            // while what a list sinks into the home indicator's band (herdr's
-            // search field on a Duo, ListSearch) is drawn whole. A plain
-            // clip ended at the safe area and cut the field's lower third
-            // off (Discord: yetone, "这里被裁切了").
-            .clipShape(SideClip(trailing: rail))
-            .animation(dragging ? nil : Motion.snappy, value: side)
-        }
     }
 }
 

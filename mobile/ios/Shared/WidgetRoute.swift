@@ -12,8 +12,6 @@ enum BinyWidgetAction: String, CaseIterable, Sendable, Hashable {
     case personalChat = "personal"
     /// Open Biny's main personal conversation already listening.
     case voiceChat = "voice"
-    /// Open the Herdr / Agents list.
-    case agents = "agents"
 
     static let scheme = "biny"
     static let host = "widget"

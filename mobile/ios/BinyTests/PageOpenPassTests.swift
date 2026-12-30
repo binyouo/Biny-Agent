@@ -21,39 +21,19 @@ final class PageOpenPassTests: XCTestCase {
         var body: some View {
             stage.parents += 1
             return Text(verbatim: "\(stage.pass)")
-                .background { Child(stage: stage).environment(\.openOnComputer, OpenOnComputer(id: "p") { _ in }) }
+                .background { Child(stage: stage) }
         }
     }
 
     private struct Child: View {
         let stage: Stage
-        @Environment(\.openOnComputer) private var openOnComputer
         var body: some View {
             stage.children += 1
-            return Text(verbatim: openOnComputer == nil ? "no" : "yes")
+            return Text(verbatim: "child")
         }
     }
 
     private func settle() async throws { try await Task.sleep(for: .milliseconds(120)) }
-
-    func testOpeningOnTheComputerIsTheSameValueEachPass() async throws {
-        let stage = Stage()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Parent(stage: stage))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        try await settle()
-        let (parents, children) = (stage.parents, stage.children)
-        XCTAssertGreaterThan(children, 0)
-        for _ in 0..<5 {
-            stage.pass += 1
-            try await settle()
-        }
-        XCTAssertGreaterThanOrEqual(stage.parents, parents + 5)
-        XCTAssertEqual(stage.children, children, "the reader ran again for a value that hadn't changed")
-        XCTAssertNotEqual(OpenOnComputer(id: "a") { _ in }, OpenOnComputer(id: "b") { _ in })
-    }
 
     /// A page sliding in or out: the title's slot is somewhere else each frame.
     @MainActor @Observable

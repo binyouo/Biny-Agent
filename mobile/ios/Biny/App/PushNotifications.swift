@@ -17,7 +17,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = PushCenter.shared
-        UNUserNotificationCenter.current().setNotificationCategories(AgentNotificationAction.categories)
         PlainProse.warmUp()
         return true
     }
@@ -46,44 +45,21 @@ struct PushInfo: Sendable {
     let kind: String
     /// Which paired Mac sent it (`Pairing.pushKey`); absent from older Macs.
     let mac: String?
-    /// An agent's pane, and the screen its question was read from.
-    let paneId: String?
-    let screen: String?
-    /// A legion's (kind `legion`): its operation, the question when it is
-    /// one, the commander's conversation (a Lead ref), and the computer a
-    /// herdr pane runs on when it isn't the sender (a push key).
-    let legionOp: String?
-    let legionAsk: String?
-    let lead: String?
-    let computerId: String?
     /// Sent silently: the phone asked for no sound (`NotifyPrefs`).
     let quiet: Bool
     /// A summary of this many pushes held back (`batch`); the rest of the
     /// keys are its newest item's, so a tap opens that one.
     let digest: Int?
-    /// A herdr-core agent's terminal across computers ("<core>|<addr>").
-    let mesh: String?
 
     init?(_ userInfo: [AnyHashable: Any]) {
         guard let biny = userInfo["biny"] as? [String: Any], let threadId = biny["threadId"] as? String, !threadId.isEmpty else { return nil }
         self.threadId = threadId
         kind = biny["kind"] as? String ?? "reply"
         mac = biny["mac"] as? String
-        paneId = biny["paneId"] as? String
-        screen = biny["screen"] as? String
         func text(_ k: String) -> String? { (biny[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        legionOp = text("legionOp")
-        legionAsk = text("legionAsk")
-        lead = text("lead")
-        computerId = text("computerId")
         quiet = text("quiet") == "1"
         digest = text("digest").flatMap(Int.init)
-        mesh = text("mesh")
     }
-
-    /// A legion question: it waits on the person, so it shows even over
-    /// its own conversation, and its tap opens the battle sheet.
-    var isLegionQuestion: Bool { kind == "legion" && legionOp != nil && legionAsk != nil }
 }
 
 extension PushCenter {
@@ -92,7 +68,7 @@ extension PushCenter {
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
             let ids = notes.filter {
                 guard let info = PushInfo($0.request.content.userInfo) else { return false }
-                return info.threadId == threadId && info.kind == "reply" && info.paneId == nil
+                return info.threadId == threadId && info.kind == "reply"
             }.map(\.request.identifier)
             if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
         }
@@ -150,7 +126,6 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     ) {
         let info = PushInfo(notification.request.content.userInfo)
         let delivered = notification.date
-        let finished = notification.request.content.categoryIdentifier == AgentNotificationAction.doneCategory
         DispatchQueue.main.async {
             // Arriving while the app is open: the socket may have missed the
             // turn's end (a tunnel dead and not yet noticed).
@@ -159,25 +134,16 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                     AppDelegate.app?.replyFinished(threadId: info.threadId, mac: info.mac, at: delivered)
                 }
             }
-            // The reader is looking at that very conversation (or agent
-            // pane): the reply is already on screen, a banner over it would
-            // be noise.
+            // The reader is looking at that very conversation: the
+            // reply is already on screen, a banner over it would be noise.
             let onScreen = MainActor.assumeIsolated {
                 guard let info, UIApplication.shared.applicationState == .active, let app = AppDelegate.app else { return false }
                 // A summary speaks for more than the page on screen.
-                if info.isLegionQuestion || info.digest != nil { return false }
-                if let pane = info.paneId {
-                    let sameMac = info.mac == nil || app.pairing?.pushKey == info.mac
-                    let scope = sameMac ? nil : app.peerPairing(pushKey: info.mac)?.id
-                    return (sameMac || scope != nil) && app.visibleAgentPane == HerdrScope.scoped(pane, scope)
-                }
+                if info.digest != nil { return false }
                 return app.visibleThread?.threadId == info.threadId
             }
-            // With the app open, a pane that finished is already on the
-            // agents list: Notification Center only, no banner or sound. A
-            // pane that needs you still rings (Discord: xiangri1124).
             // Sent silently (the phone's Sound setting is off): the list only.
-            let quiet = info?.quiet == true || finished && MainActor.assumeIsolated { UIApplication.shared.applicationState == .active }
+            let quiet = info?.quiet == true
             completionHandler(NotifyPrefs.presentation(onScreen: onScreen, quiet: quiet))
         }
     }
@@ -188,36 +154,13 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
-        let action = AgentNotificationAction(rawValue: response.actionIdentifier)
-        let text = (response as? UNTextInputNotificationResponse)?.userText
         let info = PushInfo(response.notification.request.content.userInfo)
         let delivered = response.notification.date
         DispatchQueue.main.async {
-            if let action, let info {
-                MainActor.assumeIsolated {
-                    // Done when the Mac has it; iOS gives a background action
-                    // about 30 seconds, the background task asks for the rest.
-                    let task = UIApplication.shared.beginBackgroundTask()
-                    Task {
-                        await AppDelegate.app?.perform(action, on: info, text: text)
-                        completionHandler()
-                        UIApplication.shared.endBackgroundTask(task)
-                    }
-                }
-                return
-            }
             if tapped, let info {
                 MainActor.assumeIsolated {
                     Log.app.info("notification tapped → thread \(info.threadId)")
-                    if info.kind == "legion", let app = AppDelegate.app {
-                        if info.isLegionQuestion, let op = info.legionOp { app.requestedLegion = LegionRequest(op: op, at: .now) }
-                        if app.openLegion(info, delivered: delivered) { completionHandler(); return }
-                    }
-                    if let pane = info.paneId {
-                        AppDelegate.app?.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, mesh: info.mesh, delivered: delivered)
-                    } else {
-                        AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
-                    }
+                    AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
                 }
             }
             completionHandler()

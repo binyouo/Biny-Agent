@@ -77,12 +77,12 @@ final class PersonalSessionChipTests: XCTestCase {
     }
 
     private func state(_ ref: PersonalSessionRef, run: BackgroundRun? = nil, loaded: Bool = true, gone: Bool = false,
-                       pane: PersonalSessionChipState.Pane = .unknown, _ status: ConnectionStatus) -> PersonalSessionChipState {
-        PersonalSessionChipState.resolve(ref: ref, run: run, runsLoaded: loaded, runGone: gone, pane: pane, status: status)
+                       _ status: ConnectionStatus) -> PersonalSessionChipState {
+        PersonalSessionChipState.resolve(ref: ref, run: run, runsLoaded: loaded, runGone: gone, status: status)
     }
 
-    private let named = PersonalSessionRef(threadId: "t9", runId: "r1", title: "herdr · biny", noticeStatus: "done")
-    private let runOnly = PersonalSessionRef(threadId: nil, runId: "r1", title: "herdr · biny", noticeStatus: "done")
+    private let named = PersonalSessionRef(threadId: "t9", runId: "r1", title: "Sessions · biny", noticeStatus: "done")
+    private let runOnly = PersonalSessionRef(threadId: nil, runId: "r1", title: "Sessions · biny", noticeStatus: "done")
 
     func testOnlineAChipWithAThreadOpensIt() {
         // The thread the notice names, run listed or not.
@@ -124,82 +124,17 @@ final class PersonalSessionChipTests: XCTestCase {
         XCTAssertEqual(state(runOnly, run: nil, loaded: false, .online), .resolving)
     }
 
-    // MARK: A herdr chat behind the message
-
-    private let herdrNotice = #"{"type":"message","runId":"r1","threadId":"t9","status":"done","title":"herdr · biny","herdrPaneId":"w1:p2","herdrWorkspaceId":"w1"}"#
-    private let followUp = PersonalSessionRef(threadId: "t9", runId: "r1", title: "herdr · biny", noticeStatus: "done", paneId: "w1:p2", workspaceId: "w1")
-
-    func testANoticeAboutAHerdrChatNamesThePane() {
-        let refs = PersonalSessionRef.find(notice: PersonalNotice(json(herdrNotice)), parts: [], ownThread: "main")
-        XCTAssertEqual(refs, [followUp])
-        // "The herdr chat stopped" with no run to follow up still links the chat.
-        let bare = PersonalNotice(json(#"{"type":"message","status":"progress","title":"biny","herdrPaneId":"w1:p2"}"#))
-        let only = PersonalSessionRef.find(notice: bare, parts: [], ownThread: "main")
-        XCTAssertEqual(only.map(\.paneId), ["w1:p2"])
-        XCTAssertEqual(only.first?.id, "herdr:w1:p2")
-    }
-
-    func testAMessageSavedBeforePanesWereSentStillParsesAsBefore() {
-        let old = PersonalSessionRef.find(notice: PersonalNotice(json(#"{"type":"message","runId":"r1","threadId":"t9","status":"done","title":"herdr · biny"}"#)), parts: [], ownThread: "main")
-        XCTAssertEqual(old, [named])
-        XCTAssertNil(old.first?.paneId)
-        // An empty id is no pane.
-        XCTAssertNil(PersonalNotice(json(#"{"type":"message","runId":"r1","herdrPaneId":""}"#))?.herdrPaneId)
-    }
-
-    func testWithAPaneTheChipOpensTheHerdrChat() {
-        for pane: PersonalSessionChipState.Pane in [.present, .unknown] {
-            XCTAssertEqual(state(followUp, run: run("done", thread: "t9"), pane: pane, .online), .openAgent(paneId: "w1:p2"), "\(pane)")
-            // Even before the run list answers, or once the Mac forgot the run.
-            XCTAssertEqual(state(followUp, run: nil, loaded: false, pane: pane, .online), .openAgent(paneId: "w1:p2"), "\(pane)")
-            XCTAssertEqual(state(followUp, run: nil, gone: true, pane: pane, .online), .openAgent(paneId: "w1:p2"), "\(pane)")
-        }
-        let paneOnly = PersonalSessionRef(threadId: nil, runId: nil, title: "biny", noticeStatus: "progress", paneId: "w1:p2")
-        XCTAssertEqual(state(paneOnly, run: nil, loaded: false, pane: .unknown, .online), .openAgent(paneId: "w1:p2"))
-    }
-
-    func testWithoutAPaneTheChipOpensTheThreadAsBefore() {
-        for pane: PersonalSessionChipState.Pane in [.present, .gone, .unknown, .unsupported] {
-            XCTAssertEqual(state(named, run: run("done", thread: "t9"), pane: pane, .online), .open(threadId: "t9"), "\(pane)")
-            XCTAssertEqual(state(runOnly, run: run("done", thread: "t4"), pane: pane, .online), .open(threadId: "t4"), "\(pane)")
-        }
-    }
-
-    func testAClosedHerdrChatIsUnavailable() {
-        XCTAssertEqual(state(followUp, run: run("done", thread: "t9"), pane: .gone, .online), .unavailable)
-        let paneOnly = PersonalSessionRef(threadId: nil, runId: nil, title: "biny", noticeStatus: "progress", paneId: "w1:p2")
-        XCTAssertEqual(state(paneOnly, run: nil, pane: .gone, .online), .unavailable)
-    }
-
     /// A routed message Biny only told you about ("设备报警通知", a Discord
     /// channel) is a run that finished with no thread: nothing to open, so
     /// no chip, rather than a grey "Unavailable" under every one (Discord:
     /// tangcuyu).
     func testARunWithNothingToOpenShowsNoChip() {
-        let s = state(runOnly, run: run("done", thread: nil), pane: .unknown, .online)
+        let s = state(runOnly, run: run("done", thread: nil), .online)
         XCTAssertEqual(s, .unavailable)
         XCTAssertFalse(s.shows)
-        XCTAssertFalse(state(runOnly, run: nil, gone: true, pane: .unknown, .online).shows)
+        XCTAssertFalse(state(runOnly, run: nil, gone: true, .online).shows)
         XCTAssertFalse(PersonalSessionChipState.resolving.shows)
         XCTAssertTrue(PersonalSessionChipState.open(threadId: "t9").shows)
-        XCTAssertTrue(PersonalSessionChipState.openAgent(paneId: "w1:p2").shows)
         XCTAssertTrue(PersonalSessionChipState.offline.shows)
-    }
-
-    func testAHerdrChipOfflineSaysSo() {
-        for status: ConnectionStatus in [.connecting, .offline("x")] {
-            XCTAssertEqual(state(followUp, run: run("done", thread: "t9"), pane: .unknown, status), .offline, "\(status)")
-        }
-    }
-
-    func testAMacWithoutHerdrOpensTheBinySessionInstead() {
-        XCTAssertEqual(state(followUp, run: run("done", thread: "t9"), pane: .unsupported, .online), .open(threadId: "t9"))
-        let paneOnly = PersonalSessionRef(threadId: nil, runId: nil, title: "biny", noticeStatus: "progress", paneId: "w1:p2")
-        XCTAssertEqual(state(paneOnly, run: nil, pane: .unsupported, .online), .unavailable)
-    }
-
-    @MainActor
-    func testNoAgentsMeansUnsupported() {
-        XCTAssertEqual(PersonalSessionChipState.pane("w1:p2", in: nil), .unsupported)
     }
 }

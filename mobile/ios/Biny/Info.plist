@@ -52,8 +52,6 @@
 	<string>Biny attaches images from your photo library to chat messages.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Biny turns your voice into text to type on your Mac.</string>
-	<key>NSSupportsLiveActivities</key>
-	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>JetBrainsMonoNerdFontMono-Regular.ttf</string>

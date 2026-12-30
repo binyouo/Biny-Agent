@@ -1,7 +1,7 @@
 // Every on/off switch in the app: the system green when on, whatever tint
 // the screen around it uses. Screens tint with Theme.accent (graphite, a
 // silver in dark), and a bare Toggle takes that — an "on" switch that read
-// as off next to the green ones (the worktree sheet, 2026-12-10). A
+// as off next to the green ones. A
 // `.tint(.green)` on the Toggle itself also turns its Label's icon green, so
 // the green goes on the switch alone and the label keeps the accent.
 //

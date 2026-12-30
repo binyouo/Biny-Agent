@@ -156,26 +156,6 @@ struct SelectableUnlessLinked: ViewModifier {
     }
 }
 
-/// A link to the computer's own loopback (localhost:3000) means nothing on
-/// the phone: where an agent's computer can open it, it opens there.
-struct LoopbackOpensOnComputer: ViewModifier {
-    @Environment(\.openOnComputer) private var openOnComputer
-
-    func body(content: Content) -> some View {
-        if let openOnComputer {
-            content.environment(\.openURL, OpenURLAction { url in
-                if ThreadLink.id(url) != nil || ComposeLink.parse(url) != nil { return ThreadLink.open(url) } // the root's action, which this one hides
-                guard let host = url.host?.lowercased(),
-                      host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host.hasPrefix("127.") else { return ThreadLink.web(url) }
-                openOnComputer(url)
-                return .handled
-            })
-        } else {
-            content
-        }
-    }
-}
-
 /// A tapped `biny://thread/<id>` link in a message (a run Biny started, a
 /// chat it refers to) opens that chat over the page it was tapped on, so
 /// Back and the edge swipe return there. Left to the system it came back

@@ -13,7 +13,7 @@ enum DevFlags {
     /// see it on another day.
     nonisolated(unsafe) static var christmas = Double(ProcessInfo.processInfo.environment["BINY_DEV_CHRISTMAS"] ?? "").map { Date(timeIntervalSince1970: $0) }
     /// BINY_DEV_SITE=1: the phone shots on biny.online (scripts/site-shots.sh):
-    /// connected, and the agents fixture without its odd ones out.
+    /// connected.
     nonisolated(unsafe) static let siteShots = ProcessInfo.processInfo.environment["BINY_DEV_SITE"] == "1"
     /// Files to drop into the composer on launch (colon-separated paths).
     nonisolated(unsafe) static let attachFiles: [URL] = (ProcessInfo.processInfo.environment["BINY_DEV_ATTACH"] ?? "")
@@ -114,16 +114,10 @@ enum DevFlags {
     nonisolated(unsafe) static let clipboardSample = ProcessInfo.processInfo.environment["BINY_DEV_CLIPBOARD_SAMPLE"] == "1"
     /// Open the chat's subagents: "list", or "detail" for the newest one.
     static let subagents = ProcessInfo.processInfo.environment["BINY_DEV_SUBAGENTS"] ?? ""
-    /// Open this simulator (a UDID) full screen from Agents, or "list" for the picker.
-    static let simulator = ProcessInfo.processInfo.environment["BINY_DEV_SIMULATOR"] ?? ""
-    /// Show the full-screen simulator's control panel from the start.
-    nonisolated(unsafe) static let simulatorPanel = ProcessInfo.processInfo.environment["BINY_DEV_SIMULATOR_PANEL"] == "1"
     #else
     static let expandAll = false
     static let openFirstTool = false
     static let subagents = ""
-    static let simulator = ""
-    static let simulatorPanel = false
     static let workspaceTab: WorkspaceSheet.Tab = .files
     static let attachFiles: [URL] = []
     static let dropFiles: [URL] = []

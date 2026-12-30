@@ -11,10 +11,8 @@ import SwiftUI
 import UIKit
 
 @MainActor final class ComposerHistory {
-    // The one global list each was before stays behind under
-    // "composer.history" / "herdr.composer.history".
+    // The one global list it was before stays behind under "composer.history".
     static let biny = ComposerHistory(key: "composer.history.byChat")
-    static let herdr = ComposerHistory(key: "herdr.composer.history.byPane")
 
     /// Messages a box keeps.
     static let limit = 100

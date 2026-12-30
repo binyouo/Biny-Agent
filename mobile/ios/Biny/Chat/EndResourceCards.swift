@@ -24,7 +24,7 @@ struct EndResource: Identifiable, Equatable, Sendable {
         }
         switch json["type"]?.string {
         case "file":
-            guard let path = text("path"), HerdrSent.isAbsolute(path) else { return nil }
+            guard let path = text("path"), SentFiles.isAbsolute(path) else { return nil }
             kind = .file
             target = path
         case "website":
@@ -39,9 +39,9 @@ struct EndResource: Identifiable, Equatable, Sendable {
     }
 
     /// What the card is called: the given title, or the file's name.
-    var name: String { title ?? (kind == .file ? HerdrSent.name(target) : target) }
+    var name: String { title ?? (kind == .file ? SentFiles.name(target) : target) }
 
-    var isImage: Bool { kind == .file && FileKind.isImage(HerdrSent.name(target)) }
+    var isImage: Bool { kind == .file && FileKind.isImage(SentFiles.name(target)) }
 
     /// The Mac route that serves the file (`/api/files-abs-binary`, as the
     /// desktop's own previews read files on disk).

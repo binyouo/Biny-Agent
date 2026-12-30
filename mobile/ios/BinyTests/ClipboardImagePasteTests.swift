@@ -24,17 +24,6 @@ final class ClipboardImagePasteTests: XCTestCase {
         }
     }
 
-    private struct AgentHost: View {
-        @ObservedObject var box: Box
-        var body: some View {
-            AgentComposerField(
-                text: $box.text,
-                placeholder: "Message",
-                onPasteImages: { box.pastedImages.append(contentsOf: $0) }
-            )
-        }
-    }
-
     private func makeImage(width: Int = 40, height: Int = 30, color: UIColor = .systemBlue) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -266,26 +255,6 @@ final class ClipboardImagePasteTests: XCTestCase {
         XCTAssertEqual(textItem.noResultCount, 0)
         XCTAssertEqual(textItem.defaultResultCount, 1)
         XCTAssertEqual(pasted.count, 1)
-    }
-
-    func testAgentComposerFieldReceivesItemProviderImages() throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        let box = Box()
-        window.rootViewController = UIHostingController(rootView: AgentHost(box: box))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        spin(0.3)
-
-        let tv = try XCTUnwrap(findTextView(in: window))
-        let exp = expectation(description: "agent image delivered")
-        let provider = NSItemProvider(object: makeImage(width: 44, height: 22))
-        XCTAssertTrue(tv.canPaste([provider]))
-        tv.paste(itemProviders: [provider])
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exp.fulfill() }
-        wait(for: [exp], timeout: 3)
-        XCTAssertEqual(box.pastedImages.count, 1)
     }
 
     func testChatComposerFieldClearsUndoWhenTextClearedInCode() throws {

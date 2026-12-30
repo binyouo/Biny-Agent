@@ -17,8 +17,8 @@ import SwiftUI
 import UIKit
 import SwiftTerm
 
-/// Whose terminals a Terminal tab lists: a thread's (WorkspaceModel) or a
-/// herdr chat's (AgentDockModel), each on the computer it belongs to.
+/// Whose terminals a Terminal tab lists: a thread's
+/// (WorkspaceModel), on the computer it belongs to.
 @MainActor
 protocol TerminalSource: AnyObject {
     var workspaceMissing: Bool { get }
@@ -765,8 +765,8 @@ final class TerminalHostView: UIScrollView {
     private var rows: Int
     private var face = TerminalFont.current
     private let inset: CGFloat = 8
-    /// The terminals' text size (TerminalTextSize), shared with an agent's
-    /// screen; the grid adapts to the screen at it. A pinch sets it.
+    /// The terminals' text size (TerminalTextSize); the grid
+    /// adapts to the screen at it. A pinch sets it.
     private var fontSize = TerminalTextSize.current
     private let pinch = UIPinchGestureRecognizer()
     private let pinchAlongside = Alongside()
@@ -847,7 +847,7 @@ final class TerminalHostView: UIScrollView {
         if let sizeObserver { NotificationCenter.default.removeObserver(sizeObserver) }
     }
 
-    /// Settings, or a pinch on an agent's screen, set another size.
+    /// Settings set another size.
     private func sizeChanged() {
         let size = TerminalTextSize.current
         guard pinchBase == nil, size != fontSize else { return }

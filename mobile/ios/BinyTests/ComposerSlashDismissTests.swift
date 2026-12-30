@@ -33,10 +33,4 @@ final class ComposerSlashDismissTests: XCTestCase {
         XCTAssertEqual(ComposerTrigger.open(in: "@ab", closedSlash: 0).trigger, .at(query: "ab", start: 0))
     }
 
-    func testAgentSlashQuery() {
-        XCTAssertEqual(AgentCommand.slashQuery("/"), "")
-        XCTAssertEqual(AgentCommand.slashQuery("/comp"), "comp")
-        XCTAssertNil(AgentCommand.slashQuery(""))
-        XCTAssertNil(AgentCommand.slashQuery("/compact now"))
-    }
 }

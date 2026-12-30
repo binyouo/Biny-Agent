@@ -11,16 +11,6 @@ struct ScheduledSend: Hashable, Sendable {
     let at: Date
 }
 
-extension ScheduledSend {
-    /// A herdr pane's `scheduled_send` ({text, at, created_at}, ms epoch):
-    /// the same send, held by the computer for an agent chat.
-    init?(herdr j: JSONValue?) {
-        guard let j, let text = j["text"]?.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let at = j["at"]?.double, at > 0 else { return nil }
-        self.init(text: text, at: Date(timeIntervalSince1970: at / 1000))
-    }
-}
-
 extension ChatThread {
     var scheduledSend: ScheduledSend? {
         guard let s = raw["metadata"]?["scheduledSend"], let text = s["text"]?.string,

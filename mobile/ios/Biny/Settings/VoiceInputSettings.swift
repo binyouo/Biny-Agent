@@ -1,5 +1,5 @@
 // Settings → Voice Input: which engine turns speech into words for the
-// microphone in the agent chat and the screen pages (ScreenDictation.swift).
+// microphone in the screen pages (ScreenDictation.swift).
 
 import SwiftUI
 

@@ -335,7 +335,7 @@ final class RelayBackend: Backend, @unchecked Sendable {
     }
 
     /// Asks the computer to gzip a whole JSON or text answer: nothing in the
-    /// tunnel is compressed otherwise, and a Herdr chat page is half a
+    /// tunnel is compressed otherwise, and a chat page can be half a
     /// megabyte of JSON that gzip makes a fifth of (Discord: Sloan). An older
     /// Biny ignores it and answers as before. Android RelayBackend the same.
     static let gzipHeader = "x-biny-gzip"

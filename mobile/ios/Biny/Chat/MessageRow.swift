@@ -918,7 +918,7 @@ private struct QuoteCard: View {
 }
 
 /// A document the user sent along: icon, name, and what kind of thing it is.
-/// Also a file an agent sent (AgentSentFiles.swift), the icon a spinner
+/// Also a file a chat links to (SentFiles.swift), the icon a spinner
 /// while it comes over.
 struct FileChip: View {
     let name: String
@@ -1045,7 +1045,7 @@ private struct AssistantRow: View {
 
     /// The sessions this message stands for (a dispatched job, a routed
     /// message's work thread). Read once the message is whole, like the
-    /// herdr and routine cards.
+    /// routine card.
     private var sessionRefs: [PersonalSessionRef] {
         streaming ? [] : PersonalSessionRef.find(notice: notice, parts: message.parts, ownThread: message.threadId)
     }
@@ -1183,9 +1183,7 @@ private struct AssistantRow: View {
         // A routine she made this turn ends the reply as a card, the last
         // bubble stretched to the same width so the two line up.
         let made = streaming ? nil : RoutineMade.find(in: message.parts)
-        // So does a chat she handed coding work to in herdr.
-        let chats = streaming ? [] : HerdrChatMade.find(in: message.parts)
-        let lastText = made == nil && chats.isEmpty ? nil : shown.last { if case .text = $0 { return true }; return false }?.id
+        let lastText = made == nil ? nil : shown.last { if case .text = $0 { return true }; return false }?.id
         // Her speaker, by the last bubble of a finished reply.
         let speakerGroup = streaming || !SpeechText.hasContent(message.plainText) ? nil
             : shown.last { switch $0 { case .text, .completion: return true; default: return false } }?.id
@@ -1247,9 +1245,6 @@ private struct AssistantRow: View {
         .animation(Motion.snappy, value: streaming)
         if let made {
             PersonalRoutineCard(made: made)
-        }
-        ForEach(chats) { chat in
-            PersonalHerdrCard(made: chat)
         }
         sessionChips
         if let notice, notice.hasBar, !streaming {
@@ -1353,15 +1348,6 @@ private struct AssistantRow: View {
             // orb and a reply that then landed whole (Discord: fan).
             if streaming, groups.isEmpty, thread?.retryStatus == nil, thread?.compaction != .running {
                 ThinkingIndicator()
-            }
-            // A chat Biny handed work to in herdr (or showed) ends the turn
-            // as its card, here as in the personal conversation and on the
-            // desktop: the line in the tool output is all that says which
-            // chat "this one" is (Discord: 阿肥).
-            if !streaming {
-                ForEach(HerdrChatMade.find(in: message.parts)) { chat in
-                    PersonalHerdrCard(made: chat)
-                }
             }
             sessionChips
             if let notice, notice.hasBar, !streaming {
@@ -1519,7 +1505,7 @@ private struct AssistantRow: View {
         guard message.role == .assistant, message.plainText.utf8.count > LongText.cap else { return nil }
         let notice = PersonalNotice(message.metadata.raw["personal"])
         if notice?.isRoutineReply ?? false { return nil }
-        if RoutineMade.find(in: message.parts) != nil || !HerdrChatMade.find(in: message.parts).isEmpty { return nil }
+        if RoutineMade.find(in: message.parts) != nil { return nil }
         var groups = groupedParts(message.parts)
         if personal { groups = withoutRepeats(sent(groups, streaming: false)) }
         let text: String

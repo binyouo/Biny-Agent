@@ -303,89 +303,13 @@ struct ScreenWorkspaceMenu: View {
 
 // MARK: - Keyboard bar
 
-/// The computer's desktop in a sheet of its own: from the button beside
-/// Settings on the chats list, and from an agent pane's menu.
-/// A tab of the computer's Chrome, live (`/ws/chrome?tab=`): the page
-/// that a link from an agent's chat opened there, with the sign-ins only
-/// that computer has.
-private struct RemoteBrowserPage: View {
-    @AppEnvironment private var app
-    let tab: Int
-    @State private var live: BrowserLiveModel?
-
-    var body: some View {
-        Group {
-            if let live {
-                BrowserLiveView(live: live, path: "/ws/chrome?ack=1&tab=\(tab)", chrome: true)
-            } else {
-                Theme.Surface.grouped
-            }
-        }
-        .onAppear { if live == nil { live = BrowserLiveModel(app: app) } }
-    }
-}
-
-/// The computer, as the chats list, herdr and an agent pane open it: its
-/// screen, full (ScreenLiveView). A tab of the computer's Chrome that a
-/// link from an agent's chat opened there is a page of its own, with Done.
+/// The computer, as the chats list and the composer open it: its screen,
+/// full (ScreenLiveView).
 struct ComputerSheet: View {
     let live: ScreenLiveModel
-    /// The link this sheet came up to show in the computer's browser, if any.
-    var link: URL? = nil
     let done: () -> Void
 
-    var body: some View {
-        if live.chromeTab != nil || live.openingLink != nil {
-            browserPage
-        } else {
-            ScreenLiveView(live: live, onClose: done)
-        }
-    }
-
-    private var browserPage: some View {
-        NavigationStack {
-            Group {
-                if let tab = live.chromeTab {
-                    RemoteBrowserPage(tab: tab)
-                } else {
-                    Theme.Surface.grouped
-                }
-            }
-                .overlay {
-                    if let opening = live.openingLink {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                            Text("Opening \(opening.host() ?? opening.absoluteString) on the computer…")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.Text.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(20)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Theme.Surface.background)
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: live.openingLink)
-                .navigationTitle(link?.host() ?? String(localized: "Computer"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    if let link {
-                        // The way back to this phone for a link that needs nothing of the computer's.
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Open on This Device", systemImage: "safari") {
-                                UIApplication.shared.open(link)
-                                done()
-                            }
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", action: done)
-                    }
-                }
-        }
-        .background(Theme.Surface.background.ignoresSafeArea())
-    }
+    var body: some View { ScreenLiveView(live: live, onClose: done) }
 }
 
 extension View {

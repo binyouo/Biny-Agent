@@ -1,5 +1,4 @@
-// Full-screen landscape viewer for Markdown tables in Biny Chat and Herdr
-// Agent chats. Each inline table wears a compact header bar with a top-right
+// Full-screen landscape viewer for Markdown tables in chats. Each inline table wears a compact header bar with a top-right
 // maximize button; tapping it opens the table full screen and turns a phone
 // sideways (even when Portrait Orientation Lock is on), then hands the
 // previous orientation back cleanly on dismissal.
@@ -396,8 +395,6 @@ final class MarkdownTablePresenter {
 
     struct Context {
         var app: AppModel? = nil
-        var herdrComputer: String? = nil
-        var openOnComputer: OpenOnComputer? = nil
     }
 
     struct Item: Identifiable {
@@ -544,8 +541,6 @@ struct MarkdownTableBlockView: View {
     var rows: Int?
 
     @Environment(AppModel.self) private var app: AppModel?
-    @Environment(\.herdrComputer) private var herdrComputer
-    @Environment(\.openOnComputer) private var openOnComputer
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let barHeight: CGFloat = 32
@@ -617,11 +612,7 @@ struct MarkdownTableBlockView: View {
         Button {
             MarkdownTablePresenter.shared.present(
                 content,
-                context: .init(
-                    app: app ?? AppDelegate.app,
-                    herdrComputer: herdrComputer,
-                    openOnComputer: openOnComputer
-                )
+                context: .init(app: app ?? AppDelegate.app)
             )
         } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -650,10 +641,7 @@ private struct TableFullscreenHostView: View {
                 core
             }
         }
-        .environment(\.herdrComputer, item.context.herdrComputer)
-        .environment(\.openOnComputer, item.context.openOnComputer)
         .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
-        .modifier(LoopbackOpensOnComputer())
         .modifier(TextSizeOverride())
     }
 

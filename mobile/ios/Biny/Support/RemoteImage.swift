@@ -226,7 +226,6 @@ struct RemoteImage: View {
     /// image comes from the cache, already loaded on screen.
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(Lightbox.self) private var lightbox: Lightbox?
-    @Environment(\.herdrComputer) private var computer
     @State private var image: UIImage?
     @State private var failed = false
     @State private var retryTick = 0
@@ -234,15 +233,11 @@ struct RemoteImage: View {
     /// Transient retry delays before showing the tappable retry placeholder.
     nonisolated static let retryDelays: [Duration] = [.milliseconds(600), .seconds(1.5), .seconds(3)]
 
-    private var resolvedAPI: BinyAPI? { app?.api(on: computer) }
-    private var resolvedScope: String? { resolvedAPI?.scope ?? computer ?? app?.pairing?.id }
+    private var resolvedAPI: BinyAPI? { app?.api }
+    private var resolvedScope: String? { resolvedAPI?.scope ?? app?.pairing?.id }
     /// Changes whenever the connection owning this image becomes ready again.
     private var linkSignal: String {
         let hasAPI = resolvedAPI != nil ? "1" : "0"
-        if let computer {
-            let up = app?.agents(on: computer)?.connected == true ? "1" : "0"
-            return "\(computer):\(hasAPI):\(up)"
-        }
         let online = app?.status == .online ? "1" : "0"
         let route = app?.route?.rawValue ?? "-"
         let gen = app?.connectionGeneration ?? 0

@@ -81,7 +81,7 @@ final class DiskCacheTests: XCTestCase {
     func testAnImageThatWouldNotDecodeIsFetchedAgain() async throws {
         let backend = CountingBackend()
         let api = BinyAPI(backend: backend, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))
-        let img = "/api/herdr/image/0123456789abcdef0123456789abcdef.png"
+        let img = "/api/gallery/cache/0123456789abcdef0123456789abcdef.png"
         backend.body = Data("<html>".utf8)
         _ = try await api.imageData(url: img)
         api.forgetImage(url: img)

@@ -17,7 +17,7 @@ final class TypedTextTests: XCTestCase {
         }
     }
 
-    private enum Kind: CaseIterable { case chat, agent }
+    private enum Kind: CaseIterable { case chat }
 
     private struct Host: View {
         let kind: Kind
@@ -25,7 +25,6 @@ final class TypedTextTests: XCTestCase {
         var body: some View {
             switch kind {
             case .chat: ChatComposerField(text: page.binding, accessibilityLabel: "Message Biny", onPastePayloads: { _ in })
-            case .agent: AgentComposerField(text: page.binding, placeholder: "Message", onPasteImages: { _ in })
             }
         }
     }

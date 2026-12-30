@@ -53,40 +53,6 @@ final class BotIMStreamTests: XCTestCase {
     /// One of the JSON fixtures below, parsed.
     private func json(_ text: String) -> JSONValue { JSONValue.parse(text)! }
 
-    /// The main conversation is Biny's DM, drawn as this transcript, which
-    /// never draws tool output — where `biny herdr new|send|card` print the
-    /// chat's line. Each reply carries its chats as cards: words and cards,
-    /// or the cards alone; the user's own message never makes one
-    /// (yetone, 12-22: hc:t1fx and hc:t1fy showed no card).
-    func testHerdrChatsReachTheDMAsCards() {
-        func bash(_ id: String, _ stdout: String) -> JSONValue {
-            ["type": "tool-Bash", "toolCallId": .string(id), "state": "output-available",
-             "input": ["command": "biny herdr …"],
-             "output": ["stdout": .string(stdout), "stderr": "", "exitCode": 0]]
-        }
-        let user = message("u1", 0, role: "user", text: "这个是不是不应该显示？ ✅ Herdr chat started: hc:u0 [claude] in \"biny\"")
-        let started = message("b1", 10, parts: [
-            bash("c1", "The agent is working on it there.\n✅ Herdr chat started: hc:t1fx [claude] in \"biny\"\n"),
-            .object(text("我已开 chat 去修了。")),
-        ])
-        let sentAndShown = message("b2", 20, parts: [
-            bash("c2", "✅ Herdr chat continued: hc:t8n [claude] in \"biny\"\n"),
-            bash("c3", "✅ Herdr chat: hc:t1fx [claude] in \"biny\" — 重启注入\n✅ Herdr chat: hc:t1fy [claude] in \"biny\" — 白屏\n"),
-            .object(text("补了卡片。")),
-        ])
-        let toolOnly = message("b3", 30, parts: [bash("c4", "✅ Herdr chat started: hc:t9a [codex] in \"biny\"\n")])
-        let plainTool = message("b4", 40, parts: [bash("c5", "ok\n")])
-        let rows = BotIMLayout.rows(for: [user, started, sentAndShown, toolOnly, plainTool], kind: .dm)
-        XCTAssertEqual(rows.map(\.messageId), ["u1", "b1", "b2", "b3"], "a reply of cards alone keeps its row; one of plain tool calls doesn't")
-        XCTAssertEqual(user.imHerdrChats, [])
-        XCTAssertEqual(started.imHerdrChats.map(\.paneID), ["hc:t1fx"])
-        XCTAssertEqual(started.imHerdrChats.first?.reused, false)
-        XCTAssertEqual(sentAndShown.imHerdrChats.map(\.paneID), ["hc:t8n", "hc:t1fx", "hc:t1fy"])
-        XCTAssertEqual(sentAndShown.imHerdrChats.map(\.shown), [false, true, true])
-        XCTAssertEqual(toolOnly.imHerdrChats.map(\.paneID), ["hc:t9a"])
-        XCTAssertFalse(toolOnly.imHasContent, "the card-only reply draws no empty bubble")
-    }
-
     /// Two bots in a room, one after the other, then you: three groups.
     func testGroupsBySenderAndNeverSplitsBetweenBots() {
         let rows = BotIMLayout.rows(for: [

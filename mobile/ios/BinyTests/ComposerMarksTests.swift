@@ -23,22 +23,6 @@ final class ComposerMarksTests: XCTestCase {
         XCTAssertEqual(links("```\nx\n``` https://example.com").count, 1)
     }
 
-    func testAnAgentsCommandAndMentionsAreOnlyOnesItHas() {
-        let commands = [AgentCommand("compact", ""), AgentCommand("git:commit", "")]
-        let names = [AgentCommand("pdf", "")]
-        func pieces(_ t: String, _ sigil: Character? = "$") -> [String] {
-            cut(t, ComposerMarks.agentPieces(t, commands: commands, sigil: sigil, mentions: names))
-        }
-        XCTAssertEqual(pieces("/compact"), ["/compact"])
-        XCTAssertEqual(pieces("/git:commit now"), ["/git:commit"])
-        XCTAssertEqual(pieces("/usr/bin is a path"), [])
-        XCTAssertEqual(pieces("run /compact"), [])
-        XCTAssertEqual(pieces("use $pdf. It costs $5"), ["$pdf"])
-        XCTAssertEqual(pieces("a$pdf $pdfs"), [])
-        XCTAssertEqual(pieces("ask @agent-pdf: now", "@"), ["@agent-pdf"])
-        XCTAssertEqual(pieces("ask @pdf", nil), [])
-    }
-
     func testAChatsPicksAreItsReferencesAndSkills() {
         let tokens = ["foo", "foo bar"].map { ComposerReferenceToken(label: $0, uri: "biny://thread/\($0.count)", kind: "thread") }
         let t = "<pdf> read @foo bar and @foo, not @food or <div>"
@@ -64,8 +48,7 @@ final class ComposerMarksTests: XCTestCase {
         root.view.addSubview(view)
         window.isHidden = false
         view.marks.pieces = {
-            ComposerMarks.agentPieces($0, commands: [AgentCommand("compact", "")], sigil: "$", mentions: [AgentCommand("pdf", "")])
-                + ComposerMarks.chatPieces($0, tokens: [], skills: ["xlsx"])
+            ComposerMarks.chatPieces($0, tokens: [], skills: ["xlsx"])
         }
         view.text = text
         view.marks.refresh()
@@ -144,7 +127,7 @@ final class ComposerMarksTests: XCTestCase {
     func testShots() throws {
         guard let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] else { throw XCTSkip("no DESIGN_SHOTS_DIR") }
         for dark in [false, true] {
-            let (window, view) = field("/compact 看下 https://github.com/yetone/alma/pull/576?tab=files 再用 $pdf 和 <xlsx> 整理，然后 https://a.dev。", dark: dark)
+            let (window, view) = field("看下 https://github.com/yetone/alma/pull/576?tab=files 再用 <xlsx> 整理，然后 https://a.dev。", dark: dark)
             // Clear of the status bar, whose edge blurs what is under it.
             window.frame.size.height = 260
             view.frame.origin.y = 110

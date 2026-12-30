@@ -631,7 +631,6 @@ struct MarkdownText: View, Equatable {
                 MarkdownBlockRow(block: row.shown, live: !row.written, tail: row.tail, prose: row.prose).equatable()
             }
         }
-        .modifier(LoopbackOpensOnComputer())
     }
 
     private var rows: [ProseFlow.Row] {

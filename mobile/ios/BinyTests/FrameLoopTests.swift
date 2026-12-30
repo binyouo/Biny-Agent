@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import Biny
 
-/// The small looping marks (an agent at work, a spinner) play on the render
+/// The small looping marks (a spinner) play on the render
 /// server: nothing of the app runs per frame, and they look as they did when
 /// SwiftUI drew each frame.
 @MainActor
@@ -49,7 +49,7 @@ final class FrameLoopTests: XCTestCase {
 
     /// The marks draw in both looks (a colour under a UIKit mask).
     func testMarksDrawInBothLooks() throws {
-        for (name, view, side) in [("working", AnyView(AgentWorkingIndicator(size: 14)), 14.0), ("spinner", AnyView(Spinner(size: .small)), 17.0)] {
+        for (name, view, side) in [("spinner", AnyView(Spinner(size: .small)), 17.0)] {
             for style in [UIUserInterfaceStyle.light, .dark] {
                 try onScreen(view, style) { window in
                     // A mark dims and brightens as it turns: the strongest of
@@ -68,8 +68,16 @@ final class FrameLoopTests: XCTestCase {
         }
     }
 
+    /// 25 frames a second for 1.6 s, a mark going dim and coming back.
+    private static func blinking(_ side: CGFloat) -> FrameLoop.Clip {
+        FrameLoop.Clip(name: "blinking", side: side, count: 40, period: 1.6) { cg, frame in
+            cg.setFillColor(gray: 0, alpha: frame < 20 ? 1 : 0.3)
+            cg.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        }
+    }
+
     func testItPlaysOnlyOnScreen() {
-        let clip = AgentWorkingIndicator.clip(14)
+        let clip = Self.blinking(14)
         let view = FrameLoop.LoopView(frame: CGRect(x: 0, y: 0, width: 14, height: 14))
         view.play(clip, scale: 3)
         XCTAssertFalse(view.isPlaying, "off screen it has nothing to play for")
@@ -116,39 +124,10 @@ final class FrameLoopTests: XCTestCase {
 
     /// One set of frames for every mark of a size.
     func testFramesAreShared() {
-        let a = FrameLoop.frames(AgentWorkingIndicator.clip(12), scale: 3), b = FrameLoop.frames(AgentWorkingIndicator.clip(12), scale: 3)
+        let a = FrameLoop.frames(Self.blinking(12), scale: 3), b = FrameLoop.frames(Self.blinking(12), scale: 3)
         XCTAssertEqual(a.count, 40)
         XCTAssertTrue(zip(a, b).allSatisfy { $0 === $1 })
         XCTAssertEqual(a.first?.width, 36)
     }
 
-    /// Each frame is the drawing SwiftUI made at that moment: the same ink in
-    /// all, and no pixel far off. The two rasterizers round a dot's edge
-    /// differently, so an edge pixel may differ; a dot moved, missing or
-    /// lit wrongly changes many, or the sum.
-    func testFramesLookAsBefore() throws {
-        let ink = Double(UIColor(Theme.Text.secondary).resolvedColor(with: .init(userInterfaceStyle: .light)).cgColor.alpha)
-        for size in [10.0, 12.0, 14.0] {
-            let clip = AgentWorkingIndicator.clip(size), frames = FrameLoop.frames(clip, scale: 3)
-            for i in stride(from: 0, to: 40, by: 3) {
-                let r = ImageRenderer(content: AgentWorkingIndicator(size: size, time: Double(i) / 25).environment(\.colorScheme, .light))
-                r.scale = 3
-                let was = try alpha(XCTUnwrap(r.cgImage)).map { Double($0) / 255 }
-                let now = try alpha(frames[i]).map { Double($0) / 255 * ink }
-                XCTAssertEqual(was.count, now.count)
-                let off = zip(now, was).map { abs($0 - $1) }
-                let sum = now.reduce(0, +) / was.reduce(0, +)
-                XCTAssertLessThan(off.max() ?? 1, 0.12, "size \(size) frame \(i): a pixel is off")
-                XCTAssertEqual(sum, 1, accuracy: 0.04, "size \(size) frame \(i): more or less ink in all")
-            }
-        }
-    }
-
-    private func alpha(_ img: CGImage) throws -> [UInt8] {
-        var px = [UInt8](repeating: 0, count: img.width * img.height * 4)
-        let ctx = try XCTUnwrap(CGContext(data: &px, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: img.width * 4,
-                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
-        return stride(from: 3, to: px.count, by: 4).map { px[$0] }
-    }
 }

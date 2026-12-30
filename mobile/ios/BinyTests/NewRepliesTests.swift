@@ -206,19 +206,15 @@ final class NewRepliesTests: XCTestCase {
         apps.append(app)
         let lead = thread("lead-main")
         let metaChild = thread("lead-kid", metadata: ["leadParentId": .string("lead-main")])
-        let liveChild = thread("live-kid")
         let regular = thread("regular")
-        app.devSeedThreads([lead, metaChild, liveChild, regular], workspaces: [])
-        app.devSeedLeadChildren(["live-kid"])
+        app.devSeedThreads([lead, metaChild, regular], workspaces: [])
 
         // Default (showLeadChildrenInUnread = false): completed Lead children are suppressed.
         app.noteReplyEnded("lead-main")
         app.noteReplyEnded("lead-kid")
-        app.noteReplyEnded("live-kid")
         app.noteReplyEnded("regular")
         XCTAssertEqual(Set(app.shownUnseenReplies.map(\.id)), Set(["lead-main", "regular"]))
         XCTAssertNil(app.unseenReplies["lead-kid"])
-        XCTAssertNil(app.unseenReplies["live-kid"])
 
         // Legacy persisted Lead child unseen entries are pruned on load.
         UserDefaults.standard.set(ThreadLater.encode(["lead-kid": .now, "lead-main": .now]), forKey: key)
@@ -240,13 +236,11 @@ final class NewRepliesTests: XCTestCase {
         app.devSeedPending()
         app.devSeedSettings(.object(["ui": .object(["showLeadChildrenInUnread": .bool(true)])]))
         app.noteReplyEnded("lead-kid")
-        app.noteReplyEnded("live-kid")
-        XCTAssertEqual(Set(app.shownUnseenReplies.map(\.id)), Set(["lead-main", "lead-kid", "live-kid"]))
+        XCTAssertEqual(Set(app.shownUnseenReplies.map(\.id)), Set(["lead-main", "lead-kid"]))
 
         // Turning it off prunes Lead children from unseenReplies again.
         app.setShowLeadChildrenInUnread(false)
         XCTAssertEqual(app.shownUnseenReplies.map(\.id), ["lead-main"])
         XCTAssertNil(app.unseenReplies["lead-kid"])
-        XCTAssertNil(app.unseenReplies["live-kid"])
     }
 }

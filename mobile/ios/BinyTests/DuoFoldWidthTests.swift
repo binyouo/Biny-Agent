@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import Biny
 
-/// Closing an opened-out iPhone Duo over an agent's chat: the page takes the
+/// Closing an opened-out iPhone Duo over a chat: the page takes the
 /// outer display's width, whatever order the size, the width class and the
 /// layout passes come in.
 @MainActor
@@ -39,32 +39,31 @@ final class DuoFoldWidthTests: XCTestCase {
 
     private func probe(_ window: UIWindow) -> RailProbe.Probe? { find(RailProbe.Probe.self, in: window).first }
 
-    /// An agent's page on the open display. WindowFit is off meanwhile, as
+    /// A chat's page on the open display. WindowFit is off meanwhile, as
     /// the simulator's scene stays the outer display's.
     private func opened(_ body: (UIWindow, CGSize) throws -> Void) throws {
         try XCTSkipUnless(OrientationLock.isDuo, "a Duo's layout only")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let keys = ["home.personal", PhoneUse.key]
+        let keys = ["home.personal"]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer { for (k, v) in zip(keys, saved) { UserDefaults.standard.set(v, forKey: k) } }
         UserDefaults.standard.set(false, forKey: "home.personal")
-        UserDefaults.standard.set(PhoneUse.both.rawValue, forKey: PhoneUse.key)
         fit(false)
         defer { fit(true) }
         let app = AppModel()
-        let snap = DuoSideSwitchCostTests.bigSnapshot(tabs: 12)
-        let backend = FakeHerdrBackend(reachable: true, snapshot: snap)
-        app.useBackendForTesting(backend)
-        app.devUseAgents(AgentsModel(backend: backend), snapshot: snap)
+        app.devSeedThreads((0..<12).compactMap { i in
+            ChatThread(["id": .string("t\(i)"), "title": .string("Chat \(i)"),
+                        "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"])
+        }, workspaces: [])
         let window = UIWindow(windowScene: scene)
         window.traitOverrides.horizontalSizeClass = .regular
         window.frame = CGRect(origin: .zero, size: Self.open)
         window.rootViewController = UIHostingController(rootView: ThreadsView().environment(app))
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        defer { app.agents?.stop(); window.isHidden = true; window.rootViewController = nil }
+        defer { window.isHidden = true; window.rootViewController = nil }
         settle(0.3)
-        app.requestedThreadId = AgentRoute.pane("p3")
+        app.requestedThreadId = "t3"
         settle(0.7)
         XCTAssertEqual(find(RailProbe.Probe.self, in: window).map { Int($0.bounds.width) }.max(), 546, "the page beside the list, less the rail")
         try body(window, scene.coordinateSpace.bounds.size)

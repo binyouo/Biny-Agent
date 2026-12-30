@@ -1,5 +1,5 @@
 // Today: what came of everything Biny did on the user's behalf — routines,
-// work handed to her, routed messages, herdr chats — one row a run, not a
+// work handed to her, routed messages — one row a run, not a
 // message, so a day's output reads at a glance instead of by scrolling the
 // conversation back. What waits for the user comes first; the runs that
 // had nothing to say fold into one row at the end. A row opens the message
@@ -19,7 +19,6 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
     /// The conversation the message is in (the main one), when the Mac found it there.
     let threadId: String?
     let runThreadId: String?
-    let herdrPaneId: String?
     /// A failed run: quota | rateLimit | auth | network | overloaded (nil when the Mac can't tell).
     let failure: String?
     let retries: Int
@@ -37,7 +36,6 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
         messageId = text("messageId")
         threadId = text("threadId")
         runThreadId = text("runThreadId")
-        herdrPaneId = text("herdrPaneId")
         failure = text("failure")
         retries = j["retries"]?.int ?? 0
         files = (j["files"]?.array ?? []).compactMap { f in
@@ -52,7 +50,6 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
         case "dispatch": "paperplane"
         case "inbound": "envelope"
         case "approval": "hand.raised"
-        case "herdr": "terminal"
         default: "alarm"
         }
     }
@@ -62,7 +59,6 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
         case "dispatch": String(localized: "Dispatched")
         case "inbound": String(localized: "Message")
         case "approval": String(localized: "Needs your OK")
-        case "herdr": String(localized: "Needs input")
         default: String(localized: "Routine")
         }
     }
@@ -592,7 +588,7 @@ private struct TodayRowView: View {
     var dim = false
     let open: () -> Void
 
-    private var opens: Bool { row.messageId != nil || row.herdrPaneId != nil || row.runThreadId != nil }
+    private var opens: Bool { row.messageId != nil || row.runThreadId != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

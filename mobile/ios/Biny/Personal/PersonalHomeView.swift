@@ -261,7 +261,7 @@ struct PersonalHomeView: View {
             guard fill == "run" || Int(fill) != nil else { return }
             guard let threadId else { return threadId = PersonalThread.draftId(for: app.pairing?.id) }
             if fill == "run" {
-                // BINY_DEV_PERSONAL_FILL=run: a herdr chat's report, the
+                // BINY_DEV_PERSONAL_FILL=run: a dispatched run's report, the
                 // files it sent and a few quick lines, then one after a
                 // quiet hour: one time stamp per run of messages.
                 func row(_ id: String, _ minutesAgo: Double, _ role: String, _ text: String?, _ meta: JSONValue = [:]) -> ChatMessage? {
@@ -273,11 +273,11 @@ struct PersonalHomeView: View {
                 func file(_ name: String, _ about: String) -> JSONValue {
                     ["endResources": [["type": "file", "path": .string("/Users/me/hunch/screenshots/\(name)"), "title": .string(name), "description": .string(about)]]]
                 }
-                let herdr: JSONValue = ["personal": ["type": "message", "runId": "r1", "kind": "dispatch", "status": "done", "title": "herdr · hunch"]]
+                let report: JSONValue = ["personal": ["type": "message", "runId": "r1", "kind": "dispatch", "status": "done", "title": "Hunch clips"]]
                 let rows = [
                     row("r0", 75, "user", "Re-record the three Hunch clips in the new teal"),
-                    row("r1", 74, "assistant", "On it: handed to the hunch chat."),
-                    row("r2", 9, "assistant", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", herdr),
+                    row("r1", 74, "assistant", "On it."),
+                    row("r2", 9, "assistant", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", report),
                     row("r3", 8.6, "assistant", nil, file("01-guess.mp4", "01 Guessing")),
                     row("r4", 8.5, "assistant", nil, file("02-scan-menu.mp4", "02 Menu translated in place")),
                     row("r5", 8.5, "assistant", nil, file("03-progress.mp4", "03 Words and progress")),
@@ -408,7 +408,7 @@ struct PersonalHomeView: View {
     }
 
     /// A Today row opens what the run left: its message in the conversation
-    /// (paged in if it is days back), else the herdr chat or the run's own
+    /// (paged in if it is days back), else the run's own
     /// thread, over this page.
     private func openToday(_ row: PersonalTodayRow) {
         Haptics.selection()
@@ -427,9 +427,7 @@ struct PersonalHomeView: View {
     }
 
     private func openElsewhere(_ row: PersonalTodayRow) {
-        if let pane = row.herdrPaneId {
-            app.open(threadId: AgentRoute.pane(pane), push: true)
-        } else if let id = row.runThreadId, id != threadId {
+        if let id = row.runThreadId, id != threadId {
             app.open(threadId: id, push: true)
         } else {
             Haptics.notify(.warning)
@@ -653,10 +651,7 @@ extension View {
     }
 }
 
-/// The header's buttons that show herdr's live state read it here, in
-/// views of their own. The Mac sends a new snapshot every couple of seconds
-/// while an agent works (its terminal title animates); read in the home
-/// page's body, each one rebuilt the whole page, Biny's face included.
+/// The header's running-tasks button.
 private struct PersonalRunsButton: View {
     let runs: PersonalRunsModel
     @Binding var show: Bool
@@ -665,8 +660,7 @@ private struct PersonalRunsButton: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        // Runs and the herdr chats Biny follows, their status live.
-        let tasks = runs.tasks(live: app.agents)
+        let tasks = runs.tasks
         let active = tasks.filter(\.isActive)
         let waiting = active.contains { $0.status == .waiting }
         if glass {
@@ -720,7 +714,7 @@ private struct PersonalMoreButton: View {
 
     var body: some View {
         let pending = app.bots.pendingProposals.count
-        let activeRuns = includeRuns ? runs.tasks(live: app.agents).filter(\.isActive) : []
+        let activeRuns = includeRuns ? runs.tasks.filter(\.isActive) : []
         let dotColor: Color? = if pending > 0 {
             Theme.accent
         } else if !activeRuns.isEmpty {
@@ -787,12 +781,11 @@ private struct PersonalMoreButton: View {
 
 private struct SearchButton: View {
     let action: () -> Void
-    @AppEnvironment private var app
 
     var body: some View {
         // It opens every conversation, not just a search box: a magnifier
         // promised only search, and read as out of place over a chat.
-        GlassCircleButton(symbol: "bubble.left.and.bubble.right", label: "Chats and search", badge: app.anyAgentBlocked, action: action)
+        GlassCircleButton(symbol: "bubble.left.and.bubble.right", label: "Chats and search", action: action)
     }
 }
 
@@ -807,7 +800,7 @@ extension PersonalHomeView {
              "files": .array(files.map { ["path": .string("/Users/me/hunch/screenshots/" + $0), "title": .string($0)] })]
         }
         let items: [JSONValue] = [
-            row("h", "dispatch", "herdr · hunch", "done", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", 9,
+            row("h", "dispatch", "Hunch clips", "done", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", 9,
                 files: ["01-guess.mp4", "02-scan-menu.mp4", "03-progress.mp4", "04-stats.png"]),
             row("b", "routine", "Morning brief", "done", "Three PRs wait for review; the 10:30 design sync moved to 11:00 and the Tokyo flight is on time.", 190),
             row("e", "inbound", "Mail · Stripe", "done", "Payout of $1,240.18 arrives Thursday; nothing to do.", 260),
@@ -817,7 +810,6 @@ extension PersonalHomeView {
         let attention: [JSONValue] = [
             ["id": "approval:a1", "kind": "approval", "title": "Book the Kyoto hotel", "status": "pending", "summary": "Pay ¥48,200 to Hotel Kanra for Dec 12–14 (2 nights)", "at": ago(4), "messageId": "m-a1"],
             row("f", "dispatch", "Deploy biny.online", "failed", "wrangler: Authentication error [code: 10000] — the API token expired", 35),
-            ["id": "herdr:p1", "kind": "herdr", "title": "herdr · biny", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": ago(52), "herdrPaneId": "p1"],
         ]
         // The day the page was first shot on (2026-11-26), as the Mac now writes it.
         func clock(_ h: Int, _ m: Int) -> JSONValue {
@@ -846,10 +838,9 @@ extension PersonalHomeView {
                 "running": 1,
                 "attention": [
                     ["id": "approval:a1", "kind": "approval", "title": "Book the Kyoto hotel", "status": "pending", "summary": "Pay ¥48,200 to Hotel Kanra for Mar 12–14 (2 nights)", "at": clock(9, 32), "messageId": "m-a1"],
-                    ["id": "herdr:p1", "kind": "herdr", "title": "herdr · biny", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": clock(8, 44), "herdrPaneId": "p1"],
                 ],
                 "items": [
-                    ["id": "h", "kind": "dispatch", "title": "herdr · hunch", "status": "done", "summary": "Hunch is done: the three clips are re-recorded in the teal theme.", "at": clock(9, 27), "messageId": "m-h",
+                    ["id": "h", "kind": "dispatch", "title": "Hunch clips", "status": "done", "summary": "Hunch is done: the three clips are re-recorded in the teal theme.", "at": clock(9, 27), "messageId": "m-h",
                      "files": .array(["01-guess.mp4", "02-scan-menu.mp4", "03-progress.mp4", "04-stats.png"].map { ["path": .string("/Users/me/hunch/screenshots/" + $0), "title": .string($0)] })],
                     mail("b", "Morning brief", "Three PRs wait for review; the 10:30 design sync moved to 11:00.", 8, 0),
                     mail("e", "Mail · Stripe", "Payout of $1,240.18 arrives Thursday; nothing to do.", 7, 16, kind: "inbound"),

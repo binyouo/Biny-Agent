@@ -1,5 +1,5 @@
 // More folders: besides its own folder (the working directory), a project
-// or an agent workspace may span others — a backend and a frontend repo, a
+// may span others — a backend and a frontend repo, a
 // shared library — and every agent working there is handed them
 // (--add-dir). The folders are on the computer, not the phone: typed as a
 // path (`~/` is fine), or picked by walking the computer's folders.

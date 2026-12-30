@@ -1,4 +1,4 @@
-// Native clipboard image paste for iOS composers (Biny chat and Herdr agents).
+// Native clipboard image paste for iOS composers (the chat's).
 // Handles UIPasteboard (Paste menu, keyboard shortcut bar, hardware ⌘V) and
 // NSItemProvider delivery (paste(itemProviders:), UITextPasteDelegate, drops)
 // across PNG, JPEG, HEIC, WebP, GIF, TIFF, BMP and UIImage payloads while
@@ -13,8 +13,7 @@ enum PastedImage: Sendable {
     case data(Data)
     case image(UIImage)
 
-    /// Decoded `UIImage` for pipelines that upload PNG/JPEG from a `UIImage`
-    /// (e.g. Herdr agent composer).
+    /// The image, decoded.
     func uiImage() -> UIImage? {
         switch self {
         case .image(let image): return image

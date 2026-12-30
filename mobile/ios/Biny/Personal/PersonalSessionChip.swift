@@ -1,15 +1,12 @@
 // Under a personal-agent message that some background work stands behind
 // (a dispatched job, a routed message's work thread, a run asking for an
 // OK): one quiet line with the session's name and how it is doing, live.
-// Tapped, the session opens; when the message is about a herdr chat (a
-// follow-up on work Biny handed to one), the chat itself opens instead.
-// A message with nothing behind it shows nothing.
+// Tapped, the session opens. A message with nothing behind it shows nothing.
 //
 // Where the reference comes from: the notice's `metadata.personal`
 // (`runId` / `threadId`), or the turn's own tool output when the main
 // conversation dispatched work itself (`biny personal dispatch` prints
-// `Dispatched "<title>" (run <id>) to thread <id>.`). Herdr chats a turn
-// started already end the reply as a PersonalHerdrCard, so they get no chip.
+// `Dispatched "<title>" (run <id>) to thread <id>.`).
 //
 // The status comes from the Mac's run list, refetched on its
 // `personal_state_changed` broadcast, and from the thread socket's
@@ -24,37 +21,39 @@ struct PersonalSessionRef: Identifiable, Equatable {
     /// The status the notice was posted with: a stand-in until the run list
     /// arrives, and the answer for a run the Mac no longer keeps.
     var noticeStatus: String?
-    /// The herdr chat the message is about, when it is: a tap opens that
-    /// chat rather than the Biny session. nil on older messages.
-    var paneId: String?
-    var workspaceId: String?
 
-    var id: String { runId ?? threadId ?? paneId.map(AgentRoute.pane) ?? "" }
+    var id: String { runId ?? threadId ?? "" }
 
     /// Everything a finished message points at, each once. `ownThread` is
     /// the conversation the message is in: it never links to itself.
     static func find(notice: PersonalNotice?, parts: [Part], ownThread: String) -> [PersonalSessionRef] {
         var out: [PersonalSessionRef] = []
         func add(_ r: PersonalSessionRef) {
-            guard r.runId != nil || r.threadId != nil || r.paneId != nil, r.threadId != ownThread else { return }
+            guard r.runId != nil || r.threadId != nil, r.threadId != ownThread else { return }
             if out.contains(where: {
                 ($0.runId != nil && $0.runId == r.runId) || ($0.threadId != nil && $0.threadId == r.threadId)
-                    || ($0.paneId != nil && $0.paneId == r.paneId)
             }) { return }
             out.append(r)
         }
-        if let n = notice, n.type != "routine", n.runId != nil || n.threadId != nil || n.herdrPaneId != nil {
-            add(PersonalSessionRef(
-                threadId: n.threadId, runId: n.runId, title: n.title, noticeStatus: n.status,
-                paneId: n.herdrPaneId, workspaceId: n.herdrWorkspaceId
-            ))
+        if let n = notice, n.type != "routine", n.runId != nil || n.threadId != nil {
+            add(PersonalSessionRef(threadId: n.threadId, runId: n.runId, title: n.title, noticeStatus: n.status))
         }
         // Only a call that dispatched is read: tool output can be long, and
         // this runs for every finished row.
         for p in parts where p.kind == .tool && (p.input["command"]?.string?.contains("personal dispatch") ?? false) {
-            for r in parseDispatch(HerdrChatMade.text(p.output)) { add(r) }
+            for r in parseDispatch(text(p.output)) { add(r) }
         }
         return out
+    }
+
+    /// A tool part's output as plain text.
+    private static func text(_ v: JSONValue) -> String {
+        switch v {
+        case .string(let s): s
+        case .array(let a): a.map(text).joined(separator: "\n")
+        case .object(let o): o.values.map(text).joined(separator: "\n")
+        default: ""
+        }
     }
 
     static func parseDispatch(_ s: String) -> [PersonalSessionRef] {
@@ -122,14 +121,12 @@ enum PersonalSessionPhase: Equatable {
 enum PersonalSessionChipState: Equatable {
     /// Tapped, the session's thread opens.
     case open(threadId: String)
-    /// Tapped, the herdr chat the message is about opens (its agent page).
-    case openAgent(paneId: String)
     /// The Mac isn't reachable (still connecting, or offline). Dimmed; a
     /// tap says so instead of doing nothing (a chip `.disabled` while the
     /// link came up read as "the chip is broken").
     case offline
-    /// The Mac no longer has the run, the run has no thread to open, or
-    /// the herdr chat it points at is closed. No chip.
+    /// The Mac no longer has the run, or the run has no thread to
+    /// open. No chip.
     case unavailable
     /// The run list hasn't answered yet and nothing names the thread: no
     /// chip until it does, so none flickers from grey to live.
@@ -139,36 +136,14 @@ enum PersonalSessionChipState: Equatable {
     /// why it can't right now.
     var shows: Bool {
         switch self {
-        case .open, .openAgent, .offline: true
+        case .open, .offline: true
         case .unavailable, .resolving: false
         }
     }
 
-    /// Whether the herdr chat a ref names is still open on the Mac.
-    enum Pane: Equatable {
-        /// The live herdr snapshot has it.
-        case present
-        /// The live herdr snapshot doesn't: the chat was closed.
-        case gone
-        /// No live snapshot to ask (connecting, herdr down, nothing listed
-        /// yet): the chat's page says for itself once it loads.
-        case unknown
-        /// This Mac's Biny serves no herdr chats: the Biny session is all
-        /// there is to open.
-        case unsupported
-    }
-
     /// `run`: the run the store holds for the ref, if any. `runsLoaded`: the
     /// list has arrived once. `runGone`: the Mac answered 404 for the run.
-    /// `pane`: how the ref's herdr chat stands, when it names one.
-    static func resolve(ref: PersonalSessionRef, run: BackgroundRun?, runsLoaded: Bool, runGone: Bool, pane: Pane = .unknown,
-                        status: ConnectionStatus) -> Self {
-        // A message about a herdr chat opens the chat, not the Biny run
-        // that reported on it.
-        if let paneId = ref.paneId, pane != .unsupported {
-            guard status.isOnline else { return .offline }
-            return pane == .gone ? .unavailable : .openAgent(paneId: paneId)
-        }
+    static func resolve(ref: PersonalSessionRef, run: BackgroundRun?, runsLoaded: Bool, runGone: Bool, status: ConnectionStatus) -> Self {
         if let tid = ref.threadId ?? run?.threadId {
             return status.isOnline ? .open(threadId: tid) : .offline
         }
@@ -187,18 +162,8 @@ enum PersonalSessionChipState: Equatable {
             run: store.run(id: ref.runId, thread: ref.threadId),
             runsLoaded: store.loaded,
             runGone: store.isGone(ref.runId),
-            pane: ref.paneId.map { pane($0, in: app.agents) } ?? .unknown,
             status: app.status
         )
-    }
-
-    @MainActor
-    static func pane(_ id: String, in agents: AgentsModel?) -> Pane {
-        guard let agents, agents.available != false else { return .unsupported }
-        // The same test as the running-tasks list: only a snapshot herdr
-        // is live-feeding says a chat is closed (the cached one may be old).
-        guard agents.connected, agents.herdrOnline, !agents.snapshot.panes.isEmpty else { return .unknown }
-        return agents.snapshot.pane(id) != nil ? .present : .gone
     }
 
     /// What a tap on an offline chip says.
@@ -243,18 +208,6 @@ struct PersonalSessionChip: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: "\(name), \(phase.label)"))
                 .accessibilityHint(Text("Opens the session"))
-            case .openAgent(let paneId):
-                Button {
-                    Haptics.selection()
-                    Log.app.info("session chip open herdr pane \(paneId) run=\(ref.runId ?? "-")")
-                    app.open(threadId: AgentRoute.pane(paneId), push: true)
-                } label: {
-                    label(title: name, phase: phase, status: nil, chevron: true)
-                }
-                .buttonStyle(.pressable)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(name), \(phase.label)"))
-                .accessibilityHint(Text("Opens the herdr chat"))
             case .offline:
                 Button {
                     Haptics.notify(.warning)
@@ -269,7 +222,7 @@ struct PersonalSessionChip: View {
                 .accessibilityLabel(Text(verbatim: "\(name), \(PersonalSessionChipState.offlineHint(app.status))"))
             case .unavailable, .resolving:
                 // Nothing to open: a routed message Biny only told you
-                // about, a run the Mac no longer keeps, a closed chat. The
+                // about, a run the Mac no longer keeps. The
                 // message says it all; a grey "Unavailable" pill under it
                 // was noise (Discord: tangcuyu).
                 EmptyView()

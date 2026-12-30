@@ -7,9 +7,9 @@ import Foundation
 import UserNotifications
 
 enum NotifyLevel: String, CaseIterable, Sendable {
-    /// Everything: replies finished, agents done, questions.
+    /// Everything: replies finished, questions.
     case all
-    /// Only what waits on the reader: questions, blocked agents, a legion's asks.
+    /// Only what waits on the reader: questions, approvals.
     case needs
     case off
 
@@ -38,9 +38,6 @@ enum NotifyPrefs {
         }
     }
 
-    /// Mirrors cap: a phone is paired with a handful of computers.
-    static let mirrorsCap = 32
-
     struct Values: Equatable, Sendable {
         var level: NotifyLevel = .all
         var sound = true
@@ -57,29 +54,13 @@ enum NotifyPrefs {
     }
 
     /// The `notify` object of the push registration.
-    static func body(_ v: Values, mirrors: [String], lang: String) -> JSONValue {
+    static func body(_ v: Values, lang: String) -> JSONValue {
         .object([
             "level": .string(v.level.rawValue),
             "sound": .bool(v.sound),
             "batch": .number(Double(v.batch)),
-            "mirrors": .array(mirrors.map(JSONValue.string)),
             "lang": .string(lang),
         ])
-    }
-
-    /// The Herdr Core id of every paired computer: each one's own panes
-    /// carry its core's id (`HerdrPane.meshKey`). A computer whose core is
-    /// meshed with these lists their terminals too, and leaves their pushes
-    /// to their own Biny, so one agent event reaches the phone once.
-    static func mirrors(_ snapshots: [HerdrSnapshot]) -> [String] {
-        var ids = Set<String>()
-        for s in snapshots {
-            for p in s.panes {
-                guard let k = p.meshKey, k.own, let id = p.machineID else { continue }
-                ids.insert(id)
-            }
-        }
-        return Array(ids.sorted().prefix(mirrorsCap))
     }
 
     /// The UI language, for the words of a summary the computer writes.
@@ -91,8 +72,8 @@ enum NotifyPrefs {
     }
 
     /// How a push shows while the app is open. `onScreen`: its conversation
-    /// or pane is the one being read. `quiet`: the computer sent it silently
-    /// (`biny.quiet`), or it is a finished pane the agents list already shows.
+    /// is the one being read. `quiet`: the computer sent it silently
+    /// (`biny.quiet`).
     static func presentation(onScreen: Bool, quiet: Bool) -> UNNotificationPresentationOptions {
         onScreen ? [] : quiet ? [.list] : [.banner, .list, .sound]
     }

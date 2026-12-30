@@ -6,8 +6,8 @@ import SwiftUI
 ///
 /// SwiftUI's builds every view holding one again after any write to
 /// UserDefaults, whatever the key: a draft kept while typing, a page
-/// remembered, a chat marked read. The chat list holds fourteen and herdr's
-/// twenty-one, so each such write built both again (PM-376, 390, 393, 468).
+/// remembered, a chat marked read. The chat list holds fourteen,
+/// so each such write built it again (PM-376, 390, 393, 468).
 /// This one has the same name and the same inits, so it is the one the app's
 /// views get. Reads come from memory.
 @propertyWrapper

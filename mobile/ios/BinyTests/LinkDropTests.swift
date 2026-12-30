@@ -67,20 +67,6 @@ final class LinkDropTests: XCTestCase {
         XCTAssertFalse(CancellationError().localizedDescription.contains("CancellationError"))
     }
 
-    /// The reported screen: the link is rebuilt while the chat loads, the
-    /// load is cancelled (or the tunnel closes under it). The chat stays
-    /// loading and fills in on the next link.
-    func testChatLoadCutByTheLinkKeepsLoading() async throws {
-        let backend = DroppingBackend()
-        let chat = AgentChatModel(paneID: "p1")
-        let run = Task { await chat.run(backend) }
-        defer { run.cancel() }
-        for _ in 0..<50 where backend.calls < 2 { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertGreaterThanOrEqual(backend.calls, 1)
-        if case .failed(let message) = chat.phase { XCTFail("the chat failed over a link drop: \(message)") }
-        XCTAssertEqual(chat.phase, .loading)
-    }
-
     /// A socket opened while the app is already in the background (brief push/wake)
     /// keeps the same `backgroundings` count when iOS freezes it again; it must still
     /// classify as suspended rather than tripping the 180 s LAN flap ban.
@@ -161,25 +147,25 @@ final class LinkDropTests: XCTestCase {
         }
     }
 
-    func testHerdrImageIsImmutableAndScopedCacheKeysStaySeparate() async {
-        XCTAssertTrue(BinyAPI.isImmutable("/api/herdr/image/9852a80360f3ac39b508a20d0cccc8f2.jpg"))
-        XCTAssertFalse(BinyAPI.isImmutable("/api/herdr/image/9852a80360f3ac39b508a20d0cccc8f2.jpg?v=1"))
+    func testAGalleryImageIsImmutableAndScopedCacheKeysStaySeparate() async {
+        XCTAssertTrue(BinyAPI.isImmutable("/api/gallery/cache/9852a80360f3ac39b508a20d0cccc8f2.jpg"))
+        XCTAssertFalse(BinyAPI.isImmutable("/api/gallery/cache/9852a80360f3ac39b508a20d0cccc8f2.jpg?v=1"))
         XCTAssertNotEqual(
-            ImageCache.cacheKey(for: "/api/herdr/file?path=/tmp/a.png", scope: "mac-a"),
-            ImageCache.cacheKey(for: "/api/herdr/file?path=/tmp/a.png", scope: "mac-b")
+            ImageCache.cacheKey(for: "/api/files-abs-binary?path=/tmp/a.png", scope: "mac-a"),
+            ImageCache.cacheKey(for: "/api/files-abs-binary?path=/tmp/a.png", scope: "mac-b")
         )
         let statusBackend = StatusBackend()
         let api = BinyAPI(backend: statusBackend, scope: "test-\(UUID().uuidString)")
         statusBackend.status = 404
-        if case .notFound = await ImageCache.shared.load(url: "/api/herdr/image/missing.jpg", api: api) {} else {
+        if case .notFound = await ImageCache.shared.load(url: "/api/gallery/cache/missing.jpg", api: api) {} else {
             XCTFail("expected .notFound for 404")
         }
         statusBackend.status = 403
-        if case .permanent = await ImageCache.shared.load(url: "/api/herdr/file?path=/denied.jpg", api: api) {} else {
+        if case .permanent = await ImageCache.shared.load(url: "/api/files-abs-binary?path=/denied.jpg", api: api) {} else {
             XCTFail("expected .permanent for 403")
         }
         statusBackend.status = 503
-        if case .retryable = await ImageCache.shared.load(url: "/api/herdr/image/temp.jpg", api: api) {} else {
+        if case .retryable = await ImageCache.shared.load(url: "/api/gallery/cache/temp.jpg", api: api) {} else {
             XCTFail("expected .retryable for 503")
         }
     }

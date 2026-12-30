@@ -93,7 +93,3 @@
 "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.";
 "Needs approval" = "Needs approval";
 "Waiting for answer" = "Waiting for answer";
-"Tasks" = "Tasks";
-"All tasks completed" = "All tasks completed";
-"Hide task list" = "Hide task list";
-"Tasks, %lld of %lld done" = "Tasks, %lld of %lld done";

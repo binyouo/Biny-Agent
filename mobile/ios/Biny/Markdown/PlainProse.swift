@@ -218,7 +218,6 @@ final class PlainProse {
 struct PlainProseView: View {
     let prose: PlainProse
     @Environment(\.citeMark) private var cite
-    @Environment(\.agentFindMark) private var find
     @Environment(\.displayScale) private var scale
     /// How many icons came after it was first drawn.
     @State private var came = 0
@@ -257,7 +256,7 @@ struct PlainProseView: View {
             words(row)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, row.heading == 1 ? 4 : row.heading == 2 ? 2 : 0)
-        } else if cite != nil || find != nil {
+        } else if cite != nil {
             paragraph(row).citeMarkable { row.pieces.map { String($0.words.characters) }.joined() }
         } else {
             paragraph(row)

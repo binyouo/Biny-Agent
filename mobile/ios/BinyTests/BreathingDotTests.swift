@@ -75,21 +75,6 @@ final class BreathingDotTests: XCTestCase {
         XCTAssertFalse(ring.isPulsing)
     }
 
-    /// A waiting dot in a hosting view that goes while the ring is out.
-    func testWaitingDotSurvivesItsHostGoing() {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
-        var host: UIHostingController<AgentStatusDot>? = UIHostingController(rootView: AgentStatusDot(status: .blocked))
-        window.rootViewController = host
-        window.isHidden = false
-        host?.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        XCTAssertTrue(Self.rings(in: host!.view).contains { $0.isPulsing }, "the ring is out")
-        window.rootViewController = nil
-        host = nil
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        XCTAssertNil(host)
-    }
-
     private static func rings(in view: UIView) -> [PulseRing.RingView] {
         (view as? PulseRing.RingView).map { [$0] } ?? view.subviews.flatMap { rings(in: $0) }
     }

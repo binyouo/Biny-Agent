@@ -80,7 +80,6 @@ struct ChatVideoCard: View {
     let url: String
     let name: String
     @Environment(AppModel.self) private var app: AppModel?
-    @Environment(\.herdrComputer) private var computer
     @State private var aspect: CGFloat = 16 / 9
     @State private var loading = false
     @State private var failure: String?
@@ -147,7 +146,7 @@ struct ChatVideoCard: View {
             start(remote)
             return
         }
-        guard let api = app?.api(on: computer) else {
+        guard let api = app?.api else {
             failure = String(localized: "Not connected to your computer.")
             return
         }

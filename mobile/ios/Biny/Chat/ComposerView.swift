@@ -17,7 +17,7 @@ struct ComposerView: View {
     var bottomGap: CGFloat = 8
     /// The field's own placeholder (a lead chat's), over "Message Biny".
     var placeholder: String? = nil
-    /// The More menu's rows from the chat (rename, lead mode, hand off).
+    /// The More menu's rows from the chat (rename, schedule a send).
     var more: (() -> [AttachMenuItem])? = nil
     @AppEnvironment private var app
     @State private var text = ""
@@ -678,7 +678,7 @@ struct ComposerView: View {
         }
         .composerGlassContainer(spacing: Self.blend)
         .padding(pieces ? 0 : 8)
-        // None for a card, which is taller (see AgentComposerCard).
+        // None for a card, which is taller.
         .frame(minHeight: pieces ? Self.pieceSize : card ? nil : 52)
         .background {
             HoldToTalkPanelAnchor(active: hold != nil, aim: holdAim, sending: hold == .sending, polishing: holdPolishing,
@@ -1280,8 +1280,8 @@ struct ComposerView: View {
         promptOptimizer.cancel(clearUndo: true)
         text = ""
         TextComposition.clearLeftover(sentText) { [text = $text] in text.wrappedValue.isEmpty }
-        // Typing undo recorded against the sent text must not outlive it
-        // (see AgentComposerField): undone or deleted over once the field is
+        // Typing undo recorded against the sent text must not outlive it:
+        // undone or deleted over once the field is
         // empty, it edits ranges that are gone and aborts in NSTextStorage.
         TextComposition.dropUndo()
         tokens = []
@@ -1570,8 +1570,6 @@ struct ComposerView: View {
             guard !personalChat, model.draftId != nil else { return }
         case .personalChat, .voiceChat, .send:
             guard personalChat else { return }
-        case .agents:
-            return
         }
         app.composerIntent = nil
         guard !intent.expired else { return }
@@ -1585,8 +1583,6 @@ struct ComposerView: View {
             if !app.status.isOnline { note(IntentWords.offline, for: 3) }
             VoiceOut.shared.forgetReply(thread: model.threadId)
             Task { await model.send(text: words, files: [], replyTo: nil) }
-        case .agents:
-            break
         }
     }
 

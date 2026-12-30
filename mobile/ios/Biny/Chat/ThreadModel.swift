@@ -20,10 +20,6 @@ final class ThreadModel {
     private var draftTitle = ChatThread.untitled
     /// A draft's row was made on the Mac.
     @ObservationIgnored var onCreated: (@MainActor (ChatThread) -> Void)?
-    /// A new lead (New Lead, or Lead mode switched on in the draft): its
-    /// row turns Lead mode on before the first message goes, so the first
-    /// turn already leads.
-    var startsLead = false
     /// Whether the chat has a stocking in it, and so snow.
     @ObservationIgnored let christmas = Christmas.Scan()
     private unowned let app: AppModel
@@ -276,15 +272,6 @@ final class ThreadModel {
             app.adoptDraft(self, as: t.id)
             // Another project picked from the menu while the row was made.
             if draftWorkspaceId != asked { Task { [app, draftWorkspaceId] in await app.setThreadProject(t.id, to: draftWorkspaceId) } }
-            if startsLead, let api {
-                // Not fatal: the chat exists, and Lead mode can be switched
-                // on from its menu.
-                do {
-                    try await LeadAPI(backend: api.backend).start(ref: "biny:\(t.id)")
-                } catch {
-                    Log.chat.error("lead start failed \(t.id): \(error.localizedDescription)")
-                }
-            }
             lastError = nil
             onCreated?(t)
             return true
