@@ -142,11 +142,13 @@ type Store struct {
 	// nav 随每次导航递增，迟到的结果据此丢弃。
 	nav int
 
-	personal     *ui.Signal[*personalUI]
-	work         *projectWork
-	personalPath string
-	personalMain *ui.Signal[desk.SessionRef]
-	presence     presence
+	personal *ui.Signal[*personalUI]
+	// personalRailClosed 表示你收起了个人助手右侧那一栏；窗口放不下时它不占位置，只在点开时盖在对话上。
+	personalRailClosed *ui.Signal[bool]
+	work               *projectWork
+	personalPath       string
+	personalMain       *ui.Signal[desk.SessionRef]
+	presence           presence
 
 	// clock 每分钟递增一次，让相对时间保持准确。
 	clock *ui.Signal[int]
@@ -235,7 +237,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		recipeNotices: ui.NewSignalFunc[[]recipeNotice](nil, nil), skillExtraction: ui.NewSignal[*skillExtractionState](nil), limitDismissed: ui.NewSignal(""),
 		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), connecting: ui.NewSignal(""), notices: kit.NewNotices(),
 		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""),
-		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}), personal: ui.NewSignal[*personalUI](nil),
+		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}), personal: ui.NewSignal[*personalUI](nil), personalRailClosed: ui.NewSignal(false),
 		referenceTarget: ui.NewSignal(sourceLocation{}), showTokens: ui.NewSignal(true), toolDetailExpansion: ui.NewSignal("auto"), showEditDiffPreview: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
 		state: ui.NewSignalFunc(SessionState{}, nil), rows: ui.NewSignalFunc[[]*Row](nil, slices.Equal),
 		historyBusy: ui.NewSignal(false), branching: map[desk.SessionRef]bool{}, earlierBusy: ui.NewSignal(false),

@@ -109,8 +109,8 @@
 | `personalOverview` | `desktop:personal:overview` | 同名引用 | app/personal.go |
 | `personalAction` | `desktop:personal:action` | 同名引用 | app/personal.go |
 | `personalPreferences` | `desktop:personal:preferences` | 同名引用 | settings/page_personal.go |
-| `personalAddPreference` | `desktop:personal:add-preference` | 同名引用 | settings/page_personal.go |
-| `personalRemovePreference` | `desktop:personal:remove-preference` | 同名引用 | settings/page_personal.go |
+| `personalAddPreference` | `desktop:personal:add-preference` | 同名引用 | app/personal_note.go |
+| `personalRemovePreference` | `desktop:personal:remove-preference` | 同名引用 | app/personal_note.go |
 | `messageReact` | `desktop:message:react` | 专用协议 | message.react · app/message_actions.go |
 | `remoteAccessStart` | `desktop:remote:start` | 同名引用 | settings/page_remote.go |
 | `remoteAccessStop` | `desktop:remote:stop` | 同名引用 | settings/page_remote.go |

@@ -117,6 +117,10 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
     };
   }
 
+  if (input.toolName === "ProjectHandoff") {
+    return { ...base(input), actionType: "read", riskLevel: "low", reason: "hands the user's request to that project's own conversation" };
+  }
+
   if (input.toolName === "TodoWrite") {
     return {
       ...base(input),
