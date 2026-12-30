@@ -183,7 +183,7 @@ struct ImageLightboxView: View {
     private func load(_ url: String) async {
         guard box.width > 0, pictures.made[url] != box else { return }
         let api = api
-        let scope = api?.scope ?? computer ?? app?.pairing?.id
+        let scope = api?.scope ?? app?.pairing?.id
         let have = url == item.url ? item.image : ImageCache.shared.cached(url, scope: scope)
         if pictures.of(url) == nil, let have { pictures.set(have, for: url) }
         let size = box
