@@ -7,7 +7,8 @@
  * 后台运行由主对话派出（`biny background start`），建在主对话所在的项目里，拿到完整工具，
  * 按个人助手的五类档位执行：遇到「先问我」时走普通的授权请求挂起，桌面横幅和手机「等你授权」都能处理，
  * 批准后这一类操作 30 分钟内不再问（见 personalPolicy.ts）；授权请求 24 小时没处理就取消。
- * 结束后结论进通知队列，原样贴回当前主对话（主对话换了也贴到新的那条）。
+ * 结束时结论和终态一起写进运行记录，再进通知队列；中间断掉时下次启动补入队，不重跑任务。
+ * 结论进通知队列后，原样贴回当前主对话（主对话换了也贴到新的那条）。
  *
  * 运行记录一条一个文件，放在个人助手的全局状态目录：只有建它的 Host 改写，各处都能列出。
  * Host 重启时还没结束的运行不再继续，记为中断并在主对话里说一句。
@@ -23,7 +24,7 @@ import { pendingPermission, runtimeIsBusy, type AgentRuntimeUpdate } from "./age
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 import { readPersonalRunSettings } from "./personalPolicy.js";
 import { isPersonalWorkspace, personalStateDir } from "./personalMain.js";
-import { enqueuePersonalNotice, type PersonalReplyTo } from "./personalNotices.js";
+import { enqueuePersonalNotice, personalNoticeContent, type PersonalReplyTo } from "./personalNotices.js";
 import { latestPersonalUserMessage } from "./personalRoutines.js";
 
 /** 给刚建好的会话打上后台标记；会话可能还没有目录记录，这时直接建一条。 */
@@ -122,6 +123,8 @@ export interface PersonalRun {
   costUsd?: number;
   /** 派它出去时你在主对话里说的那句；结论贴回时挂「回复自」。 */
   replyTo?: { messageId: string; text: string };
+  /** 已脱敏截短、还没确认进通知队列的结论；入队后清掉。 */
+  unsentResult?: string;
 }
 
 const runIdPattern = /^bg-[a-f0-9]{12}$/u;
@@ -138,7 +141,8 @@ const runSchema = z.object({
   waitingSince: z.string().optional(),
   reason: z.string().max(1000).optional(),
   costUsd: z.number().nonnegative().optional(),
-  replyTo: z.object({ messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional()
+  replyTo: z.object({ messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional(),
+  unsentResult: z.string().max(10_100).optional()
 }).strict();
 /** 结束的记录只留最近这些。 */
 const settledLimit = 200;
@@ -189,7 +193,7 @@ export async function listPersonalRuns(): Promise<PersonalRun[]> {
 }
 
 async function pruneSettled(): Promise<void> {
-  const settled = (await listPersonalRuns()).filter(run => !isActive(run.status));
+  const settled = (await listPersonalRuns()).filter(run => !isActive(run.status) && run.unsentResult === undefined);
   for (const run of settled.slice(settledLimit)) await fs.rm(runFile(run.runId), { force: true });
 }
 
@@ -247,6 +251,8 @@ export class PersonalRunService {
   private timer: ReturnType<typeof setInterval> | undefined;
   private stopped = true;
   private recovered: Promise<void> | undefined;
+  /** 有结论没能入队，定时再补。 */
+  private hasUnsent = false;
 
   constructor(private readonly options: PersonalRunServiceOptions) {}
 
@@ -254,7 +260,10 @@ export class PersonalRunService {
     if (!this.stopped) return;
     this.stopped = false;
     this.recovered ??= this.recoverInterrupted().catch((error: unknown) => warn("后台运行恢复失败", error));
-    this.timer = setInterval(() => { void this.checkWaiting().catch((error: unknown) => warn("检查后台运行失败", error)); }, this.options.intervalMs ?? 60_000);
+    this.timer = setInterval(() => {
+      void this.checkWaiting().catch((error: unknown) => warn("检查后台运行失败", error));
+      if (this.hasUnsent) void this.resendResults().catch((error: unknown) => warn("后台运行结论补发失败", error));
+    }, this.options.intervalMs ?? 60_000);
     this.timer.unref?.();
   }
 
@@ -409,25 +418,48 @@ export class PersonalRunService {
     const status: PersonalRunStatus = entry.stopRequested ? "cancelled" : result.status;
     const detail = entry.stopRequested === "timeout" ? "授权请求 24 小时没有处理，已取消。"
       : entry.stopRequested === "user" ? "主对话让它停下。" : status === "completed" ? undefined : result.reason ?? "中途出错了";
+    const reason = detail === undefined ? undefined : redactSecrets(detail).slice(0, 1000);
     const now = this.timestamp();
+    // 主对话让它停的不再贴；其余结果（完成、失败、等授权超时）都贴回主对话。
+    const content = entry.stopRequested === "user" ? undefined : status === "completed" ? result.output ?? ""
+      : entry.stopRequested === "timeout" ? `「${record.title}」在等你确认，等了一天没等到，我先停了。要继续就跟我说。`
+        : `「${record.title}」没做完：${reason ?? "中途出错了"}`;
     const finished: PersonalRun = { ...record, status, updatedAt: now, endedAt: now, waitingSince: undefined,
-      reason: detail === undefined ? undefined : redactSecrets(detail).slice(0, 1000), costUsd: result.costUsd };
+      reason, costUsd: result.costUsd,
+      unsentResult: content === undefined ? undefined : personalNoticeContent(content) };
     entry.done = true;
     entry.record = finished;
     await this.persist(entry);
+    await this.sendResult(finished);
     await pruneSettled();
-    // 主对话让它停的不再贴；其余结果（完成、失败、等授权超时）都贴回主对话。
-    if (entry.stopRequested === "user") return;
-    const content = status === "completed" ? result.output ?? ""
-      : entry.stopRequested === "timeout" ? `「${record.title}」在等你确认，等了一天没等到，我先停了。要继续就跟我说。`
-        : `「${record.title}」没做完：${finished.reason ?? "中途出错了"}`;
-    const queued = await this.queueResult({ key: `run:${record.runId}`, kind: "task", title: record.title, content, sourceId: record.runId, replyTo: replyTo(record) });
-    if (queued === "queued") this.options.onNotice?.();
   }
 
-  private async queueResult(input: Parameters<typeof enqueuePersonalNotice>[0]) {
-    const settings = await readPersonalRunSettings(this.options.persistenceRoot(), true);
-    return await enqueuePersonalNotice(input, new Date(), settings?.reportResults === false);
+  /** 把记录里的结论送进通知队列，确认入队（或同一条早已入队）后清掉。没送成的留着，定时和下次启动时再补。 */
+  private async sendResult(record: PersonalRun): Promise<void> {
+    if (record.unsentResult === undefined) return;
+    try {
+      const settings = await readPersonalRunSettings(this.options.persistenceRoot(), true);
+      const queued = await enqueuePersonalNotice({ key: `run:${record.runId}`, kind: "task", title: record.title, content: record.unsentResult,
+        sourceId: record.runId, replyTo: replyTo(record) }, new Date(), settings?.reportResults === false);
+      if (queued === "queued") this.options.onNotice?.();
+      await writeRun({ ...record, unsentResult: undefined });
+    } catch (error) {
+      this.hasUnsent = true;
+      warn("后台运行结论没有送进通知队列，稍后重试", error);
+    }
+  }
+
+  private async resendResults(): Promise<void> {
+    this.hasUnsent = false;
+    const root = path.resolve(this.options.persistenceRoot());
+    try {
+      for (const record of await listPersonalRuns()) {
+        if (!isActive(record.status) && path.resolve(record.persistenceRoot) === root) await this.sendResult(record);
+      }
+    } catch (error) {
+      this.hasUnsent = true;
+      throw error;
+    }
   }
 
   /** 记下哪些运行在等授权；等太久的取消。 */
@@ -450,17 +482,16 @@ export class PersonalRunService {
   }
 
 
-  /** 上次 Host 退出时还没结束、属于这个项目的运行：不再继续，告诉用户中断了。 */
+  /** 上次 Host 退出时属于这个项目的运行：还没结束的不再继续，告诉用户中断了；结束了但结论没送出的补送。 */
   private async recoverInterrupted(): Promise<void> {
     const root = path.resolve(this.options.persistenceRoot());
     for (const record of await listPersonalRuns()) {
       if (!isActive(record.status) || path.resolve(record.persistenceRoot) !== root || this.active.has(record.runId)) continue;
       const now = this.timestamp();
-      await writeRun({ ...record, status: "failed", updatedAt: now, endedAt: now, waitingSince: undefined, reason: "Biny 重启，后台运行中断了。" });
-      const queued = await this.queueResult({ key: `run:${record.runId}`, kind: "task", title: record.title,
-        content: `「${record.title}」做到一半 Biny 重启了，没做完。要接着做就跟我说。`, sourceId: record.runId, replyTo: replyTo(record) });
-      if (queued === "queued") this.options.onNotice?.();
+      await writeRun({ ...record, status: "failed", updatedAt: now, endedAt: now, waitingSince: undefined, reason: "Biny 重启，后台运行中断了。",
+        unsentResult: `「${record.title}」做到一半 Biny 重启了，没做完。要接着做就跟我说。` });
     }
+    await this.resendResults();
   }
 
   private timestamp(): string {
