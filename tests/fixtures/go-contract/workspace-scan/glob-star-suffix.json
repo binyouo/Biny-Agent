@@ -1,0 +1,48 @@
+{
+  "name": "glob-star-suffix",
+  "tree": [
+    {
+      "path": "a.ts",
+      "type": "file"
+    },
+    {
+      "path": ".ts",
+      "type": "file"
+    },
+    {
+      "path": ".a.ts",
+      "type": "file"
+    },
+    {
+      "path": "a.tsx",
+      "type": "file"
+    },
+    {
+      "path": "a.d.ts",
+      "type": "file"
+    },
+    {
+      "path": "d/a.ts",
+      "type": "file"
+    },
+    {
+      "path": "line\nbreak.ts",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "*.ts",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.d.ts",
+      "a.ts",
+      "line\nbreak.ts"
+    ],
+    "skippedDirectories": []
+  }
+}

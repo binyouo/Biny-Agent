@@ -1,5 +1,6 @@
 import { assertSupervisionCommand, isGoalControlCommand } from "./supervisionCommand.js";
 import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
 import { createFileConfigStore, type AgentConfigStore } from "../config/store.js";
 import type { AgentConfig } from "../config/schema.js";
 import { AgentSession, type AgentAttachment } from "../agent/AgentSession.js";
@@ -12,7 +13,8 @@ import { runSkillExtraction } from "../agent/skillExtraction.js";
 import { preselectCapabilities } from "../agent/capabilityPreselection.js";
 import { SessionRecorder, type SessionEvent } from "../session/recorder.js";
 import { readSessionEvents } from "../session/events.js";
-import { ensureAgentDirs } from "../session/store.js";
+import { agentDir, ensureAgentDirs } from "../session/store.js";
+import type { WorkspaceScanner } from "../workspace/workspaceScan.js";
 import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "../tools/registry.js";
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
@@ -270,10 +272,12 @@ async function initializeCommandRuntime(
     await computerLease.close();
     computerLease = createComputerMcpLease(resourceScope.mcp);
   };
+  let goBackend: { scanWorkspace: WorkspaceScanner; close: () => Promise<void> } | undefined;
   let resourceRelease: Promise<void> | undefined;
   const releaseResourceScope = (): Promise<void> => resourceRelease ??= (async () => {
     const failures: unknown[] = [];
     try { await computerLease.close(); } catch (error) { failures.push(error); }
+    try { await goBackend?.close(); } catch (error) { failures.push(error); }
     try {
       if (ownsResourceScope) await resourceScope.close();
       else if (options.resourceRegistry) await options.resourceRegistry.release(resourceScope);
@@ -333,9 +337,15 @@ async function initializeCommandRuntime(
     return toolModelSelectionState;
   };
   const commandScopes = new Map<string, { context: import("../tools/types.js").ToolExecutionContext; goal: ReturnType<AgentSession["currentSessionGoalRequest"]>; controller: AbortController; supervision: boolean; actions: Set<string> }>();
+  // 整个运行时共用一个 Go 后端，首次扫描时才启动进程。开关关闭时不加载相关代码。
+  if (config.goBackend.enabled && config.goBackend.modules.workspaceScan) {
+    const { openRuntimeGoBackend } = await import("./goBackend/runtimeBackend.js");
+    goBackend = openRuntimeGoBackend(config.goBackend, path.join(agentDir(persistenceRoot), "logs"));
+  }
+  const scanWorkspace = goBackend?.scanWorkspace;
   const managementTools = new ToolRegistry();
   const toolRegistry = createToolRegistry(
-    { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot },
+    { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace },
     config.web.search,
     managedProcesses,
     config.web.fetch,
@@ -479,7 +489,7 @@ async function initializeCommandRuntime(
     const root = await taskWorkspace(taskRunId, create);
     if (root === workspaceRoot) return subagentOptions;
     return { ...subagentOptions, workspaceRoot: root,
-      toolRegistry: createToolRegistry({ workspaceRoot: root, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot },
+      toolRegistry: createToolRegistry({ workspaceRoot: root, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace },
         config.web.search, managedProcesses, config.web.fetch, config.sandbox, config.web.cookies) };
   };
   const taskWorktreeReport = async (taskRunId: string) => {

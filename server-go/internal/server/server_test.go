@@ -53,7 +53,10 @@ func newTestClient(t *testing.T, opts server.Options) *testClient {
 	if opts.Err == nil {
 		opts.Err = io.Discard
 	}
-	srv := server.New(opts)
+	srv, err := server.New(opts)
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
 
 	c := &testClient{
 		t:      t,
@@ -212,16 +215,25 @@ func TestHandshakeSuccessAndShutdown(t *testing.T) {
 	c := newTestClient(t, server.Options{Version: "1.2.3"})
 	hello := c.hello("h1")
 	result := decodeResult[struct {
-		ProtocolVersion int      `json:"protocolVersion"`
-		ServerVersion   string   `json:"serverVersion"`
-		Methods         []string `json:"methods"`
+		ProtocolVersion int            `json:"protocolVersion"`
+		ServerVersion   string         `json:"serverVersion"`
+		Methods         []string       `json:"methods"`
+		Revisions       map[string]int `json:"revisions"`
 	}](t, hello)
 	if result.ProtocolVersion != 1 || result.ServerVersion != "1.2.3" {
 		t.Fatalf("hello result = %+v", result)
 	}
-	wantMethods := []string{"cancel", "hello", "ping", "shutdown", "usage.scan"}
+	wantMethods := []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", result.Methods, wantMethods)
+	}
+	if len(result.Revisions) != 2 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1", result.Revisions)
+	}
+	for _, builtinName := range []string{"hello", "ping", "cancel", "shutdown", "debug.sleep"} {
+		if _, listed := result.Revisions[builtinName]; listed {
+			t.Fatalf("builtin %q must not appear in revisions: %v", builtinName, result.Revisions)
+		}
 	}
 
 	c.send(map[string]any{"id": "p1", "method": "ping"})
@@ -250,7 +262,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan"}
+	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}
@@ -267,7 +279,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result = decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want = []string{"cancel", "hello", "ping", "shutdown", "usage.scan"}
+	want = []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}

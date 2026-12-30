@@ -219,14 +219,18 @@ func TestE2EProtocolLifecycle(t *testing.T) {
 	c := startServer(t, "--enable-debug-methods")
 
 	hello := decodeResult[struct {
-		ProtocolVersion int      `json:"protocolVersion"`
-		ServerVersion   string   `json:"serverVersion"`
-		Methods         []string `json:"methods"`
+		ProtocolVersion int            `json:"protocolVersion"`
+		ServerVersion   string         `json:"serverVersion"`
+		Methods         []string       `json:"methods"`
+		Revisions       map[string]int `json:"revisions"`
 	}](t, c.hello("h1"))
 	if hello.ProtocolVersion != 1 || hello.ServerVersion != "e2e-version" {
 		t.Fatalf("hello = %+v", hello)
 	}
-	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan"}
+	if len(hello.Revisions) != 2 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1", hello.Revisions)
+	}
+	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, wantMethods)
 	}
@@ -277,7 +281,7 @@ func TestE2EDebugMethodsDisabled(t *testing.T) {
 	hello := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, c.hello("h1"))
-	want := []string{"cancel", "hello", "ping", "shutdown", "usage.scan"}
+	want := []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, want)
 	}
@@ -605,4 +609,304 @@ func TestE2EUsageScanNestingBoundarySweep(t *testing.T) {
 	if err := c.waitExit(3 * time.Second); err != nil {
 		t.Fatalf("exit error: %v", err)
 	}
+}
+
+type workspaceTreeEntry struct {
+	Path   string `json:"path"`
+	Type   string `json:"type"`
+	Target string `json:"target"`
+}
+
+type workspaceFixture struct {
+	Name     string               `json:"name"`
+	Tree     []workspaceTreeEntry `json:"tree"`
+	Params   json.RawMessage      `json:"params"`
+	Expected json.RawMessage      `json:"expected"`
+	GoError  string               `json:"goError"`
+}
+
+func workspaceScanFixtureDir(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Dir(file)
+	for {
+		candidate := filepath.Join(dir, "tests", "fixtures", "go-contract", "workspace-scan")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("workspace-scan fixture directory not found walking up from %s", filepath.Dir(file))
+		}
+		dir = parent
+	}
+}
+
+func buildWorkspaceFixtureTree(t *testing.T, base string, entries []workspaceTreeEntry) string {
+	t.Helper()
+	root := filepath.Join(base, "root")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		full := filepath.Join(root, filepath.FromSlash(entry.Path))
+		switch entry.Type {
+		case "file":
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		case "directory":
+			if err := os.MkdirAll(full, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		case "symlink":
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(entry.Target, full); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatalf("unknown tree entry type %q", entry.Type)
+		}
+	}
+	return root
+}
+
+func workspaceParamsWithRoot(t *testing.T, raw json.RawMessage, root string) []byte {
+	t.Helper()
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		t.Fatalf("fixture params is not a JSON object: %s", raw)
+	}
+	rootJSON, err := json.Marshal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trimmed) == 2 {
+		return []byte(`{"root":` + string(rootJSON) + `}`)
+	}
+	out := make([]byte, 0, len(trimmed)+len(rootJSON)+8)
+	out = append(out, `{"root":`...)
+	out = append(out, rootJSON...)
+	out = append(out, ',')
+	out = append(out, trimmed[1:]...)
+	return out
+}
+
+func loadWorkspaceFixture(t *testing.T, dir, name string) workspaceFixture {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	var fixture workspaceFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("decode fixture %s: %v", name, err)
+	}
+	return fixture
+}
+
+func (c *procClient) sendRawRequest(id, method string, params []byte) {
+	c.t.Helper()
+	c.sendRawRequestDeadline(id, method, params, 0)
+}
+
+func (c *procClient) sendRawRequestDeadline(id, method string, params []byte, deadlineMs int64) {
+	c.t.Helper()
+	idJSON, err := json.Marshal(id)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	methodJSON, err := json.Marshal(method)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	body := make([]byte, 0, len(params)+len(idJSON)+len(methodJSON)+64)
+	body = append(body, `{"id":`...)
+	body = append(body, idJSON...)
+	body = append(body, `,"method":`...)
+	body = append(body, methodJSON...)
+	body = append(body, `,"params":`...)
+	body = append(body, params...)
+	if deadlineMs > 0 {
+		body = append(body, `,"deadlineMs":`...)
+		body = append(body, []byte(fmt.Sprintf("%d", deadlineMs))...)
+	}
+	body = append(body, '}')
+	data := make([]byte, 4+len(body))
+	binary.BigEndian.PutUint32(data[:4], uint32(len(body)))
+	copy(data[4:], body)
+	c.writeRaw(data)
+}
+
+func (c *procClient) shutdown() {
+	c.t.Helper()
+	c.send(map[string]any{"id": "sh", "method": "shutdown"})
+	if resp := c.read(3 * time.Second); !resp.OK {
+		c.t.Fatalf("shutdown failed: %+v", resp.Error)
+	}
+	if err := c.waitExit(3 * time.Second); err != nil {
+		c.t.Fatalf("exit error: %v", err)
+	}
+}
+
+func TestE2EWorkspaceScan(t *testing.T) {
+	c := startServer(t)
+	hello := decodeResult[struct {
+		Methods   []string       `json:"methods"`
+		Revisions map[string]int `json:"revisions"`
+	}](t, c.hello("h1"))
+	if hello.Revisions["workspace.scan"] != 1 {
+		t.Fatalf("revisions = %v", hello.Revisions)
+	}
+	foundMethod := false
+	for _, methodName := range hello.Methods {
+		if methodName == "workspace.scan" {
+			foundMethod = true
+		}
+	}
+	if !foundMethod {
+		t.Fatalf("methods %v do not include workspace.scan", hello.Methods)
+	}
+
+	dir := workspaceScanFixtureDir(t)
+	for _, name := range []string{"utf16-order.json", "glob-globstar-star.json", "credential-directories.json", "root-scoped.json"} {
+		fixture := loadWorkspaceFixture(t, dir, name)
+		root := buildWorkspaceFixtureTree(t, t.TempDir(), fixture.Tree)
+		params := workspaceParamsWithRoot(t, fixture.Params, root)
+		id := "ws-" + strings.TrimSuffix(name, ".json")
+		c.sendRawRequest(id, "workspace.scan", params)
+		resp := c.read(5 * time.Second)
+		if !resp.OK {
+			t.Fatalf("%s failed: %+v", name, resp.Error)
+		}
+		var got any
+		if err := json.Unmarshal(resp.Result, &got); err != nil {
+			t.Fatalf("%s: decode result %s: %v", name, resp.Result, err)
+		}
+		var want any
+		if err := json.Unmarshal(fixture.Expected, &want); err != nil {
+			t.Fatalf("%s: decode expected: %v", name, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s mismatch\n got: %#v\nwant: %#v", name, got, want)
+		}
+	}
+
+	for _, test := range []struct {
+		file string
+		code string
+	}{
+		{file: "cursor-lone-surrogate.json", code: "unsupported_lone_surrogate"},
+		{file: "refused-extglob-plus.json", code: "unsupported_glob"},
+	} {
+		fixture := loadWorkspaceFixture(t, dir, test.file)
+		root := buildWorkspaceFixtureTree(t, t.TempDir(), fixture.Tree)
+		params := workspaceParamsWithRoot(t, fixture.Params, root)
+		id := "ws-refused-" + strings.TrimSuffix(test.file, ".json")
+		c.sendRawRequest(id, "workspace.scan", params)
+		requireError(t, c.read(3*time.Second), id, test.code)
+	}
+
+	root := t.TempDir()
+	rootJSON, _ := json.Marshal(root)
+	invalidRequests := []struct {
+		id     string
+		params string
+	}{
+		{id: "bad-missing", params: `{"ignore":[],"limit":10,"relativeRoot":".","globIgnoreCase":false}`},
+		{id: "bad-relative-root", params: `{"root":"relative","ignore":[],"limit":10,"relativeRoot":".","globIgnoreCase":false}`},
+		{id: "bad-limit", params: `{"root":` + string(rootJSON) + `,"ignore":[],"limit":0,"relativeRoot":".","globIgnoreCase":false}`},
+		{id: "bad-ignore-type", params: `{"root":` + string(rootJSON) + `,"ignore":"x","limit":10,"relativeRoot":".","globIgnoreCase":false}`},
+		{id: "bad-cursor-empty", params: `{"root":` + string(rootJSON) + `,"ignore":[],"limit":10,"relativeRoot":".","globIgnoreCase":false,"cursor":""}`},
+	}
+	for _, test := range invalidRequests {
+		c.sendRawRequest(test.id, "workspace.scan", []byte(test.params))
+		requireError(t, c.read(3*time.Second), test.id, "invalid_request")
+	}
+
+	badRoot := t.TempDir()
+	badPath := filepath.Join(badRoot, string([]byte{0xff, 'x'}))
+	if err := os.WriteFile(badPath, nil, 0o644); err != nil {
+		t.Logf("skipping unsupported_filename_encoding subprocess check: filesystem rejected non-UTF-8 name: %v", err)
+	} else {
+		badRootJSON, _ := json.Marshal(badRoot)
+		params := `{"root":` + string(badRootJSON) + `,"ignore":[],"limit":10,"relativeRoot":".","globIgnoreCase":false}`
+		c.sendRawRequest("bad-encoding", "workspace.scan", []byte(params))
+		requireError(t, c.read(3*time.Second), "bad-encoding", "unsupported_filename_encoding")
+	}
+
+	c.shutdown()
+}
+
+func buildLargeWorkspace(t *testing.T, directories, filesPerDir int) string {
+	t.Helper()
+	root := t.TempDir()
+	for d := 0; d < directories; d++ {
+		dir := filepath.Join(root, fmt.Sprintf("dir-%03d", d))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for f := 0; f < filesPerDir; f++ {
+			file, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("file-%03d.txt", f)), os.O_CREATE|os.O_WRONLY, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return root
+}
+
+func TestE2EWorkspaceScanCancelAndDeadline(t *testing.T) {
+	root := buildLargeWorkspace(t, 30, 100)
+	rootJSON, _ := json.Marshal(root)
+	baseParams := `{"root":` + string(rootJSON) + `,"ignore":[],"limit":10000,"relativeRoot":".","globIgnoreCase":false}`
+
+	c := startServer(t)
+	c.hello("h1")
+
+	c.sendRawRequest("ws-cancel", "workspace.scan", []byte(baseParams))
+	c.send(map[string]any{"id": "ws-cancel-op", "method": "cancel", "params": map[string]any{"targetId": "ws-cancel"}})
+	responses := map[string]wireResponse{}
+	for range 2 {
+		resp := c.read(5 * time.Second)
+		responses[resp.ID] = resp
+	}
+	cancelResp := responses["ws-cancel-op"]
+	if !cancelResp.OK {
+		t.Fatalf("cancel failed: %+v", cancelResp.Error)
+	}
+	var cancelResult struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := json.Unmarshal(cancelResp.Result, &cancelResult); err != nil || !cancelResult.Cancelled {
+		t.Fatalf("cancel result = %s err=%v, want cancelled:true", cancelResp.Result, err)
+	}
+	scanResp := responses["ws-cancel"]
+	if scanResp.OK || scanResp.Error == nil || scanResp.Error.Code != "cancelled" {
+		t.Fatalf("cancelled scan response = %+v", scanResp)
+	}
+
+	deadlineParams := `{"root":` + string(rootJSON) + `,"ignore":[],"limit":10000,"relativeRoot":".","globIgnoreCase":false}`
+	c.sendRawRequestDeadline("ws-deadline", "workspace.scan", []byte(deadlineParams), 1)
+	requireError(t, c.read(5*time.Second), "ws-deadline", "deadline_exceeded")
+
+	c.shutdown()
 }

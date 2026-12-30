@@ -1,0 +1,30 @@
+{
+  "name": "glob-class-single",
+  "tree": [
+    {
+      "path": "abc",
+      "type": "file"
+    },
+    {
+      "path": "[a][b]c",
+      "type": "file"
+    },
+    {
+      "path": "bbc",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[a][b]c",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "abc"
+    ],
+    "skippedDirectories": []
+  }
+}

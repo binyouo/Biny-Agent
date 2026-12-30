@@ -1,0 +1,27 @@
+{
+  "name": "refused-class-empty",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "[]",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "[]"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

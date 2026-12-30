@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
-import { scanWorkspaceFiles } from "../../workspace/scanner.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
+import { scanWorkspace } from "../../workspace/workspaceScan.js";
 import { ToolAccesses } from "../access.js";
 import { hashlineAnchor } from "../file/hashline.js";
 import { sameFileSnapshot, snapshotReadableRegularFile, visitBoundUtf8Lines, type FileSnapshot } from "../file/safeFileIo.js";
@@ -112,16 +112,9 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
           const offset = args.offset ?? 0;
           const limit = args.limit ?? defaultLimit;
           const contextLines = args.contextLines ?? 0;
-          const unreadableDirectories: string[] = [];
-          const candidates = await scanWorkspaceFiles(
-            context.workspaceRoot,
-            context.ignore,
-            maxScannedFiles + 1,
-            signal,
-            (relativePath) => fileInScope(relativePath, relativeRoot, glob),
-            relativeRoot === "." ? undefined : (relativePath) => directoryInScope(relativePath, relativeRoot),
-            (relativePath) => unreadableDirectories.push(relativePath.split(path.sep).join("/"))
-          );
+          const { files: candidates, skippedDirectories } = await (context.scanWorkspace ?? scanWorkspace)({
+            root: context.workspaceRoot, ignore: context.ignore, limit: maxScannedFiles + 1, relativeRoot, glob
+          }, signal);
           const fileLimitReached = candidates.length > maxScannedFiles;
           const matches: SearchFilesMatch[] = [];
           const unreadableFiles: string[] = [];
@@ -235,21 +228,10 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
             unreadableFiles: unreadableFiles.length > 0 ? unreadableFiles : undefined,
             fileLimitReached: fileLimitReached || undefined
           };
-          if (unreadableDirectories.length) result.unreadableDirectories = unreadableDirectories;
+          if (skippedDirectories.length) result.unreadableDirectories = skippedDirectories;
           return result;
         }
       };
     }
   };
-}
-
-function fileInScope(relativePath: string, relativeRoot: string, glob: string | undefined): boolean {
-  const normalized = relativePath.split(path.sep).join("/");
-  const inRoot = relativeRoot === "." || normalized === relativeRoot || normalized.startsWith(`${relativeRoot}/`);
-  return inRoot && (glob === undefined || path.matchesGlob(normalized, glob));
-}
-
-function directoryInScope(relativePath: string, relativeRoot: string): boolean {
-  const normalized = relativePath.split(path.sep).join("/");
-  return normalized === relativeRoot || normalized.startsWith(`${relativeRoot}/`) || relativeRoot.startsWith(`${normalized}/`);
 }

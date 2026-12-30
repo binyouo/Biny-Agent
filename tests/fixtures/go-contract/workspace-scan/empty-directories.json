@@ -1,0 +1,23 @@
+{
+  "name": "empty-directories",
+  "tree": [
+    {
+      "path": "a",
+      "type": "directory"
+    },
+    {
+      "path": "b/c",
+      "type": "directory"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "glob-globstar-prefix",
+  "tree": [
+    {
+      "path": "c",
+      "type": "file"
+    },
+    {
+      "path": "a/c",
+      "type": "file"
+    },
+    {
+      "path": "a/b/c",
+      "type": "file"
+    },
+    {
+      "path": "a/.b/c",
+      "type": "file"
+    },
+    {
+      "path": ".c/c",
+      "type": "file"
+    },
+    {
+      "path": "a/xc",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/c",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/b/c",
+      "a/c",
+      "c"
+    ],
+    "skippedDirectories": []
+  }
+}

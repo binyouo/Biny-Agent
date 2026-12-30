@@ -1,0 +1,14 @@
+{
+  "name": "empty-root",
+  "tree": [],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

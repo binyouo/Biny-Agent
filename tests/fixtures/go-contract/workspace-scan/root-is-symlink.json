@@ -1,0 +1,24 @@
+{
+  "name": "root-is-symlink",
+  "tree": [
+    {
+      "path": "real/a.txt",
+      "type": "file"
+    },
+    {
+      "path": "link",
+      "type": "symlink",
+      "target": "real"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": "link",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

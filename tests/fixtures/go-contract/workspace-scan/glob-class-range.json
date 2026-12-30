@@ -1,0 +1,54 @@
+{
+  "name": "glob-class-range",
+  "tree": [
+    {
+      "path": "fa",
+      "type": "file"
+    },
+    {
+      "path": "fc",
+      "type": "file"
+    },
+    {
+      "path": "fd",
+      "type": "file"
+    },
+    {
+      "path": "f0",
+      "type": "file"
+    },
+    {
+      "path": "f3",
+      "type": "file"
+    },
+    {
+      "path": "f_",
+      "type": "file"
+    },
+    {
+      "path": "f-",
+      "type": "file"
+    },
+    {
+      "path": "f",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "f[a-c0-2_-]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "f-",
+      "f0",
+      "f_",
+      "fa",
+      "fc"
+    ],
+    "skippedDirectories": []
+  }
+}

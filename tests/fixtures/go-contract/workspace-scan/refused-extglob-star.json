@@ -1,0 +1,28 @@
+{
+  "name": "refused-extglob-star",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "aa",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "*(a)",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "aa"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

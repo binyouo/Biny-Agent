@@ -1,0 +1,56 @@
+{
+  "name": "symlinks-are-skipped",
+  "tree": [
+    {
+      "path": "real/a.txt",
+      "type": "file"
+    },
+    {
+      "path": "b.txt",
+      "type": "file"
+    },
+    {
+      "path": "inside-directory",
+      "type": "symlink",
+      "target": "real"
+    },
+    {
+      "path": "inside-file",
+      "type": "symlink",
+      "target": "b.txt"
+    },
+    {
+      "path": "outside-directory",
+      "type": "symlink",
+      "target": "../outside"
+    },
+    {
+      "path": "outside-file",
+      "type": "symlink",
+      "target": "../outside/secret.txt"
+    },
+    {
+      "path": "dangling",
+      "type": "symlink",
+      "target": "missing"
+    },
+    {
+      "path": "real/loop",
+      "type": "symlink",
+      "target": ".."
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "b.txt",
+      "real/a.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

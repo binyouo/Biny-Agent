@@ -1,0 +1,21 @@
+{
+  "name": "refused-dot-segment",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "./a",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "refused-unicode-with-braces",
+  "tree": [
+    {
+      "path": "中",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{中,a}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "中"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

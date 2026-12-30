@@ -1,0 +1,33 @@
+{
+  "name": "refused-brace-with-globstar",
+  "tree": [
+    {
+      "path": "a/c",
+      "type": "file"
+    },
+    {
+      "path": "b/c",
+      "type": "file"
+    },
+    {
+      "path": "c",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{**,b}/c",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/c",
+      "b/c",
+      "c"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

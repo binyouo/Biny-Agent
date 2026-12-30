@@ -1,0 +1,35 @@
+{
+  "name": "glob-most-alternatives",
+  "tree": [
+    {
+      "path": "abababab",
+      "type": "file"
+    },
+    {
+      "path": "aaaaaaaa",
+      "type": "file"
+    },
+    {
+      "path": "aaaaaaa",
+      "type": "file"
+    },
+    {
+      "path": "aaaaaaac",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "aaaaaaaa",
+      "abababab"
+    ],
+    "skippedDirectories": []
+  }
+}

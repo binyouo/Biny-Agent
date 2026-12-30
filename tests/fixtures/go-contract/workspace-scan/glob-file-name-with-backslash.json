@@ -1,0 +1,31 @@
+{
+  "name": "glob-file-name-with-backslash",
+  "tree": [
+    {
+      "path": "a\\b",
+      "type": "file"
+    },
+    {
+      "path": "a/b",
+      "type": "file"
+    },
+    {
+      "path": "a1",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a1",
+      "a\\b"
+    ],
+    "skippedDirectories": []
+  }
+}

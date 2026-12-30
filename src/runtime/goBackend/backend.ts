@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GoBackendConfig } from "../../config/schema.js";
 import { GoBackendClient } from "./client.js";
+import type { GoBackendFallback } from "./fallbackLog.js";
 import { GoBackendError, type GoBackendFailureReason } from "./protocol.js";
 
 /** base64 之后仍放得进一帧。 */
@@ -22,10 +23,14 @@ export interface GoBackendOptions {
   cooldownMs?: number;
   /** 单调时钟，单位毫秒。 */
   now?: () => number;
+  /** 每次回退时调用，开关关闭时不调用。 */
+  onFallback?: (fallback: GoBackendFallback) => void;
 }
 
 export interface GoBackendCall<T> {
   method: string;
+  /** 开关打开后、启动进程之前调用。抛出 GoBackendError 表示 Go 处理不了这次输入，以它的原因回退。 */
+  check?: () => void;
   /** 确定要发请求时才调用。 */
   params?: () => Record<string, unknown>;
   /** params 里 base64 内容编码前的字节数，超过 goBackendMaxInputBytes 时直接使用原有实现。 */
@@ -33,7 +38,7 @@ export interface GoBackendCall<T> {
   timeoutMs: number;
   signal?: AbortSignal;
   /** 校验并转换 Go 返回的 result，抛错时按 invalid_result 回退。 */
-  parse: (result: unknown) => T;
+  parse: (result: unknown) => T | Promise<T>;
   /** 原有实现。Go 超时或中途退出后也会执行，因此只能接入可以安全重做的操作。 */
   typescript: () => T | Promise<T>;
 }
@@ -48,6 +53,7 @@ export class GoBackend {
   private readonly clients = new Set<GoBackendClient>();
   private closed = false;
   private failuresSinceSuccess = 0;
+  private serverVersion: string | undefined;
   private cooldown: { until: number; reason: GoBackendFailureReason } | undefined;
 
   constructor(private readonly options: GoBackendOptions) {}
@@ -61,10 +67,19 @@ export class GoBackend {
       if (call.inputBytes !== undefined && call.inputBytes > goBackendMaxInputBytes) {
         throw new GoBackendError("input_too_large", `Input is ${String(call.inputBytes)} bytes, over the ${String(goBackendMaxInputBytes)}-byte limit.`);
       }
-      const result = await this.connect().request(call.method, call.params?.() ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
+      call.check?.();
+      const client = this.connect();
+      let result: unknown;
+      try {
+        result = await client.request(call.method, call.params?.() ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
+      } finally {
+        this.serverVersion = client.serverVersion ?? this.serverVersion;
+      }
       this.failuresSinceSuccess = 0;
       try {
-        return { source: "go", value: call.parse(result) };
+        const value = await call.parse(result);
+        call.signal?.throwIfAborted();
+        return { source: "go", value };
       } catch (error) {
         throw new GoBackendError("invalid_result", `Go backend returned an unusable ${call.method} result.`, { cause: error });
       }
@@ -74,6 +89,7 @@ export class GoBackend {
       if (!(error instanceof GoBackendError)) throw error;
       failure = error;
     }
+    this.options.onFallback?.({ module, reason: failure.reason, serverVersion: this.serverVersion });
     return { source: "typescript", value: await call.typescript(), fallback: { reason: failure.reason, message: failure.message } };
   }
 

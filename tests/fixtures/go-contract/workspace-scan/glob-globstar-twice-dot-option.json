@@ -1,0 +1,35 @@
+{
+  "name": "glob-globstar-twice-dot-option",
+  "tree": [
+    {
+      "path": "a/.c",
+      "type": "file"
+    },
+    {
+      "path": "a/d",
+      "type": "file"
+    },
+    {
+      "path": "x/a/y/d",
+      "type": "file"
+    },
+    {
+      "path": "x/a/y/.c",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/a/**/{.c,d}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/d",
+      "x/a/y/d"
+    ],
+    "skippedDirectories": []
+  }
+}

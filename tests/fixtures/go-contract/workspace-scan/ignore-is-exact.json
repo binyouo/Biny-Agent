@@ -1,0 +1,49 @@
+{
+  "name": "ignore-is-exact",
+  "tree": [
+    {
+      "path": "src/a.js",
+      "type": "file"
+    },
+    {
+      "path": "src/b.js",
+      "type": "file"
+    },
+    {
+      "path": "Build/a",
+      "type": "file"
+    },
+    {
+      "path": "x.log",
+      "type": "file"
+    },
+    {
+      "path": "a b/c",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [
+      "src/a.js",
+      "*.log",
+      "build",
+      "",
+      "b",
+      "./src",
+      "src/"
+    ],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "Build/a",
+      "a b/c",
+      "src/a.js",
+      "src/b.js",
+      "x.log"
+    ],
+    "skippedDirectories": []
+  }
+}

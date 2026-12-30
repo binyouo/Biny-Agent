@@ -1,0 +1,28 @@
+{
+  "name": "glob-globstar-twice-dot-star",
+  "tree": [
+    {
+      "path": "a/a/.a",
+      "type": "file"
+    },
+    {
+      "path": "a/.a",
+      "type": "file"
+    },
+    {
+      "path": ".a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/*/**/.*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

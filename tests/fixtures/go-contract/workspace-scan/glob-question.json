@@ -1,0 +1,44 @@
+{
+  "name": "glob-question",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "ab",
+      "type": "file"
+    },
+    {
+      "path": "a.",
+      "type": "file"
+    },
+    {
+      "path": "abc",
+      "type": "file"
+    },
+    {
+      "path": "a中",
+      "type": "file"
+    },
+    {
+      "path": "a😀",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a?",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.",
+      "ab",
+      "a中"
+    ],
+    "skippedDirectories": []
+  }
+}

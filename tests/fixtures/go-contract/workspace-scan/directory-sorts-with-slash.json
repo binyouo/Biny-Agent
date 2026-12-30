@@ -1,0 +1,61 @@
+{
+  "name": "directory-sorts-with-slash",
+  "tree": [
+    {
+      "path": "a/x",
+      "type": "file"
+    },
+    {
+      "path": "a.b",
+      "type": "file"
+    },
+    {
+      "path": "a-b",
+      "type": "file"
+    },
+    {
+      "path": "a0",
+      "type": "file"
+    },
+    {
+      "path": "ab",
+      "type": "file"
+    },
+    {
+      "path": "a b",
+      "type": "file"
+    },
+    {
+      "path": "b.d/x",
+      "type": "file"
+    },
+    {
+      "path": "b/x",
+      "type": "file"
+    },
+    {
+      "path": "b0/x",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a b",
+      "a-b",
+      "a.b",
+      "a/x",
+      "a0",
+      "ab",
+      "b.d/x",
+      "b/x",
+      "b0/x"
+    ],
+    "skippedDirectories": []
+  }
+}
