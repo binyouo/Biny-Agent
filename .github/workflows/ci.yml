@@ -319,69 +319,43 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  mygo:
+  # 四条 macOS lane 在同一台机器上依次运行，一次运行同一时刻只占用一台 Mac。
+  # 一条 lane 失败不影响其他 lane：每条 lane 的步骤只看本 lane 的前一步，最后一步把各 lane 的结论写进 outputs，Validate 按 lane 判断。
+  # 步骤 id 的前缀表示所属的 lane，与 scripts/ci-test-plan.mjs 的 macLaneSteps 一致。
+  mygo_macos:
     needs: [plan]
     if: needs.plan.outputs.mygo == 'true'
-    name: MyGo desktop parity
+    name: MyGo macOS
     runs-on: macos-15
-    timeout-minutes: 20
-    env: &mygo_env
+    timeout-minutes: 40
+    outputs: &mygo_macos_outputs
+      mygo: ${{ steps.lanes.outputs.mygo }}
+      mygo_compare: ${{ steps.lanes.outputs.mygo_compare }}
+      mygo_replay: ${{ steps.lanes.outputs.mygo_replay }}
+      mygo_native: ${{ steps.lanes.outputs.mygo_native }}
+    env: &mygo_macos_env
       CC: /usr/bin/clang
-    steps: &mygo_steps
+    steps: &mygo_macos_steps
       - uses: actions/checkout@v7
+        id: checkout
       - uses: ./.github/actions/setup-mygo
+        id: setup
         with:
-          lane: package
+          lane: macos
           native: "true"
-      - name: Check desktop protocol coverage
-        run: node scripts/audit-mygo-parity.mjs --check
-      - name: Run MyGo static analysis
-        working-directory: native/mygo-desktop
-        run: |
-          go tool mygo vet .
-          go vet ./...
-      - name: Check tool results and execution order in saved conversations
-        run: node --import tsx --test tests/message-timeline-tool-results.test.ts
-      - name: Test Code Mode isolation in the macOS sandbox
-        run: |
-          node scripts/run-tests.mjs code-mode-runtime
-          node scripts/run-tests.mjs code-mode-timing
-      - name: Build and verify MyGo Beta
-        id: mygo_build
-        run: pnpm mygo:build
-      - name: Compare personal routines and desktop settings
-        env:
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
-        run: node scripts/compare-mygo-ui.mjs --pages
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: mygo-parity-pages
-          path: ${{ runner.temp }}/mygo-parity
-          if-no-files-found: warn
-          retention-days: 7
-
-  mygo_compare:
-    needs: [plan]
-    if: needs.plan.outputs.mygo == 'true'
-    name: MyGo rendering comparison
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: &mygo_compare_env
-      CC: /usr/bin/clang
-    steps: &mygo_compare_steps
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-mygo
-        with:
-          lane: compare
-          native: "true"
+      # 聊天界面对拍和回放使用同一份运行时，只构建一次。
       - name: Build MyGo runtime
+        id: mygo_build
         run: node scripts/build-mygo-beta.mjs --runtime-only
-      - name: Compare Electron and MyGo chat rendering
+
+      - name: Rendering comparison - Compare Electron and MyGo chat rendering
+        id: compare_chat
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         env:
           BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
         run: node scripts/compare-mygo-ui.mjs
       - uses: actions/upload-artifact@v7
+        id: compare_upload
         if: always()
         with:
           name: mygo-parity
@@ -389,142 +363,105 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  mygo_replay:
-    needs: [plan]
-    if: needs.plan.outputs.mygo == 'true'
-    name: MyGo packaged replay
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: &mygo_replay_env
-      CC: /usr/bin/clang
-      BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-    steps: &mygo_replay_steps
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-mygo
-        with:
-          lane: replay
-          native: "true"
-      - name: Build MyGo runtime
-        id: mygo_build
-        run: node scripts/build-mygo-beta.mjs --runtime-only
-      - name: Replay packaged bridge sessions in MyGo
+      - name: Packaged replay - Replay packaged bridge sessions in MyGo
+        id: replay_sessions
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         env:
+          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
           BINY_MYGO_TEST_UI: "1"
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity/tour
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-tour/tour
         run: |
           node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
           node scripts/check-mygo-tour.mjs
-      - name: Test panels and the real terminal with race detection
+      - name: Packaged replay - Test panels and the real terminal with race detection
+        id: replay_panels
         if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         working-directory: native/mygo-desktop
         env:
+          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
           BINY_MYGO_TEST_PTY: "1"
         run: go test -mod=readonly -race -count=1 ./internal/panels
       - uses: actions/upload-artifact@v7
+        id: replay_upload
         if: always()
         with:
           name: mygo-tour
-          path: ${{ runner.temp }}/mygo-parity
+          path: ${{ runner.temp }}/mygo-tour
           if-no-files-found: warn
           retention-days: 7
 
-  mygo_native:
-    needs: [plan]
-    if: needs.plan.outputs.mygo == 'true'
-    name: MyGo native UI
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: &mygo_native_env
-      CC: /usr/bin/clang
-    steps: &mygo_native_steps
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-mygo
+      # 完整构建会重建运行时，排在使用运行时的两条 lane 之后，构建失败不影响它们。
+      - name: Desktop parity - Check desktop protocol coverage
+        id: parity_protocol
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/audit-mygo-parity.mjs --check
+      - name: Desktop parity - Run MyGo static analysis
+        id: parity_vet
+        if: ${{ !cancelled() && steps.parity_protocol.outcome == 'success' }}
+        working-directory: native/mygo-desktop
+        run: |
+          go tool mygo vet .
+          go vet ./...
+      - name: Desktop parity - Check tool results and execution order in saved conversations
+        id: parity_timeline
+        if: ${{ !cancelled() && steps.parity_vet.outcome == 'success' }}
+        run: node --import tsx --test tests/message-timeline-tool-results.test.ts
+      - name: Desktop parity - Test Code Mode isolation in the macOS sandbox
+        id: parity_code_mode
+        if: ${{ !cancelled() && steps.parity_timeline.outcome == 'success' }}
+        run: |
+          node scripts/run-tests.mjs code-mode-runtime
+          node scripts/run-tests.mjs code-mode-timing
+      - name: Desktop parity - Build and verify MyGo Beta
+        id: parity_build
+        if: ${{ !cancelled() && steps.parity_code_mode.outcome == 'success' }}
+        run: pnpm mygo:build
+      - name: Desktop parity - Compare personal routines and desktop settings
+        id: parity_pages
+        if: ${{ !cancelled() && steps.parity_build.outcome == 'success' }}
+        env:
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity-pages
+        run: node scripts/compare-mygo-ui.mjs --pages
+      - uses: actions/upload-artifact@v7
+        id: parity_upload
+        if: always()
         with:
-          lane: native
-          node: "false"
+          name: mygo-parity-pages
+          path: ${{ runner.temp }}/mygo-parity-pages
+          if-no-files-found: warn
+          retention-days: 7
+
       # 设置页和主窗口有只在 macOS 出现的内容，在这里做竞态检测；其余包的竞态检测在 Linux 上运行。
-      - name: Test settings and windows with race detection
+      - name: Native UI - Test settings and windows with race detection
+        id: native_race
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: native/mygo-desktop
         run: go test -mod=readonly -race -p 1 -count=1 . ./internal/settings
-      - name: Test the remaining packages on macOS
-        if: ${{ !cancelled() }}
+      - name: Native UI - Test the remaining packages on macOS
+        id: native_rest
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: native/mygo-desktop
         run: go test -mod=readonly -p 1 -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
 
+      - name: Report the result of each lane
+        id: lanes
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: node scripts/ci-test-plan.mjs --mac-lanes
+
   # GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被放弃，一步都没有运行。
   # 界面和 API 显示 cancelled，needs 里的结果是 abandoned；超时和取消在 needs 里是 cancelled。
-  # 只对这种任务重新排队，最多两次；真实失败和运行超时都不重跑，Validate 等到重试结束才给出结论。
-  mygo_retry:
-    needs: [mygo]
-    if: ${{ !cancelled() && needs.mygo.result == 'abandoned' }}
-    name: MyGo desktop parity (retry 1)
+  # 只对这种任务重新排队一次；真实失败和运行超时都不重跑，Validate 等到重试结束才给出结论。
+  mygo_macos_retry:
+    needs: [mygo_macos]
+    if: ${{ !cancelled() && needs.mygo_macos.result == 'abandoned' }}
+    name: MyGo macOS (retry)
     runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_env
-    steps: *mygo_steps
-
-  mygo_compare_retry:
-    needs: [mygo_compare]
-    if: ${{ !cancelled() && needs.mygo_compare.result == 'abandoned' }}
-    name: MyGo rendering comparison (retry 1)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_compare_env
-    steps: *mygo_compare_steps
-
-  mygo_replay_retry:
-    needs: [mygo_replay]
-    if: ${{ !cancelled() && needs.mygo_replay.result == 'abandoned' }}
-    name: MyGo packaged replay (retry 1)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_replay_env
-    steps: *mygo_replay_steps
-
-  mygo_native_retry:
-    needs: [mygo_native]
-    if: ${{ !cancelled() && needs.mygo_native.result == 'abandoned' }}
-    name: MyGo native UI (retry 1)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_native_env
-    steps: *mygo_native_steps
-
-  mygo_retry2:
-    needs: [mygo_retry]
-    if: ${{ !cancelled() && needs.mygo_retry.result == 'abandoned' }}
-    name: MyGo desktop parity (retry 2)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_env
-    steps: *mygo_steps
-
-  mygo_compare_retry2:
-    needs: [mygo_compare_retry]
-    if: ${{ !cancelled() && needs.mygo_compare_retry.result == 'abandoned' }}
-    name: MyGo rendering comparison (retry 2)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_compare_env
-    steps: *mygo_compare_steps
-
-  mygo_replay_retry2:
-    needs: [mygo_replay_retry]
-    if: ${{ !cancelled() && needs.mygo_replay_retry.result == 'abandoned' }}
-    name: MyGo packaged replay (retry 2)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_replay_env
-    steps: *mygo_replay_steps
-
-  mygo_native_retry2:
-    needs: [mygo_native_retry]
-    if: ${{ !cancelled() && needs.mygo_native_retry.result == 'abandoned' }}
-    name: MyGo native UI (retry 2)
-    runs-on: macos-15
-    timeout-minutes: 20
-    env: *mygo_native_env
-    steps: *mygo_native_steps
+    timeout-minutes: 40
+    outputs: *mygo_macos_outputs
+    env: *mygo_macos_env
+    steps: *mygo_macos_steps
 
   mygo_race:
     needs: [plan]
@@ -705,7 +642,7 @@ jobs:
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, go, mygo, mygo_compare, mygo_replay, mygo_native, mygo_retry, mygo_compare_retry, mygo_replay_retry, mygo_native_retry, mygo_retry2, mygo_compare_retry2, mygo_replay_retry2, mygo_native_retry2, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
+    needs: [plan, static, test, e2e, build, renderer, go, mygo_macos, mygo_macos_retry, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
