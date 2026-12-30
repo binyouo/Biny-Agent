@@ -1,6 +1,7 @@
 package searchproject
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -363,5 +364,21 @@ func TestProjectCancelsWithinSingleLine(t *testing.T) {
 	deadlineCtx := &cancelAfterChecks{cancelAt: 50, err: context.DeadlineExceeded}
 	if _, err := Project(deadlineCtx, input); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("single-line deadline err = %v", err)
+	}
+}
+
+func TestProjectRejectsOversizedBatch(t *testing.T) {
+	exact := append(bytes.Repeat([]byte("x"), MaxBatchBytes-1), '\n')
+	if _, err := Project(context.Background(), exact); err != nil {
+		t.Fatalf("exact limit rejected: %v", err)
+	}
+	over := make([]byte, MaxBatchBytes+1)
+	for i := range over {
+		over[i] = '\n'
+	}
+	_, err := Project(context.Background(), over)
+	var perr *protocol.Error
+	if !errors.As(err, &perr) || perr.Code != protocol.CodeInvalidRequest {
+		t.Fatalf("over limit err = %v, want invalid_request", err)
 	}
 }

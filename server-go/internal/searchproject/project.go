@@ -19,6 +19,9 @@ const (
 	// maxLineNestingDepth keeps every accepted line within encoding/json's
 	// 10000-level limit while leaving room for the result wrapper.
 	maxLineNestingDepth = 10000 - 4
+
+	// MaxBatchBytes is the largest batch TypeScript sends to Go.
+	MaxBatchBytes = 4 * 1024 * 1024
 )
 
 // Row is one projected message row.
@@ -43,6 +46,9 @@ func Project(ctx context.Context, content []byte) (Result, error) {
 		ctx = context.Background()
 	}
 	result := Result{Rows: make([]Row, 0)}
+	if len(content) > MaxBatchBytes {
+		return Result{}, protocol.InvalidRequest(fmt.Sprintf("input batch exceeds %d bytes", MaxBatchBytes))
+	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}

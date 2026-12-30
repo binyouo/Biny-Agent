@@ -643,6 +643,11 @@ func TestSearchProjectInvalidParams(t *testing.T) {
 		t.Fatalf("base64 message = %q", resp.Error.Message)
 	}
 
+	oversized := bytes.Repeat([]byte("\n"), 4*1024*1024+1)
+	c.send(map[string]any{"id": "sp-too-large-batch", "method": "search.project", "params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(oversized)}})
+	resp = c.read(2 * time.Second)
+	requireError(t, resp, "sp-too-large-batch", "invalid_request")
+
 	c.send(map[string]any{"id": "ping", "method": "ping"})
 	if pong := decodeResult[struct {
 		Pong bool `json:"pong"`
