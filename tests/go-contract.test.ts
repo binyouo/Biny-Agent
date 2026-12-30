@@ -70,6 +70,7 @@ const usageScan: ContractModule<BytesCase> = {
 
 const searchProjection: ContractModule<BytesCase> = {
   directory: "search-projection",
+  name: "searchProjection",
   method: "search.project",
   withInput: async (contract, run) => {
     const bytes = bytesOf(contract);
@@ -122,7 +123,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
   test(`${module.directory} Go：真实的 biny-server 与样例一致`, { skip, timeout: 60_000 }, async context => {
     const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
-    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true }, binaryPath } });
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true, searchProjection: true }, binaryPath } });
     try {
       for (const contract of [...cases, ...module.goOnlyCases ?? []]) {
         await context.test(contract.name, async () => await module.withInput(contract, async ({ params, typescript }) => {

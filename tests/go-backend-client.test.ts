@@ -27,7 +27,7 @@ async function fixture(context: TestContext, server: ServerOptions = {}, setting
   const root = await mkdtemp(path.join(os.tmpdir(), "go-backend-client-"));
   const markerFile = path.join(root, "started");
   const options: GoBackendOptions = {
-    settings: { enabled: true, modules: { usageScan: true, workspaceScan: false }, binaryPath: process.execPath, ...settings },
+    settings: { enabled: true, modules: { usageScan: true, workspaceScan: false, searchProjection: false }, binaryPath: process.execPath, ...settings },
     projectRoot: root,
     args: [serverScript, JSON.stringify({ ...server, markerFile })],
     ...extra
@@ -64,7 +64,7 @@ function isAlive(pid: number): boolean {
 
 test("配置默认全部关闭，旧配置和部分配置都能补齐", () => {
   const { goBackend: _goBackend, ...older } = defaultConfig;
-  const off = { enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: undefined };
+  const off = { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: false }, binaryPath: undefined };
   assert.deepEqual(defaultConfig.goBackend, off);
   assert.deepEqual(configSchema.parse(older).goBackend, off);
   assert.deepEqual({ binaryPath: undefined, ...configSchema.parse({ ...older, goBackend: { enabled: true } }).goBackend }, { ...off, enabled: true });
@@ -76,8 +76,10 @@ test("项目设置不能打开 Go 后端或指定要执行的程序", async cont
   await mkdir(path.join(root, ".biny"));
   await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { enabled: true, binaryPath: "./evil" } }));
   await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
-  await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { modules: { workspaceScan: true } } }));
-  await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
+  for (const modules of [{ workspaceScan: true }, { searchProjection: true }]) {
+    await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { modules } }));
+    await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
+  }
 });
 
 test("goBackend 为默认值时不写入配置文件，其他值照常写入并读回", async context => {
@@ -88,9 +90,10 @@ test("goBackend 为默认值时不写入配置文件，其他值照常写入并�
   assert.equal(Object.hasOwn(await stored(), "goBackend"), false, "不认识这个键的旧版本要能继续读取共用的配置");
   assert.deepEqual((await loadConfigFile(root)).goBackend, defaultConfig.goBackend);
   for (const goBackend of [
-    { enabled: true, modules: { usageScan: false, workspaceScan: false } }, { enabled: false, modules: { usageScan: true, workspaceScan: false } },
-    { enabled: false, modules: { usageScan: false, workspaceScan: true } },
-    { enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: "/opt/biny-server" }
+    { enabled: true, modules: { usageScan: false, workspaceScan: false, searchProjection: false } }, { enabled: false, modules: { usageScan: true, workspaceScan: false, searchProjection: false } },
+    { enabled: false, modules: { usageScan: false, workspaceScan: true, searchProjection: false } },
+    { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: true } },
+    { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: false }, binaryPath: "/opt/biny-server" }
   ]) {
     await saveConfigFile(root, { ...defaultConfig, goBackend });
     assert.deepEqual((await stored()).goBackend, goBackend);
@@ -102,7 +105,7 @@ test("goBackend 为默认值时不写入配置文件，其他值照常写入并�
 
 for (const [name, settings] of [
   ["总开关", { enabled: false }],
-  ["模块开关", { modules: { usageScan: false, workspaceScan: true } }]
+  ["模块开关", { modules: { usageScan: false, workspaceScan: true, searchProjection: true } }]
 ] as const) {
   test(`${name}关闭时不起子进程，结果和异常与 TS 实现一致`, limit, async context => {
     const { backend, pids } = await fixture(context, {}, settings);

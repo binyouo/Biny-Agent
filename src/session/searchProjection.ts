@@ -18,6 +18,16 @@ export interface SessionSearchProjectionRow extends SessionSearchProjectedMessag
   line: number;
 }
 
+/** 交给别的实现计算的一批行不超过这个大小，更大的批直接用 TypeScript 计算。 */
+export const sessionSearchDelegatedBatchBytes = 4 * 1024 * 1024;
+
+/**
+ * 把一批完整的行（每行以 LF 结尾）交给别的实现计算。bytes 只在这一批不超过 sessionSearchDelegatedBatchBytes 时才有。
+ * 返回的行号必须在这一批之内。返回 undefined 时这一批由索引自己用 projectSessionSearchLine 计算；
+ * signal 触发时以它的 reason 拒绝，索引随之结束，不再计算。
+ */
+export type SessionSearchBatchProjector = (batch: { byteLength: number; bytes?: Buffer }, signal?: AbortSignal) => Promise<SessionSearchProjectionRow[] | undefined>;
+
 /**
  * 会话文件的一行（不含换行符）对应的索引内容；空行、损坏的行、不是用户或助手消息的事件、
  * 排队回执和清理后没有正文的消息都返回 undefined。

@@ -1,0 +1,55 @@
+import { z } from "zod";
+import type { SessionSearchBatchProjector, SessionSearchProjectionRow } from "../../session/searchProjection.js";
+import type { GoBackend } from "./backend.js";
+import { GoBackendError } from "./protocol.js";
+
+const resultSchema = z.strictObject({
+  rows: z.array(z.strictObject({
+    line: z.number().int().positive(),
+    messageId: z.string().optional(),
+    role: z.enum(["user", "assistant"]),
+    time: z.string().optional(),
+    content: z.string(),
+    tokens: z.string()
+  }))
+});
+
+/**
+ * 实测 4 MiB 的一批最慢 186 毫秒（128 行中文），常见的 256 KiB 一批约 11 毫秒，这里留十倍以上的余量。
+ * 首次调用启动进程的时间由 GoBackendClient 的握手超时负责，不计入这里。
+ * Go 卡死时：连续两次超时结束进程，重建一次后再连续两次超时就暂停 30 秒，所以最多多等四个超时（8 秒），
+ * 之后每 30 秒最多两个；索引 worker 自己的 30 秒上限不变。
+ */
+export const searchProjectTimeoutMs = 2_000;
+
+/**
+ * 把会话搜索索引的一批行交给 Go 计算。Go 算出的行会写进索引并在开关关闭后继续被读到，
+ * 所以 Go 拒绝、失败、超时或结果不合格时一律返回 undefined，由索引自己用 TypeScript 重新计算这一批。
+ * 契约见 tests/fixtures/go-contract/search-projection/README.txt。
+ */
+export function createGoSearchProjector(backend: GoBackend, timeoutMs = searchProjectTimeoutMs): SessionSearchBatchProjector {
+  return async ({ byteLength, bytes }, signal) => (await backend.run<SessionSearchProjectionRow[] | undefined>("searchProjection", {
+    method: "search.project",
+    check: () => {
+      if (!bytes) throw new GoBackendError("search_batch_too_large", `Batch is ${String(byteLength)} bytes, over the limit for the Go backend.`);
+    },
+    params: () => ({ contentBase64: bytes!.toString("base64") }),
+    timeoutMs,
+    signal,
+    parse: result => checkedRows(resultSchema.parse(result).rows, bytes!),
+    typescript: () => undefined
+  })).value;
+}
+
+/** 不信任另一个进程给出的行号：必须落在这一批之内并且严格递增，否则整批作废。 */
+function checkedRows(rows: SessionSearchProjectionRow[], bytes: Buffer): SessionSearchProjectionRow[] {
+  let lines = 0;
+  for (let newline = bytes.indexOf(0x0a); newline !== -1; newline = bytes.indexOf(0x0a, newline + 1)) lines += 1;
+  if (rows.length > lines) throw new Error("More rows than lines.");
+  let previous = 0;
+  for (const { line } of rows) {
+    if (line <= previous || line > lines) throw new Error("Row line numbers are out of order or outside the batch.");
+    previous = line;
+  }
+  return rows;
+}

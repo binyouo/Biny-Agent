@@ -12,13 +12,16 @@ const surrogate: Record<string, CaseInput> = {
   "lone-surrogate-in-key": lines(raw`{"type":"user_message","content":"text","k\ud800":1}`),
   "lone-surrogate-in-other-event": lines(raw`{"type":"tool_result","tool":"Bash","result":"\udfff"}`, user("after")),
   "lone-surrogate-in-non-object": lines(raw`"\ud800"`, user("after")),
-  "lone-surrogate-after-escaped-backslash": lines(raw`{"type":"user_message","content":"C:\\\ud800"}`)
+  "lone-surrogate-after-escaped-backslash": lines(raw`{"type":"user_message","content":"C:\\\ud800"}`),
+  // 前三种原因按原文判断：被后面的重复键覆盖掉的值也算。
+  "lone-surrogate-in-overwritten-value": lines(raw`{"type":"user_message","content":"user","k":"\ud800","k":1}`)
 };
 
 const depth: Record<string, CaseInput> = {
   "nesting-over-go-limit": lines(`{"type":"user_message","content":"depth 9997","metadata":{"a":${nested(9_995)}}}`),
   "nesting-over-go-limit-in-other-event": lines(`{"type":"tool_result","tool":"t","result":${nested(9_996)}}`, user("after")),
-  "nesting-over-go-limit-in-non-object": lines(nested(9_997), user("after"))
+  "nesting-over-go-limit-in-non-object": lines(nested(9_997), user("after")),
+  "nesting-over-go-limit-in-overwritten-value": lines(`{"type":"user_message","content":"user","k":${nested(9_996)},"k":1}`)
 };
 
 const proto: Record<string, CaseInput> = {
@@ -28,7 +31,10 @@ const proto: Record<string, CaseInput> = {
   "proto-key-deeply-nested": lines(a('"usage":{"a":[{"b":{"__proto__":null}}]}')),
   "proto-key-in-other-event": lines('{"type":"tool_result","tool":"t","result":{"__proto__":1}}', user("after")),
   "proto-key-in-non-message-object": lines('{"__proto__":{"type":"user_message","content":"x"}}', user("after")),
-  "proto-key-in-array-root": lines('[{"__proto__":1}]', user("after"))
+  "proto-key-in-array-root": lines('[{"__proto__":1}]', user("after")),
+  "proto-key-in-overwritten-value": lines(u('"x":{"a":[{"__proto__":null}]},"x":1')),
+  "proto-key-in-overwritten-metadata": lines(u('"metadata":{"__proto__":1},"metadata":{}')),
+  "proto-key-in-overwritten-value-of-other-event": lines('{"type":"tool_result","tool":"t","result":{"__proto__":1},"result":null}', user("after"))
 };
 
 const field: Record<string, CaseInput> = {
