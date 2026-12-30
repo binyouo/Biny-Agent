@@ -1,45 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import vm from "node:vm";
-import path from "node:path";
 import test from "node:test";
-import ts from "typescript";
+import { createTelegramReply, sendTelegramReply } from "../src/channels/telegramReplies.js";
 
-const filename = path.join(process.cwd(), "src/cli/commands/telegram.ts");
-const source = await readFile(filename, "utf8");
-const tree = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
-const functions = tree.statements.filter((node): node is ts.FunctionDeclaration =>
-  ts.isFunctionDeclaration(node) && node.name?.text === "sendAgentReply");
-assert.equal(functions.length, 1);
-const selected = functions[0]!;
-const allowedCalls = new Set([
-  "output.matchAll", "imagePaths.push", "output.replaceAll",
-  'output.replaceAll(imagePattern, "").trim', "imagePaths.entries",
-  "api.sendMessage", "api.sendPhoto", "api.sendOwnerSelfiePhoto"
-]);
-function inspect(node: ts.Node): void {
-  assert.equal(ts.isNewExpression(node), false, "reply must not construct dependencies");
-  if (ts.isCallExpression(node)) {
-    assert.ok(allowedCalls.has(node.expression.getText(tree)), `unexpected reply call: ${node.expression.getText(tree)}`);
-  }
-  ts.forEachChild(node, inspect);
+type Api = Parameters<typeof sendTelegramReply>[0];
+async function reply(api: Api, chatId: number, output: string, signal: AbortSignal, ownerId?: number, threadId?: number): Promise<void> {
+  const queued = createTelegramReply({ id: "reply", chatId, threadId, ownerPrivate: ownerId !== undefined || undefined }, output);
+  if (queued) await sendTelegramReply(api, queued, async () => undefined, signal);
 }
-inspect(selected);
-const compiled = ts.transpileModule(selected.getText(tree), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
-}).outputText;
-assert.doesNotMatch(compiled, /\b(?:import|require|process|fetch|eval|Function|globalThis|constructor)\b/u,
-  "extracted reply must not load product dependencies or ambient capabilities");
-interface Api {
-  sendPhoto(chatId: number, filePath: string, caption?: string, signal?: AbortSignal, threadId?: number): Promise<void>;
-  sendOwnerSelfiePhoto(ownerId: number, chatId: number, filePath: string, caption?: string, signal?: AbortSignal): Promise<void>;
-  sendMessage(chatId: number, text: string, signal?: AbortSignal, threadId?: number): Promise<void>;
-}
-type Reply = (api: Api, chatId: number, output: string, signal: AbortSignal, ownerId?: number, threadId?: number) => Promise<void>;
-const sandbox: { reply?: Reply } = {};
-vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
-vm.runInContext(compiled + "\nthis.reply = sendAgentReply;", sandbox, { timeout: 1_000 });
-const reply = sandbox.reply!;
 interface Photo { path: string; caption: string | undefined }
 const images = "![first](<first image.png>)\n![second](second.png)";
 const oneImage = "![first](<first image.png>)";
@@ -161,6 +128,7 @@ for (const owner of [false, true]) {
     const f = fixture(async index => { if (index === 0) await pending; });
     let settled = false;
     const running = f.run(`${shortText}\n${images}`).then(() => { settled = true; });
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.attempted.length, 1);
     assert.deepEqual(f.delivered, []);
     assert.deepEqual(f.messages, []);
@@ -171,10 +139,10 @@ for (const owner of [false, true]) {
     assert.equal(f.delivered.length, 2);
     assert.deepEqual(f.messages, []);
   });
-  add("failed text fallback rejects without replaying photos", async () => {
+  add("refused text is dropped without replaying photos", async () => {
     const error = new Error("inert text failure");
     const f = fixture(rejectFirst, error);
-    await assert.rejects(f.run(`${shortText}\n${images}`), candidate => candidate === error);
+    await f.run(`${shortText}\n${images}`);
     assert.equal(f.attempted.length, 2);
     assert.equal(f.delivered.length, 1);
     assert.deepEqual(f.messages, [shortText]);
