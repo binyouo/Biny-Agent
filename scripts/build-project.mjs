@@ -79,21 +79,29 @@ function runAsync(command, args) {
 
 async function main() {
   const target = process.argv[2];
-  if (!["cli", "desktop"].includes(target)) throw new Error("Use build-project.mjs cli|desktop [--force]");
+  if (!["cli", "desktop", "desktop-main"].includes(target)) throw new Error("Use build-project.mjs cli|desktop|desktop-main [--force]");
   const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   const script = (name, ...args) => run(process.execPath, [`scripts/${name}`, ...args]);
   const inputs = ["src", "scripts", "config", "native", "build", "patches", "vendor", "package.json", "pnpm-lock.yaml",
     "pnpm-workspace.yaml", "tsconfig.json", "THIRD_PARTY_NOTICES.txt", ...readdirSync(repository).filter(file => file.startsWith(".env"))];
-  const outputs = ["dist"];
-  if (process.platform === "darwin") outputs.push("out/native/calendar-reader");
+  const outputs = target === "desktop-main" ? ["out/main"] : ["dist"];
+  if (target !== "desktop-main" && process.platform === "darwin") outputs.push("out/native/calendar-reader");
   if (target === "desktop") outputs.push("out/main", "out/preload", "out/renderer", "out/rtk", ...generatedIcons);
   if (target === "desktop" && process.platform === "darwin") outputs.push("out/native");
   const toolchain = [process.version, process.platform, process.arch,
     Object.entries(process.env).filter(([key]) => /^(?:NODE_|VITE_|ELECTRON_|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$)/u.test(key)).sort(),
     process.platform === "darwin" ? execFileSync("xcrun", ["swiftc", "--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) : ""];
-  if (target === "desktop") script("prepare-electron-background.mjs");
+  if (target !== "cli") script("prepare-electron-background.mjs");
+  const copyMainResources = () => {
+    script("copy-bundled-skills.mjs", "out/main/bundled-skills");
+    script("copy-browser-extension.mjs", "out/main/browser-extension");
+  };
   const build = async () => {
-    if (target === "desktop") {
+    if (target === "desktop-main") {
+      // 不编译 macOS 辅助程序，也不下载 RTK。
+      run(pnpm, ["exec", "electron-vite", "build", "--config", "config/electron-main.vite.config.ts"]);
+      copyMainResources();
+    } else if (target === "desktop") {
       script("prepare-rtk.mjs");
       run(pnpm, ["build:icons"]);
       script("build-activity-sidecar.mjs");
@@ -104,8 +112,7 @@ async function main() {
       ]);
       const failed = builds.find(result => result.status === "rejected");
       if (failed) throw failed.reason;
-      script("copy-bundled-skills.mjs", "out/main/bundled-skills");
-      script("copy-browser-extension.mjs", "out/main/browser-extension");
+      copyMainResources();
     } else {
       script("clean-dist.mjs");
       run(pnpm, ["exec", "tsc", "-p", "tsconfig.json"]);

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import test from "node:test";
+import { promisify } from "node:util";
 import { createProxyAwareFetch, parseMacSystemProxy, resolveProxySettings } from "../src/network/proxyFetch.js";
 
 const macProxyOutput = `<dictionary> {
@@ -62,6 +64,71 @@ test("routes external requests through the detected proxy and bypasses exception
 
   assert.equal(typeof (calls[0] as RequestInit & { dispatcher?: unknown }).dispatcher, "object");
   assert.equal((calls[1] as RequestInit & { dispatcher?: unknown } | undefined)?.dispatcher, undefined);
+});
+
+test("matches proxy exceptions including macOS wildcard entries", async () => {
+  const cases: Array<{ entry: string; direct: string[]; proxied: string[] }> = [
+    { entry: "127.*", direct: ["127.0.0.1:8080", "127.1.2.3"], proxied: ["128.0.0.1", "10.127.0.1", "1270.example"] },
+    { entry: "192.168.*", direct: ["192.168.1.20"], proxied: ["192.169.1.20", "1.192.168.1", "192x168.example"] },
+    { entry: "172.2*", direct: ["172.2.0.1", "172.20.0.1", "172.29.0.1"], proxied: ["172.30.0.1", "172.16.0.1"] },
+    { entry: "*jd.com", direct: ["jd.com", "www.jd.com", "notjd.com"], proxied: ["jd.com.example", "jdxcom"] },
+    { entry: "api.*.example.com", direct: ["api.eu.example.com"], proxied: ["api.example.com", "www.eu.example.com"] },
+    { entry: "192.168.*:8080", direct: ["192.168.1.20:8080"], proxied: ["192.168.1.20:9090", "192.168.1.20"] },
+    { entry: "a*b*c*d*e*f", direct: ["abcdef", "a1b2c3d4e5f"], proxied: ["abcdfe", "abcdef.example", "acbdef"] },
+    { entry: "*a*.*b*.*c*", direct: ["xax.xbx.xcx", "a.b.c"], proxied: ["a.c.b", "abc"] },
+    { entry: "10.***.1", direct: ["10.2.3.1"], proxied: ["10.2.3.4", "11.2.3.1"] },
+    { entry: "**example.com", direct: ["example.com", "www.example.com"], proxied: ["example.com.test"] },
+    { entry: "dev**", direct: ["dev", "dev.example"], proxied: ["my-dev"] },
+    { entry: "ab*ba", direct: ["abba", "ab.ba"], proxied: ["aba"] },
+    { entry: "*aba*ab.x", direct: ["abaab.x"], proxied: ["abab.x"] },
+    { entry: "*:8080", direct: ["example.com:8080"], proxied: ["example.com"] },
+    { entry: "[fe80:*]:8080", direct: ["[fe80::1]:8080"], proxied: ["[fe80::1]:9090", "[fd00::1]:8080"] },
+    { entry: "WWW.*.Example.com", direct: ["www.eu.example.com."], proxied: ["www.example.com"] },
+    { entry: "*.local", direct: ["printer.local", "a.b.local", "local"], proxied: ["notlocal", "printer.local.example"] },
+    { entry: ".example.com", direct: ["example.com", "www.example.com"], proxied: ["notexample.com"] },
+    { entry: "localhost", direct: ["localhost:3000", "LOCALHOST"], proxied: ["localhost.example", "www.localhost"] },
+    { entry: "example.com:8080", direct: ["example.com:8080"], proxied: ["example.com", "example.com:9090"] },
+    { entry: "<local>", direct: ["intranet"], proxied: ["intranet.example"] },
+    { entry: "*", direct: ["example.com", "127.0.0.1"], proxied: [] }
+  ];
+  for (const { entry, direct, proxied } of cases) {
+    let route = "";
+    const fetcher = createProxyAwareFetch({
+      env: {},
+      platform: "darwin",
+      systemProxyOutput: macProxyOutput.replace("0 : localhost\n    1 : 127.0.0.1\n    2 : *.local", `0 : ${entry}`),
+      baseFetch: async () => { route = "direct"; return new Response("ok"); },
+      proxyFetch: async () => { route = "proxied"; return new Response("ok"); }
+    });
+    for (const [expected, hosts] of [["direct", direct], ["proxied", proxied]] as const) {
+      for (const host of hosts) {
+        await fetcher(new URL("/mcp", "http://" + host));
+        assert.equal(route, expected, `${entry} should make ${host} ${expected}`);
+      }
+    }
+  }
+});
+
+test("many wildcards against a long host do not stall the process", async () => {
+  // 匹配是同步的，卡住时本进程的超时无法触发，所以放在子进程里，由超时结束它。
+  const script = `
+    const { createProxyAwareFetch } = await import(${JSON.stringify(new URL("../src/network/proxyFetch.ts", import.meta.url).href)});
+    const host = Array(4).fill("a".repeat(60)).join(".");
+    const routes = [];
+    for (const entry of ["*a".repeat(40) + "*b*", "*a".repeat(40) + "*"]) {
+      const fetcher = createProxyAwareFetch({
+        env: {}, platform: "darwin",
+        systemProxyOutput: ${JSON.stringify(macProxyOutput)}.replace("*.local", entry),
+        baseFetch: async () => { routes.push("direct"); return new Response("ok"); },
+        proxyFetch: async () => { routes.push("proxied"); return new Response("ok"); }
+      });
+      await fetcher("http://" + host);
+    }
+    console.log(JSON.stringify({ length: host.length, routes }));
+  `;
+  const { stdout } = await promisify(execFile)(process.execPath,
+    ["--import", import.meta.resolve("tsx"), "--input-type=module", "--eval", script], { timeout: 15_000, killSignal: "SIGKILL" });
+  assert.deepEqual(JSON.parse(stdout), { length: 243, routes: ["proxied", "direct"] });
 });
 
 test("keeps direct fetch when no proxy is configured", async () => {

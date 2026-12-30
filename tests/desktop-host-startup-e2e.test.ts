@@ -1,4 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
+import { isolateMacHome } from "./helpers/isolatedMacHome.js";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { once } from "node:events";
@@ -20,6 +21,7 @@ test("构建后的 Desktop 后台入口提供真实 Host socket，并在空闲�
   await promisify(execFile)(process.execPath, ["scripts/prepare-electron-background.mjs"]);
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-built-host-"));
   const configDir = path.join(root, "config");
+  await isolateMacHome(path.join(root, "home"));
   const config = createFileConfigStore(root, { globalDir: configDir });
   await config.save({ ...structuredClone(defaultConfig), defaultModel: "local-test",
     providers: { local: { type: "ollama", baseUrl: "http://127.0.0.1:1/v1", requiresApiKey: false } },

@@ -160,8 +160,10 @@ import { personalStateDir, readPersonalMainPointer } from "../runtime/personalMa
 import {
   parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, personalVoicePrompt, readPersonalRunSettings, type PersonalGrants
 } from "../runtime/personalPolicy.js";
+import { noticeKey } from "../runtime/personalNotices.js";
 import { listPersonalRuns } from "../runtime/personalRuns.js";
 import { readProjectMainPointer } from "../runtime/projectMain.js";
+import { projectHandoffRules } from "../runtime/projectHandoff.js";
 import { listProjectWork, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
@@ -838,7 +840,7 @@ export class AgentSession {
     return undefined;
   }
 
-  /** 贴在用户消息前的规则：个人助手主对话是怎么说话和还在跑的后台运行，项目对话是项目里现有的事。其它会话返回空串。 */
+  /** 贴在用户消息前的规则：个人助手主对话是怎么说话、还在跑的后台运行和有哪些项目，项目对话是项目里现有的事。其它会话返回空串。 */
   private async mainTurnRules(): Promise<string> {
     const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
     if (main !== this.recorder.sessionId) {
@@ -847,6 +849,7 @@ export class AgentSession {
     const runs = await listPersonalRuns().catch(() => []);
     return [
       personalBusyRules(runs.filter(run => run.parentSessionId === main)),
+      await projectHandoffRules().catch(() => undefined),
       this.activeConfig.chat.companionEnabled ? personalVoicePrompt : undefined
     ].filter(Boolean).join("\n\n");
   }
@@ -936,8 +939,8 @@ export class AgentSession {
     const mode = capabilitySelection?.tools ?? this.activeConfig.chat.defaultToolSelection;
     const goalTools = this.options.sessionGoals?.get(this.recorder.sessionId)?.status === "active"
       ? ["Bash"] : [];
-    // 项目对话靠它分派，不受手动名单影响；只有项目对话里注册了它。
-    if (this.options.toolRegistry.list().some((tool) => tool.name === "ProjectWork")) goalTools.push("ProjectWork");
+    // 主对话靠它们分派，不受手动名单影响；只有对应的主对话里注册了它。
+    goalTools.push(...this.options.toolRegistry.list().map((tool) => tool.name).filter((name) => name === "ProjectWork" || name === "ProjectHandoff"));
     // 用户不盯着项目里的事，需要定的只能靠提问停下来，也不受名单影响。
     if (this.doingProjectWork && this.options.toolRegistry.list().some((tool) => tool.name === "AskUserQuestion")) goalTools.push("AskUserQuestion");
     // 手动名单只列出菜单里的工具；附带工具搜索，菜单外的工具（浏览器、电脑操作等）仍可按需找到并放行。
@@ -2544,9 +2547,12 @@ export class AgentSession {
         this.contextMessageReferences.push(admitted.reference);
         this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), { role: "user", content: admitted.input }]);
       }
-      const reference = this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
-      this.contextMessageReferences.push(reference);
-      this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
+      const written = notice.retry ? await this.writtenNotice(noticeKey(notice.metadata)) : undefined;
+      const reference = written ?? this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
+      if (!written || !this.contextMessageReferences.some(item => item?.id === written.id)) {
+        this.contextMessageReferences.push(reference);
+        this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
+      }
       this.recorder.record({
         type: "assistant_message", content: notice.content, metadata: notice.metadata,
         contextState: this.checkpointPersistenceError ? undefined : this.contextMemory.snapshot(),
@@ -2562,6 +2568,16 @@ export class AgentSession {
       this.recorder.setRuntimeContext(undefined);
       release();
     }
+  }
+
+  /** 上次贴这条结论时已写进模型历史的那条消息。 */
+  private async writtenNotice(key: string | undefined): Promise<SessionMessageReference | undefined> {
+    if (key === undefined) return undefined;
+    await this.recorder.flush();
+    const event = (await readSessionEvents(this.recorder.filePath)).findLast(item => item.type === "agent_message" && noticeKey(item.metadata) === key);
+    if (event?.type !== "agent_message" || event.messageId === undefined) return undefined;
+    const known = this.contextMessageReferences.find(item => item?.id === event.messageId);
+    return known ?? { id: event.messageId, index: this.nextSessionMessageIndex, parentId: event.parentMessageId, slotId: event.slotId };
   }
 
   private async *runExternalAcp(input: string, options: AgentRunOptions, providerAlias: string, model: string): AsyncGenerator<AgentSessionEvent> {

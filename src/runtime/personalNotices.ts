@@ -3,19 +3,23 @@
  *
  * 队列放在个人助手的全局状态目录里，一条结论一个文件：结论可能出自任何项目的 Host（主对话换到别的项目后，
  * 还在跑的后台运行也要贴回新的主对话），文件以原子方式新建，多个 Host 进程同时写入不会互相覆盖。
- * 只有主对话所在的 Host 投递和改写状态。贴进会话的回合 ID 由幂等键派生，重复投递会被运行准入记录拦下。
+ * 只有主对话所在的 Host 投递和改写状态。每次投递前先记下贴到哪条会话：中途出错或重启后，先到那条会话里核对，
+ * 已经贴出的只补回执，确认没写进去的才换一个回合 ID 重试。一条失败单独退避，不耽误后面的。
  */
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { isHeartbeatQuietOutput } from "../agent/context/quietReply.js";
+import { readSessionEvents } from "../session/events.js";
 import { publicAssistantMessage } from "../session/publicMessage.js";
+import { sessionFilePath } from "../session/store.js";
 import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import { personalStateDir, readPersonalMainPointer } from "./personalMain.js";
 import { runtimeIsBusy } from "./agentEvents.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
+import { splitPersonalNote, type PersonalNoteExtras } from "./personalNote.js";
 
 /**
  * task：从主对话派出去的后台任务；routine：例行任务（含例行检查）；heartbeat：工作区心跳；
@@ -23,7 +27,7 @@ import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
  */
 export type PersonalNoticeKind = "task" | "routine" | "heartbeat" | "message";
 
-export interface PersonalNotice {
+export interface PersonalNotice extends PersonalNoteExtras {
   /** 幂等键：来源 ID 加类型。同一个键只入队一次。 */
   key: string;
   kind: PersonalNoticeKind;
@@ -41,6 +45,16 @@ export interface PersonalNotice {
   runId?: string;
   /** 这条结论回应的是主对话里哪句话；贴出后消息上显示「回复自」，点了跳到那句。 */
   replyTo?: PersonalReplyTo;
+  /** 最近一次投递：贴到哪个项目的哪条会话。贴出前写下，结果不明时据此核对。 */
+  attempt?: PersonalNoticeAttempt;
+}
+
+export interface PersonalNoticeAttempt {
+  persistenceRoot: string;
+  sessionId: string;
+  startedAt: string;
+  /** 第几次投递，从 1 开始；决定这次的回合 ID。 */
+  count: number;
 }
 
 export interface PersonalReplyTo {
@@ -50,7 +64,8 @@ export interface PersonalReplyTo {
   text: string;
 }
 
-export type PersonalNoticeInput = Pick<PersonalNotice, "key" | "kind" | "title" | "content" | "sourceId" | "replyTo">;
+/** why 是后备的原因：正文末尾自己写了原因时用正文里的。 */
+export type PersonalNoticeInput = Pick<PersonalNotice, "key" | "kind" | "title" | "content" | "sourceId" | "replyTo" | "why">;
 
 const noticeSchema = z.object({
   key: z.string().min(1).max(400),
@@ -64,11 +79,22 @@ const noticeSchema = z.object({
   deliveredAt: z.string().optional(),
   sessionId: z.string().optional(),
   runId: z.string().optional(),
-  replyTo: z.object({ sessionId: z.string().min(1).max(200), messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional()
+  replyTo: z.object({ sessionId: z.string().min(1).max(200), messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional(),
+  attempt: z.object({ persistenceRoot: z.string().min(1), sessionId: z.string().min(1).max(200), startedAt: z.string(), count: z.number().int().positive() }).strict().optional(),
+  why: z.string().max(400).optional(),
+  topic: z.string().max(100).optional(),
+  replies: z.array(z.string().min(1).max(100)).max(3).optional()
 }).strict();
 /** 已贴出或跳过的记录只留最近这些，供「今日」和排查使用；待投递的不受上限影响。 */
 const settledLimit = 200;
 const contentLimit = 8_000;
+/** 正文末尾写给界面的几行最多这么长，再长就不要了。 */
+const extrasLimit = 2_000;
+/** 单条投递失败后的重试间隔：从 15 秒起逐次加倍，最长 10 分钟。 */
+const retryBaseMs = 15_000;
+const retryMaxMs = 10 * 60_000;
+/** 上次贴到的是别的会话、又查不到这条时，等这么久再换地方贴：那边的 Host 可能还在写。 */
+const foreignAttemptGraceMs = 2 * 60_000;
 
 let sequence = 0;
 const noticeDir = (): string => path.join(personalStateDir(), "notices");
@@ -147,16 +173,26 @@ async function pruneSettled(): Promise<void> {
   for (const notice of settled.slice(0, Math.max(0, settled.length - settledLimit))) await fs.rm(noticeFile(notice.key), { force: true });
 }
 
+/** 可以落盘的正文：去掉后台通知协议块，脱敏并截短；末尾写给界面的几行不算正文，截短时留着。 */
+export function personalNoticeContent(content: string): string {
+  const text = redactSecrets(publicAssistantMessage(content)).trim();
+  const { text: body } = splitPersonalNote(text);
+  if (body.length <= contentLimit) return text.length <= contentLimit + extrasLimit ? text : body;
+  const extras = text.slice(body.length);
+  return `${body.slice(0, contentLimit)}…${extras.length <= extrasLimit ? extras : ""}`;
+}
+
 /**
  * 入队一条结论。返回 queued（等待贴出）、deferred（下次说话时贴出）、skipped（没有新内容，只记下）或 duplicate（同一个键已经入过队）。
- * 正文先去掉后台通知协议块并脱敏，再按长度截断。
+ * 正文先去掉后台通知协议块并脱敏，按长度截断，再取下末尾写给界面的原因和快捷回应。
  */
 export async function enqueuePersonalNotice(input: PersonalNoticeInput, now = new Date(), defer = false): Promise<"deferred" | "queued" | "skipped" | "duplicate"> {
-  const content = redactSecrets(publicAssistantMessage(input.content)).trim();
+  const { text: content, ...extras } = splitPersonalNote(personalNoticeContent(input.content));
   const quiet = isQuietNotice(content);
   const created = await createNoticeFile({
     key: input.key, kind: input.kind, title: redactSecrets(input.title).slice(0, 200), sourceId: input.sourceId, replyTo: input.replyTo,
-    content: content.length > contentLimit ? `${content.slice(0, contentLimit)}…` : content,
+    ...extras, why: extras.why ?? (input.why ? redactSecrets(input.why).slice(0, 400) : undefined),
+    content,
     createdAt: now.toISOString(), order: `${now.getTime().toString().padStart(15, "0")}.${(sequence += 1).toString().padStart(9, "0")}`,
     status: quiet ? "skipped" : defer ? "deferred" : "pending"
   });
@@ -181,14 +217,33 @@ async function markDelivered(key: string, sessionId: string, runId: string): Pro
   await pruneSettled();
 }
 
-/** 贴进会话的回合 ID：同一条结论在任何进程里都得到同一个 ID。 */
-export function personalNoticeRunId(key: string): string {
-  return `notice-${createHash("sha256").update(key).digest("hex").slice(0, 40)}`;
+/** 贴进会话的回合 ID：同一条结论的同一次投递在任何进程里都得到同一个 ID。失败的回合不能重开，重试时换一个。 */
+export function personalNoticeRunId(key: string, attempt = 1): string {
+  const id = `notice-${createHash("sha256").update(key).digest("hex").slice(0, 40)}`;
+  return attempt === 1 ? id : `${id}-${String(attempt)}`;
 }
 
-/** 贴出时写进助手消息的来源元数据；时间线和手机端据此显示「来自后台 · …」。 */
-export function personalNoticeMetadata(notice: PersonalNotice): Record<string, unknown> {
-  return { notice: { key: notice.key, kind: notice.kind, title: notice.title, sourceId: notice.sourceId, createdAt: notice.createdAt, replyTo: notice.replyTo } };
+/** 会话里是否已经能看到这条结论。会话文件不在了算没有；读不出来时抛错，由调用方稍后再查。 */
+async function isPosted(attempt: PersonalNoticeAttempt, key: string): Promise<boolean> {
+  try {
+    const events = await readSessionEvents(sessionFilePath(attempt.persistenceRoot, attempt.sessionId));
+    return events.some(event => event.type === "assistant_message" && !event.auditOnly && noticeKey(event.metadata) === key);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** 助手消息元数据里的结论幂等键。 */
+export function noticeKey(metadata: Record<string, unknown> | undefined): string | undefined {
+  const notice = metadata?.notice;
+  if (typeof notice !== "object" || notice === null || !("key" in notice)) return undefined;
+  return typeof notice.key === "string" ? notice.key : undefined;
+}
+
+/** 贴出时写进助手消息的来源元数据；时间线和手机端据此显示「来自后台 · …」，桌面端还显示原因和快捷回应。 */
+export function personalNoticeMetadata({ key, kind, title, sourceId, createdAt, replyTo, why, topic, replies }: PersonalNotice): Record<string, unknown> {
+  return { notice: { key, kind, title, sourceId, createdAt, replyTo, ...(why && { why }), ...(topic && { topic }), ...(replies && { replies }) } };
 }
 
 export interface PersonalNoticeDelivererOptions {
@@ -198,6 +253,9 @@ export interface PersonalNoticeDelivererOptions {
   canStart(): boolean;
   admit<T>(sessionId: string, execute: () => Promise<T>): Promise<T>;
   onActivity?(): void;
+  /** 某个回合 ID 在本项目里属于哪条会话：旧版本没有记下投递目标，靠它找回。 */
+  findRun?(runId: string): { sessionId: string; createdAt: string } | undefined;
+  now?(): number;
   /** 主对话忙时不会产生投递事件，用低频轮询兜底。 */
   intervalMs?: number;
 }
@@ -205,12 +263,15 @@ export interface PersonalNoticeDelivererOptions {
 /**
  * 主对话空闲（没有运行、没有排队的消息）时按入队顺序贴出待投递的结论，一次一条。
  * 主对话正在回复时等它结束：结论不插进正在进行的回合，也不抢在用户排队的消息之前。
+ * 某一条没贴成时先贴后面的，它自己隔一阵再试。
  */
 export class PersonalNoticeDeliverer {
   private timer: ReturnType<typeof setInterval> | undefined;
   private running: Promise<void> | undefined;
   private again = false;
   private stopped = true;
+  /** 失败过的结论下次什么时候再试；只在内存里，重启后马上重试一次。 */
+  private readonly retries = new Map<string, { failures: number; at: number }>();
 
   constructor(private readonly options: PersonalNoticeDelivererOptions) {}
 
@@ -249,25 +310,79 @@ export class PersonalNoticeDeliverer {
       // 主对话不在这个 Host（或已删除）时不碰队列：由主对话所在的 Host 投递，换了新主对话后贴到新的那条。
       const sessionId = await readPersonalMainPointer(root);
       if (!sessionId) return;
-      const notice = (await listPersonalNotices()).find(candidate => candidate.status === "pending");
+      const notice = (await listPersonalNotices()).find(candidate => candidate.status === "pending" && (this.retries.get(candidate.key)?.at ?? 0) <= this.now());
       if (!notice) return;
       const runtime = await this.options.resolveRuntime(sessionId);
       if (!runtime.submitNoticeTurn || !accepts(runtime)) return;
-      const runId = personalNoticeRunId(notice.key);
-      // 准入只包住提交：回合本身很短，但不能让 Host 的会话调度一直等它结束。
-      const submitted = await this.options.admit(sessionId, async () => {
-        if (await readPersonalMainPointer(root) !== sessionId || this.stopped || !accepts(runtime)) return undefined;
-        const run = runtime.submitNoticeTurn!({ content: notice.content, metadata: personalNoticeMetadata(notice) },
-          { runId, continuationSource: `notice:${notice.kind}` });
-        this.options.onActivity?.();
-        return run;
-      });
-      if (!submitted) return;
-      const outcome = await submitted.completion;
-      // 准入记录拦下的重复回合同样说明这条已经贴过。
-      if (outcome.status !== "completed") throw new Error(`Notice ${notice.key} ended as ${outcome.status}: ${outcome.error ?? ""}`);
-      await markDelivered(notice.key, sessionId, runId);
+      let posted: boolean;
+      try {
+        posted = await this.deliverOne(notice, root, sessionId, runtime);
+      } catch (error) {
+        this.retryLater(notice.key);
+        console.warn(`[biny] 个人助手通知投递失败，稍后重试：${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
+        continue;
+      }
+      if (!posted) return;
+      this.retries.delete(notice.key);
     }
+  }
+
+  /** 贴出一条，或确认它已经贴过。主对话此刻不接收时返回 false；没贴成时抛错。 */
+  private async deliverOne(notice: PersonalNotice, root: string, sessionId: string, runtime: InteractiveRuntimeHandle): Promise<boolean> {
+    const previous = notice.attempt ?? this.earlierAttempt(notice.key, root);
+    if (previous) {
+      if (await isPosted(previous, notice.key)) {
+        await markDelivered(notice.key, previous.sessionId, personalNoticeRunId(notice.key, previous.count));
+        return true;
+      }
+      // 上次就贴在这条会话时，只有本 Host 会写它，而它现在空闲，说明上次已经结束。
+      const sameTarget = previous.sessionId === sessionId && path.resolve(previous.persistenceRoot) === path.resolve(root);
+      if (!sameTarget && this.now() - Date.parse(previous.startedAt) < foreignAttemptGraceMs) {
+        throw new Error(`Notice ${notice.key} may still be on its way to session ${previous.sessionId}.`);
+      }
+    }
+    const attempt: PersonalNoticeAttempt = { persistenceRoot: path.resolve(root), sessionId, startedAt: new Date(this.now()).toISOString(), count: (previous?.count ?? 0) + 1 };
+    const runId = personalNoticeRunId(notice.key, attempt.count);
+    // 准入只包住提交：回合本身很短，但不能让 Host 的会话调度一直等它结束。
+    const submitted = await this.options.admit(sessionId, async () => {
+      if (await readPersonalMainPointer(root) !== sessionId || this.stopped || !accepts(runtime)) return undefined;
+      await replaceNoticeFile({ ...notice, attempt });
+      let run;
+      try {
+        // 写记录的工夫主对话可能又忙起来：撤回，等它空闲再贴。
+        if (this.stopped || !accepts(runtime)) {
+          await replaceNoticeFile({ ...notice, attempt: previous });
+          return undefined;
+        }
+        run = runtime.submitNoticeTurn!({ content: notice.content, metadata: personalNoticeMetadata(notice), retry: previous !== undefined },
+          { runId, continuationSource: `notice:${notice.kind}` });
+      } catch (error) {
+        // 没能开始就什么都没写进会话：撤回这次记录，下次仍用同一个回合 ID。
+        await replaceNoticeFile({ ...notice, attempt: previous });
+        throw error;
+      }
+      this.options.onActivity?.();
+      return run;
+    });
+    if (!submitted) return false;
+    const outcome = await submitted.completion;
+    if (outcome.status !== "completed") throw new Error(`Notice ${notice.key} ended as ${outcome.status}: ${outcome.error ?? ""}`);
+    await markDelivered(notice.key, sessionId, runId);
+    return true;
+  }
+
+  private earlierAttempt(key: string, root: string): PersonalNoticeAttempt | undefined {
+    const run = this.options.findRun?.(personalNoticeRunId(key));
+    return run && { persistenceRoot: path.resolve(root), sessionId: run.sessionId, startedAt: run.createdAt, count: 1 };
+  }
+
+  private retryLater(key: string): void {
+    const failures = (this.retries.get(key)?.failures ?? 0) + 1;
+    this.retries.set(key, { failures, at: this.now() + Math.min(retryMaxMs, retryBaseMs * 2 ** (failures - 1)) });
+  }
+
+  private now(): number {
+    return this.options.now?.() ?? Date.now();
   }
 }
 

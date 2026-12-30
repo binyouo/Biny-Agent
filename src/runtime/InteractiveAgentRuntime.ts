@@ -1421,7 +1421,7 @@ export class InteractiveAgentRuntime {
       });
 
       this.runtimeAuthority?.markRunRunning(run.runId, run.startedAt);
-      await this.commandRuntime.prepareProjectMain?.(run.sessionId);
+      await this.commandRuntime.prepareMainConversation?.(run.sessionId);
       this.commandRuntime.setUserInputRun?.(run.allowUserInput && run.source === undefined && !run.supervision
         ? { sessionId: run.sessionId, runId: run.runId } : undefined);
       recordPerfPhase("runtime.executeRun.pre", executePerfStartedAt, { runId: run.runId, sessionId: run.sessionId }, this.commandRuntime.workspaceRoot);

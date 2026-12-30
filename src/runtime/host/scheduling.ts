@@ -12,7 +12,7 @@ import { TaskReportWaker } from "../TaskReportWaker.js";
 import { personalReportsResults, readPersonalRunSettings } from "../personalPolicy.js";
 import { isPersonalWorkspace, readPersonalMainPointer } from "../personalMain.js";
 import { enqueuePersonalNotice, PersonalNoticeDeliverer } from "../personalNotices.js";
-import { personalCheckInAutomationId, personalCheckInContext, personalRoutineContext } from "../personalCheckIn.js";
+import { personalCheckInAutomationId, personalCheckInContext, personalRoutineContext, personalRoutineReason } from "../personalCheckIn.js";
 import { PersonalDiary } from "../personalDiary.js";
 import { PersonalFollowUps } from "../personalFollowUp.js";
 import { PersonalSideReplies } from "../personalSideReply.js";
@@ -71,7 +71,8 @@ export function createRuntimeHostBusinessComposition(
     resolveRuntime: options.resolveSessionRuntime,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     admit: options.admitGoal,
-    onActivity: options.onActivity
+    onActivity: options.onActivity,
+    findRun: runId => options.getCommands().runtimeAuthority?.getRun(runId)
   });
   const followUps = new PersonalFollowUps({
     persistenceRoot: () => options.getCommands().persistenceRoot,
@@ -140,7 +141,8 @@ export function createRuntimeHostBusinessComposition(
       }).catch((error: unknown) => console.warn(`[biny] 例行任务运行记录没有写下：${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300)}`));
       if (outcome.status !== "completed" && outcome.error !== approvalTimeoutMessage) return;
       const content = outcome.status === "completed" ? outcome.output : `「${automation.name}」${outcome.error}`;
-      const result = await enqueuePersonalNotice({ key: `routine:${fire.fireId}`, kind: "routine", title: automation.name, content, sourceId: automation.automationId });
+      const result = await enqueuePersonalNotice({ key: `routine:${fire.fireId}`, kind: "routine", title: automation.name, content, sourceId: automation.automationId,
+        why: await personalRoutineReason(root, automation) });
       if (result === "queued") notices.requestTick();
     }
   });

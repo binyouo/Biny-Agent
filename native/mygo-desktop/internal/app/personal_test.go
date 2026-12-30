@@ -20,18 +20,14 @@ func personalFixture() params {
 	}
 	return params{
 		"approvals": []params{{"requestId": "ap1", "projectId": "p1", "sessionId": "s2", "title": "更新文档", "source": "整理笔记", "detail": "需要写入文件", "preview": "notes.md"}},
-		"results": []params{
-			{"kind": "task", "title": "检查完成", "content": "所有检查已通过", "createdAt": at(0, 14)},
-			{"kind": "routine", "title": "每日摘要", "content": "有两条新消息", "createdAt": at(0, 8)},
-			{"kind": "heartbeat", "title": "收件箱检查", "status": "skipped", "createdAt": at(0, 7)},
-			{"kind": "message", "title": "昨天的消息", "createdAt": at(-1, 11)},
-			{"kind": "message", "title": "上周的消息", "createdAt": at(-7, 15)},
-		},
 		"runs": []params{
 			{"kind": "dispatch", "id": "bg-000000000001", "title": "整理笔记", "status": "running", "projectId": "p1", "sessionId": "s2", "startedAt": now.Add(-4 * time.Minute)},
 			{"kind": "routine", "title": "同步日历", "status": "failed", "projectId": "p1", "sessionId": "s2", "summary": "连接超时", "startedAt": at(0, 9)},
 		},
-		"routines":  []params{{"automationId": "am", "projectId": "p1", "name": "每日提醒", "status": "active", "scheduleText": "每天 9:00", "nextFireAt": at(1, 9), "prompt": "提醒我查看今天的日程。", "source": params{"sessionId": "s1", "createdAt": at(-3, 10), "text": "每天早上提醒我"}, "runs": []params{{"status": "completed", "summary": "已发送提醒", "startedAt": at(0, 9), "told": true, "projectId": "p1", "sessionId": "s2"}}}},
+		"routines": []params{{"automationId": "am", "projectId": "p1", "name": "每日提醒", "status": "active", "scheduleText": "每天 9:00", "nextFireAt": at(1, 9), "prompt": "提醒我查看今天的日程。", "source": params{"sessionId": "s1", "createdAt": at(-3, 10), "text": "每天早上提醒我"}, "runs": []params{{"status": "completed", "summary": "已发送提醒", "startedAt": at(0, 9), "told": true, "projectId": "p1", "sessionId": "s2"}}},
+			{"automationId": "once", "projectId": "p1", "name": "给妈妈打电话", "status": "active", "once": true, "scheduleText": "一次", "nextFireAt": at(1, 18), "prompt": "提醒用户给妈妈打电话。"},
+			{"automationId": "eve", "projectId": "p1", "name": "睡前收尾", "status": "active", "scheduleText": "每天 23:59", "nextFireAt": time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location()), "prompt": "看看今天还有什么没做。"},
+			{"automationId": "old", "projectId": "p1", "name": "快递到了吗", "status": "completed", "scheduleText": "每 2 小时", "prompt": "查快递。"}},
 		"costToday": .031, "sessions": []params{{"title": "后台笔记会话", "projectId": "p1", "sessionId": "s2", "startedAt": at(0, 11)}},
 	}
 }
@@ -51,47 +47,38 @@ func personalRig(t *testing.T) *rig {
 	return r
 }
 
-func TestPersonalMainPages(t *testing.T) {
+func TestPersonalRail(t *testing.T) {
 	r := personalRig(t)
 	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["paged"] != true {
 		t.Fatalf("主对话未按检查点分页 %+v", calls)
 	}
-	r.want("今日")
-	r.want("1 个在运行")
 	r.typeMessage("保留这段草稿")
 	r.shot("personal-chat")
-	r.click("今日")
-	r.shot("personal-today")
-	r.wantNo("任务输入")
-	r.want("2 件等你处理 · 2 条结果")
-	r.want("连接超时")
-	r.want("所有检查已通过")
-	r.wantNo("收件箱检查")
-	r.click("还有 1 条没有新内容")
-	r.want("收件箱检查")
-	r.click("昨天")
-	r.want("昨天的消息")
-	r.wantNo("更新文档")
-	r.click("更早")
-	r.want("上周的消息")
-	r.click("今天")
-	r.wantNo("收件箱检查")
-	r.click("检查完成")
-	if got := r.input(); got != "保留这段草稿" {
-		t.Fatal(got)
+	for _, text := range []string{"等你处理 2", "没做成：连接超时", "接下来", "Biny 替你记着", "给妈妈打电话", "明天 18:05", "定期会做的", "睡前收尾", "任务输入"} {
+		r.want(text)
 	}
+	// 三个标签和花费都不再出现。
+	r.wantNo("例行任务")
+	r.wantNo("$0.031")
+	r.wantNo("快递到了吗")
+	r.click("已结束 1")
+	r.want("快递到了吗")
 	r.click("1 个在运行")
 	r.Advance(time.Second)
 	r.shot("personal-running")
 	r.want("最近")
-	r.click("全部后台运行和例行任务")
-	r.shot("personal-routines")
-	r.want("$0.031")
+	r.click("全部后台运行")
+	r.settle()
+	r.Advance(time.Second)
+	r.shot("personal-runs")
+	r.want("后台会话 1")
+	r.click("返回")
 	r.click("每日提醒")
+	r.Advance(time.Second)
 	r.shot("personal-detail")
 	r.want("在主对话里")
 	r.want("已发送提醒 · 告诉了你")
-	r.click("删除例行任务")
+	r.click("删除")
 	r.click("取消")
 	if len(r.backend.named("personalAction")) != 0 {
 		t.Fatal("误删")
@@ -101,10 +88,51 @@ func TestPersonalMainPages(t *testing.T) {
 	if len(calls) != 1 || calls[0].Args[0].(map[string]any)["action"] != "run" {
 		t.Fatal(calls)
 	}
-	r.click("对话")
-	r.click("例行任务")
+	r.click("返回")
+	r.click("收起今天的安排")
+	r.wantNo("Biny 替你记着")
+	r.click("显示今天的安排")
 	r.click("新建")
 	if got := r.input(); !strings.Contains(got, "保留这段草稿") || !strings.HasSuffix(got, "帮我建一个例行任务：每天 ") {
+		t.Fatal(got)
+	}
+}
+
+func TestPersonalCrossOff(t *testing.T) {
+	r := personalRig(t)
+	removed := func() (ids []string) {
+		for _, call := range r.backend.named("personalAction") {
+			action := call.Args[0].(map[string]any)
+			if action["action"] != "delete" {
+				t.Fatal(action)
+			}
+			ids = append(ids, action["automationId"].(string))
+		}
+		return ids
+	}
+	r.click("划掉 给妈妈打电话")
+	r.want("已划掉，再点一下圆圈找回")
+	r.shot("personal-crossed")
+	r.click("划掉 给妈妈打电话")
+	r.Advance(crossUndo + time.Second)
+	r.settle()
+	if got := removed(); len(got) != 0 {
+		t.Fatalf("找回后仍然删了 %v", got)
+	}
+	r.click("划掉 给妈妈打电话")
+	r.Advance(crossUndo + time.Second)
+	r.settle()
+	if got := removed(); !slices.Equal(got, []string{"once"}) {
+		t.Fatal(got)
+	}
+	// 划掉后马上离开也算数。
+	r = personalRig(t)
+	r.click("划掉 给妈妈打电话")
+	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s2"})
+	r.settle()
+	r.timeline("s2", 2, 1, params{"reset": true})
+	r.settle()
+	if got := removed(); !slices.Equal(got, []string{"once"}) {
 		t.Fatal(got)
 	}
 }
@@ -112,7 +140,6 @@ func TestPersonalMainPages(t *testing.T) {
 func TestPersonalActionAndSessionBoundary(t *testing.T) {
 	r := personalRig(t)
 	r.backend.holdOp("personalAction")
-	r.click("今日")
 	r.click("批准")
 	_ = r.Click("拒绝")
 	r.settle()
@@ -126,20 +153,19 @@ func TestPersonalActionAndSessionBoundary(t *testing.T) {
 	}
 	r.answer("personalAction", 0, nil, errors.New("请求已失效"))
 	r.want("请求已失效")
-	r.click("例行任务")
+	r.click("每日提醒")
 	r.click("暂停「每日提醒」")
 	r.answer("personalAction", 1, nil, nil)
+	r.click("返回")
+	r.click("后台记录")
 	r.click("后台会话 1")
-	r.want("后台笔记会话")
 	r.click("后台笔记会话")
 	r.timeline("s2", 2, 1, params{"reset": true, "rows": []RowData{userRow("m2", "后台对话")}})
 	r.settle()
 	r.want("后台对话")
-	r.wantNo("例行任务")
+	r.wantNo("Biny 替你记着")
+	r.wantNo("收起今天的安排")
 	r.wantNo("1 个在运行")
-	if _, ok := r.AccessByRole(ui.RoleTabList, "个人助手"); ok {
-		t.Fatal("普通会话仍显示个人助手")
-	}
 	calls = r.backend.named("session.open")
 	if len(calls) != 2 || calls[1].Params["paged"] == true {
 		t.Fatal(calls)
@@ -166,14 +192,15 @@ func TestPersonalRefreshAndConfirmation(t *testing.T) {
 	data["approvals"] = []params{{"title": "需要手动确认", "needsConfirmation": true, "projectId": "p1", "sessionId": "s2"}}
 	r.answer("personalOverview", 1, data, nil)
 	r.answer("personalOverview", 0, params{}, nil)
-	r.click("今日")
+	r.click("显示今天的安排")
+	r.settle()
 	r.want("需要手动确认")
 	if _, ok := r.AccessByRole(ui.RoleButton, "批准"); ok {
 		t.Fatal("需要手动确认时不能快捷批准")
 	}
 	r.click("打开处理")
 	r.timeline("s2", 2, 1, params{"reset": true})
-	r.wantNo("今日")
+	r.wantNo("Biny 替你记着")
 	if len(r.backend.named("personalAction")) != 0 {
 		t.Fatal("打开会话不应批准")
 	}
@@ -188,47 +215,57 @@ func TestPersonalCompactAndMainChange(t *testing.T) {
 	r.state("s1", func(*SessionState) {})
 	r.store.personalMain.Set(desk.SessionRef{ProjectID: "other", SessionID: "s1"})
 	r.settle()
-	r.wantNo("今日")
+	r.wantNo("显示今天的安排")
 	r.store.personalMain.Set(personalRef)
 	r.settle()
 	r.shot("personal-compact")
-	for _, label := range []string{"对话", "今日", "例行任务", "1 个在运行"} {
-		role := ui.RoleTab
-		if label == "1 个在运行" {
-			role = ui.RoleButton
-		}
-		item, ok := r.AccessByRole(role, label)
+	// 窗口窄时先只看对话，入口都在，有事等你时按钮上有点。
+	r.wantNo("Biny 替你记着")
+	r.want("有事等你处理")
+	for _, label := range []string{"显示今天的安排", "1 个在运行"} {
+		item, ok := r.AccessByRole(ui.RoleButton, label)
 		if !ok || item.Offscreen || item.Bounds.W < 30 || item.Bounds.X+item.Bounds.W > 800 {
 			t.Fatalf("入口不可见 %s %+v", label, item.Bounds)
 		}
 	}
-	r.click("1 个在运行")
-	r.click("全部后台运行和例行任务")
+	r.click("显示今天的安排")
+	r.settle()
+	r.Advance(time.Second)
 	r.shot("personal-dark")
+	r.want("Biny 替你记着")
+	r.click("关闭今天的安排")
+	r.wantNo("Biny 替你记着")
+	if r.store.personalRailClosed.Peek() {
+		t.Fatal("窄窗口里收起不该影响宽窗口")
+	}
+	// 从这里新建时让出输入框。
+	r.click("显示今天的安排")
+	r.click("新建")
+	r.wantNo("Biny 替你记着")
 	r.store.personalMain.Set(desk.SessionRef{})
 	r.settle()
-	r.wantNo("今日")
+	r.wantNo("Biny 替你记着")
 	r.want("任务输入")
 }
 
 func TestPersonalAllRunsAndStop(t *testing.T) {
-	r := started(t)
+	r := personalRig(t)
 	data := personalFixture()
 	runs := data["runs"].([]params)
-	for _, title := range []string{"第三条", "第四条", "第五条", "第六条"} {
+	for _, title := range []string{"第三条", "第四条", "第五条", "第六条", "第七条", "第八条", "第九条"} {
 		runs = append(runs, params{"title": title, "kind": "routine", "status": "completed", "startedAt": time.Now()})
 	}
 	data["runs"] = runs
 	r.backend.set("personalOverview", data)
-	r.store.personalMain.Set(personalRef)
-	r.open("s1", 1)
+	r.event(params{"type": "sidebar", "projectId": "p1"})
+	r.Advance(time.Second)
 	r.settle()
-	r.click("例行任务")
-	r.wantNo("第六条")
+	r.click("后台记录")
+	r.wantNo("第九条")
 	r.click("全部")
-	r.want("第六条")
+	r.want("第九条")
 	r.click("收起")
-	r.wantNo("第六条")
+	r.wantNo("第九条")
 	r.click("停止")
 	actions := r.backend.named("personalAction")
 	if len(actions) != 1 {
@@ -237,6 +274,70 @@ func TestPersonalAllRunsAndStop(t *testing.T) {
 	a := actions[0].Args[0].(map[string]any)
 	if a["kind"] != "stop-run" || a["runId"] != "bg-000000000001" {
 		t.Fatal(a)
+	}
+}
+
+func TestPersonalNote(t *testing.T) {
+	r := personalRig(t)
+	const text = "少说「家人的重要日子」这类，除非很要紧。"
+	r.backend.set("personalAddPreference", []params{{"id": "pref-00000001", "text": text}})
+	rows := func(replies ...string) []params {
+		rows := noticeRows()
+		rows = rows[:slices.IndexFunc(rows, func(row params) bool { return row["key"] == "n3/notice" })]
+		note := params{"why": "你上周说妈妈周日生日，到时候要打电话。", "topic": "家人的重要日子"}
+		if len(replies) > 0 {
+			note["replies"] = replies
+		}
+		at := slices.IndexFunc(rows, func(row params) bool { return row["key"] == "n2/reactions" })
+		return slices.Insert(rows, at, params{"key": "n2/note", "turn": "n2", "level": "part", "kind": "note", "note": note})
+	}
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": rows("今晚提醒我打", "已经打过了")})
+	r.settle()
+	r.click("为什么现在说这个")
+	r.Advance(time.Second)
+	r.settle()
+	r.shot("personal-note")
+	r.want("你上周说妈妈周日生日，到时候要打电话。")
+	r.click("少说这类")
+	r.settle()
+	r.want("好，以后少说「家人的重要日子」这类。")
+	if calls := r.backend.named("personalAddPreference"); len(calls) != 1 || calls[0].Args[0] != text {
+		t.Fatal(calls)
+	}
+	r.shot("personal-note-less")
+	r.click("撤销")
+	r.settle()
+	if calls := r.backend.named("personalRemovePreference"); len(calls) != 1 || calls[0].Args[0] != "pref-00000001" {
+		t.Fatal(calls)
+	}
+	r.want("少说这类")
+	r.typeMessage("没写完的草稿")
+	r.click("今晚提醒我打")
+	r.settle()
+	r.wantNo("已经打过了")
+	sent := r.backend.named("send")
+	if len(sent) != 1 || sent[0].Params["text"] != "今晚提醒我打" {
+		t.Fatalf("快捷回应没有发出 %+v", sent)
+	}
+	if got := r.input(); got != "没写完的草稿" {
+		t.Fatal(got)
+	}
+}
+
+func TestPersonalHandedProject(t *testing.T) {
+	r := personalRig(t)
+	r.backend.set("projectMain", desk.SessionRef{ProjectID: "p1", SessionID: "s2"})
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{
+		{"key": "u/user", "turn": "u", "level": "turn", "kind": "user", "user": params{"text": "账本 App 加一个按月汇总", "messageId": "u"}},
+		{"key": "u/h", "turn": "u", "level": "step", "kind": "project", "project": params{"projectId": "p1", "name": "账本 App"}},
+		{"key": "u/t0", "turn": "u", "level": "part", "kind": "assistant", "text": "好，项目那边接手了。", "done": true, "messageId": "u-a"},
+	}})
+	r.settle()
+	r.shot("personal-handoff")
+	before := len(r.backend.named("projectMain"))
+	r.click("交给「账本 App」项目了")
+	if calls := r.backend.named("projectMain"); len(calls) != before+1 || calls[before].Args[0] != "p1" {
+		t.Fatal(calls)
 	}
 }
 
@@ -289,10 +390,7 @@ func TestPersonalNoticesInChat(t *testing.T) {
 	}
 	r.click("查看例行任务 · 每日提醒")
 	r.want("提醒我查看今天的日程。")
-	r.click("对话")
-	r.click("例行任务")
-	r.want("1 项例行任务。")
-	r.click("对话")
 	r.click("查看后台运行 · 整理笔记")
-	r.want("1 项例行任务。")
+	r.want("后台会话 1")
+	r.want("任务输入")
 }
