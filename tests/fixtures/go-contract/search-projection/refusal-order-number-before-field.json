@@ -1,0 +1,10 @@
+{
+  "name": "refusal-order-number-before-field",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":null,\"n\":10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_number_notation"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "number-mantissa-over-limit-split",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"n\":99999999999999999999999999999999999999999999999999.999999999999999999999999999999999999999999999999999}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}

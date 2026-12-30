@@ -179,6 +179,55 @@ test("超过 4 MiB 的一批不发给 Go，也不起进程，原因单独记录�
   assert.deepEqual((await records()).map(({ reason, count }) => ({ reason, count })), [{ reason: "search_batch_too_large", count: 1 }, { reason: "search_batch_too_large", count: 2 }]);
 });
 
+test("恰好 4 MiB 的一批发给 Go，多一个字节就不发", limit, async context => {
+  const { indexed, project, requests, records } = await fixture(context, { searchProject: { result: { rows: [row] } } });
+  const empty = Buffer.byteLength(event({ type: "user_message", content: "" }));
+  /** 一行连同换行符恰好 bytes 字节，自己成一批。 */
+  const lineOf = (bytes: number): string => {
+    const words = Math.floor((bytes - empty) / 5);
+    return event({ type: "user_message", content: "word ".repeat(words) + "a".repeat(bytes - empty - words * 5) });
+  };
+  const exact = lineOf(4 * 1024 * 1024);
+  assert.equal(Buffer.byteLength(exact), 4_194_304);
+  assert.deepEqual(await indexed(exact, project), [{ message_id: null, role: "user", time: null, body: hex("from go"), tokens: hex("from go") }]);
+  assert.deepEqual((await requests()).map(({ bytes }) => bytes), [4_194_304]);
+  const over = lineOf(4 * 1024 * 1024 + 1);
+  assert.equal(Buffer.byteLength(over), 4_194_305);
+  assert.deepEqual(await indexed(over, project), await indexed(over));
+  assert.equal((await requests()).length, 1);
+  assert.deepEqual((await records()).map(({ reason, count }) => ({ reason, count })), [{ reason: "search_batch_too_large", count: 1 }]);
+});
+
+test("计算方给出的行号不在这一批之内时，索引不使用这个结果，自己用 TypeScript 计算", limit, async context => {
+  const { indexed } = await fixture(context);
+  const typescript = await indexed(session);
+  assert.equal(typescript.length, 2);
+  for (const line of [0, -1, 6, 1.5]) {
+    const outside: SessionSearchBatchProjector = async () => [
+      { line: 1, role: "user", content: "from elsewhere", tokens: "from elsewhere" },
+      { line, role: "user", content: "outside the batch", tokens: "outside the batch" }
+    ];
+    assert.deepEqual(await indexed(session, outside), typescript, `line ${String(line)}`);
+  }
+});
+
+test("一批跨过多次读取时，交出去的字节和没有结果时的重算都用各行原来的内容", limit, async context => {
+  const { indexed } = await fixture(context);
+  // 100 行约 140 KB：不到一批的上限，但文件要分三次读（每次 64 KiB）。
+  const text = Array.from({ length: 100 }, (_item, index) => event({ type: "user_message", messageId: `m${String(index)}`, content: `chunk marker ${String(index)} `.repeat(80) })).join("");
+  assert.ok(Buffer.byteLength(text) > 2 * 64 * 1024 && Buffer.byteLength(text) < 256 * 1024);
+  const typescript = await indexed(text);
+  assert.equal(typescript.length, 100);
+  const seen: Buffer[] = [];
+  const observe: SessionSearchBatchProjector = async ({ bytes }) => {
+    if (bytes) seen.push(Buffer.from(bytes));
+    return undefined;
+  };
+  assert.deepEqual(await indexed(text, observe), typescript);
+  assert.equal(seen.length, 1);
+  assert.ok(Buffer.concat(seen).equals(Buffer.from(text)), "交出去的字节与文件内容不同");
+});
+
 test("Go 不回应时每批只等一个超时，连续超时后结束进程并暂停尝试，索引照常完成且不卡住调用方", limit, async context => {
   const { indexed, project, requests, pids, records } = await fixture(context, { searchProject: { hang: true } }, {}, 150);
   // 600 行分成 5 批。

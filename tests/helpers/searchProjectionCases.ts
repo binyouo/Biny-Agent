@@ -4,6 +4,8 @@ const pick = <T>(random: Random, values: readonly T[]): T => values[random(value
 const chance = (random: Random, oneIn: number) => random(oneIn) === 0;
 const nested = (levels: number) => `${"[".repeat(levels)}${"]".repeat(levels)}`;
 const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+/** 一个 JSON 数字记号：整数部分、小数部分、去掉正负号和前导零的指数。 */
+const numberToken = /-?(\d+)(?:\.(\d+))?(?:[eE][+-]?0*(\d*))?/y;
 
 /**
  * Go 必须拒绝这一批时的错误码，否则 undefined。规则见 fixtures/go-contract/search-projection/README.txt 第九节。
@@ -29,11 +31,18 @@ function lineRefusal(text: string, parsed: unknown): string | undefined {
   let maxDepth = 0;
   let lone = false;
   let proto = false;
+  let notation = false;
   for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
+    const character = text[index]!;
     if (character === "{" || character === "[") maxDepth = Math.max(maxDepth, depth += 1);
     else if (character === "}" || character === "]") depth -= 1;
-    else if (character === '"') {
+    else if (character === "-" || (character >= "0" && character <= "9")) {
+      // 合法 JSON 里，字符串之外的负号和数字只出现在数字记号里。
+      numberToken.lastIndex = index;
+      const [, whole, fraction, exponent] = numberToken.exec(text)!;
+      if (whole!.length + (fraction?.length ?? 0) > 100 || (exponent?.length ?? 0) > 3) notation = true;
+      index = numberToken.lastIndex - 1;
+    } else if (character === '"') {
       let end = index + 1;
       while (text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
       const value = JSON.parse(text.slice(index, end + 1)) as string;
@@ -48,6 +57,7 @@ function lineRefusal(text: string, parsed: unknown): string | undefined {
   if (lone) return "unsupported_lone_surrogate";
   if (maxDepth > 9_996) return "unsupported_nesting_depth";
   if (proto) return "unsupported_proto_key";
+  if (notation) return "unsupported_number_notation";
   if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && Object.hasOwn(parsed, "contextState")) {
     const { type } = parsed as { type?: unknown };
     if (type === "user_message" || type === "assistant_message") return "unsupported_message_field";
