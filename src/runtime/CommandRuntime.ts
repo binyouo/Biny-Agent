@@ -376,6 +376,8 @@ async function initializeCommandRuntime(
   );
   // 远程项目：本机目录只放会话与设置，文件与命令工具改道到绑定的 SSH 主机；后台进程与管理工具不支持远端。
   const remoteWorkspace = await attachRemoteWorkspaceTools(toolRegistry, { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot });
+  // 会话和子代理按编辑模式重建 Read 时用。远程项目不交给 Go：那里的文件不在本机。
+  const sessionReadPage = remoteWorkspace ? undefined : readPage;
   const browserToolNames = ["BrowserRead", "BrowserOpen", "BrowserListEnvironments", "BrowserListProfiles", "BrowserProfileHistory", "BrowserReadDom", "BrowserDOMSnapshot", "BrowserDOMAction", "BrowserLocatorRead", "BrowserLocatorAction", "BrowserCUA", "BrowserScreenshot", "BrowserTabFloat", "BrowserClick", "BrowserType", "BrowserPress", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserClose", "BrowserScroll", "BrowserSelectOption", "BrowserSetChecked", "BrowserViewport", "BrowserEval", "BrowserCDP", "BrowserDialogStatus", "BrowserDialogRespond", "BrowserDialogAutoReply", "BrowserClipboardRead", "BrowserClipboardWrite", "BrowserUpload", "BrowserDownload", "BrowserExport", "ComputerLaunch", "ComputerMirror", "ComputerList", "ComputerObserve", "ComputerAction", "ComputerSequence"];
   let registeredMcpTools: string[] = [];
   let browserAutomationAttached = false;
@@ -509,6 +511,7 @@ async function initializeCommandRuntime(
     getModelSettings: (modelAlias?: string) => subagentModelSettings(config, requireModelManager(modelManager), providerCredentials, modelAlias),
     loadAgentDefinitions,
     toolRegistry,
+    readPage: sessionReadPage,
     onUsage: async (usage, operation, modelAlias) => agent?.observeModelUsage(usage, operation, modelAlias),
     onRequestMetrics: async (metrics) => recordSessionGoalRequestUsage(sessionGoals, metrics),
     goalBudgetStopped: (context) => {
@@ -716,6 +719,7 @@ async function initializeCommandRuntime(
   agent = new AgentSession({
     releaseSessionResources,
     projectSearchBatch,
+    readPage: sessionReadPage,
     workspaceRoot,
     persistenceRoot,
     configStore,
@@ -796,6 +800,7 @@ async function initializeCommandRuntime(
     try {
       session = new AgentSession({
         projectSearchBatch,
+        readPage: sessionReadPage,
         workspaceRoot,
         persistenceRoot,
         configStore,

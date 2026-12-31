@@ -202,7 +202,7 @@ export class ToolExecutionCoordinator {
         : isToolModelVisibleInMode(entry.tool, effectiveToolExecutionMode(this.context.config)) && (options?.discovery ? !this.executionToolNames || this.executionToolNames.has(entry.tool.name) : options?.searchCatalog || !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name)));
     const originalRegistrations = new Map(entries.map((entry) => [entry.tool.name, entry] as const));
     if (editing) {
-      entries = routeEditingTools(entries, { workspaceRoot: this.context.workspaceRoot, ignore: this.context.config.workspace.ignore, attachmentRoot: editing.attachmentRoot }, editing.mode);
+      entries = routeEditingTools(entries, { workspaceRoot: this.context.workspaceRoot, ignore: this.context.config.workspace.ignore, attachmentRoot: editing.attachmentRoot, readPage: this.context.readPage }, editing.mode);
     }
     return entries
       .map((registration) => {

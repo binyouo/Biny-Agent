@@ -140,6 +140,8 @@ export interface SubagentOptions {
   getModelSettings: (modelAlias?: string) => ModelSettings;
   loadAgentDefinitions?: () => Promise<SubagentDefinition[]>;
   toolRegistry: ToolRegistry;
+  /** 按编辑模式重建 Read 时交给它，见 ToolContext.readPage；没有时 Read 在本进程内读。 */
+  readPage?: ToolContext["readPage"];
   onUsage?: ModelUsageObserver;
   onRequestMetrics?: ModelRequestObserver;
   goalBudgetStopped?: (context: ModelRequestContext | undefined) => boolean;
@@ -299,7 +301,7 @@ export async function prepareSubagentTask(
   const instructions = buildSubagentSystemPrompt(accessMode, definition);
   const permissionStatus = options.permissionManager.getStatus();
   const entries = createSubagentTools(options.toolRegistry, allowedTools, {
-    accessMode, editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore } }
+    accessMode, editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore, readPage: options.readPage } }
   });
   if (execution?.communication) entries.push(createWorkerReportTool(execution.communication));
   const session = execution ? await WorkerSession.open(execution, task, options.workspaceRoot, {
@@ -388,7 +390,7 @@ async function runNativeSubagentTask(
     toolGate: options.toolGate,
     onBlocked: (error) => { blocked ??= error; },
     onActivity: reportActivity,
-    editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore } }
+    editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore, readPage: options.readPage } }
   });
   if (communication) tools.push(createWorkerReportTool(communication, session));
   // 账号登录的访问令牌会在长任务中途过期，每一步请求前都先准备好。

@@ -221,6 +221,8 @@ export interface AgentSessionOptions {
   releaseSessionResources?: () => Promise<void>;
   /** 会话搜索索引的每批行交给它计算，见 SessionSearchBatchProjector；没有时由索引自己计算。 */
   projectSearchBatch?: import("../session/searchProjection.js").SessionSearchBatchProjector;
+  /** 每个回合按编辑模式重建 Read 时交给它，见 ToolContext.readPage；没有时 Read 在本进程内读。 */
+  readPage?: import("../tools/types.js").ReadPageProvider;
   modelManager?: ModelManager;
   skillPrompt?: string | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string | undefined | Promise<string | undefined>);
   skillNames?: (selection?: AgentCapabilitySelection["skills"], runId?: string) => string[];
@@ -4762,6 +4764,7 @@ export class AgentSession {
       recorder: this.recorder,
       contextMemory: this.contextMemory,
       toolRegistry: this.options.toolRegistry,
+      readPage: this.options.readPage,
       prepareToolDiscovery: this.options.prepareToolDiscovery,
       permissionManager: this.options.permissionManager,
       confirmPermission: runOptions.confirmPermission,
