@@ -19,7 +19,10 @@ const serverErrorCodes = [
   "unsupported_lone_surrogate", "unsupported_nesting_depth",
   "unsupported_glob", "unsupported_filename_encoding",
   // search.project：见 tests/fixtures/go-contract/search-projection/README.txt。
-  "unsupported_proto_key", "unsupported_number_notation", "unsupported_message_field"
+  "unsupported_proto_key", "unsupported_number_notation", "unsupported_message_field",
+  // read.page：见 tests/fixtures/go-contract/read-page/README.txt 第八节。
+  "unsupported_platform", "unsupported_path", "unsupported_file_access", "unsupported_file_binding", "unsupported_file_size",
+  "unsupported_line_length", "unsupported_text_encoding", "unsupported_page_size", "unsupported_file_change"
 ] as const;
 
 export type GoBackendFailureReason =
