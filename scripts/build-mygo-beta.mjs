@@ -191,6 +191,8 @@ async function buildRuntime() {
     }
     run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);
   }
+  // Go 后端在运行时里的位置与源码检出相同，见 src/runtime/goBackend/backend.ts 的 resolveBinary。
+  run(process.execPath, ["scripts/build-go.mjs", "out/mygo/runtime/out/native"]);
   const rtk = path.join(root, "out/rtk", process.arch);
   if (existsSync(rtk)) cpSync(rtk, path.join(runtime, "out/rtk", process.arch), { recursive: true });
   const { name, version, type, license } = manifest(root);

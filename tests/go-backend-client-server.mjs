@@ -1,6 +1,6 @@
 // 协议 v1 的假服务端，行为对照 server-go。用法：node 本文件 '<JSON 选项>'
 // usageScan：提供 usage.scan 方法，{ hang } 不回应，{ refuse: { text, code } } 对含有 text 的输入返回错误码，{ result } 原样返回，缺省返回一条带输入字节数的用量。
-// workspaceScan：提供 workspace.scan 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回空结果。requestsFile：每收到一个业务请求追加一行。
+// workspaceScan：提供 workspace.scan 和 workspace.snapshot 方法，后者缺省每个快照都是 null，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回空结果。requestsFile：每收到一个业务请求追加一行。
 // revisions：握手返回的修订号，缺省与客户端一致，null 表示不返回这个字段。
 // markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | emptyId | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
@@ -13,7 +13,7 @@ if (options.handshake === "exit") {
   process.exit(3);
 }
 
-const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan"] : [])];
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan", "workspace.snapshot"] : [])];
 const inflight = new Map();
 const seen = [];
 let handshaked = false;
@@ -50,7 +50,7 @@ function hello(id, params) {
   }
   if (params.protocolVersion !== 1 || typeof params.clientVersion !== "string") return fail(id, "protocol_version_mismatch", "unsupported", () => process.exit(1));
   handshaked = true;
-  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1 } });
+  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1, "workspace.snapshot": 1 } });
 }
 
 function finish(id, reply) {
@@ -87,11 +87,12 @@ function handle({ id, method, params, deadlineMs }) {
       const bytes = content.length;
       return succeed(id, options.usageScan.result ?? { contributions: [{ usage: [{ model: "from-go", inputTokens: bytes, totalTokens: bytes }] }], invalidLines: 0 });
     }
+    case "workspace.snapshot":
     case "workspace.scan": {
-      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ params, deadlineMs })}\n`);
+      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ method, params, deadlineMs })}\n`);
       const { hang, error, result } = options.workspaceScan;
       if (hang) return;
-      return error ? fail(id, error, "/secret/path should stay out of the log") : succeed(id, result ?? { files: [], skippedDirectories: [] });
+      return error ? fail(id, error, "/secret/path should stay out of the log") : succeed(id, { ...(method === "workspace.snapshot" ? { snapshots: (result?.files ?? []).map(() => null) } : {}), ...result ?? { files: [], skippedDirectories: [] } });
     }
     case "test.env": return succeed(id, { names: Object.keys(process.env) });
     case "test.crash": return process.exit(7);

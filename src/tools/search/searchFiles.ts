@@ -112,8 +112,8 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
           const offset = args.offset ?? 0;
           const limit = args.limit ?? defaultLimit;
           const contextLines = args.contextLines ?? 0;
-          const { files: candidates, skippedDirectories } = await (context.scanWorkspace ?? scanWorkspace)({
-            root: context.workspaceRoot, ignore: context.ignore, limit: maxScannedFiles + 1, relativeRoot, glob
+          const { files: candidates, skippedDirectories, snapshots: prepared } = await (context.scanWorkspace ?? scanWorkspace)({
+            root: context.workspaceRoot, ignore: context.ignore, limit: maxScannedFiles + 1, relativeRoot, glob, snapshots: true
           }, signal);
           const fileLimitReached = candidates.length > maxScannedFiles;
           const matches: SearchFilesMatch[] = [];
@@ -140,6 +140,9 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
             const workers = Array.from({ length: Math.min(snapshotConcurrency, batch.length) }, async () => {
               while (cursor < batch.length) {
                 const file = batch[cursor++]!;
+                // 已由扫描一并检查过；有命中的文件稍后仍会重新打开核对。
+                const known = prepared?.get(file);
+                if (known) { snapshots.set(file, known); continue; }
                 try {
                   const resolved = resolveWorkspacePath(context.workspaceRoot, file, context.ignore);
                   const snapshot = await snapshotReadableRegularFile(resolved, signal);

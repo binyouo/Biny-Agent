@@ -65,7 +65,7 @@ async function fixture(context: TestContext, server: ServerOptions = {}, timeout
   return {
     base, root, logs, scan, executable,
     pids: async () => (await lines(markerFile)).map(Number),
-    requests: async () => (await lines(requestsFile)).map(line => JSON.parse(line) as { params: Record<string, unknown>; deadlineMs: number }),
+    requests: async () => (await lines(requestsFile)).map(line => JSON.parse(line) as { method: string; params: Record<string, unknown>; deadlineMs: number }),
     records: async () => { await log.close(); return (await lines(path.join(logs, "go-backend.jsonl"))).map(line => JSON.parse(line) as Record<string, unknown>); }
   };
 }
@@ -99,6 +99,7 @@ test("Glob 使用 Go 返回的文件，分页和无法读取的目录照常处�
     files: ["from/go-1.ts", "from/go-2.ts"], hasMore: true, nextCursor: "from/go-2.ts", unreadableDirectories: ["locked"]
   });
   assert.deepEqual(await requests(), [{
+    method: "workspace.scan",
     params: { root, ignore, limit: 3, relativeRoot: ".", glob: "**/*.ts", cursor: "from/go-0.ts", globIgnoreCase: path.matchesGlob("A", "a*") }, deadlineMs: 10_000
   }]);
   assert.deepEqual(await records(), []);
@@ -266,6 +267,48 @@ async function runtimeFixture(context: TestContext, server: ServerOptions, goBac
   const runtime = await createCommandRuntime(value.root, { configStore });
   const call = async (name: string, args: object) => await runtime.sessionCommand("ToolCall", { name, input: args });
   return { ...value, runtime, call, log: path.join(workspaceAgentDir(value.root), "logs/go-backend.jsonl") };
+}
+
+const snapshotOnly = { ...limit, skip: process.platform === "win32" && "Go 在 Windows 上不取快照" };
+const snapshotText = async (file: string) => {
+  const stat = await fs.stat(file, { bigint: true });
+  return [stat.dev, stat.ino, stat.size, stat.mode, stat.nlink, stat.mtimeNs, stat.ctimeNs].join(":");
+};
+
+test("Grep 采用 Go 的快照，不再逐个打开没有命中的文件；没有快照的文件自己检查", snapshotOnly, async context => {
+  const result = { files: ["a.ts", "gone.ts", "src/a.ts", "src/b.ts"], skippedDirectories: [], snapshots: [] as (string | null)[] };
+  const { root } = await fixture(context);
+  await fs.writeFile(path.join(root, "src/a.ts"), "nothing here\n");
+  result.snapshots = [await snapshotText(path.join(root, "a.ts")), null, await snapshotText(path.join(root, "src/a.ts")), null];
+  // 目录树要先建好才有快照，所以用第二个后端返回它。
+  const backend = new GoBackend({ settings: { enabled: true, modules, binaryPath: process.execPath }, args: [serverScript, JSON.stringify({ workspaceScan: { result } })] });
+  const open = context.mock.method(fs, "open");
+  try {
+    const found = await grep(root, createGoWorkspaceScanner(backend), { query: "needle" });
+    assert.deepEqual([found.matches.map(match => match.path), found.unreadableFiles, found.scannedFiles], [["a.ts", "src/b.ts"], ["gone.ts"], 4]);
+    const opened = open.mock.calls.map(call => path.relative(root, String(call.arguments[0])));
+    assert.equal(opened.includes(path.join("src", "a.ts")), false);
+  } finally { await backend.close(); }
+});
+
+test("取快照之后文件变了，Grep 不返回它的内容", snapshotOnly, async context => {
+  const { root } = await fixture(context);
+  const file = path.join(root, "a.ts");
+  const result = { files: ["a.ts", "src/b.ts"], skippedDirectories: [], snapshots: [await snapshotText(file), await snapshotText(path.join(root, "src/b.ts"))] };
+  await fs.appendFile(file, "needle again\n");
+  const backend = new GoBackend({ settings: { enabled: true, modules, binaryPath: process.execPath }, args: [serverScript, JSON.stringify({ workspaceScan: { result } })] });
+  try {
+    const found = await grep(root, createGoWorkspaceScanner(backend), { query: "needle" });
+    assert.deepEqual([found.matches.map(match => match.path), found.unreadableFiles], [["src/b.ts"], ["a.ts"]]);
+  } finally { await backend.close(); }
+});
+
+for (const [name, snapshots] of [["数量不符", ["1:2:3:4:5:6:7"]], ["格式不符", ["1:2:3", null]], ["缺少快照", undefined]] as const) {
+  test(`快照${name}时整个结果作废并回退`, snapshotOnly, async context => {
+    const { root, scan, records } = await fixture(context, { workspaceScan: { result: { files: ["a.ts", "src/b.ts"], skippedDirectories: [], snapshots: snapshots ?? 0 } } });
+    assert.deepEqual(await grep(root, scan, { query: "needle" }), await grep(root, undefined, { query: "needle" }));
+    assert.deepEqual((await records()).map(({ reason }) => reason), ["invalid_result"]);
+  });
 }
 
 test("运行时的 Glob 和 Grep 共用一个 Go 进程，关闭后进程退出", posixOnly, async context => {

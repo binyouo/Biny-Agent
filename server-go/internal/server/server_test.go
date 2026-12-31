@@ -223,12 +223,12 @@ func TestHandshakeSuccessAndShutdown(t *testing.T) {
 	if result.ProtocolVersion != 1 || result.ServerVersion != "1.2.3" {
 		t.Fatalf("hello result = %+v", result)
 	}
-	wantMethods := []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	wantMethods := []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan", "workspace.snapshot"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", result.Methods, wantMethods)
 	}
-	if len(result.Revisions) != 2 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 {
-		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1", result.Revisions)
+	if len(result.Revisions) != 3 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 || result.Revisions["workspace.snapshot"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 workspace.snapshot:1", result.Revisions)
 	}
 	for _, builtinName := range []string{"hello", "ping", "cancel", "shutdown", "debug.sleep"} {
 		if _, listed := result.Revisions[builtinName]; listed {
@@ -262,7 +262,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan", "workspace.scan", "workspace.snapshot"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}
@@ -279,7 +279,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result = decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want = []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	want = []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan", "workspace.snapshot"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}

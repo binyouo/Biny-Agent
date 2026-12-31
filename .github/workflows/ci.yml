@@ -637,7 +637,7 @@ jobs:
         shell: bash
         env:
           BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts
+        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts tests/mygo-bridge-go-backend.test.ts
 
   validate:
     name: Validate

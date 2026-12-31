@@ -14,18 +14,20 @@ import (
 )
 
 const (
-	methodHello         = "hello"
-	methodPing          = "ping"
-	methodCancel        = "cancel"
-	methodShutdown      = "shutdown"
-	methodUsageScan     = "usage.scan"
-	methodWorkspaceScan = "workspace.scan"
-	methodDebugSleep    = "debug.sleep"
+	methodHello             = "hello"
+	methodPing              = "ping"
+	methodCancel            = "cancel"
+	methodShutdown          = "shutdown"
+	methodUsageScan         = "usage.scan"
+	methodWorkspaceScan     = "workspace.scan"
+	methodWorkspaceSnapshot = "workspace.snapshot"
+	methodDebugSleep        = "debug.sleep"
 )
 
 const (
-	usageScanRevision     = 1
-	workspaceScanRevision = 1
+	usageScanRevision         = 1
+	workspaceScanRevision     = 1
+	workspaceSnapshotRevision = 1
 )
 
 // Handler implements one protocol method.
@@ -55,6 +57,7 @@ func (s *Server) builtinMethods() (map[string]method, error) {
 		shutdown,
 		businessMethod(methodUsageScan, usageScanRevision, s.handleUsageScan),
 		businessMethod(methodWorkspaceScan, workspaceScanRevision, s.handleWorkspaceScan),
+		businessMethod(methodWorkspaceSnapshot, workspaceSnapshotRevision, s.handleWorkspaceSnapshot),
 	}
 	if s.enableDebugMethods {
 		table = append(table, builtinMethod(methodDebugSleep, s.handleDebugSleep))
@@ -271,11 +274,19 @@ func (s *Server) handleUsageScan(ctx context.Context, req protocol.Request) (any
 }
 
 func (s *Server) handleWorkspaceScan(ctx context.Context, req protocol.Request) (any, error) {
+	return runWorkspaceScan(ctx, req, workspacescan.Scan)
+}
+
+func (s *Server) handleWorkspaceSnapshot(ctx context.Context, req protocol.Request) (any, error) {
+	return runWorkspaceScan(ctx, req, workspacescan.ScanWithSnapshots)
+}
+
+func runWorkspaceScan[T any](ctx context.Context, req protocol.Request, scan func(context.Context, workspacescan.Request) (T, error)) (any, error) {
 	request, err := workspacescan.ParseParams(req.Params)
 	if err != nil {
 		return nil, err
 	}
-	result, err := workspacescan.Scan(ctx, request)
+	result, err := scan(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, causeToError(context.Cause(ctx))

@@ -136,8 +136,16 @@
 
 九、握手里的修订号
   hello 的 result 增加 revisions 对象，键是业务方法名，值是正整数，内置方法不列。协议版本仍是 1。
-  现在是 { "usage.scan": 1, "workspace.scan": 1 }。某个方法的行为改变时，两侧一起加一。
+  现在是 { "usage.scan": 1, "workspace.scan": 1, "workspace.snapshot": 1 }。某个方法的行为改变时，两侧一起加一。
   客户端在值不相等或没有 revisions 时回退，原因是 method_revision_mismatch。
+
+十、workspace.snapshot，修订号 1
+  params、遍历、规则、错误码与 workspace.scan 完全相同，result 多一个字段：
+  snapshots  (string | null)[]，与 files 等长、逐项对应。字符串是 "dev:ino:size:mode:nlink:mtimeNs:ctimeNs"，都是十进制整数，
+             数值与 Node 的 fs.stat(file, { bigint: true }) 相同。
+  每个文件以不跟随软链的方式打开一次，描述符与路径必须是同一个普通文件，否则为 null。上级目录由 TypeScript 复查。
+  null 不等于无法读取：TypeScript 会对这些文件自己再检查一次。Windows 上全部为 null，TypeScript 在那里不调用这个方法。
+  快照取决于文件系统，写不进样例，由 tests/go-contract.test.ts 与 TypeScript 的快照逐项比较。
 
 重新生成
   在仓库根目录运行：
