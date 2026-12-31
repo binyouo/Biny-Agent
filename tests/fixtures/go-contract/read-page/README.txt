@@ -2,7 +2,7 @@ Read 工具按行分页（read-page）契约样例
 
 固定 src/tools/file/safeFileIo.ts 的 visitBoundUtf8Lines 加上 src/tools/file/readFile.ts 第 110 至 132 行的页组装（不带 hashline）
 的行为，供 TypeScript 和 Go 两侧核对。方法名 read.page，修订号 1，开关 goBackend.modules.readPage（默认关，只能由配置文件打开，
-没有环境变量入口；开关和接入在之后的改动里加）。
+没有环境变量入口；TypeScript 侧接入在 src/runtime/goBackend/readPage.ts，Go 侧实现在 server-go/internal/readpage）。
 Go 接受的每一个输入，content、lines、hasMore 必须与 TypeScript 完全相同；做不到的输入类别 Go 整类拒绝，由 TypeScript 重算。
 TypeScript 会报错的读取 Go 一律拒绝：Go 不产生任何给模型看的报错文字，报错文案只来自 TypeScript 的原有路径。
 Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.path 这一个文件，不写任何东西，不打开数据库。
@@ -67,7 +67,9 @@ Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.pat
   范围内的每一行，包括 startLine 之前跳过的行，都要校验长度和编码（第七节）；范围之外的字节不校验，不论内容是什么：
   页取满之后紧跟着的 FF、超过 1 MiB 的行都不影响结果。
   hasMore：页取满并且页的最后一行以 0x0A 结束时，这个 0x0A 之后文件里至少还有一个字节就是 true（只剩一个截断的 E4 也是 true）；
-  其他情况都是 false。实现上要知道 0x0A 之后有没有字节，可以多读，也可以用打开后取到的文件大小，两者必须一致（第六节的核对保证）。
+  其他情况都是 false。实现上要知道 0x0A 之后有没有字节，可以多读，也可以用打开后取到的文件大小。
+  fstat 报告的大小与可读内容不一致的文件（例如 /proc、/sys 的属性文件）由 Go 按第八节第 10 条拒绝；
+  页提前取满、还没读到文件末尾时，两侧都用同一个「已读位置 < fstat 大小」条件，结果相同。
   以上定义与一次读多少字节无关。TypeScript 按 64 KiB 分块读，实测结果不依赖块的边界（chunk-* 样例）。
 
 六、打开和文件绑定核对
@@ -76,8 +78,11 @@ Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.pat
      O_NONBLOCK 使命名管道不会卡住。
   2. 绑定核对，用打开的描述符和 path：fstat(描述符)、lstat(path)、realpath(path)。TypeScript 三项同时发出；Go 的先后不限。
      要求全部成立：fstat 的结果是普通文件；lstat 的结果是普通文件、不是符号链接；两者的设备号和 inode 相同；
-     realpath 的结果与 path 逐字节相同。realpath 是系统的 realpath：解析每一段的符号链接，并返回磁盘上实际的名字，
-     所以父目录是符号链接、大小写或规范化形式与磁盘上不同的 path 都不成立。不要求链接数为 1，硬链接照常读。
+     realpath 的结果与 path 逐字节相同。realpath 是系统的 realpath：解析每一段的符号链接。macOS 上它返回磁盘上
+     实际的大小写和规范化形式，所以大小写或规范化形式与磁盘上不同的 path 不成立；Linux 上它逐段解析符号链接并保留
+     非符号链接段的请求写法，在不区分大小写或规范化形式的文件系统上，不同写法也可能与 path 逐字节相同，Go 的
+     EvalSymlinks 与被接受的情形一致。父目录是符号链接时 realpath 的结果仍与 path 不同，不成立。不要求链接数为 1，
+     硬链接照常读。
      成立时取 fstat 的七项作为快照：设备号、inode、大小、mode、链接数、修改时间和状态改变时间（都到纳秒）。
   3. TypeScript 在开始读之前把第 2 步再做一遍，以第二遍的快照为准；Go 可以只做一遍。
   4. 按位置读（pread），不动描述符的位置。读到 0 字节算文件结束。
@@ -121,6 +126,10 @@ Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.pat
      c. unsupported_page_size      这一行加入页之后超过页长上限。
   9. 读完之后的核对：调用失败是 unsupported_file_access，要求不成立是 unsupported_file_binding，
      快照不同是 unsupported_file_change。
+ 10. unsupported_file_size（fstat 大小与可读内容不符，与第 7 条共用原因码）：读到文件末尾时已读位置不等于 fstat 的大小；
+     已读位置超过 fstat 的大小；或者页提前停下时已读位置恰好等于 fstat 的大小、但还能再读到一个字节。在第 9 条的快照
+     核对之后判断，所以读的途中被追加、截断等仍按第 9 条报 unsupported_file_change。页提前取满、还没读到文件末尾且
+     已读位置小于 fstat 的大小时不判断（此时 hasMore 与 TypeScript 相同，见第五节）。
   cancelled、deadline_exceeded 可以在任何一步出现，与上面各条的先后不作规定。frame_too_large 沿用协议原有的含义。
   以上错误都带请求 id，不关闭连接。Go 不返回部分结果。
 
@@ -143,14 +152,13 @@ Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.pat
 
 十二、核实范围
   TypeScript 的行为由探针实测，Node 26.12.1 和 Node 22.23.2 的结果逐字节相同，生成的样例也逐字节相同。
-  只在 macOS（APFS）上核实过：打开符号链接得到 ELOOP；O_NONBLOCK 打开命名管道不卡住；realpath 返回磁盘上的大小写和规范化形式；
-  加了又删掉硬链接会改变状态改变时间；时间到纳秒。Linux 上没有运行过。
-  待 Go 侧核实：
-    - Go 取规范路径的做法在不区分大小写的文件系统上是否与系统的 realpath 一样返回磁盘上的名字（path-other-case、
-      path-other-normalization）。不一样的话 Go 会接受 TypeScript 报错的 path。
-    - Go 判断合法 UTF-8 的函数与 RFC 3629 完全一致，接受的字节序列 Node 解码时一个也不替换。
-    - encoding/json 解析 path 时会把单独的代理项换成 U+FFFD，判断要在解析之前做。
-    - startLine 到 9007199254740991 都能表示；快照七项在 Go 里的取法在两次核对之间自身稳定。
+  macOS（APFS）上核实过：打开符号链接得到 ELOOP；O_NONBLOCK 打开命名管道不卡住；realpath 返回磁盘上的大小写和规范化形式；
+  加了又删掉硬链接会改变状态改变时间；时间到纳秒。Linux 上由 CI 的 Ubuntu 运行器运行 Go 测试和 go-contract
+  （不区分大小写、规范化不敏感的样例按 requires 跳过）；只在 Linux 上编译的测试还会读取真实的 /proc、/sys 文件并断言 Go 拒绝。
+  Go 侧已核实：macOS 用描述符 F_GETPATH 取磁盘上的名字（硬链接时再核对父目录项），Linux 用 EvalSymlinks 与系统 realpath
+  在被接受的情形上一致；Go 判断合法 UTF-8 的函数与 RFC 3629 完全一致，接受的字节序列 Node 解码时一个也不替换；
+  encoding/json 解析 path 时会把单独的代理项换成 U+FFFD，判断在解析之前做；startLine 到 9007199254740991 都能表示；
+  快照七项在 Go 里的取法在两次核对之间自身稳定。
 
 重新生成
   在仓库根目录运行：node --import tsx tests/fixtures/go-contract/read-page/generate.ts
