@@ -18,7 +18,7 @@ const realBinary = process.env.BINY_GO_SERVER ? path.resolve(process.env.BINY_GO
 const fileText = "from disk\nsecond \"quoted\"\r\nthird\n";
 
 /** command 是放进 sh 脚本里 exec 的命令。脚本每次启动往 started 追加一行，用来确认起过几个进程。 */
-async function fixture(context: TestContext, command: string, readPage: boolean | undefined, hashline: boolean) {
+async function fixture(context: TestContext, command: string, readPage: boolean | undefined, hashline: boolean, remote = false) {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "go-read-page-runtime-")));
   const root = path.join(base, "root");
   await fs.mkdir(root);
@@ -58,6 +58,14 @@ async function fixture(context: TestContext, command: string, readPage: boolean 
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
     activity: { ...defaultConfig.activity, enabled: false }, heartbeat: { ...defaultConfig.heartbeat, enabled: false }
   });
+  if (remote) {
+    // 远程项目：本机目录里的绑定文件加上全局的主机登记。SSH 只在用到远程工具时才连接，这里不会用到。
+    const hostId = "11111111-1111-4111-8111-111111111111";
+    await fs.mkdir(path.join(base, "agent"), { recursive: true });
+    await fs.writeFile(path.join(base, "agent/remote-hosts.json"), JSON.stringify({ version: 1, hosts: [{ id: hostId, name: "fixture", sshTarget: "fixture.invalid", source: "manual", createdAt: "2026-01-01T00:00:00.000Z" }] }));
+    await fs.mkdir(path.join(root, ".biny"));
+    await fs.writeFile(path.join(root, ".biny/remote-workspace.json"), JSON.stringify({ version: 1, hostId, path: "/srv/project" }));
+  }
   const configStore: AgentConfigStore = { load: async () => structuredClone(config), save: async () => undefined };
   const runtime = await createCommandRuntime(root, { configStore });
   const lines = async (file: string) => (await fs.readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean);
@@ -112,6 +120,15 @@ for (const hashline of [false, true]) {
       assert.deepEqual(await fallbacks(), []);
     });
   }
+
+  // 回合里按编辑模式重建的 Read 读的是本机的数据目录（原有行为）。远程项目里它不能把页交给 Go。
+  test(`远程项目（${mode}）：配置打开 readPage 时回合里的 Read 也不交给 Go，不起进程`, posixOnly, async context => {
+    const { runtime, turn, starts, fallbacks } = await fixture(context, fake, true, hashline, true);
+    assert.ok((await turn()).includes(inMessage(hashline, "from disk\nsecond \"quoted\"\nthird")));
+    await runtime.close();
+    assert.equal(await starts(), 0);
+    assert.deepEqual(await fallbacks(), []);
+  });
 
   test(`真实的 biny-server（${mode}）：回合里模型收到的 Read 结果在开关开着和关着时逐字节相同`, { ...posixOnly, skip: posixOnly.skip || (!realBinary && "没有设置 BINY_GO_SERVER") }, async context => {
     const on = await fixture(context, `'${realBinary!}'`, true, hashline);
