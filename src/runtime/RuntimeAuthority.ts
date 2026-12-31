@@ -632,8 +632,15 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     this.database.close();
   }
 
-  private async reconcileSessionProjections(): Promise<void> {
-    const sessions = await listSessionFilePaths(this.persistenceRoot);
+  /** 载入一条会话前补齐它的投影：Host 运行期间新建的分叉、导入的会话没赶上打开时的全量检查。 */
+  async reconcileSession(sessionId: string): Promise<void> {
+    this.assertOpen();
+    const filePath = await resolveSessionFile(this.persistenceRoot, sessionId).catch(() => undefined);
+    if (filePath) await this.reconcileSessionProjections([filePath]);
+  }
+
+  private async reconcileSessionProjections(files?: readonly string[]): Promise<void> {
+    const sessions = files ?? await listSessionFilePaths(this.persistenceRoot);
     for (const filePath of sessions) {
       const sessionId = sessionIdFromFile(filePath);
       let before: Awaited<ReturnType<typeof fs.stat>>;

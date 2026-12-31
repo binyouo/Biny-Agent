@@ -7,6 +7,7 @@ import { memoryClearCommand } from "../src/cli/commands/localCapabilities.js";
 import { LocalMemory } from "../src/agent/context/LocalMemory.js";
 import { MemoryStorage } from "../src/agent/context/memoryStorage.js";
 import { startRuntimeHost } from "../src/runtime/RuntimeHost.js";
+import { GoalGraphStore } from "../src/runtime/GoalGraphStore.js";
 import type { CommandRuntime } from "../src/runtime/CommandRuntime.js";
 import type { InteractiveRuntimeHandle } from "../src/runtime/InteractiveAgentRuntime.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
@@ -22,13 +23,14 @@ let graphSubscriptions = 0;
 let graphUnsubscriptions = 0;
 let host: Awaited<ReturnType<typeof startRuntimeHost>> | undefined;
 const previousLog = console.log;
+const originalSubscribe = GoalGraphStore.prototype.subscribe;
 try {
   authority = await RuntimeEventAuthority.open(workspace, { reconcileSessions: false });
   stores = await createHostTestStores(workspace, authority);
-  const subscribe = stores.graphs.subscribe.bind(stores.graphs);
-  stores.graphs.subscribe = (listener) => {
+  // Host 用自己打开的那份任务图存储，所以在类上计数。
+  GoalGraphStore.prototype.subscribe = function (listener) {
     graphSubscriptions++;
-    const unsubscribe = subscribe(listener);
+    const unsubscribe = originalSubscribe.call(this, listener);
     let closed = false;
     return () => {
       assert.equal(closed, false, "Host releases each real graph subscription only once");
@@ -79,6 +81,7 @@ try {
     await host?.close();
     if (host) assert.equal(graphUnsubscriptions, 1, "Host close releases its graph subscription");
   } finally {
+    GoalGraphStore.prototype.subscribe = originalSubscribe;
     stores?.heartbeat.stop();
     try {
       await stores?.managedProcesses.close();

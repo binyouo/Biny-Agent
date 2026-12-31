@@ -6,6 +6,7 @@
  */
 import { approvalTimeoutMessage, AutomationScheduler } from "../AutomationScheduler.js";
 import type { CommandRuntime } from "../CommandRuntime.js";
+import type { ProjectServices } from "../ProjectServices.js";
 import { GraphSupervisor } from "../GoalGraphStore.js";
 import { SessionGoalRunner } from "../SessionGoalRunner.js";
 import { TaskReportWaker } from "../TaskReportWaker.js";
@@ -45,7 +46,10 @@ export interface RuntimeHostBusinessComposition {
 export interface RuntimeHostBusinessCompositionOptions {
   onActivity?(): void;
   getRuntime(): InteractiveRuntimeHandle;
-  getCommands(): CommandRuntime;
+  /** 项目级存储归 Host 所有，不经过任何一条会话。 */
+  services: Pick<ProjectServices, "runtimeAuthority" | "taskRuns" | "automationStore" | "graphs" | "sessionGoals">;
+  persistenceRoot: string;
+  getAttachmentRoot?(): string | undefined;
   createFreshRuntime: (sessionId?: string) => Promise<InteractiveRuntimeHandle>;
   /** 项目里一件事的会话与工作树；见 ProjectWorkServiceOptions。 */
   projectWork: Pick<ProjectWorkServiceOptions, "createRuntime" | "resolveRuntime" | "merge" | "release" | "skipQuestion" | "models">;
@@ -53,7 +57,8 @@ export interface RuntimeHostBusinessCompositionOptions {
   resolveSessionCommands: (sessionId: string) => Promise<CommandRuntime>;
   sessionExists?: (sessionId: string) => Promise<boolean>;
   canStartAutomationRun?: () => boolean;
-  canStartGoalRun?: () => boolean;
+  /** 会话正在重建或重建失败时，它的目标先不推进。 */
+  isSessionAvailable?: (sessionId: string) => boolean;
   onGraphChange?(): void;
   admitGoal<T>(sessionId: string, execute: () => Promise<T>): Promise<T>;
   /** 当前驻留的会话；后台任务结论只唤醒仍在 Host 中的父会话。 */
@@ -64,43 +69,44 @@ export function createRuntimeHostBusinessComposition(
   options: RuntimeHostBusinessCompositionOptions
 ): RuntimeHostBusinessComposition {
   let stopped = false;
-  const unsubscribeGraphs = options.getCommands().graphs.subscribe(() => {
+  const { services, persistenceRoot } = options;
+  const unsubscribeGraphs = services.graphs.subscribe(() => {
     if (!stopped) options.onGraphChange?.();
   });
   // 个人助手工作区：后台任务、例行任务和心跳的结论排队后原样贴进主对话。其它工作区没有主对话指针，队列不会有内容。
   const notices = new PersonalNoticeDeliverer({
-    persistenceRoot: () => options.getCommands().persistenceRoot,
+    persistenceRoot: () => persistenceRoot,
     resolveRuntime: options.resolveSessionRuntime,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     admit: options.admitGoal,
     onActivity: options.onActivity,
-    findRun: runId => options.getCommands().runtimeAuthority?.getRun(runId)
+    findRun: runId => services.runtimeAuthority.getRun(runId)
   });
   const followUps = new PersonalFollowUps({
-    persistenceRoot: () => options.getCommands().persistenceRoot,
+    persistenceRoot: () => persistenceRoot,
     resolveRuntime: options.resolveSessionRuntime,
     judge: async (sessionId, reply) => await (await options.resolveSessionCommands(sessionId)).agent.personalPromiseInReply(reply),
-    receiptEmoji: async () => (await readPersonalRunSettings(options.getCommands().persistenceRoot).catch(() => undefined))?.receiptEmoji ?? null,
+    receiptEmoji: async () => (await readPersonalRunSettings(persistenceRoot).catch(() => undefined))?.receiptEmoji ?? null,
     admit: options.admitGoal,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
   const sideReplies = new PersonalSideReplies({
-    persistenceRoot: () => options.getCommands().persistenceRoot,
+    persistenceRoot: () => persistenceRoot,
     write: async (sessionId, message) => await (await options.resolveSessionCommands(sessionId)).agent.personalSideReply(message)
   });
   // 主对话每天自动写前一天的日记，作为跨天回忆的入口；只在主对话所在的 Host 里跑。
   const diary = new PersonalDiary({
-    persistenceRoot: () => options.getCommands().persistenceRoot,
+    persistenceRoot: () => persistenceRoot,
     refresh: async (sessionId, dateKey) => await (await options.resolveSessionCommands(sessionId)).agent.refreshDailyDiary(dateKey, { personal: true }),
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
   const soulGrowth = new PersonalSoulGrowth({
-    persistenceRoot: () => options.getCommands().persistenceRoot,
+    persistenceRoot: () => persistenceRoot,
     ask: async (sessionId, system, prompt) => await (await options.resolveSessionCommands(sessionId)).agent.personalSoulGrowthAnswer(system, prompt),
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
   const personalRuns = new PersonalRunService({
-    persistenceRoot: () => options.getCommands().persistenceRoot,
+    persistenceRoot: () => persistenceRoot,
     createRuntime: async () => await options.createFreshRuntime(),
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onNotice: () => notices.requestTick(),
@@ -108,11 +114,8 @@ export function createRuntimeHostBusinessComposition(
   });
   const projectWork = new ProjectWorkService({
     ...options.projectWork,
-    persistenceRoot: () => options.getCommands().persistenceRoot,
-    loadFile: async (file) => {
-      const { attachmentRoot: root, persistenceRoot } = options.getCommands();
-      return await readAttachmentFromRoot(root ?? attachmentRoot(persistenceRoot), file);
-    },
+    persistenceRoot: () => persistenceRoot,
+    loadFile: async (file) => await readAttachmentFromRoot(options.getAttachmentRoot?.() ?? attachmentRoot(persistenceRoot), file),
     resolveMain: options.resolveSessionRuntime,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onActivity: options.onActivity
@@ -120,28 +123,26 @@ export function createRuntimeHostBusinessComposition(
   const automationScheduler = new AutomationScheduler({
     onActivity: options.onActivity,
     getRuntime: options.getRuntime,
-    getStore: () => options.getCommands().automationStore,
+    getStore: () => services.automationStore,
     createFreshRuntime: options.createFreshRuntime,
     canStartRun: options.canStartAutomationRun,
     prepareIsolatedRun: async (automation, sessionId, fire) => {
-      const root = options.getCommands().persistenceRoot;
       const checkIn = automation.automationId === personalCheckInAutomationId;
       // 主对话搬走或删除后，留在原项目里的主动问候没有归处，不能变成一条普通会话。桌面端会在主对话所在的项目里维护它。
-      if (checkIn && !await readPersonalMainPointer(root)) options.getCommands().automationStore.pause(automation.automationId);
-      if (!await isPersonalWorkspace(root)) return undefined;
+      if (checkIn && !await readPersonalMainPointer(persistenceRoot)) services.automationStore.pause(automation.automationId);
+      if (!await isPersonalWorkspace(persistenceRoot)) return undefined;
       // 标记同时决定主对话迁走后的权限归属，失败时不能提交。
-      await markBackgroundSession(root, sessionId, { kind: checkIn ? "check-in" : "routine", sourceId: automation.automationId, fireId: fire.fireId });
-      const context = checkIn ? await personalCheckInContext(root, {
-        listTasks: (mainSessionId, limit) => options.getCommands().taskRuns.list({ sessionId: mainSessionId, limit, order: "desc" }).tasks
-      }) : await personalRoutineContext(root, automation);
+      await markBackgroundSession(persistenceRoot, sessionId, { kind: checkIn ? "check-in" : "routine", sourceId: automation.automationId, fireId: fire.fireId });
+      const context = checkIn ? await personalCheckInContext(persistenceRoot, {
+        listTasks: (mainSessionId, limit) => services.taskRuns.list({ sessionId: mainSessionId, limit, order: "desc" }).tasks
+      }) : await personalRoutineContext(persistenceRoot, automation);
       return { context, approvalTimeoutMs: personalApprovalTimeoutMs };
     },
     onIsolatedRunFinished: async (automation, fire, outcome, sessionId, prepared) => {
       // 个人助手工作区（「个人」文件夹和主对话所在的项目）里的例行任务：记一条运行记录，做完的结论贴进主对话。
-      const root = options.getCommands().persistenceRoot;
       if (!prepared) return;
       await recordPersonalRoutineRun({
-        fireId: fire.fireId, automationId: automation.automationId, persistenceRoot: root, sessionId,
+        fireId: fire.fireId, automationId: automation.automationId, persistenceRoot, sessionId,
         status: outcome.status === "completed" ? "completed" : outcome.status === "cancelled" ? "cancelled" : "failed",
         startedAt: fire.claimedAt ?? fire.scheduledAt, endedAt: new Date().toISOString(), costUsd: outcome.usage?.costUsd,
         reason: outcome.status === "completed" ? undefined : outcome.error
@@ -149,24 +150,25 @@ export function createRuntimeHostBusinessComposition(
       if (outcome.status !== "completed" && outcome.error !== approvalTimeoutMessage) return;
       const content = outcome.status === "completed" ? outcome.output : `「${automation.name}」${outcome.error}`;
       const result = await enqueuePersonalNotice({ key: `routine:${fire.fireId}`, kind: "routine", title: automation.name, content, sourceId: automation.automationId,
-        why: await personalRoutineReason(root, automation) });
+        why: await personalRoutineReason(persistenceRoot, automation) });
       if (result === "queued") notices.requestTick();
     }
   });
   const graphSupervisor = new GraphSupervisor({
     onActivity: options.onActivity,
-    getStore: () => options.getCommands().graphs,
-    getTaskRuns: () => options.getCommands().taskRuns,
+    getStore: () => services.graphs,
+    getTaskRuns: () => services.taskRuns,
     resolveSupervisorRuntime: options.resolveSessionRuntime,
     resolveSupervisorCommands: options.resolveSessionCommands,
     supervisorSessionExists: options.sessionExists
   });
   const goalRunner = new SessionGoalRunner({
-    getCommands: options.getCommands,
+    store: services.sessionGoals,
+    isSessionAvailable: options.isSessionAvailable,
     resolveRuntime: options.resolveSessionRuntime,
     resolveCommands: options.resolveSessionCommands,
     sessionExists: options.sessionExists,
-    canStart: () => !stopped && (options.canStartGoalRun?.() ?? options.canStartAutomationRun?.() ?? true),
+    canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     admit: options.admitGoal,
     onActivity: options.onActivity,
     onChange: options.onGraphChange
@@ -240,8 +242,7 @@ export function createRuntimeHostBusinessComposition(
       return await automationScheduler.runNow(automationId);
     },
     recoverGraphs(): void {
-      const commands = options.getCommands();
-      commands.graphs.recoverRunningNodes(commands.taskRuns);
+      services.graphs.recoverRunningNodes(services.taskRuns);
       graphSupervisor.requestTick();
     },
     scheduleGraphs(): void {

@@ -108,6 +108,7 @@ test("normal secondary restart cannot publish or leak its replacement when shutd
   const execution = Object.assign(Object.create(RuntimeHostExecution.prototype) as RuntimeHostExecution, {
     registry: f.registry,
     runtimeRestartPromises: new Map(),
+    rebuildingSessions: new Set(),
     factoryOptionsForSession: async () => undefined,
     createRuntime: async () => {
       queueMicrotask(() => queueMicrotask(() => {

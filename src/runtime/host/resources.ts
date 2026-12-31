@@ -10,6 +10,7 @@ import { attachNativeComputerMcp, desktopComputerMcpName } from "../../computer/
 import { agentDir } from "../../session/store.js";
 import { ManagedProcessService, type ManagedProcessServiceOptions } from "../ManagedProcessService.js";
 import { ManagedProcessLogStore } from "../managedProcessLogStore.js";
+import { ProjectServices } from "../ProjectServices.js";
 
 export type RuntimeResourceState = "loading" | "ready" | "degraded";
 
@@ -304,7 +305,21 @@ export class RuntimeHostResourceRegistry {
   private readonly catalogCache = new McpToolCatalogCache();
   private readonly processServices = new Set<ManagedProcessService>();
   private readonly processLogs = new Map<string, ManagedProcessLogStore>();
+  private readonly services = new Map<string, Promise<ProjectServices>>();
   private closing = false;
+
+  /** 项目级服务每个项目只开一份，由这里打开，在所有会话关闭之后关闭。 */
+  async projectServices(persistenceRoot: string): Promise<ProjectServices> {
+    if (this.closing) throw new Error("Runtime Host resources are closing.");
+    const root = path.resolve(persistenceRoot);
+    let services = this.services.get(root);
+    if (!services) {
+      services = ProjectServices.open(root);
+      this.services.set(root, services);
+      void services.catch(() => { this.services.delete(root); });
+    }
+    return await services;
+  }
 
   createManagedProcesses(options: ManagedProcessServiceOptions): ManagedProcessService {
     if (this.closing) throw new Error("Runtime Host resources are closing.");
@@ -361,7 +376,11 @@ export class RuntimeHostResourceRegistry {
       this.processLogs.clear();
     }
     this.catalogCache.clear();
-    const failures = [...results, ...logResults].filter(result => result.status === "rejected").map(result => result.reason);
+    const services = [...this.services.values()];
+    this.services.clear();
+    // 打开失败的已经在打开时报过错，这里只关成功打开的。
+    const serviceResults = await Promise.allSettled(services.map(async opening => await (await opening.catch(() => undefined))?.close()));
+    const failures = [...results, ...logResults, ...serviceResults].filter(result => result.status === "rejected").map(result => result.reason);
     if (failures.length) throw new AggregateError(failures, "Runtime Host resource cleanup failed.");
   }
 }

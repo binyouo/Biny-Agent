@@ -24,7 +24,6 @@ import { agentDir } from "../src/session/store.js";
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const emptyPage = { events: [], hasMore: false, gap: false };
 const graphId = "supervised:query_%";
-const tick = async (): Promise<void> => await new Promise((resolve) => setImmediate(resolve));
 function deferred(): { promise: Promise<never>; resolve(): void } {
   let resolve!: () => void;
   const promise = new Promise<never>((done) => { resolve = () => done(undefined as never); });
@@ -76,34 +75,21 @@ await test("RPC, client wrappers, CLI and selected-session slash graph reads nev
   });
 });
 
-await test("graph read barriers retain owner restart ordering, current resident revisions, and cold supplied-revision fallback", async (t) => {
+await test("graph reads ignore session restarts and retain resident revisions and cold supplied-revision fallback", async (t) => {
   await fixture(t, async (f) => {
-    const routing = deferred(); f.internal.execution.runtimeRestartPromises.set("primary", routing.promise);
-    const get = t.mock.method(f.graphs, "getGraph");
-    let settled = false;
-    const read = f.rpc("graph.events", { graphId }).finally(() => { settled = true; });
-    await tick(); assert.equal(settled, false); assert.equal(get.mock.callCount(), 0);
-    f.internal.execution.runtimeRestartPromises.delete("primary"); routing.resolve(); await read;
-    get.mock.restore();
-
-    const target = deferred(); f.internal.execution.runtimeRestartPromises.set("cold-owner", target.promise);
-    settled = false;
-    const pending = f.rpc("graph.inspect", { graphId }).finally(() => { settled = true; });
-    await tick(); assert.equal(settled, false); assert.equal(f.counts.factory, 0);
-    f.internal.execution.runtimeRestartPromises.delete("cold-owner"); target.resolve(); await pending;
-
+    // 图数据归 Host 所有，任何会话正在重建或重建失败都不挡读取。
+    for (const session of ["primary", "cold-owner"]) {
+      const pending = deferred();
+      const failure = Promise.reject(new Error(`RESTART_FAILED:${session}`)); void failure.catch(() => undefined);
+      for (const restart of [pending.promise, failure]) {
+        f.internal.execution.runtimeRestartPromises.set(session, restart);
+        assert.deepEqual(await f.rpc("graph.inspect", { graphId }), wire(f.graphs.inspectGraph(graphId)));
+        assert.deepEqual(await f.rpc("graph.events", { graphId }), wire(f.graphs.listGraphEvents(graphId)));
+      }
+      f.internal.execution.runtimeRestartPromises.delete(session); pending.resolve();
+    }
+    assert.equal(f.counts.factory, 0);
     const entry = f.internal.registry.primary();
-    const previousCommands = entry.commands;
-    const reopenedAuthority = await RuntimeEventAuthority.openReadOnly(f.root); assert.ok(reopenedAuthority);
-    const reopenedGraphs = await GoalGraphStore.open(f.root, reopenedAuthority);
-    const replacement = deferred(); f.internal.execution.runtimeRestartPromises.set("primary", replacement.promise);
-    const replacingRead = f.rpc("graph.inspect", { graphId, sessionId: "cold-owner" });
-    await tick();
-    entry.commands = { ...f.commands, graphs: reopenedGraphs };
-    const stale = t.mock.method(f.graphs, "inspectGraph", () => { throw new Error("STALE_CONNECTION"); });
-    f.internal.execution.runtimeRestartPromises.delete("primary"); replacement.resolve();
-    try { assert.equal((await replacingRead as { graphId: string }).graphId, graphId); }
-    finally { stale.mock.restore(); entry.commands = previousCommands; reopenedGraphs.close(); reopenedAuthority.close(); }
     const oldRuntime = entry.runtime;
     entry.runtime = fakeRuntime(f.root, "primary", 7);
     const input = `/graph events ${graphId}`;
