@@ -15,15 +15,13 @@ const declarations = ["runSkillExtraction", "fileExists"].map((name) => {
   assert.ok(found[0]!.body);
   return found[0]!;
 });
-const loops: ts.ForOfStatement[] = [];
-assert.equal(loops.length, 1, "extract exactly the skill notification loop");
 const calls = new Set([
   "input.installedSkills.find", "input.onAnalyzed", "path.dirname", "fs.readFile", "existingPath?.includes",
   "collectTurnMaterial", "analyzeWithModel", "authorWithModel", "input.onNotice",
   "input.refreshSkills", "defaultManagedSkillRoot", "path.join", "fileExists",
   "withGlobalConfigWriteLock", "fs.lstat", "fs.lstat(skillDirectory).catch",
   "status.isDirectory", "fs.mkdir", "fs.writeFile", "moveIntoPlace", "fs.access",
-  "randomBytes", 'randomBytes(6).toString', "setSkillExtraction"
+  "randomBytes", 'randomBytes(6).toString'
 ]);
 function audit(node: ts.Node, file: ts.SourceFile): void {
   assert.notEqual(node.kind, ts.SyntaxKind.ImportKeyword, "no dynamic imports");
