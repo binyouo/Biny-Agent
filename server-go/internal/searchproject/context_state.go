@@ -406,8 +406,9 @@ func validateContextValue(value any, field *contextField) bool {
 		parsed, ok := parseJSONFloat(value)
 		return ok && parsed >= 0 && parsed <= 1
 	case contextNonNegativeInteger:
-		parsed, ok := parseJSONFloat(value)
-		return ok && parsed == math.Trunc(parsed) && parsed >= 0
+		// zod 4 .int() also requires a safe integer.
+		_, ok := parseContextCount(value)
+		return ok
 	case contextLiteralOne:
 		parsed, ok := parseJSONFloat(value)
 		return ok && parsed == 1
