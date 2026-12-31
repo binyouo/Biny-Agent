@@ -6,10 +6,14 @@ import { fileURLToPath } from "node:url";
 import { GoBackend, type GoBackendModule } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
+import { GoBackendError, goBackendMethodRevisions } from "../src/runtime/goBackend/protocol.js";
 import { projectSessionSearchBatch } from "../src/session/searchProjection.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
 import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
 import { randomGlob, randomPath, seededRandom } from "./helpers/globCases.js";
+import { unmetRequirement, withReadPageCase, type ReadPageCase, type ReadPageResult } from "./helpers/readPageCases.js";
+import { describeReadPage, readPageWithTool, readPageWithTypescript } from "./helpers/readPageReference.js";
+import { expectedReadPageRefusal } from "./helpers/readPageRefusal.js";
 import { withWorkspaceTree, type TreeEntry } from "./helpers/workspaceTree.js";
 import { buildUnicodeTable, serializeUnicodeTable, type UnicodeTable } from "./fixtures/go-contract/search-projection/unicode/table.js";
 
@@ -46,6 +50,10 @@ interface ContractModule<Case extends ContractCase> {
   withInput: (contract: Case, run: (input: ContractInput) => Promise<void>) => Promise<void>;
   /** 当前系统的 TypeScript 实现能否得到 expected，默认都能。 */
   appliesToTypescript?: (contract: Case) => boolean;
+  /** 能否对真实的二进制核对这个样例，默认都能。 */
+  appliesToGo?: (contract: Case) => boolean;
+  /** 把 Go 的 result 换成 expected 的写法再比较，默认直接比较。 */
+  goResult?: (result: unknown) => unknown;
   /** 样例文件放不下的输入，只核对 Go。 */
   goOnlyCases?: Case[];
 }
@@ -90,6 +98,31 @@ const workspaceScan: ContractModule<WorkspaceCase> = {
   appliesToTypescript: ({ params, caseMatters }) => !caseMatters || params.globIgnoreCase === globIgnoreCase
 };
 
+/** Windows 上不发 read.page；样例要求的文件系统条件不满足时预期值不成立。 */
+const readPageRuns = (contract: ReadPageCase) => process.platform !== "win32" && unmetRequirement(contract.requires) === undefined;
+
+/** result 只能有这三个字段。 */
+function readPageResult(result: unknown): ReadPageResult {
+  assert.ok(typeof result === "object" && result !== null);
+  assert.deepEqual(Object.keys(result).sort(), ["content", "hasMore", "lines"]);
+  const { content, lines, hasMore } = result as Record<string, unknown>;
+  assert.ok(typeof content === "string" && Number.isSafeInteger(lines) && typeof hasMore === "boolean");
+  return { content, lines: lines as number, hasMore };
+}
+
+const readPage: ContractModule<ReadPageCase> = {
+  directory: "read-page",
+  // 开关 readPage 在接入时才加，在那之前只核对 Go 的结果和拒绝，不核对回退。
+  method: "read.page",
+  withInput: async (contract, run) => await withReadPageCase(contract, async prepared => {
+    await run({ params: { path: prepared.path, ...contract.params }, typescript: async () => await readPageWithTypescript(prepared, contract.params) });
+  }),
+  appliesToTypescript: readPageRuns,
+  // 读的途中改文件的动作插不进真实的二进制，由 Go 的单元测试核对。
+  appliesToGo: contract => readPageRuns(contract) && contract.change === undefined,
+  goResult: result => describeReadPage(readPageResult(result))
+};
+
 /** 深比较，忽略值为 undefined 的键。不递归：样例有近万层嵌套，assert.deepEqual 会栈溢出。 */
 function assertSame(actual: unknown, expected: unknown): void {
   const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -125,11 +158,19 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
     const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
     const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true, searchProjection: true }, binaryPath } });
     try {
+      // 还没有登记修订号的方法，二进制里可以还没有；登记之后缺少这个方法就是失败。
+      if (goBackendMethodRevisions[module.method] === undefined) {
+        const reason = await client.request(module.method, {}, { timeoutMs: 10_000 }).then(() => undefined, (error: unknown) => error instanceof GoBackendError ? error.reason : undefined);
+        if (reason === "method_not_available") {
+          context.skip(`这个 biny-server 还没有 ${module.method}`);
+          return;
+        }
+      }
       for (const contract of [...cases, ...module.goOnlyCases ?? []]) {
-        await context.test(contract.name, async () => await module.withInput(contract, async ({ params, typescript }) => {
+        await context.test(contract.name, { skip: !(module.appliesToGo?.(contract) ?? true) }, async () => await module.withInput(contract, async ({ params, typescript }) => {
           const request = client.request(module.method, params, { timeoutMs: 10_000 });
           if (contract.goError === undefined) {
-            assertSame(await request, contract.expected);
+            assertSame(module.goResult ? module.goResult(await request) : await request, contract.expected);
             return;
           }
           await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
@@ -149,6 +190,27 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 checkContract(usageScan);
 checkContract(workspaceScan);
 checkContract(searchProjection);
+checkContract(readPage);
+
+// goError 是手写在 cases-*.ts 里的。这里按 README 第八节的规则从文件的字节另算一遍；
+// 再核对样例用的页组装与真正的 Read 工具给出同样的结果，包括打开 hashline 之后的页上限。
+test("read-page 的 goError 与拒绝规则一致，结果与 Read 工具一致", async context => {
+  const directory = fileURLToPath(new URL("./fixtures/go-contract/read-page/", import.meta.url));
+  for (const file of readdirSync(directory).filter(file => file.endsWith(".json")).sort()) {
+    const contract = JSON.parse(readFileSync(path.join(directory, file), "utf8")) as ReadPageCase;
+    await context.test(contract.name, { skip: !readPageRuns(contract) }, async () => await withReadPageCase(contract, async prepared => {
+      const typescript = await readPageWithTypescript(prepared, contract.params);
+      assert.equal(expectedReadPageRefusal({ path: prepared.path, bytes: prepared.bytes, params: contract.params, change: contract.change, typescript }), contract.goError);
+      // TypeScript 报错的读取 Go 都必须拒绝。
+      if ("error" in contract.expected) assert.notEqual(contract.goError, undefined);
+      // 途中改过的文件不能再读一遍来比较。
+      if (contract.change) return;
+      const viaTool = await readPageWithTool(prepared, contract.params);
+      if (viaTool !== undefined) assertSame(viaTool, contract.expected);
+      if (contract.hashline !== undefined) assertSame(await readPageWithTool(prepared, contract.params, true), contract.hashline);
+    }));
+  }
+});
 
 // Go 按这张表核对自己的实现。表由生成它的 Node 决定，见 README.txt 第八节。
 // 只硬性核对决定索引内容的部分：空白集合决定哪些行和正文算空，tokenKinds 决定每个码点小写之后属于哪一类，

@@ -1,0 +1,20 @@
+{
+  "name": "file-hard-link-first-line",
+  "file": {
+    "kind": "hard-link",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "a",
+    "lines": 1,
+    "hasMore": true
+  }
+}

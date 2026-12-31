@@ -1,0 +1,32 @@
+{
+  "name": "hashline-raw-line-at-limit",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048576
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 1048576,
+    "contentSha256": "8f990ba0b577b51cf009ea049368c16bbda1b21e1b93be07a824758bb253c39b",
+    "lines": 1,
+    "hasMore": false
+  },
+  "hashline": {
+    "error": {
+      "message": "Read page exceeds the 1048576-byte output limit; request fewer lines."
+    }
+  }
+}

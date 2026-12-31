@@ -1,0 +1,19 @@
+{
+  "name": "path-empty",
+  "file": {
+    "kind": "missing"
+  },
+  "path": "",
+  "withoutBase": true,
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOENT",
+      "message": "ENOENT: no such file or directory, open ''"
+    }
+  },
+  "goError": "unsupported_path"
+}

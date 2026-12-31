@@ -1,0 +1,20 @@
+{
+  "name": "han-and-combining-marks",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "中文\né\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "中文\né",
+    "lines": 2,
+    "hasMore": false
+  }
+}

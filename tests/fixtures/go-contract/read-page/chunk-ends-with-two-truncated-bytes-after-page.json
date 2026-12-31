@@ -1,0 +1,30 @@
+{
+  "name": "chunk-ends-with-two-truncated-bytes-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65533
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "base64": "5Lg="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65533,
+    "contentSha256": "e991a8fa00de79b270a9c7878455eaa899d7131e7edb45a67ec3acbd07999386",
+    "lines": 1,
+    "hasMore": true
+  }
+}

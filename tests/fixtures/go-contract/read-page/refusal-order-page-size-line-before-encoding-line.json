@@ -1,0 +1,42 @@
+{
+  "name": "refusal-order-page-size-line-before-encoding-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524288
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524288
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 3
+  },
+  "expected": {
+    "error": {
+      "message": "Read page exceeds the 1048576-byte output limit; request fewer lines."
+    }
+  },
+  "goError": "unsupported_page_size"
+}

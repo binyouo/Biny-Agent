@@ -1,0 +1,26 @@
+{
+  "name": "long-line-after-page-without-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048577
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "a\nb",
+    "lines": 2,
+    "hasMore": true
+  }
+}

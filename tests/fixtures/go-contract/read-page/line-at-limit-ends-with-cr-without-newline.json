@@ -1,0 +1,27 @@
+{
+  "name": "line-at-limit-ends-with-cr-without-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048575
+      },
+      {
+        "text": "\r"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 1048576,
+    "contentSha256": "6dcb6627e277e4585b77b4d6b1ce7cc207237f53b19ce2137e0c0c595727adb5",
+    "lines": 1,
+    "hasMore": false
+  }
+}

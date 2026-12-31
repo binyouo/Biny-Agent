@@ -1,0 +1,18 @@
+{
+  "name": "path-nul",
+  "file": {
+    "kind": "missing"
+  },
+  "path": "a\u0000b",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ERR_INVALID_ARG_VALUE",
+      "message": "The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '{base}/a\\x00b'"
+    }
+  },
+  "goError": "unsupported_path"
+}

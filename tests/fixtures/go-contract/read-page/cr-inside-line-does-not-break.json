@@ -1,0 +1,20 @@
+{
+  "name": "cr-inside-line-does-not-break",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\rb\nc"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\rb\nc",
+    "lines": 2,
+    "hasMore": false
+  }
+}
