@@ -75,6 +75,12 @@ type Result struct {
 // page assembly or the next read. Production passes nil.
 type lineHook func(lineNumber int64)
 
+// sizeHook is a test-only hook that rewrites the fstat size of the opened
+// descriptor, simulating filesystems such as /proc and /sys where fstat
+// reports a size that differs from the bytes actually readable. Production
+// passes nil.
+type sizeHook func(size int64) int64
+
 // Handle parses raw params and reads the page.
 func Handle(ctx context.Context, rawParams json.RawMessage) (Result, error) {
 	request, err := ParseParams(rawParams)
@@ -249,6 +255,10 @@ func ReadPage(ctx context.Context, request Request) (Result, error) {
 }
 
 func readPageChunked(ctx context.Context, request Request, chunkSize int, onLine lineHook) (Result, error) {
+	return readPageChunkedWithSizeHook(ctx, request, chunkSize, onLine, nil)
+}
+
+func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize int, onLine lineHook, onSize sizeHook) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -278,7 +288,7 @@ func readPageChunked(ctx context.Context, request Request, chunkSize int, onLine
 	}
 	defer handle.Close()
 
-	initial, err := assertFileBinding(request.Path, handle)
+	initial, err := assertFileBindingWithSizeHook(request.Path, handle, onSize)
 	if err != nil {
 		return Result{}, err
 	}
@@ -399,7 +409,7 @@ func readPageChunked(ctx context.Context, request Request, chunkSize int, onLine
 	if err := ctxError(ctx); err != nil {
 		return Result{}, err
 	}
-	current, err := assertFileBinding(request.Path, handle)
+	current, err := assertFileBindingWithSizeHook(request.Path, handle, onSize)
 	if err != nil {
 		return Result{}, err
 	}
@@ -451,6 +461,10 @@ func sameFileSnapshot(left, right fileSnapshot) bool {
 // macOS it comes from the open descriptor so that it reports the on-disk
 // spelling.
 func assertFileBinding(filePath string, handle *os.File) (fileSnapshot, error) {
+	return assertFileBindingWithSizeHook(filePath, handle, nil)
+}
+
+func assertFileBindingWithSizeHook(filePath string, handle *os.File, onSize sizeHook) (fileSnapshot, error) {
 	descriptorInfo, err := handle.Stat()
 	if err != nil {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("fstat failed: %v", err))
@@ -472,6 +486,9 @@ func assertFileBinding(filePath string, handle *os.File) (fileSnapshot, error) {
 	descriptor, err := snapshotFromInfo(descriptorInfo)
 	if err != nil {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("fstat snapshot failed: %v", err))
+	}
+	if onSize != nil {
+		descriptor.size = onSize(descriptor.size)
 	}
 	pathSnapshot, err := snapshotFromInfo(pathInfo)
 	if err != nil {
