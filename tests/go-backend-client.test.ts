@@ -422,6 +422,106 @@ test("一个方法成功之后，它的连续超时重新计数", limit, async c
   assert.equal((await pids()).length, 1);
 });
 
+/** test.reply 按 as 回应，见 go-backend-client-server.mjs。as 为 none 时不回应，由本端的计时结束这次等待。 */
+const silent = call("test.reply", { params: { as: "none" }, timeoutMs: 50 });
+const refusal = call("test.reply", { params: { as: "refusal" } });
+const replies: [name: string, request: GoBackendCall<unknown>, expected: GoBackendFailureReason | "go"][] = [
+  ["成功", call("test.reply"), "go"],
+  ["拒绝", refusal, "unsupported_lone_surrogate"],
+  ["服务端报告的 deadline_exceeded", call("test.reply", { params: { as: "deadline" } }), "deadline_exceeded"]
+];
+
+async function assertOutcome(backend: GoBackend, request: GoBackendCall<unknown>, expected: GoBackendFailureReason | "go"): Promise<void> {
+  const outcome = await backend.run("usageScan", request);
+  if (expected === "go") assert.equal(outcome.source, "go");
+  else assertFallback(outcome, expected);
+}
+
+for (const [name, request, expected] of replies) {
+  test(`两次等不到回复之间收到${name}：这个方法的连续超时重新计数，不结束进程`, limit, async context => {
+    const { backend, pids } = await fixture(context);
+    for (let round = 0; round < 3; round += 1) {
+      assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+      await assertOutcome(backend, request, expected);
+    }
+    assert.equal((await pids()).length, 1);
+  });
+
+  test(`暂停到期后收到${name}：这个方法让进程被结束的次数重新计数，再结束一次不会立刻暂停`, limit, async context => {
+    let clock = 0;
+    const { backend, pids } = await fixture(context, {}, {}, { cooldownMs: 500, now: () => clock });
+    for (let round = 0; round < 2; round += 1) {
+      assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+      assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+      assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+      assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+    }
+    assert.match(assertFallback(await backend.run("usageScan", silent), "cooling_down"), /test\.reply is paused/u);
+    clock = 500;
+    await assertOutcome(backend, request, expected);
+    assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+    assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+    await assertOutcome(backend, request, expected);
+    assert.equal((await pids()).length, 4);
+  });
+}
+
+test("服务端报告的 deadline_exceeded 说明进程有反应，连续多次也不结束进程", limit, async context => {
+  const { backend, pids } = await fixture(context);
+  for (let index = 0; index < 4; index += 1) {
+    assert.match(assertFallback(await backend.run("usageScan", call("test.reply", { params: { as: "deadline" } })), "deadline_exceeded"), /request deadline exceeded/u);
+  }
+  assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+  assert.equal((await pids()).length, 1);
+});
+
+test("本端超时之后才到的回复同样说明进程有反应", limit, async context => {
+  const { backend, pids } = await fixture(context);
+  const held = call("test.reply", { params: { as: "held" }, timeoutMs: 50 });
+  for (let round = 0; round < 3; round += 1) {
+    assertFallback(await backend.run("usageScan", held), "deadline_exceeded");
+    // 扣住的请求在这里被回掉，回复先于 test.release 自己的回复到达。
+    assert.equal((await backend.run("usageScan", call("test.release"))).source, "go");
+  }
+  assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+  assert.equal((await backend.run("usageScan", call("ping"))).source, "go");
+  assert.equal((await pids()).length, 1);
+});
+
+test("合计的连续超时在任何方法得到回复后重新计数，拒绝也算", limit, async context => {
+  const { backend, pids } = await fixture(context);
+  assertFallback(await backend.run("usageScan", call("test.hang", { timeoutMs: 50 })), "deadline_exceeded");
+  await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+  assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+  await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+  assert.equal((await pids()).length, 1);
+});
+
+test("一个方法连续等不到回复、别的方法只回拒绝时，照旧结束进程；再来一次后只暂停这个方法，到期后重试", limit, async context => {
+  let clock = 0;
+  const { backend, pids } = await fixture(context, {}, {}, { cooldownMs: 500, now: () => clock });
+  const hang = call("test.hang", { timeoutMs: 50 });
+  for (const processes of [2, 3]) {
+    assertFallback(await backend.run("usageScan", hang), "deadline_exceeded");
+    await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+    assertFallback(await backend.run("usageScan", hang), "deadline_exceeded");
+    await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+    assert.equal((await pids()).length, processes);
+  }
+  assert.match(assertFallback(await backend.run("usageScan", hang), "cooling_down"), /test\.hang is paused/u);
+  await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+  assert.equal((await pids()).length, 3);
+  clock = 500;
+  assertFallback(await backend.run("usageScan", hang), "deadline_exceeded");
+});
+
+test("没有任何请求得到回复时，结束两次进程后整体冷却；握手的回复不算", limit, async context => {
+  const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
+  for (let index = 0; index < 4; index += 1) assertFallback(await backend.run("usageScan", silent), "deadline_exceeded");
+  assert.match(assertFallback(await backend.run("usageScan", call("ping")), "cooling_down"), /Go backend is paused after process_unresponsive/u);
+  assert.equal((await pids()).length, 2);
+});
+
 test("重建后的进程没有成功过又失效时进入冷却，成功过则重新计数", limit, async context => {
   const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
   const crash = async () => assertFallback(await backend.run("usageScan", call("test.crash")), "process_exited");

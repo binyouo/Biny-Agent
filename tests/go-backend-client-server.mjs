@@ -3,6 +3,8 @@
 // workspaceScan：提供 workspace.scan 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回空结果。requestsFile：每收到一个业务请求追加一行。
 // searchProject：提供 search.project 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回没有行的结果。请求同样记入 requestsFile（只记字节数）。
 // revisions：握手返回的修订号，缺省与客户端一致，null 表示不返回这个字段。
+// test.reply：按 params.as 回应。none 不回应；held 先扣住；refusal 以 unsupported_lone_surrogate 拒绝；deadline 立即回 deadline_exceeded；缺省成功。
+// test.release：把扣住的请求都以 deadline_exceeded 回掉，再回自己的成功。这些回复一定先于它自己的回复到达。
 // markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | emptyId | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -14,9 +16,10 @@ if (options.handshake === "exit") {
   process.exit(3);
 }
 
-const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan"] : []), ...(options.searchProject ? ["search.project"] : [])];
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.release", "test.reply", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan"] : []), ...(options.searchProject ? ["search.project"] : [])];
 const inflight = new Map();
 const seen = [];
+const held = [];
 let handshaked = false;
 let buffer = Buffer.alloc(0);
 
@@ -80,6 +83,15 @@ function handle({ id, method, params, deadlineMs }) {
     case "test.echo": return succeed(id, params);
     case "test.seen": return succeed(id, { seen });
     case "test.hang": return;
+    case "test.reply":
+      if (params.as === "none") return;
+      if (params.as === "held") return void held.push(id);
+      if (params.as === "refusal") return fail(id, "unsupported_lone_surrogate", "input is not supported");
+      if (params.as === "deadline") return fail(id, "deadline_exceeded", "request deadline exceeded");
+      return succeed(id, {});
+    case "test.release":
+      for (const target of held.splice(0)) fail(target, "deadline_exceeded", "request deadline exceeded");
+      return succeed(id, {});
     case "usage.scan": {
       if (options.usageScan.hang) return;
       const content = Buffer.from(params.contentBase64, "base64");

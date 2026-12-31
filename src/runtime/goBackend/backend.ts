@@ -52,10 +52,10 @@ export type GoBackendOutcome<T> =
 export class GoBackend {
   private readonly clients = new Set<GoBackendClient>();
   private closed = false;
-  private failuresSinceSuccess = 0;
+  private failuresSinceReply = 0;
   private serverVersion: string | undefined;
   private cooldown: { until: number; reason: GoBackendFailureReason } | undefined;
-  /** 每个方法因连续超时让进程被结束的次数，以及由此而来的暂停。只在这个方法成功时清除。 */
+  /** 每个方法因连续等不到回复让进程被结束的次数，以及由此而来的暂停。这个方法收到任何回复就清除。 */
   private readonly stalls = new Map<string, { count: number; until?: number }>();
 
   constructor(private readonly options: GoBackendOptions) {}
@@ -77,8 +77,6 @@ export class GoBackend {
       } finally {
         this.serverVersion = client.serverVersion ?? this.serverVersion;
       }
-      this.failuresSinceSuccess = 0;
-      this.stalls.delete(call.method);
       try {
         const value = await call.parse(result);
         call.signal?.throwIfAborted();
@@ -117,7 +115,8 @@ export class GoBackend {
     try {
       const client = new GoBackendClient({
         binaryPath, args, clientVersion: installedVersion(), handshakeTimeoutMs, closeTimeoutMs, maxConsecutiveTimeouts,
-        onFailure: (error, ready, stalledMethod) => this.recordFailure(error, ready, stalledMethod)
+        onFailure: (error, ready, stalledMethod) => this.recordFailure(error, ready, stalledMethod),
+        onReply: method => this.recordReply(method)
       });
       this.clients.add(client);
       return client;
@@ -128,19 +127,25 @@ export class GoBackend {
   }
 
   /**
-   * 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在有请求成功之前又失败才冷却。
-   * 一个方法连续超时让进程被结束时另记在这个方法上：别的方法还在成功，上面的计数会被清零，整体永远不冷却。
+   * 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在收到任何业务请求的回复之前又失败才冷却。
+   * 一个方法连续等不到回复让进程被结束时另记在这个方法上：别的方法还有回复，上面的计数会被清零，整体永远不冷却。
    * 同一个方法第二次这样，就只暂停这个方法，其他方法照常使用 Go。
    */
   private recordFailure(error: GoBackendError, ready: boolean, stalledMethod?: string): void {
     const until = this.now() + (this.options.cooldownMs ?? 30_000);
-    this.failuresSinceSuccess += 1;
-    if (!ready || this.failuresSinceSuccess >= 2) this.cooldown = { until, reason: error.reason };
+    this.failuresSinceReply += 1;
+    if (!ready || this.failuresSinceReply >= 2) this.cooldown = { until, reason: error.reason };
     if (stalledMethod === undefined) return;
     const stall = this.stalls.get(stalledMethod) ?? { count: 0 };
     this.stalls.set(stalledMethod, stall);
     stall.count += 1;
     if (stall.count >= 2) stall.until = until;
+  }
+
+  /** 进程对这个方法回了话，内容不论（成功、拒绝、它自己报告的超时）：它有反应，两个失败计数都重新开始。 */
+  private recordReply(method: string): void {
+    this.failuresSinceReply = 0;
+    this.stalls.delete(method);
   }
 
   private now(): number {
