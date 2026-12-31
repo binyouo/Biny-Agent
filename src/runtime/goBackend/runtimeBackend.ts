@@ -1,14 +1,17 @@
 import type { GoBackendConfig } from "../../config/schema.js";
 import type { SessionSearchBatchProjector } from "../../session/searchProjection.js";
+import type { ReadPageProvider } from "../../tools/types.js";
 import type { WorkspaceScanner } from "../../workspace/workspaceScan.js";
 import { GoBackend, type GoBackendOptions } from "./backend.js";
 import { GoBackendFallbackLog } from "./fallbackLog.js";
+import { createGoPageReader } from "./readPage.js";
 import { createGoSearchProjector } from "./searchProjection.js";
 import { createGoWorkspaceScanner } from "./workspaceScan.js";
 
 export interface RuntimeGoBackend {
   scanWorkspace: WorkspaceScanner;
   projectSearchBatch: SessionSearchBatchProjector;
+  readPage: ReadPageProvider;
   close: () => Promise<void>;
 }
 
@@ -22,6 +25,7 @@ export function openRuntimeGoBackend(settings: GoBackendConfig, logDirectory: st
   return {
     scanWorkspace: createGoWorkspaceScanner(backend),
     projectSearchBatch: createGoSearchProjector(backend),
+    readPage: createGoPageReader(backend),
     close: async () => {
       try { await backend.close(); }
       finally { await log.close(); }
