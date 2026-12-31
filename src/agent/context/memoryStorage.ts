@@ -33,9 +33,10 @@ import {
   type MemoryWriteResult
 } from "./memoryTypes.js";
 import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+import { readSchemaVersion, schemaVersionState, upgradeSchema, withForeignKeysDisabled } from "../../utils/schemaUpgrade.js";
 import { enableWal } from "../../utils/sqlite.js";
+import { memorySchema } from "./memorySchema.js";
 
-const memorySchemaVersion = 6;
 const sqliteBusyTimeoutMs = 5_000;
 const maxMaintenanceErrorChars = 2_000;
 const sleepOwnerKey = "sleep_owner";
@@ -714,24 +715,31 @@ export class MemoryStorage {
 
 function initializeDatabase(database: DatabaseSync): void {
   // 首次启动时桌面、Host 和记忆进程会同时打开这个库。检查和建表放在同一个写事务里，建到一半的库才不会被当成旧版本。
-  runTransaction(database, undefined, createSchema);
+  withForeignKeysDisabled(database, () => runTransaction(database, undefined, migrateSchema));
   enableWal(database);
   database.exec("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
 }
 
-function createSchema(database: DatabaseSync): void {
-  const row = database.prepare("PRAGMA user_version").get() as Record<string, unknown> | undefined;
-  const version = safeCounter(row?.user_version);
+function migrateSchema(database: DatabaseSync): void {
+  const version = readSchemaVersion(database);
+  const state = schemaVersionState(memorySchema, version);
   const unsupportedSchema = (): Error => new Error(
     "Memory database schema is not current. Preserve agent.sqlite; export existing memory facts and use an explicit migration before starting."
   );
-  if (version !== 0 && version !== memorySchemaVersion) throw unsupportedSchema();
+  if (state === "too-new") {
+    throw new Error(`Memory database schema ${String(version)} was written by a newer version of Biny. Preserve agent.sqlite and update Biny to open it.`);
+  }
+  if (state === "too-old") throw unsupportedSchema();
   const existingTables = (database.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
   ).all() as Array<{ name?: unknown }>)
     .map((table) => typeof table.name === "string" ? table.name : "")
     .filter(Boolean);
   if (version === 0 && existingTables.includes("memories")) throw unsupportedSchema();
+  upgradeSchema(database, memorySchema, () => { createBaselineSchema(database); });
+}
+
+function createBaselineSchema(database: DatabaseSync): void {
   database.exec(
     "CREATE TABLE IF NOT EXISTS memory_meta (" +
     "key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL" +
@@ -779,7 +787,6 @@ function createSchema(database: DatabaseSync): void {
     "CREATE INDEX IF NOT EXISTS memory_sleep_runs_started_idx ON memory_sleep_runs(started_at DESC, id DESC); " +
     "CREATE INDEX IF NOT EXISTS memory_sleep_runs_running_idx ON memory_sleep_runs(status) WHERE status = 'running';"
   );
-  database.exec(`PRAGMA user_version = ${String(memorySchemaVersion)};`);
 }
 
 function runTransaction<T>(

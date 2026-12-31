@@ -60,6 +60,7 @@ flowchart LR
 | **全局与项目配置** | `config.json` 与 `.biny/settings.json`；凭据正文存放于系统 Keychain 或独立安全存储。 |
 
 - **界面偏好事务**：桌面端外观偏好（主题、字体）由 `DesktopStateStore` 串行更新并持久化，回归测试见 [desktop-state-preference-publication.test.ts](../tests/desktop-state-preference-publication.test.ts)。
+- **数据库表结构升级**：项目 `runtime.sqlite` 和全局 `agent.sqlite` 的记忆表各有版本号，打开旧库时逐步升级到当前版本。全部步骤在一个事务内完成，任一步失败都保持原样。基线（运行库 16、记忆库 6）之前的版本和更新版本 Biny 写过的库会拒绝打开，不改动内容。改表结构时，在 [runtimeSchema.ts](../src/runtime/runtimeSchema.ts) 或 [memorySchema.ts](../src/agent/context/memorySchema.ts) 末尾追加一步，不改基线建表语句和已发布的步骤；新库也按“基线加步骤”建立。[schema-upgrade.test.ts](../tests/schema-upgrade.test.ts) 用 v0.1.3 的表结构核对升级结果。
 - **存储路径约定**：全局配置默认保存在 `~/.config/biny/`，项目运行时数据存放在 `~/.biny/agent/`，详细配置见 [模型与配置](CONFIGURATION.md)。
 
 ## 恢复与外部副作用处理
