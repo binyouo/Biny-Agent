@@ -2,6 +2,7 @@
 // usageScan：提供 usage.scan 方法，{ hang } 不回应，{ refuse: { text, code } } 对含有 text 的输入返回错误码，{ result } 原样返回，缺省返回一条带输入字节数的用量。
 // workspaceScan：提供 workspace.scan 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回空结果。requestsFile：每收到一个业务请求追加一行。
 // searchProject：提供 search.project 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回没有行的结果。请求同样记入 requestsFile（只记字节数）。
+// readPage：提供 read.page 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回（有 generate 时 content 换成生成的），缺省返回空页。请求同样记入 requestsFile。
 // revisions：握手返回的修订号，缺省与客户端一致，null 表示不返回这个字段。
 // test.reply：按 params.as 回应。none 不回应；held 先扣住；refusal 以 unsupported_lone_surrogate 拒绝；deadline 立即回 deadline_exceeded；缺省成功。
 // test.release：把扣住的请求都以 deadline_exceeded 回掉，再回自己的成功。这些回复一定先于它自己的回复到达。
@@ -16,7 +17,7 @@ if (options.handshake === "exit") {
   process.exit(3);
 }
 
-const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.release", "test.reply", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan"] : []), ...(options.searchProject ? ["search.project"] : [])];
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.release", "test.reply", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan"] : []), ...(options.searchProject ? ["search.project"] : []), ...(options.readPage ? ["read.page"] : [])];
 const inflight = new Map();
 const seen = [];
 const held = [];
@@ -54,7 +55,7 @@ function hello(id, params) {
   }
   if (params.protocolVersion !== 1 || typeof params.clientVersion !== "string") return fail(id, "protocol_version_mismatch", "unsupported", () => process.exit(1));
   handshaked = true;
-  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1, "search.project": 1 } });
+  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1, "search.project": 1, "read.page": 1 } });
 }
 
 function finish(id, reply) {
@@ -111,6 +112,15 @@ function handle({ id, method, params, deadlineMs }) {
       const { hang, error, result } = options.searchProject;
       if (hang) return;
       return error ? fail(id, error, "session text should stay out of the log") : succeed(id, result ?? { rows: [] });
+    }
+    case "read.page": {
+      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ params, deadlineMs })}\n`);
+      const { hang, error, result, generate } = options.readPage;
+      if (hang) return;
+      if (error) return fail(id, error, "/secret/path should stay out of the output");
+      // 大的 content 放不进命令行参数，在这里生成：generate.lines 行，每行 generate.width 个 y。
+      const content = generate && Array.from({ length: generate.lines }, () => "y".repeat(generate.width)).join("\n");
+      return succeed(id, generate ? { ...result, content } : result ?? { content: "", lines: 0, hasMore: false });
     }
     case "test.env": return succeed(id, { names: Object.keys(process.env) });
     case "test.crash": return process.exit(7);
