@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-on-empty-message",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

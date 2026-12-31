@@ -1,0 +1,10 @@
+{
+  "name": "refusal-order-surrogate-inside-context-state",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"summary\":\"\\ud800\",\"lastCompactedAt\":\"1\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_lone_surrogate"
+}

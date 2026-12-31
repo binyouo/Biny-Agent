@@ -1,4 +1,5 @@
 // search-projection 样例的输入，第三部分：Go 必须整批拒绝的输入，以及紧挨着它们、必须正常返回的输入。
+import { looseTime, refusedContextStates, refusedInsideContextState } from "./cases-context-state.js";
 import { assistant, lines, nested, raw, user, type CaseInput } from "./cases-lines.js";
 
 const u = (extra: string) => `{"type":"user_message","content":"user"${extra ? `,${extra}` : ""}}`;
@@ -79,27 +80,17 @@ const notation: Record<string, CaseInput> = {
   "number-mantissa-in-overwritten-value": lines(u(`"k":[{"n":1${zeros(100)}}],"k":1`))
 };
 
-const field: Record<string, CaseInput> = {
-  "context-state-on-user-message": lines(user("before"), u('"contextState":{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0}')),
-  "context-state-on-assistant-message": lines(a('"contextState":{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0}')),
-  "context-state-null": lines(u('"contextState":null')),
-  "context-state-invalid": lines(a('"contextState":{}')),
-  "context-state-escaped-key": lines(raw`{"type":"user_message","content":"user","context\u0053tate":1}`),
-  "context-state-on-invalid-message": lines('{"type":"user_message","contextState":null}'),
-  "context-state-on-receipt": lines(u('"auditOnly":true,"metadata":{"queuedDelivery":"steer"},"contextState":null')),
-  "context-state-on-empty-message": lines('{"type":"assistant_message","content":"","contextState":null}'),
-  "context-state-type-by-last-key": lines('{"type":"tool_result","tool":"t","contextState":1,"type":"user_message","content":"user"}'),
-  "context-state-duplicate-key": lines(u('"contextState":1,"contextState":null'))
-};
-
 const order: Record<string, CaseInput> = {
   // 同一行里有多种原因时按固定顺序取第一种；不同行时取行号最小的那一行的原因。
-  "refusal-order-within-line": lines(raw`{"type":"user_message","content":"\ud800","contextState":null,"n":1e1000,"__proto__":1,"metadata":{"a":` + `${nested(9_995)}}}`),
-  "refusal-order-depth-before-proto": lines(`{"type":"user_message","content":"user","contextState":null,"__proto__":1,"metadata":{"a":${nested(9_995)}}}`),
-  "refusal-order-proto-before-field": lines(u('"contextState":null,"__proto__":1')),
-  "refusal-order-proto-before-number": lines(u('"contextState":null,"n":1e1000,"__proto__":1')),
-  "refusal-order-number-before-field": lines(u(`"contextState":null,"n":1${zeros(100)}`)),
-  "refusal-order-across-lines": lines(user("valid"), u('"contextState":null'), raw`{"type":"user_message","content":"\ud800"}`, u('"__proto__":1'))
+  "refusal-order-within-line": lines(raw`{"type":"user_message","content":"\ud800","contextState":${looseTime},"n":1e1000,"__proto__":1,"metadata":{"a":` + `${nested(9_995)}}}`),
+  "refusal-order-depth-before-proto": lines(`{"type":"user_message","content":"user","contextState":${looseTime},"__proto__":1,"metadata":{"a":${nested(9_995)}}}`),
+  "refusal-order-proto-before-timestamp": lines(u(`"contextState":${looseTime},"__proto__":1`)),
+  "refusal-order-proto-before-number": lines(u(`"contextState":${looseTime},"n":1e1000,"__proto__":1`)),
+  "refusal-order-number-before-timestamp": lines(u(`"contextState":${looseTime},"n":1${zeros(100)}`)),
+  "refusal-order-surrogate-inside-context-state": refusedInsideContextState.surrogate,
+  "refusal-order-proto-inside-context-state": refusedInsideContextState.proto,
+  "refusal-order-number-inside-context-state": refusedInsideContextState.number,
+  "refusal-order-across-lines": lines(user("valid"), u('"contextState":null'), u(`"contextState":${looseTime}`), raw`{"type":"user_message","content":"\ud800"}`, u('"__proto__":1'))
 };
 
 /** 必须正常返回的近似输入：损坏的行只是跳过，最后一个换行之后的内容不处理，相似的键名不算。 */
@@ -137,7 +128,7 @@ export const acceptedNearRefusals: Record<string, CaseInput> = {
 
 const refused: [string, Record<string, CaseInput>][] = [
   ["unsupported_lone_surrogate", surrogate], ["unsupported_nesting_depth", depth], ["unsupported_proto_key", proto], ["unsupported_number_notation", notation],
-  ["unsupported_message_field", field]
+  ["unsupported_timestamp_format", refusedContextStates]
 ];
 
 export const refusedCases: Record<string, CaseInput> = { ...Object.assign({}, ...refused.map(([, cases]) => cases)) as Record<string, CaseInput>, ...order };
@@ -147,8 +138,11 @@ export const goErrors: Record<string, string> = {
   ...Object.fromEntries(refused.flatMap(([code, cases]) => Object.keys(cases).map(name => [name, code]))),
   "refusal-order-within-line": "unsupported_lone_surrogate",
   "refusal-order-depth-before-proto": "unsupported_nesting_depth",
-  "refusal-order-proto-before-field": "unsupported_proto_key",
+  "refusal-order-proto-before-timestamp": "unsupported_proto_key",
   "refusal-order-proto-before-number": "unsupported_proto_key",
-  "refusal-order-number-before-field": "unsupported_number_notation",
-  "refusal-order-across-lines": "unsupported_message_field"
+  "refusal-order-number-before-timestamp": "unsupported_number_notation",
+  "refusal-order-surrogate-inside-context-state": "unsupported_lone_surrogate",
+  "refusal-order-proto-inside-context-state": "unsupported_proto_key",
+  "refusal-order-number-inside-context-state": "unsupported_number_notation",
+  "refusal-order-across-lines": "unsupported_timestamp_format"
 };

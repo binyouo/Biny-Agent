@@ -1,10 +1,9 @@
 {
   "name": "context-state-on-invalid-message",
   "input": {
-    "text": "{\"type\":\"user_message\",\"contextState\":null}\n"
+    "text": "{\"type\":\"user_message\",\"contextState\":null}\n{\"type\":\"user_message\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0},\"time\":1}\n"
   },
   "expected": {
     "rows": []
-  },
-  "goError": "unsupported_message_field"
+  }
 }

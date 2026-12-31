@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-milliseconds-4",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"milliseconds-4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-01-01T00:00:00.0000Z\"},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "milliseconds-4",
+        "tokens": "milliseconds-4"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}
