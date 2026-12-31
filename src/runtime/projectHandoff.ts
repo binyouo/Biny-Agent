@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { moveIntoPlace } from "../utils/fs.js";
+import { writeJsonFile } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
 import type { RuntimeHostClient } from "./host/client.js";
 import { personalStateDir } from "./personalMain.js";
@@ -44,17 +44,6 @@ const markSchema = z.object({ projectId: z.string().min(1) });
 const projectsPath = (): string => path.join(personalStateDir(), "projects.json");
 const handoffDir = (): string => path.join(personalStateDir(), "handoffs");
 
-async function writeJson(target: string, value: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx" });
-    await moveIntoPlace(temporary, target);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
-}
-
 async function readJson<T>(target: string, schema: z.ZodType<T>): Promise<T | undefined> {
   let raw: string;
   try {
@@ -73,7 +62,7 @@ async function readJson<T>(target: string, schema: z.ZodType<T>): Promise<T | un
 export async function writeHandoffProjects(projects: readonly HandoffProject[]): Promise<void> {
   const value = projectsSchema.parse({ version: 1, projects: projects.map(({ id, name, path: root, dataRoot, attachmentRoot }) => ({ id, name, path: root, dataRoot, attachmentRoot })) });
   const current = await readJson(projectsPath(), projectsSchema);
-  if (JSON.stringify(current) !== JSON.stringify(value)) await writeJson(projectsPath(), value);
+  if (JSON.stringify(current) !== JSON.stringify(value)) await writeJsonFile(projectsPath(), value);
 }
 
 export async function listHandoffProjects(): Promise<HandoffProject[]> {
@@ -131,7 +120,7 @@ export async function handOffToProject(wanted: string, message: string, options:
     const answer = await within(client.projectHandoff({ messageId: id, projectName: project.name, message: message.trim() }), deadline,
       "The project has not confirmed yet; it may still receive this. Do not send it again without checking with the user.");
     if (!answer.accepted || !answer.result) throw new Error(`Not handed over: ${answer.reason ?? "the project did not accept it"}`);
-    await writeJson(path.join(handoffDir(), `${id}.json`), { projectId: project.id }).catch((error: unknown) => warn("项目转交的记号没有写下", error));
+    await writeJsonFile(path.join(handoffDir(), `${id}.json`), { projectId: project.id }).catch((error: unknown) => warn("项目转交的记号没有写下", error));
     return { projectId: project.id, projectName: project.name, sessionId: answer.result.sessionId };
   } finally {
     await client.close().catch(() => undefined);

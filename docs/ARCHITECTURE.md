@@ -65,6 +65,21 @@ flowchart LR
 - **数据库表结构升级**：项目 `runtime.sqlite` 和全局 `agent.sqlite` 的记忆表各有版本号，打开旧库时逐步升级到当前版本。全部步骤在一个事务内完成，任一步失败都保持原样。基线（运行库 16、记忆库 6）之前的版本和更新版本 Biny 写过的库会拒绝打开，不改动内容。改表结构时，在 [runtimeSchema.ts](../src/runtime/runtimeSchema.ts) 或 [memorySchema.ts](../src/agent/context/memorySchema.ts) 末尾追加一步，不改基线建表语句和已发布的步骤；新库也按“基线加步骤”建立。[schema-upgrade.test.ts](../tests/schema-upgrade.test.ts) 用 v0.1.3 的表结构核对升级结果。
 - **存储路径约定**：全局配置默认保存在 `~/.config/biny/`，项目运行时数据存放在 `~/.biny/agent/`，详细配置见 [模型与配置](CONFIGURATION.md)。
 
+## 后台任务的分工
+
+后台工作按三层划分，新功能接到已有的层上，不另建一套状态：
+
+| 层 | 回答什么 | 现有实现 |
+| --- | --- | --- |
+| **触发** | 什么时候开始 | 定时任务（`AutomationScheduler`）、心跳、会话目标的续跑（`SessionGoalRunner`）、你在对话里说的话 |
+| **任务** | 一件事现在到哪了、在等谁、结果是什么 | 隐藏会话里的任务：个人助手的后台运行（`personalRuns.ts`）和项目里的事（`projectWork.ts`），共用 `backgroundTask.ts`；会话内派出的子任务和依赖图节点：`TaskRunStore` |
+| **执行** | 某一轮跑成什么样 | `RuntimeAuthority` 里的 Run 与检查点 |
+
+- `GoalGraphStore` 只管任务之间的先后，节点的执行结果记在它的 TaskRun 上。
+- 隐藏会话里的任务只有三种还在进行的状态：排队（`queued`）、在做（`running`）、等你（`waiting`）。结局、等授权的判断和落盘顺序在 `backgroundTask.ts` 里只有一份。
+- 重启后怎么办由产品规则决定，不强求一致：后台运行记为没做完并告诉你，项目里的事标成中断、可以接着做。
+- 跨项目的工作由主对话所在的 Host 交给目标项目的 Host（`projectHandoff.ts`），不经过桌面端。
+
 ## 恢复与外部副作用处理
 
 - **确定性与未知结果**：恢复流程优先读取已确认的工具结果；对于已派发但未收到明确回执的外部写操作，在缺少确定性证据时保持未知并停止，绝不盲目重复重放。
