@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -479,9 +480,76 @@ func assertFileBinding(filePath string, handle *os.File) (fileSnapshot, error) {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "descriptor and path identity differ")
 	}
 	if canonical != filePath {
-		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "path is not its canonical path")
+		// On macOS F_GETPATH returns a path from the kernel name cache; for a
+		// file with multiple hard links it may name another link. Verify the
+		// requested spelling through the parent directory instead. The parent
+		// directory cannot have hard links, so its F_GETPATH is unique.
+		matches, err := pathMatchesDirectoryEntry(filePath, descriptor)
+		if err != nil {
+			return fileSnapshot{}, err
+		}
+		if !matches {
+			return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "path is not its canonical path")
+		}
 	}
 	return descriptor, nil
+}
+
+// pathMatchesDirectoryEntry confirms that filePath's parent resolves to the
+// requested parent path byte for byte and that the last component exists in
+// that directory with exactly the requested spelling and refers to the opened
+// file (same dev and ino). The parent is opened as a directory; its canonical
+// path is compared with the requested parent string.
+func pathMatchesDirectoryEntry(filePath string, descriptor fileSnapshot) (bool, error) {
+	dir := filepath.Dir(filePath)
+	base := filepath.Base(filePath)
+	parent, err := os.Open(dir)
+	if err != nil {
+		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("open parent failed: %v", err))
+	}
+	defer parent.Close()
+	canonicalDir, err := canonicalPathFromHandle(parent)
+	if err != nil {
+		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("parent realpath failed: %v", err))
+	}
+	if canonicalDir != dir {
+		return false, nil
+	}
+	found := false
+	for !found {
+		names, err := parent.Readdirnames(256)
+		for _, name := range names {
+			if name == base {
+				found = true
+				break
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("read parent directory failed: %v", err))
+		}
+		if len(names) == 0 {
+			break
+		}
+	}
+	if !found {
+		return false, nil
+	}
+	// Bind the directory entry back to the opened descriptor after the lookup.
+	pathInfo, err := os.Lstat(filePath)
+	if err != nil {
+		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat after directory check failed: %v", err))
+	}
+	pathSnapshot, err := snapshotFromInfo(pathInfo)
+	if err != nil {
+		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat snapshot failed: %v", err))
+	}
+	if pathSnapshot.dev != descriptor.dev || pathSnapshot.ino != descriptor.ino {
+		return false, nil
+	}
+	return true, nil
 }
 
 func protocolAccessError(err error) error {
