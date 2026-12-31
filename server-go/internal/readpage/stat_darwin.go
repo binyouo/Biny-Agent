@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"unsafe"
 )
 
 func snapshotFromInfo(info os.FileInfo) (fileSnapshot, error) {
@@ -22,4 +23,26 @@ func snapshotFromInfo(info os.FileInfo) (fileSnapshot, error) {
 		modifiedAt: stat.Mtimespec.Nano(),
 		changedAt:  stat.Ctimespec.Nano(),
 	}, nil
+}
+
+// canonicalPathFromHandle uses F_GETPATH on the opened descriptor. Measured on
+// macOS APFS: it resolves every symlink component and returns the on-disk
+// spelling (case and Unicode normalization), including hard-link paths.
+func canonicalPathFromHandle(handle *os.File) (string, error) {
+	var buffer [1024]byte
+	_, _, errno := syscall.Syscall(
+		syscall.SYS_FCNTL,
+		handle.Fd(),
+		syscall.F_GETPATH,
+		uintptr(unsafe.Pointer(&buffer[0])),
+	)
+	if errno != 0 {
+		return "", errno
+	}
+	for i, b := range buffer {
+		if b == 0 {
+			return string(buffer[:i]), nil
+		}
+	}
+	return "", fmt.Errorf("F_GETPATH result is not NUL-terminated")
 }

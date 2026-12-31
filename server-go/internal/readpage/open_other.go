@@ -2,10 +2,14 @@
 
 package readpage
 
-import "os"
+import (
+	"os"
 
-// openRegular refuses platforms outside linux/darwin. TypeScript does not send
-// read.page on Windows; this package returns a refusal there.
+	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
+)
+
+const platformSupported = false
+
 func openRegular(string) (*os.File, error) {
-	return nil, newError(KindUnsupportedPlatform, "read.page is not supported on this platform")
+	return nil, protocol.NewError(CodeUnsupportedPlatform, "read.page is not supported on this platform")
 }
