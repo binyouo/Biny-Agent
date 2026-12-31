@@ -254,22 +254,25 @@ func TestProjectRejectsProtoKey(t *testing.T) {
 	}
 }
 
-func TestProjectRejectsContextStateField(t *testing.T) {
-	reject := []string{
-		`{"type":"user_message","content":"x","contextState":null}`,
-		`{"type":"assistant_message","content":"x","contextState":{}}`,
+func TestProjectContextStateAcceptance(t *testing.T) {
+	valid := `"contextState":{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0}`
+	input := lines(
+		`{"type":"user_message","content":"user","contextState":null}`,
+		`{"type":"assistant_message","content":"assistant","contextState":{}}`,
 		`{"type":"user_message","contextState":null}`,
 		`{"type":"assistant_message","content":"","contextState":null}`,
 		`{"type":"user_message","content":"x","auditOnly":true,"metadata":{"queuedDelivery":"steer"},"contextState":null}`,
 		`{"type":"user_message","content":"x","context\u0053tate":1}`,
 		`{"type":"tool_result","type":"user_message","content":"x","contextState":1}`,
+		`{"type":"user_message","content":"user",`+valid+`}`,
+		`{"type":"assistant_message","content":"assistant",`+valid+`}`,
+	)
+	result, err := Project(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, line := range reject {
-		_, err := Project(context.Background(), lines(line))
-		var perr *protocol.Error
-		if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedMessageField {
-			t.Fatalf("line %s: err = %v", line, err)
-		}
+	if len(result.Rows) != 2 || result.Rows[0].Line != 8 || result.Rows[1].Line != 9 {
+		t.Fatalf("rows = %+v", result.Rows)
 	}
 	accept := lines(
 		`{"type":"tool_result","tool":"t","contextState":1}`,
@@ -277,9 +280,62 @@ func TestProjectRejectsContextStateField(t *testing.T) {
 		`{"type":"user_message","content":"x","ContextState":1,"metadata":{"contextState":{}}}`,
 		`{"type":"user_message","content":"x","contextState":1,"type":"tool_result","tool":"t"}`,
 	)
-	result, err := Project(context.Background(), accept)
+	result, err = Project(context.Background(), accept)
 	if err != nil {
 		t.Fatalf("near misses: %v", err)
+	}
+	if len(result.Rows) != 1 || result.Rows[0].Line != 3 {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+}
+
+func TestProjectRejectsUnsupportedContextTimestamp(t *testing.T) {
+	prefix := `{"type":"user_message","content":"x","contextState":`
+	bad := `"2025-01-01T00:00:00Z"`
+	reject := []string{
+		prefix + `{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false,"measuredAt":` + bad + `},"compactedMessages":0}}`,
+		prefix + `{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"lastCompactedAt":` + bad + `}}`,
+		prefix + `{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"usageAnchor":{"fixedFingerprint":"` + strings.Repeat("a", 64) + `","messageFingerprints":[],"inputTokens":1,"measuredAt":` + bad + `}}}`,
+		prefix + `{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"promptEpochCreatedAt":` + bad + `}}`,
+		prefix + `{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"checkpoint":{"summary":"s","firstKeptMessageIndex":0,"tokensBefore":0,"compactedMessages":0,"createdAt":` + bad + `}}}`,
+		prefix + `{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"checkpoint":{"summary":"s","firstKeptMessageIndex":0,"tokensBefore":0,"compactedMessages":0,"createdAt":"2025-01-01T00:00:00.000Z","parentCreatedAt":` + bad + `}}}`,
+		// Timestamp refusal applies regardless of the rest of the message.
+		`{"type":"user_message","content":1,"contextState":{"lastCompactedAt":` + bad + `}}`,
+		`{"type":"user_message","content":"x","auditOnly":true,"metadata":{"queuedDelivery":"steer"},"contextState":{"lastCompactedAt":` + bad + `}}`,
+		// Duplicate keys take the last parsed value.
+		`{"type":"user_message","content":"x","contextState":{"lastCompactedAt":"2025-01-01T00:00:00.000Z","lastCompactedAt":` + bad + `}}`,
+	}
+	for _, line := range reject {
+		_, err := Project(context.Background(), lines(line))
+		var perr *protocol.Error
+		if !errors.As(err, &perr) || perr.Code != protocol.CodeUnsupportedTimestampFormat {
+			t.Fatalf("line %s: err = %v", line, err)
+		}
+	}
+	// Non-string timestamps are schema-invalid, not a batch refusal.
+	nonString := lines(
+		prefix+`{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false,"measuredAt":1},"compactedMessages":0}}`,
+		prefix+`{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"lastCompactedAt":null}}`,
+		prefix+`{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"checkpoint":{"summary":"s","firstKeptMessageIndex":0,"tokensBefore":0,"compactedMessages":0,"createdAt":null}}}`,
+	)
+	result, err := Project(context.Background(), nonString)
+	if err != nil {
+		t.Fatalf("non-string timestamps: %v", err)
+	}
+	if len(result.Rows) != 0 {
+		t.Fatalf("rows = %+v", result.Rows)
+	}
+	// contextState on another event or with another type is not inspected.
+	ignored := lines(
+		`{"type":"tool_result","tool":"t","contextState":{"lastCompactedAt":`+bad+`}}`,
+		`{"type":"user_message","content":"x","contextState":{"lastCompactedAt":`+bad+`},"type":"tool_result","tool":"t"}`,
+		`{"type":"user_message","content":"x","ContextState":{"lastCompactedAt":`+bad+`}}`,
+		// A duplicate key whose last value is strict is not a timestamp refusal.
+		`{"type":"user_message","content":"x","contextState":{"lastCompactedAt":`+bad+`,"lastCompactedAt":"2025-01-01T00:00:00.000Z"}}`,
+	)
+	result, err = Project(context.Background(), ignored)
+	if err != nil {
+		t.Fatalf("ignored contextState: %v", err)
 	}
 	if len(result.Rows) != 1 || result.Rows[0].Line != 3 {
 		t.Fatalf("rows = %+v", result.Rows)
@@ -431,13 +487,14 @@ func TestProjectRejectsUnsupportedNumberNotation(t *testing.T) {
 		t.Fatalf("rows = %d, want 8", len(result.Rows))
 	}
 
-	// Ordering: proto before number notation, number notation before contextState.
+	// Ordering: proto before number notation, number notation before timestamps.
 	for _, test := range []struct {
 		line string
 		code string
 	}{
 		{`{"type":"user_message","content":"x","__proto__":1,"k":1e1000}`, protocol.CodeUnsupportedProtoKey},
 		{`{"type":"user_message","content":"x","contextState":null,"k":1e1000}`, protocol.CodeUnsupportedNumberNotation},
+		{`{"type":"user_message","content":"x","contextState":{"lastCompactedAt":"2025-01-01T00:00:00Z"},"k":1e1000}`, protocol.CodeUnsupportedNumberNotation},
 	} {
 		_, err := Project(context.Background(), lines(test.line))
 		var perr *protocol.Error

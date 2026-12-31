@@ -156,10 +156,10 @@ func projectLine(ctx context.Context, lineBytes []byte, lineNumber int) (Row, bo
 	if !ok || (eventType != "user_message" && eventType != "assistant_message") {
 		return Row{}, false, nil
 	}
-	if _, present := event["contextState"]; present {
+	if contextState, present := event["contextState"]; present && hasUnsupportedContextTimestamp(contextState) {
 		return Row{}, false, protocol.NewError(
-			protocol.CodeUnsupportedMessageField,
-			fmt.Sprintf("line %d contains an unsupported contextState field", lineNumber),
+			protocol.CodeUnsupportedTimestampFormat,
+			fmt.Sprintf("line %d contains a timestamp outside the supported format", lineNumber),
 		)
 	}
 	if err := validateMessageEvent(event, eventType); err != nil {
@@ -234,6 +234,11 @@ func validateMessageEvent(event map[string]any, eventType string) error {
 	}
 	if value, present := event["auditOnly"]; present {
 		if _, ok := value.(bool); !ok {
+			return errInvalidEvent
+		}
+	}
+	if value, present := event["contextState"]; present {
+		if !validateContextState(value) {
 			return errInvalidEvent
 		}
 	}
