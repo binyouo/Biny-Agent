@@ -48,7 +48,7 @@ export interface RuntimeHostBusinessCompositionOptions {
   getCommands(): CommandRuntime;
   createFreshRuntime: (sessionId?: string) => Promise<InteractiveRuntimeHandle>;
   /** 项目里一件事的会话与工作树；见 ProjectWorkServiceOptions。 */
-  projectWork: Pick<ProjectWorkServiceOptions, "createRuntime" | "resolveRuntime" | "merge" | "release" | "skipQuestion">;
+  projectWork: Pick<ProjectWorkServiceOptions, "createRuntime" | "resolveRuntime" | "merge" | "release" | "skipQuestion" | "models">;
   resolveSessionRuntime: (sessionId: string) => Promise<InteractiveRuntimeHandle>;
   resolveSessionCommands: (sessionId: string) => Promise<CommandRuntime>;
   sessionExists?: (sessionId: string) => Promise<boolean>;

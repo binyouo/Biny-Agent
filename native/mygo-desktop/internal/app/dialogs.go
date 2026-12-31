@@ -20,11 +20,12 @@ type renameTarget struct {
 type dialogs struct {
 	sources, date       *ui.Signal[reference]
 	rename              *ui.Signal[renameTarget]
+	preferences         *ui.Signal[projectTarget]
 	newProject, project *ui.Signal[bool]
 }
 
 func newDialogs() *dialogs {
-	return &dialogs{date: ui.NewSignal(reference{}), sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
+	return &dialogs{date: ui.NewSignal(reference{}), sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), preferences: ui.NewSignal(projectTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
 }
 
 func (d *dialogs) showNewProject()    { d.newProject.Set(true) }
@@ -36,6 +37,7 @@ func (s *Store) dialogViews() {
 	kit.DialogFor(s.dialogs.date, 600, func(reference) string { return "日期详情" }, s.dateDialog)
 	kit.DialogFor(s.dialogs.sources, 520, func(reference) string { return "引用来源" }, s.referenceSourcesDialog)
 	kit.DialogFor(s.dialogs.rename, 440, renameTitle, s.renameDialog)
+	kit.DialogFor(s.dialogs.preferences, 520, projectTarget.title, s.projectPreferencesDialog)
 	creating, opening := ui.NewSignal(false), ui.NewSignal(false)
 	kit.Dialog(s.dialogs.newProject, 440, "新建项目", creating.Get, func() { s.newProjectDialog(creating) })
 	kit.Dialog(s.dialogs.project, 520, "打开远程文件夹", opening.Get, func() { s.remoteProjectDialog(opening) })

@@ -14,6 +14,7 @@ import { defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { createRuntimeHostFactory } from "../src/runtime/host/runtimeFactory.js";
 import { writeProjectMainPointer } from "../src/runtime/projectMain.js";
+import { readProjectPreferences } from "../src/runtime/projectPreferences.js";
 import { listProjectWork, projectWorkFixInput, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { connectRuntimeHost, startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import { readAttachment, saveAttachment } from "../src/attachments/store.js";
@@ -64,10 +65,11 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
   let sequence = 0;
   let checks = 0;
   const followThroughs: string[] = [];
+  const configured: Array<{ model?: string; prompt: string }> = [];
   const provider = createServer((request, response) => { void (async () => {
     let source = "";
     for await (const chunk of request) source += String(chunk);
-    const body = JSON.parse(source) as { messages: Message[]; tools?: Array<{ function: { name: string } }> };
+    const body = JSON.parse(source) as { model?: string; messages: Message[]; tools?: Array<{ function: { name: string } }> };
     const names = (body.tools ?? []).map((tool) => tool.function.name);
     const lastUser = textOf(body.messages.findLast((message) => message.role === "user" && textOf(message.content).includes("biny-turn-context:end"))?.content ?? "");
     const afterTool = body.messages.at(-1)?.role === "tool";
@@ -83,6 +85,8 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
       delta = afterTool ? { content: "安排好了。" }
         : follow && lastUser.includes("next: 照着改") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "照着改", task: "TASK-NOTES 照着改" })] }
         : follow ? { content: "都做完了。" }
+        : lastUser.includes("以后都用中文") ? { tool_calls: [call(id, "ProjectWork", { action: "configure", instruction: "说明都用中文写。", concurrency: 1, model: "other-test" })] }
+        : lastUser.includes("换个模型写") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "换模型写", task: "TASK-MODEL write notes" })] }
         : lastUser.includes("先看图") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "看图", task: "TASK-LOOK", mode: "read", then: "照着改" })] }
         : lastUser.includes("改成红色") ? { tool_calls: [call(id, "ProjectWork", { action: "message", workId, message: "按钮改成红色" })] }
           : { tool_calls: [
@@ -91,6 +95,7 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
           ] };
     } else {
       if (!afterTool) itemPrompts.push(textOf(body.messages));
+      if (/TASK-MODEL|再补一句/u.test(lastUser)) configured.push({ model: body.model, prompt: textOf(body.messages) });
       const fixing = lastUser.includes("PULL REQUEST CHECKS FAILED") || textOf(body.messages).includes("PULL REQUEST CHECKS FAILED") && lastUser.includes(projectWorkFixInput);
       if (fixing && !afterTool) fixes.push(textOf(body.messages));
       const command = fixing ? `touch '${fixedMark}'` : lastUser.includes("TASK-PR") ? "gh pr create --fill" : lastUser.includes("红色") ? "echo red > button.txt && git commit -qam red"
@@ -119,7 +124,7 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
   await configStore.save({
     ...structuredClone(defaultConfig), defaultModel: "local-test",
     providers: { local: { type: "openai-compatible", baseUrl: `http://127.0.0.1:${address.port}/v1`, requiresApiKey: false, retry: { maxAttempts: 1 } } },
-    models: { "local-test": { provider: "local", model: "local-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } } },
+    models: { "other-test": { provider: "local", model: "other-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } }, "local-test": { provider: "local", model: "local-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } } },
     thinking: { ...defaultConfig.thinking, enabled: false },
     chat: { ...defaultConfig.chat, defaultToolSelection: "auto", defaultSkillSelection: "none" },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
@@ -238,4 +243,21 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
   assert.equal(named(all, "把按钮改成蓝色").requests.at(-1)?.text, "TASK-PR 开个 PR");
   const inWork = (await readSessionEvents(sessionFilePath(root, named(all, "把按钮改成蓝色").sessionId!))).filter((event) => event.type === "user_message" && event.content === projectWorkFixInput);
   assert.deepEqual(inWork.map((event) => event.type === "user_message" && event.metadata?.source), ["auto"]);
+
+  // 说一句就记进项目说明；之后派出的事照着做、用指定的模型，重启后接着用，全局选的模型不变。
+  assert.equal((await live.client.submitPrompt("以后都用中文写说明，一次只做一件，用 other-test").completion).status, "completed");
+  assert.deepEqual(readProjectPreferences(root), { instructions: "说明都用中文写。", concurrency: 1, model: "other-test" });
+  assert.equal((await live.client.submitPrompt("换个模型写").completion).status, "completed");
+  assert.match(mainPrompts.at(-1)!, /PROJECT INSTRUCTIONS[^]*说明都用中文写。/u);
+  all = await until((entries) => named(entries, "换模型写")?.status === "review", "it finishes with the other model");
+  assert.equal(named(all, "换模型写").model, "other-test");
+  await live.client.close();
+  await live.host.close();
+  live = await open();
+  await live.client.projectWorkMessage(named(all, "换模型写").workId, "再补一句");
+  await until((entries) => named(entries, "换模型写").requests.length === 2 && named(entries, "换模型写").status === "review", "the follow-up finishes after a restart");
+  assert.ok(configured.length >= 4);
+  assert.deepEqual([...new Set(configured.map(({ model }) => model))], ["other-test"]);
+  assert.ok(configured.every(({ prompt }) => /PROJECT INSTRUCTIONS[^]*说明都用中文写。/u.test(prompt)));
+  assert.equal((await configStore.load()).defaultModel, "local-test", "the model selected in the app is untouched");
 });

@@ -36,6 +36,8 @@ type workItem struct {
 	WorkID, Title, Mode, Status, SessionID, Branch, Progress, Result, Reason string
 	Requests                                                                 []workRequest
 	CreatedAt, UpdatedAt, EndedAt, MergedAt                                  time.Time
+	// Model 是派出时指定的模型别名，跟随当前选的时为空。
+	Model string
 	// Then 是做完以后你还要做的事。
 	Then string
 	// Key 是这一次停在你这里的编号，不等你时为空。
