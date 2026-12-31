@@ -52,6 +52,8 @@ pnpm test
 pnpm build
 ```
 
+Go 后端（`server-go`）需要 Go 1.27.3：`pnpm test:go` 运行静态检查和测试，`pnpm build:go` 构建 `out/native/biny-server`。`tests/go-contract.test.ts` 用同一批样例核对 TypeScript 和 Go 实现，找不到二进制时跳过 Go 部分，可用 `BINY_GO_SERVER` 指定路径；`pnpm test` 不需要 Go。
+
 先运行覆盖目标行为的最小检查，再按影响范围运行上述入口。完整 CI 还包括产物检查和其他工作流要求，以 [ci.yml](.github/workflows/ci.yml) 为准。
 
 单文件检查也可以通过 `node scripts/run-tests.mjs config-test-isolation` 运行；入口为每个测试进程创建并清理独立的 `BINY_AGENT_DIR`。直接运行测试时，配置、会话和凭据目录必须显式指向临时目录。测试及其派生进程会拒绝访问日常 Biny 数据目录，包括指向这些目录的符号链接；系统 Keychain 调用也被拒绝，持久凭据测试须注入独立的存储或命令替身。

@@ -1,0 +1,35 @@
+{
+  "name": "glob-many-stars",
+  "tree": [
+    {
+      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "type": "file"
+    },
+    {
+      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab",
+      "type": "file"
+    },
+    {
+      "path": "aaab",
+      "type": "file"
+    },
+    {
+      "path": "aaaab",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "a*a*a*a*b",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab",
+      "aaaab"
+    ],
+    "skippedDirectories": []
+  }
+}

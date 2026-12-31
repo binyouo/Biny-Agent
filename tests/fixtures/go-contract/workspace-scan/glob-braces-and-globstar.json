@@ -1,0 +1,35 @@
+{
+  "name": "glob-braces-and-globstar",
+  "tree": [
+    {
+      "path": "a/1.x",
+      "type": "file"
+    },
+    {
+      "path": "b/c/2.y",
+      "type": "file"
+    },
+    {
+      "path": "c/3.x",
+      "type": "file"
+    },
+    {
+      "path": "a/.d/4.x",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{a,b}/**/*.{x,y}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/1.x",
+      "b/c/2.y"
+    ],
+    "skippedDirectories": []
+  }
+}

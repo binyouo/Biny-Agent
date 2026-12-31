@@ -1,0 +1,35 @@
+{
+  "name": "glob-star-dot-star",
+  "tree": [
+    {
+      "path": "a.b",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": ".a.b",
+      "type": "file"
+    },
+    {
+      "path": "a.",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "*.*",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.",
+      "a.b"
+    ],
+    "skippedDirectories": []
+  }
+}

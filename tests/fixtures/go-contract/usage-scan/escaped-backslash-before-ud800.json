@@ -1,0 +1,19 @@
+{
+  "name": "escaped-backslash-before-ud800",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"modelAlias\":\"C:\\\\ud800\"},\"runtime\":{\"eventId\":\"C:\\\\ud801\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "eventId": "C:\\ud801",
+        "usage": [
+          {
+            "modelAlias": "C:\\ud800"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  }
+}

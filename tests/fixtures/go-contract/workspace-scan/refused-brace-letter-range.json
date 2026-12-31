@@ -1,0 +1,32 @@
+{
+  "name": "refused-brace-letter-range",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "b",
+      "type": "file"
+    },
+    {
+      "path": "d",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{a..c}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "b"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

@@ -27,6 +27,7 @@ import { DesktopRemoteClientService } from "../electron/main/DesktopRemoteClient
 import { describePermission } from "./activityRows.js";
 import { pairingCode } from "./pairingCode.js";
 import { PersonalPresenceService } from "./personalPresence.js";
+import { projectPreferencesSchema } from "../../runtime/projectPreferences.js";
 import { ProjectHandoffInbox, writeHandoffProjects } from "../../runtime/projectHandoff.js";
 import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
@@ -263,7 +264,8 @@ export class BridgeDesktopApi {
       approval: (projectId, sessionId) => {
         const pending = agents.pendingPermissions(projectId).find((entry) => entry.sessionId === sessionId);
         return pending && describePermission(pending.requestId, pending.request);
-      }
+      },
+      models: async (projectId) => await agents.projectModels(projectId)
     });
     const projectIdOf = (value: unknown): string => projects.requireProject(z.string().min(1).parse(value)).id;
     const workIdOf = (value: unknown): string => z.string().regex(/^work-[a-f0-9]{8}$/u).parse(value);
@@ -290,7 +292,11 @@ export class BridgeDesktopApi {
       await projectWork.message(projectIdOf(projectId), workIdOf(workId), z.string().max(8_000).parse(text), z.array(attachmentSchema).max(20).parse(attachments ?? []));
     });
     handlers.set(desktopIpc.projectWorkAct, async (_event, projectId, workId, action) => {
-      await projectWork.act(projectIdOf(projectId), z.enum(["stop", "accept", "merge"]).parse(action), workIdOf(workId));
+      await projectWork.act(projectIdOf(projectId), z.enum(["stop", "accept", "merge", "handle"]).parse(action), workIdOf(workId));
+    });
+    handlers.set(desktopIpc.projectPreferences, async (_event, projectId) => await projectWork.preferences(projectIdOf(projectId)));
+    handlers.set(desktopIpc.projectPreferencesSave, async (_event, projectId, preferences) => {
+      await projectWork.savePreferences(projectIdOf(projectId), projectPreferencesSchema.parse(preferences));
     });
     registerDesktopIpc({
       host,

@@ -37,6 +37,7 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       renderer: ${{ steps.plan.outputs.renderer }}
       mygo: ${{ steps.plan.outputs.mygo }}
+      go: ${{ steps.plan.outputs.go }}
       windows: ${{ steps.plan.outputs.windows }}
       windows_package: ${{ steps.plan.outputs.windows_package }}
     steps:
@@ -226,6 +227,50 @@ jobs:
 
       - name: Test packaged Code Mode runtime
         run: pnpm test:code-mode-package
+
+  go:
+    needs: [plan]
+    if: needs.plan.outputs.go == 'true'
+    name: Go backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.27.3
+          cache: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        working-directory: server-go
+        run: |
+          unformatted="$(gofmt -l .)"
+          echo "$unformatted"
+          test -z "$unformatted"
+
+      - name: Vet and test
+        run: pnpm test:go
+
+      - name: Build biny-server
+        run: pnpm build:go
+
+      - name: Check the shared contract against the built server
+        env:
+          BINY_GO_SERVER: ${{ github.workspace }}/out/native/biny-server
+        run: node scripts/run-tests.mjs go-contract
 
   renderer:
     needs: [plan]
@@ -606,7 +651,7 @@ jobs:
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, mygo_macos, mygo_macos_retry, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
+    needs: [plan, static, test, e2e, build, renderer, go, mygo_macos, mygo_macos_retry, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

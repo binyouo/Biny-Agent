@@ -1,0 +1,32 @@
+{
+  "name": "refused-too-many-globstars",
+  "tree": [
+    {
+      "path": "a/a/b",
+      "type": "file"
+    },
+    {
+      "path": "a/b/a/c",
+      "type": "file"
+    },
+    {
+      "path": "a/d",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/a/**/a/**",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/a/b",
+      "a/b/a/c"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

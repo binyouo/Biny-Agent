@@ -1,0 +1,27 @@
+{
+  "name": "refused-unicode-in-class",
+  "tree": [
+    {
+      "path": "中",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[中]",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "中"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

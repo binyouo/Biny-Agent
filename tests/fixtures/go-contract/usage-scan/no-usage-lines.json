@@ -1,0 +1,10 @@
+{
+  "name": "no-usage-lines",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n\n{\"type\":\"tool_result\",\"tool\":\"Bash\",\"result\":\"ok\"}\n"
+  },
+  "expected": {
+    "contributions": [],
+    "invalidLines": 0
+  }
+}

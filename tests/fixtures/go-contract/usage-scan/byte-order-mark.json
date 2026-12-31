@@ -1,0 +1,24 @@
+{
+  "name": "byte-order-mark",
+  "input": {
+    "text": "﻿{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":1,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\n{\"type\":\"assistant_message\",\"content\":\"hi\",\"usage\":{\"operation\":\"agent\",\"modelAlias\":\"main\",\"provider\":\"fixture\",\"model\":\"fixture-model\",\"inputTokens\":2,\"pricingKnown\":false,\"time\":\"2026-01-01T00:00:00.000Z\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "usage": [
+          {
+            "operation": "agent",
+            "modelAlias": "main",
+            "provider": "fixture",
+            "model": "fixture-model",
+            "inputTokens": 2,
+            "pricingKnown": false,
+            "time": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "invalidLines": 1
+  }
+}

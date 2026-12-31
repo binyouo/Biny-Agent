@@ -1,0 +1,32 @@
+{
+  "name": "refused-brace-with-slash",
+  "tree": [
+    {
+      "path": "a/b",
+      "type": "file"
+    },
+    {
+      "path": "c",
+      "type": "file"
+    },
+    {
+      "path": "b",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{a/b,c}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/b",
+      "c"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

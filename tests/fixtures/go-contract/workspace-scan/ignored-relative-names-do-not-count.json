@@ -1,0 +1,36 @@
+{
+  "name": "ignored-relative-names-do-not-count",
+  "tree": [
+    {
+      "path": "a/skip",
+      "type": "file"
+    },
+    {
+      "path": "b",
+      "type": "file"
+    },
+    {
+      "path": "c",
+      "type": "file"
+    },
+    {
+      "path": "skip",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [
+      "skip"
+    ],
+    "limit": 2,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "b",
+      "c"
+    ],
+    "skippedDirectories": []
+  }
+}

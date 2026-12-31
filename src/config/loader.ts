@@ -445,7 +445,10 @@ function serializeConfig(config: AgentConfig): string {
     for (const key of Object.keys(server.credentialRefs?.env ?? {})) delete server.env?.[key];
     for (const key of Object.keys(server.credentialRefs?.headers ?? {})) delete server.headers?.[key];
   }
-  return `${JSON.stringify(safe, null, 2)}\n`;
+  const { goBackend, ...others } = safe;
+  // 全局配置由多个版本共用，旧版本遇到不认识的顶层键会拒绝整个文件，因此没有打开或设置过时不写入。
+  const unused = !goBackend.enabled && goBackend.binaryPath === undefined && !Object.values(goBackend.modules).includes(true);
+  return `${JSON.stringify(unused ? others : safe, null, 2)}\n`;
 }
 
 function deepEqual(left: unknown, right: unknown): boolean {

@@ -1,0 +1,35 @@
+{
+  "name": "glob-globstar-explicit-dot",
+  "tree": [
+    {
+      "path": ".h/a",
+      "type": "file"
+    },
+    {
+      "path": "a/.h/b",
+      "type": "file"
+    },
+    {
+      "path": "a/.h/.b",
+      "type": "file"
+    },
+    {
+      "path": ".g/.h/a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/.h/**",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      ".h/a",
+      "a/.h/b"
+    ],
+    "skippedDirectories": []
+  }
+}

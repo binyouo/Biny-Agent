@@ -1,0 +1,32 @@
+{
+  "name": "refused-three-globstars-miss-matches",
+  "tree": [
+    {
+      "path": "a/b/c/d",
+      "type": "file"
+    },
+    {
+      "path": "a/b/x/c/d",
+      "type": "file"
+    },
+    {
+      "path": "a/b/x/y/c/d",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "**/a/b/**/c/**/d",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a/b/x/c/d",
+      "a/b/x/y/c/d"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

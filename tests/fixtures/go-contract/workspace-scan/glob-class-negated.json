@@ -1,0 +1,39 @@
+{
+  "name": "glob-class-negated",
+  "tree": [
+    {
+      "path": "ax",
+      "type": "file"
+    },
+    {
+      "path": "cx",
+      "type": "file"
+    },
+    {
+      "path": ".x",
+      "type": "file"
+    },
+    {
+      "path": "中x",
+      "type": "file"
+    },
+    {
+      "path": "😀x",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[!ab]x",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "cx",
+      "中x"
+    ],
+    "skippedDirectories": []
+  }
+}

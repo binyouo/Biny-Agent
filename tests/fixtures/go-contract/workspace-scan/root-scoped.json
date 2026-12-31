@@ -1,0 +1,50 @@
+{
+  "name": "root-scoped",
+  "tree": [
+    {
+      "path": "a/x",
+      "type": "file"
+    },
+    {
+      "path": "scope/a/x",
+      "type": "file"
+    },
+    {
+      "path": "scope/t/1",
+      "type": "file"
+    },
+    {
+      "path": "scope/t/n/2",
+      "type": "file"
+    },
+    {
+      "path": "scope/t-other/x",
+      "type": "file"
+    },
+    {
+      "path": "scope/t.txt",
+      "type": "file"
+    },
+    {
+      "path": "scope-other/x",
+      "type": "file"
+    },
+    {
+      "path": "z/x",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": "scope/t",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "scope/t/1",
+      "scope/t/n/2"
+    ],
+    "skippedDirectories": []
+  }
+}

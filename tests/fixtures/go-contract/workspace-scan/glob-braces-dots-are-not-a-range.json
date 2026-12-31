@@ -1,0 +1,31 @@
+{
+  "name": "glob-braces-dots-are-not-a-range",
+  "tree": [
+    {
+      "path": "1..3",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "2",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "{1..3,a}",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "1..3",
+      "a"
+    ],
+    "skippedDirectories": []
+  }
+}

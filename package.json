@@ -55,6 +55,8 @@
     "test:runtime-host": "node scripts/run-tests.mjs runtime-host",
     "test:runner": "node --test scripts/run-tests.test.mjs scripts/ci-test-plan.test.mjs scripts/build-project.test.mjs scripts/run-go-tests.test.mjs",
     "test:standard": "pnpm test:runner && pnpm test:models && node scripts/run-tests.mjs --standard",
+    "build:go": "node scripts/build-go.mjs",
+    "test:go": "go -C server-go vet ./... && go -C server-go test -count=1 ./...",
     "test:e2e": "pnpm build:cli && pnpm build:desktop-main && node scripts/run-tests.mjs --e2e",
     "test": "pnpm test:standard && pnpm test:e2e",
     "typecheck": "tsc --noEmit && tsc -p config/tsconfig.desktop.json",
@@ -118,7 +120,7 @@
     "thinking-orbs": "0.2.0",
     "undici": "6.29.1",
     "unified": "11.0.5",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "yaml": "^2.8.1",
     "zod": "4.6.7"
   },

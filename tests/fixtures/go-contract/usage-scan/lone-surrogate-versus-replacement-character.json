@@ -1,0 +1,28 @@
+{
+  "name": "lone-surrogate-versus-replacement-character",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":1},\"runtime\":{\"eventId\":\"event-\\ud800\"}}\n{\"type\":\"assistant_message\",\"usage\":{\"inputTokens\":2},\"runtime\":{\"eventId\":\"event-�\"}}\n"
+  },
+  "expected": {
+    "contributions": [
+      {
+        "eventId": "event-\ud800",
+        "usage": [
+          {
+            "inputTokens": 1
+          }
+        ]
+      },
+      {
+        "eventId": "event-�",
+        "usage": [
+          {
+            "inputTokens": 2
+          }
+        ]
+      }
+    ],
+    "invalidLines": 0
+  },
+  "goError": "unsupported_lone_surrogate"
+}

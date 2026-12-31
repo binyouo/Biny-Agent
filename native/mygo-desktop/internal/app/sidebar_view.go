@@ -350,6 +350,7 @@ func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project) {
 	m.Item("refresh", "刷新项目状态", func() { s.RefreshProject(id) })
 	m.Item("external", kit.RevealLabel(), func() { s.client.Run(s.fail, "revealProject", id) })
 	m.Item("terminal", "在终端中打开", func() { s.client.Run(s.fail, "openProjectTerminal", id) })
+	m.Item("file", "项目说明…", func() { s.dialogs.preferences.Set(projectTarget{ID: id, Name: project.Name}) }).Tooltip("这个项目里的事都照着做；也能调同时做几件、用哪个模型").Disabled(project.Missing)
 	m.Item("edit", "重命名项目", func() {
 		s.dialogs.rename.Set(renameTarget{Kind: "project", Ref: desk.SessionRef{ProjectID: id}, Title: project.Name})
 	})

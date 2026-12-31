@@ -1,0 +1,51 @@
+{
+  "name": "utf16-order",
+  "tree": [
+    {
+      "path": "😀.txt",
+      "type": "file"
+    },
+    {
+      "path": ".txt",
+      "type": "file"
+    },
+    {
+      "path": "！.txt",
+      "type": "file"
+    },
+    {
+      "path": "中.txt",
+      "type": "file"
+    },
+    {
+      "path": "z.txt",
+      "type": "file"
+    },
+    {
+      "path": "d/😀/x",
+      "type": "file"
+    },
+    {
+      "path": "d//x",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "d/😀/x",
+      "d//x",
+      "z.txt",
+      "中.txt",
+      "😀.txt",
+      ".txt",
+      "！.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "glob-two-questions-emoji",
+  "tree": [
+    {
+      "path": "😀",
+      "type": "file"
+    },
+    {
+      "path": "中",
+      "type": "file"
+    },
+    {
+      "path": "ab",
+      "type": "file"
+    },
+    {
+      "path": ".b",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "??",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "ab",
+      "😀"
+    ],
+    "skippedDirectories": []
+  }
+}

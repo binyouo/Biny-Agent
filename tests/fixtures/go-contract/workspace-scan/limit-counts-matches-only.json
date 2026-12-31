@@ -1,0 +1,39 @@
+{
+  "name": "limit-counts-matches-only",
+  "tree": [
+    {
+      "path": "a.md",
+      "type": "file"
+    },
+    {
+      "path": "b.txt",
+      "type": "file"
+    },
+    {
+      "path": "c.md",
+      "type": "file"
+    },
+    {
+      "path": "d.txt",
+      "type": "file"
+    },
+    {
+      "path": "e.md",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 2,
+    "relativeRoot": ".",
+    "glob": "*.md",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a.md",
+      "c.md"
+    ],
+    "skippedDirectories": []
+  }
+}

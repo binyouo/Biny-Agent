@@ -1,0 +1,29 @@
+{
+  "name": "ignore-lone-surrogate",
+  "tree": [
+    {
+      "path": "�",
+      "type": "file"
+    },
+    {
+      "path": "a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [
+      "\ud800"
+    ],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "a",
+      "�"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_lone_surrogate"
+}

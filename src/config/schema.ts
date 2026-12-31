@@ -515,6 +515,17 @@ const diagnosticsSchema = z.object({
   commands: []
 });
 
+/** Go 后端逐模块迁移的开关。总开关和模块开关都打开才走 Go，否则使用 TypeScript 实现。 */
+const goBackendSchema = z.object({
+  enabled: z.boolean().default(false),
+  modules: z.object({
+    usageScan: z.boolean().default(false),
+    workspaceScan: z.boolean().default(false)
+  }).default({ usageScan: false, workspaceScan: false }),
+  /** 相对路径以 Biny 安装根目录为准；未设置时使用其中的 out/native/biny-server。 */
+  binaryPath: z.string().trim().min(1).optional()
+}).default({ enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: undefined });
+
 const webSchema = z.object({
   search: webSearchSchema,
   fetch: webFetchSchema,
@@ -617,6 +628,7 @@ const canonicalConfigSchema = z.object({
     recordOutputs: z.boolean().default(false)
   }).default({ enabled: false, recordInputs: false, recordOutputs: false }),
   redaction: redactionSchema,
+  goBackend: goBackendSchema,
   extensions: extensionsSchema
 }).strict().superRefine((config, context) => {
   const activeModel = config.models[config.defaultModel];
@@ -740,6 +752,7 @@ export type McpServerConfig = z.infer<typeof mcpServerSchema>;
 export type HookConfig = z.infer<typeof hookSchema>;
 export type HooksConfig = z.infer<typeof hooksSchema>;
 export type SandboxConfig = z.infer<typeof sandboxSchema>;
+export type GoBackendConfig = z.infer<typeof goBackendSchema>;
 export type DiagnosticsConfig = z.infer<typeof diagnosticsSchema>;
 export type WebFetchConfig = z.infer<typeof webFetchSchema>;
 export type WebSearchConfig = z.infer<typeof webSearchSchema>;
@@ -877,6 +890,7 @@ export const defaultConfig: AgentConfig = {
   imageGen: { model: undefined, localModel: undefined, aspectRatio: undefined },
   telemetry: { enabled: false, recordInputs: false, recordOutputs: false },
   redaction: { enabled: false },
+  goBackend: { enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: undefined },
   extensions: {
     mcp: {},
     skills: [...DEFAULT_PROJECT_SKILL_PATHS],

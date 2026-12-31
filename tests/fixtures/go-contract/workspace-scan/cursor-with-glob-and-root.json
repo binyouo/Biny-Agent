@@ -1,0 +1,44 @@
+{
+  "name": "cursor-with-glob-and-root",
+  "tree": [
+    {
+      "path": "a/1.md",
+      "type": "file"
+    },
+    {
+      "path": "b/1.md",
+      "type": "file"
+    },
+    {
+      "path": "b/2.txt",
+      "type": "file"
+    },
+    {
+      "path": "b/3.md",
+      "type": "file"
+    },
+    {
+      "path": "b/c/4.md",
+      "type": "file"
+    },
+    {
+      "path": "c/5.md",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": "b",
+    "glob": "**/*.md",
+    "cursor": "b/1.md",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "b/3.md",
+      "b/c/4.md"
+    ],
+    "skippedDirectories": []
+  }
+}

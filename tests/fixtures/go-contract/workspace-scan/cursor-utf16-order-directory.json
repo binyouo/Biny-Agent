@@ -1,0 +1,28 @@
+{
+  "name": "cursor-utf16-order-directory",
+  "tree": [
+    {
+      "path": "😀/x",
+      "type": "file"
+    },
+    {
+      "path": "/x",
+      "type": "file"
+    },
+    {
+      "path": "z",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "cursor": "/x",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

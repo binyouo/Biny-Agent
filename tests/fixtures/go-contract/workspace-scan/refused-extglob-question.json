@@ -1,0 +1,32 @@
+{
+  "name": "refused-extglob-question",
+  "tree": [
+    {
+      "path": "b",
+      "type": "file"
+    },
+    {
+      "path": "ba",
+      "type": "file"
+    },
+    {
+      "path": "bca",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "b?(a)",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "b",
+      "ba"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

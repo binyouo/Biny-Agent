@@ -19,12 +19,14 @@ import { PersonalSideReplies } from "../personalSideReply.js";
 import { PersonalSoulGrowth } from "../personalSoulGrowth.js";
 import { markBackgroundSession, personalApprovalTimeoutMs, PersonalRunService, recordPersonalRoutineRun } from "../personalRuns.js";
 import { ProjectWorkService, type ProjectWorkServiceOptions } from "../projectWork.js";
+import { attachmentRoot, readAttachmentFromRoot } from "../../attachments/store.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
 import type { AgentRuntimeUpdate } from "../agentEvents.js";
 
 export interface RuntimeHostBusinessComposition {
-  hasActiveWork(): boolean;
+  /** observed 表示有客户端连着：这时还开着的 PR 也算，没人看着时不为它留在后台。 */
+  hasActiveWork(observed?: boolean): boolean;
   start(): void;
   stop(): void;
   handleRuntimeUpdate(update: AgentRuntimeUpdate): void;
@@ -46,7 +48,7 @@ export interface RuntimeHostBusinessCompositionOptions {
   getCommands(): CommandRuntime;
   createFreshRuntime: (sessionId?: string) => Promise<InteractiveRuntimeHandle>;
   /** 项目里一件事的会话与工作树；见 ProjectWorkServiceOptions。 */
-  projectWork: Pick<ProjectWorkServiceOptions, "createRuntime" | "resolveRuntime" | "merge" | "release" | "skipQuestion">;
+  projectWork: Pick<ProjectWorkServiceOptions, "createRuntime" | "resolveRuntime" | "merge" | "release" | "skipQuestion" | "models">;
   resolveSessionRuntime: (sessionId: string) => Promise<InteractiveRuntimeHandle>;
   resolveSessionCommands: (sessionId: string) => Promise<CommandRuntime>;
   sessionExists?: (sessionId: string) => Promise<boolean>;
@@ -107,6 +109,11 @@ export function createRuntimeHostBusinessComposition(
   const projectWork = new ProjectWorkService({
     ...options.projectWork,
     persistenceRoot: () => options.getCommands().persistenceRoot,
+    loadFile: async (file) => {
+      const { attachmentRoot: root, persistenceRoot } = options.getCommands();
+      return await readAttachmentFromRoot(root ?? attachmentRoot(persistenceRoot), file);
+    },
+    resolveMain: options.resolveSessionRuntime,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onActivity: options.onActivity
   });
@@ -186,8 +193,8 @@ export function createRuntimeHostBusinessComposition(
   });
 
   return {
-    hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
-      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || projectWork.hasActiveWork() || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
+    hasActiveWork: (observed) => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
+      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || projectWork.hasActiveWork() || (observed === true && projectWork.isWatching()) || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
     personalRuns,
     projectWork,
     sideReplies,

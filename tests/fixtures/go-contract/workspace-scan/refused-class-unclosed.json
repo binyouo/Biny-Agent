@@ -1,0 +1,27 @@
+{
+  "name": "refused-class-unclosed",
+  "tree": [
+    {
+      "path": "a",
+      "type": "file"
+    },
+    {
+      "path": "[a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "[a",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "[a"
+    ],
+    "skippedDirectories": []
+  },
+  "goError": "unsupported_glob"
+}

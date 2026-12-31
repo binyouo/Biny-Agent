@@ -1,0 +1,66 @@
+{
+  "name": "unusual-names",
+  "tree": [
+    {
+      "path": "line\nbreak",
+      "type": "file"
+    },
+    {
+      "path": "tab\tname",
+      "type": "file"
+    },
+    {
+      "path": " leading",
+      "type": "file"
+    },
+    {
+      "path": "trailing ",
+      "type": "file"
+    },
+    {
+      "path": "quote\"<&>",
+      "type": "file"
+    },
+    {
+      "path": " ",
+      "type": "file"
+    },
+    {
+      "path": "�",
+      "type": "file"
+    },
+    {
+      "path": "[a]",
+      "type": "file"
+    },
+    {
+      "path": "{a,b}",
+      "type": "file"
+    },
+    {
+      "path": "*",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      " leading",
+      "*",
+      "[a]",
+      "line\nbreak",
+      "quote\"<&>",
+      "tab\tname",
+      "trailing ",
+      "{a,b}",
+      " ",
+      "�"
+    ],
+    "skippedDirectories": []
+  }
+}

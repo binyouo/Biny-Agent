@@ -1,0 +1,48 @@
+{
+  "name": "cursor-after-everything",
+  "tree": [
+    {
+      "path": "a.txt",
+      "type": "file"
+    },
+    {
+      "path": "b/1.txt",
+      "type": "file"
+    },
+    {
+      "path": "b/2.txt",
+      "type": "file"
+    },
+    {
+      "path": "b/3/x.txt",
+      "type": "file"
+    },
+    {
+      "path": "b/4.txt",
+      "type": "file"
+    },
+    {
+      "path": "b.txt",
+      "type": "file"
+    },
+    {
+      "path": "c/1.txt",
+      "type": "file"
+    },
+    {
+      "path": "d.txt",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "cursor": "zzz",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}

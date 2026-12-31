@@ -1,0 +1,46 @@
+{
+  "name": "dot-files-and-directories",
+  "tree": [
+    {
+      "path": ".hidden",
+      "type": "file"
+    },
+    {
+      "path": ".config/a.txt",
+      "type": "file"
+    },
+    {
+      "path": "src/.b/c.txt",
+      "type": "file"
+    },
+    {
+      "path": "src/a.txt",
+      "type": "file"
+    },
+    {
+      "path": "...",
+      "type": "file"
+    },
+    {
+      "path": "..a",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [
+      "...",
+      "..a",
+      ".config/a.txt",
+      ".hidden",
+      "src/.b/c.txt",
+      "src/a.txt"
+    ],
+    "skippedDirectories": []
+  }
+}

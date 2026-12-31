@@ -1,0 +1,40 @@
+{
+  "name": "glob-case-sensitive-single-class",
+  "tree": [
+    {
+      "path": "src/A.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/b.TS",
+      "type": "file"
+    },
+    {
+      "path": "src/a1.ts",
+      "type": "file"
+    },
+    {
+      "path": "Lib/Cx.ts",
+      "type": "file"
+    },
+    {
+      "path": "Lib/dy.ts",
+      "type": "file"
+    },
+    {
+      "path": "Lib/B.md",
+      "type": "file"
+    }
+  ],
+  "params": {
+    "ignore": [],
+    "limit": 100,
+    "relativeRoot": ".",
+    "glob": "Lib/[c]x.ts",
+    "globIgnoreCase": false
+  },
+  "expected": {
+    "files": [],
+    "skippedDirectories": []
+  }
+}
