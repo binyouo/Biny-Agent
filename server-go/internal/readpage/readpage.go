@@ -306,6 +306,8 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 	completed := true
 	stoppedAtNewline := false
 	stoppedRemaining := false
+	reachedEOF := false
+	exceededReportedSize := false
 
 	// visitLine mirrors safeFileIo.ts:82-89 plus readFile.ts:114-123. It is
 	// called after the line has been cut out and validated.
@@ -339,9 +341,13 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 			return Result{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("read failed: %v", readErr))
 		}
 		if n == 0 {
+			reachedEOF = true
 			break
 		}
 		position += int64(n)
+		if position > initial.size {
+			exceededReportedSize = true
+		}
 		chunk := buffer[:n]
 		stopped := false
 		for len(chunk) > 0 {
@@ -405,6 +411,25 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 		}
 	}
 
+	// A page that stopped before EOF can still sit exactly on the reported
+	// size. Probe one byte to catch content that extends past the reported
+	// size; a normal file at EOF returns 0 here. The result is checked only
+	// after the snapshot comparison so file changes keep their reason code.
+	readBeyondReportedSize := false
+	var probeErr error
+	if !reachedEOF && position == initial.size {
+		if err := ctxError(ctx); err != nil {
+			return Result{}, err
+		}
+		var probe [1]byte
+		n, readErr := handle.ReadAt(probe[:], position)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			probeErr = readErr
+		} else if n > 0 {
+			readBeyondReportedSize = true
+		}
+	}
+
 	// README.txt section 8.9: final binding check.
 	if err := ctxError(ctx); err != nil {
 		return Result{}, err
@@ -418,6 +443,15 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 	}
 	if !sameFileSnapshot(initial, current) {
 		return Result{}, protocol.NewError(CodeUnsupportedFileChange, "file changed while it was being read")
+	}
+	if probeErr != nil {
+		return Result{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("size probe read failed: %v", probeErr))
+	}
+	// README.txt section 8.10: a file whose readable content disagrees with
+	// the fstat size (for example /proc and /sys attribute files) is refused
+	// after the file-change check so change-* reason codes stay unchanged.
+	if exceededReportedSize || readBeyondReportedSize || (reachedEOF && position != current.size) {
+		return Result{}, protocol.NewError(CodeUnsupportedFileSize, fmt.Sprintf("file reports %d bytes but readable content does not match", current.size))
 	}
 
 	// README.txt section 5 hasMore: page full and its last line ended with LF,
