@@ -64,10 +64,11 @@ function fieldAt(path: string): ContextStateField {
   return field;
 }
 
-const childrenOf = (path: string) => contextStateFields.filter(field => {
+const children = new Map(contextStateFields.map(({ path }) => [path, contextStateFields.filter(field => {
   const rest = path ? field.path.startsWith(`${path}.`) ? field.path.slice(path.length + 1) : "" : field.path;
   return rest !== "" && !/[.[]/u.test(rest);
-});
+})]));
+const childrenOf = (path: string) => children.get(path)!;
 
 /** 一个对象的 JSON 原文：overrides 里有的键用它的写法，其余必填的键用最小的合法值。 */
 function write(path: string, overrides: ReadonlyMap<string, string | undefined>): string {
