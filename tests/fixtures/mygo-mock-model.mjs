@@ -17,6 +17,14 @@ export async function startMockModel({ port = 0, log = () => {} } = {}) {
     const input = JSON.parse(body || "{}");
     requests.push({ input, authorization: request.headers.authorization });
     const plan = planReply(input);
+    if (plan.fault) {
+      const attempts = requests.filter((entry) => entry.input.tools?.length && JSON.stringify(entry.input.messages) === JSON.stringify(input.messages)).length;
+      if (plan.fault.status && attempts <= plan.fault.times) {
+        response.writeHead(plan.fault.status, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { message: plan.fault.message, type: "mock_error" } }));
+        return;
+      }
+    }
     log(`${input.model} stream=${input.stream === true} tools=${input.tools?.length ?? 0} -> ${plan.tool?.name ?? "text"}`);
     const id = `mock-${requests.length}`;
     const base = { id, created: 1, model: input.model };
@@ -34,10 +42,11 @@ export async function startMockModel({ port = 0, log = () => {} } = {}) {
     send({ role: "assistant", content: "" });
     for (const piece of plan.reasoning ?? []) { send({ reasoning_content: piece }); await encoderDelay(plan.delay); }
     for (const piece of plan.pieces) { if (!open) return; send({ content: piece }); await encoderDelay(plan.delay); }
+    if (plan.fault?.cut) { if (open) response.destroy(); return; }
     if (plan.tool) {
       send({ tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: { name: plan.tool.name, arguments: JSON.stringify(plan.tool.args) } }] });
       send({}, "tool_calls");
-    } else send({}, "stop");
+    } else send({}, plan.finish ?? "stop");
     if (open) {
       response.write(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [], usage: usage(plan.text) })}\n\n`);
       response.end("data: [DONE]\n\n");
@@ -104,6 +113,13 @@ function planReply(input) {
     case "long": return reply(numbered(Number(command[2] ?? 400)), { delay: 1, size: 24 });
     case "think": return reply("思考后的结论：可行。", { reasoning: ["先看约束，", "再比较两种做法，", "最后给出结论。"], delay: 30 });
     case "error": return reply("");
+    // [[fail 状态码 次数]]：前几次请求直接报错；[[cut]]：输出一半断开连接；[[length]]：达到长度上限。
+    case "fail": {
+      const [status, times] = (command[2] ?? "500").split(" ").map(Number);
+      return { ...reply("重试后的回答"), fault: { status, times: times || Infinity, message: status === 401 ? "Incorrect API key provided" : "overloaded" } };
+    }
+    case "cut": return { ...reply("断开之前已经写好的一段回答。", { delay: 20 }), fault: { cut: true } };
+    case "length": return { ...reply("写到一半就到了上限"), finish: "length" };
     default: return reply(command?.[1] === "md" ? markdownSample : `收到：${user.slice(0, 120)}`);
   }
 }

@@ -1,4 +1,4 @@
-import { activityToolRow, buildActivityPhases, formatLatencySeconds, phaseLabel, phaseThinkingSeconds, toolDescription, type ActivityPhase, type ActivityPhaseItem } from "./chatModel.js";
+import { activityToolRow, buildActivityPhases, formatLatencySeconds, phaseLabel, phaseThinkingSeconds, thinkingDuration, toolDescription, type ActivityPhase, type ActivityPhaseItem } from "./chatModel.js";
 import { reasoningDetailText } from "./reasoningPresentation.js";
 import type { TimelineReasoningStep, TimelineStep, TimelineTool, TimelineToolStep } from "./sessionTimeline.js";
 import { toolCallTree } from "./toolCallTree.js";
@@ -152,7 +152,8 @@ export function groupSummary(phases: ActivityPhase[], running: boolean, thinking
     if (duration > 0) parts.push(duration < 50 ? `${duration}ms` : `${formatLatencySeconds(duration)} 秒`);
   } else if (!live && !tools && phases[0]) {
     const seconds = phaseThinkingSeconds(phases[0]) ?? thinkingSeconds;
-    if (seconds && seconds > 0) parts.push(seconds < 0.05 ? "不足 0.1 秒" : `${Math.round(seconds * 10) / 10} 秒`);
+    const time = thinkingDuration(seconds);
+    if (time) parts.push(time);
   }
   return { title, detail: parts.join(" · "), waiting, live, thinking, startedAt: liveStep && !waiting ? startedAt : undefined };
 }

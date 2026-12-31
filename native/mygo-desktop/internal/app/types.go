@@ -281,6 +281,8 @@ type RowData struct {
 	Tokens                          string         `json:"tokens"`
 	Files                           []ChangedFile  `json:"files"`
 	CanRetry                        bool           `json:"canRetry"`
+	// Settings 表示要改模型设置才能解决这次失败。
+	Settings bool `json:"settings"`
 	// Pending 标记只在本地显示、尚未收到回执的用户消息。
 	Pending bool `json:"-"`
 	// TaskID、TaskRunID、TaskStatus 是子代理任务行的标识，用于打开执行记录。

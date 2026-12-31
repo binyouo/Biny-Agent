@@ -129,13 +129,13 @@ func (c *Center) computerPage() {
 				}
 				ui.Row().Style(computerField).Children(func() {
 					kit.Icon(icon, 16).Style(st.TextColor(tone))
-					ui.Text(path).Selectable().Style(kit.Grow, st.Font("SF Mono, Menlo, monospace"), kit.Font(12.25), st.LineHeight(1.4), st.LetterSpacing(-.04))
+					ui.Text(path).Selectable().Style(kit.Grow, st.Font("SF Mono, Menlo, monospace"), kit.Font(12), st.LineHeight(1.4), st.LetterSpacing(-.04))
 					if present {
 						label := "已安装"
 						if d.DriverVersion != "" {
 							label += " · v" + d.DriverVersion
 						}
-						ui.Text(label).Style(kit.Font(11.2), st.TextColor(kit.Secondary), st.NoShrink(true))
+						ui.Text(label).Style(kit.Font(11), st.TextColor(kit.Secondary), st.NoShrink(true))
 					}
 				})
 			})

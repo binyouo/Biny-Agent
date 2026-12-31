@@ -135,16 +135,22 @@ func TestActivityFollowsChatColumnAtEveryFontSize(t *testing.T) {
 
 // 每档聊天宽度下，输入框都与对话列对齐；窗口窄时两者一起按窗口收窄。
 func TestChatColumnWidth(t *testing.T) {
-	t.Cleanup(func() { kit.ChatWidth.Set(kit.DefaultChatWidth) })
+	size := kit.FontSize.Peek()
+	t.Cleanup(func() { kit.ChatWidth.Set(kit.DefaultChatWidth); kit.FontSize.Set(size) })
+	// 最后一项把字号加倍：栏宽跟着加倍，每行字数不变。
 	for _, tc := range []struct {
-		width        string
-		window, want float32
-	}{{"standard", 1800, 760}, {"standard", 1000, 660}, {"narrow", 1800, 640}, {"wide", 1800, 960}, {"full", 1800, 0}} {
+		width              string
+		font, window, want float32
+	}{{"standard", 13, 1800, 736}, {"standard", 13, 1000, 660}, {"narrow", 13, 1800, 640}, {"wide", 13, 1800, 928}, {"full", 13, 1800, 0}, {"standard", 26, 2400, 1472}} {
 		kit.ChatWidth.Set(tc.width)
 		r := newRig(t, tc.window, 760)
 		r.ready(sessionOne)
 		r.open("s1", 1, RowData{Key: "label", Kind: "label", Text: "消息", Turn: "m"})
 		r.state("s1", func(*SessionState) {})
+		// 载入工作区时会套用保存的字号，之后再改。
+		kit.FontSize.Set(tc.font)
+		r.settle()
+		r.Advance(time.Second)
 		info, ok := r.AccessByRole(ui.RoleGroup, "消息来源")
 		if tc.want == 0 {
 			// 全宽时不设上限，对话列随主区域铺开。

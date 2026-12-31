@@ -46,6 +46,11 @@ func (s *Store) status() status {
 		return conflictStatus(*state.Conflict)
 	case failure != nil:
 		return failureStatus(*failure)
+	case state.Recovery != nil && !state.Busy && !state.Recovery.Paused:
+		// 出错或中断的原因和继续入口在对应那一轮下面，这里只说明无法继续的情况。
+		if !state.Recovery.CanContinue {
+			return status{kind: statusPaused, title: "上次任务没有完成", text: firstOf(state.Recovery.Message, "可以直接发送新的要求。")}
+		}
 	case state.Recovery != nil && !state.Busy:
 		return status{kind: statusPaused, title: "任务已暂停", text: firstOf(state.Recovery.Message, "可以继续，也可以直接发送新的要求。"), ready: state.Recovery.CanContinue}
 	}

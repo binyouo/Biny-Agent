@@ -210,9 +210,10 @@ func (v *timelineView) row(row *Row) {
 		case "outcome":
 			v.notice(row)
 			ui.Show(func() bool {
-				return !v.s.remote && !v.s.state.Get().Busy && (row.data.Get().CanContinue || row.data.Get().CanRetry)
+				return !v.s.remote && !v.s.state.Get().Busy && (row.data.Get().CanContinue || row.data.Get().CanRetry || row.data.Get().Settings)
 			}, func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Padding(6, 0, 2, 22)).Children(func() {
+					ui.Show(func() bool { return row.data.Get().Settings }, func() { kit.Button("检查模型设置", func() { v.s.OpenSettings("模型") }) })
 					ui.Show(func() bool { return row.data.Get().CanContinue }, func() { kit.PrimaryButton("继续执行", v.s.Resume) })
 					ui.Show(func() bool { return row.data.Get().CanRetry }, func() {
 						kit.Button("重试", func() { v.s.Retry(firstOf(row.data.Peek().RetryID, row.data.Peek().MessageID)) })
@@ -471,7 +472,7 @@ func (v *timelineView) bulkToggle(row *Row) {
 // 浅色下白底贴在浅灰背景上，加一圈发丝线才不会融进去。
 var userBubble = st.Of(
 	st.Background(kit.Raised), st.TextColor(kit.Text), st.Shadow(st.BoxShadow{Spread: 0.5, Color: bubbleEdge}),
-	st.Padding(9, 15), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.62),
+	st.Padding(9, 15), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.625),
 )
 
 var bubbleEdge = st.LightDark(st.RGBA(0, 0, 0, 0.08), st.RGBA(255, 255, 255, 0.05))
@@ -593,6 +594,9 @@ func (v *timelineView) runStatus(row *Row) {
 			})
 			kit.Shimmer(label, kit.Font(kit.SizeBody), st.When(following, st.FontWeight(st.Medium)), st.SingleLine(true), st.MinWidth(0))
 		})
+	}, func() {
+		// 正文输出时留出操作栏的高度，回合结束换成操作栏时正文不会往上跳。
+		ui.Column().Style(st.Height(msgToolSize + 14))
 	})
 }
 
@@ -699,7 +703,7 @@ func (v *timelineView) activityItem(row *Row, id string) {
 				st.TextColor(kit.Tertiary), st.GroupHover(st.TextColor(kit.Secondary)), kit.Colors(120*time.Millisecond), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
 			change := func(count func() int, sign string, color st.Color) {
 				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(11.5), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)), kit.FadeRise(kit.Base, 4))
+					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(12), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)), kit.FadeRise(kit.Base, 4))
 				})
 			}
 			change(func() int { return item.Get().Plus }, "+", kit.Green)
@@ -1323,7 +1327,7 @@ func (v *timelineView) fileGroup(row *Row, files []ChangedFile) {
 func changedLines(add, del int) {
 	count := func(sign string, n int, color st.Color) {
 		if n > 0 {
-			ui.Text(fmt.Sprintf("%s%d", sign, n)).Style(kit.Font(11.5), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)))
+			ui.Text(fmt.Sprintf("%s%d", sign, n)).Style(kit.Font(12), kit.Mono, kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Fade(color, 0.8)))
 		}
 	}
 	count("+", add, kit.Green)
@@ -1413,7 +1417,7 @@ func (v *timelineView) assistant(row *Row) {
 					}
 				})
 			}, func() {
-				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.62)).ContextMenu(func(m *ui.Menu) {
+				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.625)).ContextMenu(func(m *ui.Menu) {
 					if v.s.renderMarkdown.Peek() {
 						m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
 					}

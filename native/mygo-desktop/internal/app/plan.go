@@ -278,10 +278,10 @@ func (s *Store) goalBar(goal *SessionGoal, busy bool) {
 		}
 		ui.Show(expanded, func() {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(4), st.Padding(4, 0, 0, 0)).Children(func() {
-				ui.Text("目标正文").Style(kit.Font(10), st.TextColor(kit.Tertiary))
+				ui.Text("目标正文").Style(kit.Font(11), st.TextColor(kit.Tertiary))
 				ui.Text(goal.Objective).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.Width(st.Fill))
 				if goal.Evidence != nil && goal.Evidence.Summary != "" {
-					ui.Text("证据").Style(kit.Font(10), st.TextColor(kit.Tertiary))
+					ui.Text("证据").Style(kit.Font(11), st.TextColor(kit.Tertiary))
 					ui.Text(goal.Evidence.Summary).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.Width(st.Fill), st.TextColor(kit.Secondary))
 				}
 			})
@@ -648,7 +648,7 @@ func (s *Store) planBar(plan Plan, busy bool) {
 							mark(task.status, 12)
 							ui.Text(task.title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(task.title)
 							if task.status == "pending" && len(task.dependencies) > 0 {
-								ui.Text("先做 "+strings.Join(task.dependencies, ", ")).Style(kit.Font(10), st.TextColor(kit.Tertiary), st.NoShrink(true))
+								ui.Text("先做 "+strings.Join(task.dependencies, ", ")).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoShrink(true))
 							}
 						})
 						ui.Row().Style(st.Wrap(true), st.Gap(4), st.PaddingLeft(16)).Children(func() {
@@ -684,9 +684,9 @@ func (s *Store) planBar(plan Plan, busy bool) {
 				}
 				cli := fmt.Sprintf("biny task approve %s --approval-id %s", approval.TaskRunID, approval.ApprovalID)
 				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
-					ui.Text(cli).Selectable().Style(kit.Font(10), kit.Mono, st.TextColor(kit.Tertiary), kit.Grow, st.SingleLine(true))
+					ui.Text(cli).Selectable().Style(kit.Font(11), kit.Mono, st.TextColor(kit.Tertiary), kit.Grow, st.SingleLine(true))
 					ui.ButtonBase().Label("复制 CLI 命令").FocusRing(false).OnClick(func() { ui.Current().WriteClipboard(cli) }).Style(
-						st.Height(20), st.Padding(0, 6), st.Radius(5), kit.Font(10), st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
+						st.Height(20), st.Padding(0, 6), st.Radius(5), kit.Font(11), st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
 					).Children(func() { ui.Text("复制 CLI 命令") })
 				})
 			})
@@ -718,7 +718,7 @@ func planStep(plan Plan, task string, display planNodeDisplay, mark func(string,
 			ui.Text("未独立验证").Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoWrap(true))
 		}
 		if review && node.ReplacesNodeID != "" {
-			ui.Text(fmt.Sprintf("%d/%d", plan.Replans.Used, plan.Replans.Max)).Label("整个计划共用的调整次数").Style(kit.Font(10), st.TextColor(kit.Tertiary), kit.Tabular)
+			ui.Text(fmt.Sprintf("%d/%d", plan.Replans.Used, plan.Replans.Max)).Label("整个计划共用的调整次数").Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
 		}
 	})
 }

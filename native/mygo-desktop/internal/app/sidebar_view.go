@@ -180,7 +180,7 @@ func (d *sidebar) sectionView(label string, open *ui.Signal[bool], actions func(
 	ui.Column().Role(ui.RoleGroup).Label(label).Style(st.Width(st.Fill), st.NoShrink(true), st.MarginTop(14), d.reflow()).Children(func() {
 		ui.Row().Group().Style(st.MinHeight(26), st.Align(st.Center), st.Gap(2), st.Margin(0, 6)).Children(func() {
 			ui.ButtonBase().Group().Label(label).Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
-				kit.Grow, st.Height(26), st.Justify(st.Start), st.Align(st.Center), st.Gap(5), st.Padding(0, 10), st.Radius(8), kit.Font(kit.SizeLabel), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
+				kit.Grow, st.Height(26), st.Justify(st.Start), st.Align(st.Center), st.Gap(5), st.Padding(0, 10), st.Radius(8), kit.Font(kit.SizeCaption), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
 			).Children(func() {
 				ui.Text(label).Style(st.NoWrap(true))
 				ui.Box().Style(st.Size(15), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Opacity(0), st.TextColor(kit.Secondary), st.Rotate(-90),
@@ -342,7 +342,7 @@ func (d *sidebar) workRow(id string) {
 			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
 				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeSidebar), st.LineHeight(1.35), st.FontWeight(st.Medium), st.When(active, st.TextColor(kit.Text)), st.GroupHover(st.TextColor(kit.Text)), hoverFade)
 				ui.Show(func() bool { return work().Line != "" }, func() {
-					s.markTitle(ui.Text(func() string { return work().Line }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11.5), st.LineHeight(1.3), st.TextColor(kit.Tertiary)).TooltipTruncated())
+					s.markTitle(ui.Text(func() string { return work().Line }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(12), st.LineHeight(1.3), st.TextColor(kit.Tertiary)).TooltipTruncated())
 				})
 			})
 			ui.Show(func() bool { return project.Get().Missing }, func() {

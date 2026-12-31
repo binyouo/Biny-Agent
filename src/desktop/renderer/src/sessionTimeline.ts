@@ -16,6 +16,7 @@ import type { ModelRequestMetrics } from "../../../agent/core/types.js";
 import type { SessionUsage } from "../../../session/metadata.js";
 import type { AttachmentReference } from "../../../attachments/store.js";
 import { publicAssistantMessage, publicUserMessage } from "../../../session/publicMessage.js";
+import { isPartialReply } from "../../../session/partialReply.js";
 import { isUndeliveredMessageNotice, savedQueuedMessages, type SavedQueuedMessage } from "../../../session/queuedMessages.js";
 
 export type TimelineRunStatus =
@@ -145,6 +146,8 @@ export interface TimelineTurn {
   recoveryOnly?: boolean;
   modelRequests?: TimelineModelRequest[];
   preparationStage?: import("../../../agent/context/types.js").PreparationStage;
+  /** 请求失败后正在等待的下一次尝试。 */
+  modelRetry?: { attempt: number; maxAttempts: number };
   id: string;
   user: string;
   /** 本轮由定时任务或主动问候触发，user 是内部触发提示词，界面不当作用户消息展示。 */
@@ -670,6 +673,7 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
   const turnsByRunId = new Map<string, TimelineTurn>();
   const runToUserId = new Map<string, string>();
   const versionsBySlot = new Map<string, HistoricalVersionRecord[]>();
+  const partialSteps = new Map<TimelineTurn, TimelineStep[]>();
   const userIndexes = new Map<string, number>();
   let rawUserIndex = 0;
   for (const event of events) {
@@ -761,6 +765,12 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
         if (event.runtime?.runId) turnsByRunId.set(event.runtime.runId, current);
       }
       const turn = turnForEvent(event, event.time);
+      if (event.retryOfMessageId !== undefined) {
+        // 重新生成已经给出新回答，上次没写完的内容不再显示。
+        const abandoned = partialSteps.get(turn);
+        if (abandoned) turn.steps = turn.steps.filter((step) => !abandoned.includes(step));
+        partialSteps.delete(turn);
+      }
       turn.assistant = event.content || turn.assistant;
       const memoryCount = event.metadata?.memoryInjectedCount;
       if (typeof memoryCount === "number" && Number.isInteger(memoryCount) && memoryCount >= 0) turn.memoryInjectedCount = memoryCount;
@@ -769,7 +779,15 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
       const memoryRecallDegraded = event.metadata?.memoryRecallDegraded;
       if (typeof memoryRecallDegraded === "string" && memoryRecallDegraded.trim()) turn.memoryRecallDegraded = memoryRecallDegraded.trim();
       appendHistoricalReasoning(turn, event.reasoningContent, reasoningStartedAt, event.time);
-      appendAssistant(turn, event.content);
+      if (isPartialReply(event)) {
+        // 不参与正文去重，否则之后内容相同的完整回答会被当成重复而不显示。
+        if (event.content.trim()) {
+          const partials = partialSteps.get(turn) ?? [];
+          const step: TimelineStep = { kind: "assistant", id: `${turn.id}:partial:${String(partials.length)}`, content: event.content };
+          turn.steps.push(step);
+          partialSteps.set(turn, [...partials, step]);
+        }
+      } else appendAssistant(turn, event.content);
       turn.durationMs = elapsedMs(turn.timestamp, event.time) ?? turn.durationMs;
       turn.timestamp = event.time ?? turn.timestamp;
       turn.status = "completed";
@@ -1076,6 +1094,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: Timel
       if (event.retryOfMessageId !== undefined) turn.assistantMessageId = event.messageId;
     } else if (event.type === "preparation.updated") {
       turn.preparationStage = event.stage === "ready" ? undefined : event.stage;
+      turn.modelRetry = event.retry;
     } else if (event.type === "context.updated") {
       turn.memoryInjectedCount = event.context.memoryInjectedCount;
       turn.memoryInjectedSummaries = event.context.memoryInjectedSummaries.length ? [...event.context.memoryInjectedSummaries] : undefined;

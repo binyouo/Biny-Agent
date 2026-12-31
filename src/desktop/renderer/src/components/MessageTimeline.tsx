@@ -17,7 +17,7 @@ import { markdownPlainText } from "../markdownPlainText.js";
 import { copyToClipboard } from "../copyToClipboard.js";
 import { AttachmentCard } from "./AttachmentCard.js";
 import { checkpointPageStart, listChangedFiles, type TimelineStep, type TimelineTurn } from "../sessionTimeline.js";
-import { generationErrorSummary, hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, unknownToolOutcome, type TurnMetrics } from "../chatModel.js";
+import { canContinueTurn, canRetryOutcome, turnOutcome, hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, type TurnMetrics } from "../chatModel.js";
 import { speak, speechSupported } from "../speech.js";
 import { CopyButton } from "./CopyButton.js";
 import { Icon } from "./Icon.js";
@@ -62,6 +62,7 @@ interface MessageTimelineProps {
   onRollbackFiles?(turn: TimelineTurn): void;
   recovery?: { canContinue: boolean; message: string; paused: boolean };
   onResume?(): Promise<void>;
+  onOpenModelSettings?(): void;
   /** 个人助手主对话：从最近一个检查点开始显示，更早的按页展开，用几个月也不会一次渲染整条对话。 */
   pageFromCheckpoint?: boolean;
   onLoadEarlier?(targetId?: string): Promise<boolean>;
@@ -72,14 +73,6 @@ const earlierPageSize = 30;
 
 /** 「回复自」跳到的消息可能还在没展开的更早部分里：先展开到那一轮再滚过去。 */
 const RevealMessageContext = createContext<(messageId: string) => void>(() => undefined);
-
-/** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
-function turnOutcomeNotice(turn: TimelineTurn): string | undefined {
-  if (turn.status === "failed") return unknownToolOutcome(turn) ?? generationErrorSummary(turn.error ?? "");
-  if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
-  if (turn.status === "incomplete" && !turn.assistant.trim()) return turn.error || "本轮未完成，尚未生成回复正文。";
-  return undefined;
-}
 
 interface PendingUserMessage {
   id: string;
@@ -128,7 +121,7 @@ function messageQuoteSource(markdown: Element | null | undefined): { element: HT
   return article && messageId ? { element: article, messageId } : undefined;
 }
 
-export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume, onLoadEarlier, pageFromCheckpoint = false }: MessageTimelineProps): React.JSX.Element {
+export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onOpenModelSettings, onResume, onLoadEarlier, pageFromCheckpoint = false }: MessageTimelineProps): React.JSX.Element {
   // 重试会先把目标之后的消息从视图中撤掉，再等待新回合流入；这里保留同样的乐观投影。
   // 编辑的重写投影来自 App（editInFlight），提交入口在底部输入框，不经过本组件状态。
   const [optimisticRewrite, setOptimisticRewrite] = useState<OptimisticRewrite>();
@@ -419,6 +412,7 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
           onShowMessageReferences={onShowMessageReferences}
           onResolvePermission={onResolvePermission}
           onRollbackFiles={onRollbackFiles}
+          onOpenModelSettings={onOpenModelSettings}
           onRetry={onRetry}
           onRetryStart={startOptimisticRewrite}
           onRetrySettled={settleOptimisticRewrite}
@@ -519,6 +513,7 @@ const Turn = memo(function Turn({
   onSwitchVersion,
   onEditRequest,
   onCreateBranch,
+  onOpenModelSettings,
   onRollbackFiles,
   resumeAction,
 }: {
@@ -545,6 +540,7 @@ const Turn = memo(function Turn({
   onEditRequest?(turn: TimelineTurn): void;
   onCreateBranch?(): void;
   onRollbackFiles?(turn: TimelineTurn): void;
+  onOpenModelSettings?(): void;
   resumeAction?: { message: string; onResume(): Promise<void> };
 }): React.JSX.Element {
   const running = turnIsRunning(turn, runtimeActiveRunId);
@@ -586,11 +582,11 @@ const Turn = memo(function Turn({
   );
   const emptyCompletedTurn = !running && turn.status === "completed" && !turn.assistant.trim()
     && !executionSteps.some((step) => step.kind === "reasoning" && step.notice === "compaction");
-  const outcomeNotice = running ? undefined : turnOutcomeNotice(turn) ?? resumeAction?.message;
-  const continueAction = !running && resumeAction && !(turn.status === "failed" && !turn.tools.length && !turn.assistant.trim())
+  const outcome = running ? undefined : turnOutcome(turn, resumeAction?.message);
+  const continueAction = !running && resumeAction && canContinueTurn(turn)
     ? resumeAction.onResume : undefined;
   const [activityOverride, setActivityOverride] = useState<{ open: boolean }>();
-  const retryAction = turn.status === "failed" && canRetry ? retry : undefined;
+  const retryAction = canRetryOutcome(turn) && canRetry ? retry : undefined;
   return (
     <section className={`timeline-turn is-${turn.status}`}>
       {/* 定时触发的提示词不是用户说的话，只留一行标记，悬停可看原文。 */}
@@ -677,7 +673,7 @@ const Turn = memo(function Turn({
         </div>
       </article>
       ) : null}
-      {outcomeNotice ? <TurnOutcomeNotice message={outcomeNotice} onContinue={continueAction} onRetry={retryAction} /> : null}
+      {outcome ? <TurnOutcomeNotice message={outcome.text} onContinue={continueAction} onOpenModelSettings={outcome.settings ? onOpenModelSettings : undefined} onRetry={retryAction} /> : null}
       {turn.savedMessages?.length ? <SavedMessageRecovery messages={turn.savedMessages} /> : null}
       {running && turn.pendingSteering?.length ? <section aria-label="待补充本轮" aria-live="polite">{turn.pendingSteering.map(message => <div key={message.messageId} className="user-message"><small className="steering-message-label">待补充本轮</small><div className="user-bubble">{message.content}</div></div>)}</section> : null}
       {!readOnly && !running && !(turn.status === "completed" && turn.tools.length > 0) && !turn.assistant.trim() && turn.versionCount && turn.versionCount > 1 && turn.versionIndex !== undefined ? (
@@ -687,8 +683,9 @@ const Turn = memo(function Turn({
   );
 });
 
-function TurnOutcomeNotice({ message, onContinue, onRetry }: {
+function TurnOutcomeNotice({ message, onContinue, onOpenModelSettings, onRetry }: {
   message: string;
+  onOpenModelSettings?(): void;
   onContinue?(): Promise<void>;
   onRetry?(): Promise<void>;
 }): React.JSX.Element {
@@ -701,8 +698,9 @@ function TurnOutcomeNotice({ message, onContinue, onRetry }: {
   return (
     <div className="execution-empty-response turn-outcome-notice" role="status">
       <span className="turn-outcome-notice-text">{message}</span>
-      {onContinue || onRetry ? (
+      {onContinue || onRetry || onOpenModelSettings ? (
         <span className="turn-outcome-notice-actions">
+          {onOpenModelSettings ? <button onClick={onOpenModelSettings} type="button"><Icon name="settings" size={12} />检查模型设置</button> : null}
           {onContinue ? <button disabled={pending} onClick={() => run(onContinue)} title="保留已完成的步骤，接着执行上次任务" type="button"><Icon name="play" size={12} />继续</button> : null}
           {onRetry ? <button disabled={pending} onClick={() => run(onRetry)} title="重新生成本轮回复" type="button"><Icon name="refresh" size={12} />重试</button> : null}
         </span>

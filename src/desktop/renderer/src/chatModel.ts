@@ -459,6 +459,53 @@ export function unknownToolOutcome(turn: TimelineTurn | undefined): string | und
   return tool && `工具 ${toolDisplayName(tool.tool)} 的执行结果未知，请先检查实际结果，再决定是否重试。\n原因：${tool.error}`;
 }
 
+export interface ModelFailure {
+  text: string;
+  /** 要改模型设置才能解决，重试没有用。 */
+  settings?: true;
+}
+
+const modelFailures: ReadonlyArray<{ pattern: RegExp; text: string; settings?: true }> = [
+  { pattern: /insufficient[_ ]quota|insufficient (?:balance|credit)|credit balance|billing|payment required|余额不足|欠费/iu, text: "模型账户额度不足，请充值或换一个模型。", settings: true },
+  { pattern: /(?:incorrect|invalid|missing|expired).{0,24}(?:api[ _-]?key|x-api-key|credential|token provided)|unauthori[sz]ed|authentication[_ ](?:error|fail)|\b401\b/iu, text: "API Key 无效或已过期，请检查模型设置。", settings: true },
+  { pattern: /model.{0,80}(?:not found|does not exist|not exist)|model_not_found/iu, text: "服务商没有找到这个模型，请检查模型设置。", settings: true },
+  { pattern: /rate.?limit|too many requests|\b429\b/iu, text: "请求太频繁，被服务商限流了，请稍后重试。" },
+  { pattern: /overloaded|internal server error|service unavailable|bad gateway|gateway time-?out|\b(?:500|502|503|504|529)\b/iu, text: "模型服务暂时不可用，请稍后重试。" },
+  { pattern: /timed out|timeout/iu, text: "模型太久没有响应，请重试。" },
+  { pattern: /^terminated$|fetch failed|cannot connect to api|other side closed|socket hang up|ECONN|ENOTFOUND|EAI_AGAIN|network error|without a finish event/imu, text: "和模型服务的连接断开了，请检查网络后重试。" }
+];
+
+/** 把服务商的常见报错说成用户能处理的话，原文留在下一行供排查。 */
+export function describeModelFailure(error: string): ModelFailure {
+  const original = generationErrorSummary(error);
+  const known = modelFailures.find(({ pattern }) => pattern.test(original));
+  return known ? { text: `${known.text}\n${original}`, settings: known.settings } : { text: original };
+}
+
+/** 失败、阻塞和没写完的回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。resume 是可以继续时的提示。 */
+export function turnOutcome(turn: TimelineTurn, resume: string | undefined): ModelFailure | undefined {
+  if (turn.status === "failed") {
+    const unknown = unknownToolOutcome(turn);
+    return unknown ? { text: unknown } : describeModelFailure(turn.error ?? "");
+  }
+  if (turn.status === "blocked") return { text: turn.error?.trim() || "本轮已阻塞，需要处理后再继续。" };
+  if (turn.status === "incomplete" && (resume || !turn.assistant.trim())) return { text: turn.error || "本轮未完成，尚未生成回复正文。" };
+  return resume ? { text: resume } : undefined;
+}
+
+/** 没有执行过工具的失败没有可保留的进度，继续等同重试，只给重试。 */
+export function canContinueTurn(turn: TimelineTurn): boolean {
+  return turn.status !== "failed" || turn.tools.length > 0;
+}
+
+export function canRetryOutcome(turn: TimelineTurn): boolean {
+  return turn.status === "failed" || turn.status === "incomplete" && !turn.assistant.trim() && !turn.tools.length;
+}
+
+export function modelRetryLabel(turn: TimelineTurn): string {
+  return turn.modelRetry ? `请求失败，正在重试（${String(turn.modelRetry.attempt)}/${String(turn.modelRetry.maxAttempts)}）` : "请求失败，正在重试";
+}
+
 export function generationErrorSummary(error: string): string {
   const lines = error.split("\n");
   const end = lines.findIndex((line) => /^(at\s|file:\/\/|node:|requestBody:|url:)/.test(line.trim()));

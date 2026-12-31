@@ -107,7 +107,7 @@ func (p *personalUI) runs() {
 }
 
 func personalButton(icon, label string, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).OnClick(run).Style(personalClick, st.Background(kit.Soft), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(6), st.NoShrink(true), st.Padding(6, 10), kit.Font(12.5), st.Disabled(st.Opacity(0.45))).Children(func() { kit.Icon(icon, 14); ui.Text(label) })
+	return ui.ButtonBase().Label(label).OnClick(run).Style(personalClick, st.Background(kit.Soft), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(6), st.NoShrink(true), st.Padding(6, 10), kit.Font(13), st.Disabled(st.Opacity(0.45))).Children(func() { kit.Icon(icon, 14); ui.Text(label) })
 }
 
 func personalBack(back func()) {

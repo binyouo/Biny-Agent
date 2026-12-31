@@ -76,7 +76,7 @@ func (w *projectWork) card(row *Row) {
 		ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
 			ui.Text(func() string { return item().Title }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.TextColor(kit.Text))
 			ui.Show(func() bool { return known() && item().now() != "" }, func() {
-				ui.Text(func() string { return item().now() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(12.5), st.TextColor(kit.Tertiary))
+				ui.Text(func() string { return item().now() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(13), st.TextColor(kit.Tertiary))
 			})
 		})
 		ui.Show(func() bool { return item().prLabel() != "" }, func() {
@@ -128,7 +128,7 @@ func (w *projectWork) recipient() {
 func (w *projectWork) welcome() {
 	ui.Column().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(24), st.PaddingRight(func() float32 { return 24 + w.s.panels.RailInset() })).Children(func() {
 		ui.Text(func() string { return w.s.work.overview.Get()[w.s.project.Get()].Name }).Role(ui.RoleHeading).Style(kit.Font(20), st.FontWeight(st.Medium), st.TextAlign(st.Center))
-		ui.Text("想做什么，直接说。几件事可以放在一句话里，Biny 会分开做，每件一张卡片，做完等你看。").Style(st.MaxWidth(420), kit.Font(13.5), st.LineHeight(1.6), st.TextColor(kit.Secondary), st.TextAlign(st.Center))
+		ui.Text("想做什么，直接说。几件事可以放在一句话里，Biny 会分开做，每件一张卡片，做完等你看。").Style(st.MaxWidth(420), kit.Font(14), st.LineHeight(1.6), st.TextColor(kit.Secondary), st.TextAlign(st.Center))
 	})
 }
 

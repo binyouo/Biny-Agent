@@ -265,6 +265,7 @@ export function Workspace({
                 projectId={projectId}
                 turns={turns}
                 recovery={recovery}
+                onOpenModelSettings={onOpenModelSettings}
                 onResume={onResumeInterrupted}
                 pageFromCheckpoint={personalSwitch !== undefined}
                 onLoadEarlier={onLoadEarlier}

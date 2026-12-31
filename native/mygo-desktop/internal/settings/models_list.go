@@ -227,8 +227,8 @@ func (p *providers) manualAdd(models func() []doc, searching, everything, fetchi
 	ui.Show(open.Get, func() {
 		ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Wrap(true), st.Align(st.Center), st.Gap(8), st.Padding(12), st.Radius(12), st.Background(kit.Soft)).Children(func() {
 			first = input("手动添加模型 ID", "模型 ID（例如 gpt-4o）", id).OnSubmit(submit)
-			first.Disabled(busy).Style(kit.Grow, st.Basis(140), kit.Font(10.5))
-			input("手动添加模型显示名称", "显示名称（可选）", name).OnSubmit(submit).Disabled(busy).Style(kit.Grow, st.Basis(140), kit.Font(10.5))
+			first.Disabled(busy).Style(kit.Grow, st.Basis(140), kit.Font(11))
+			input("手动添加模型显示名称", "显示名称（可选）", name).OnSubmit(submit).Disabled(busy).Style(kit.Grow, st.Basis(140), kit.Font(11))
 			iconButton("add", "添加", secondary, submit).Label("添加模型").Busy(adding).Disabled(func() bool { return busy() || blank(id.Get()) })
 		})
 	})

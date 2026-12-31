@@ -1,3 +1,4 @@
+import { isPartialReply } from "./partialReply.js";
 import { isQueuedMessageReceipt } from "./queuedMessages.js";
 import { assertRetryWindow } from "./retryCommit.js";
 import { sameRuntimeHighWater, validateRuntimeEventRecord } from "./runtimeEvent.js";
@@ -236,7 +237,7 @@ export function witnessedPausedFollowupMarker(events: readonly SessionEvent[], t
     if (preceding?.type !== "turn_status" || !preceding.runtime?.turnId) throw new Error("Admitted followup has no preceding native pause.");
     owner = preceding.runtime.turnId;
     if (events.slice(boundary + 1).some(event => event.type !== "message_metadata" && event.type !== "model_request" && event.type !== "error"
-      && !isQueuedMessageReceipt(event)
+      && !isQueuedMessageReceipt(event) && !isPartialReply(event)
       && !(event.type === "turn_status" && event.status === "failed" && event.runtime?.turnId === turn.turnId))) {
       throw new Error("Admitted paused followup already advanced beyond its initial boundary.");
     }

@@ -16,16 +16,18 @@ var listRow = st.Of(
 	st.Hover(st.Background(kit.Hover)),
 )
 
+// markdownHeadings 只用三种字号，三级及以下与正文同号，靠字重和间距区分。
 func markdownHeadings() [6]markdown.HeadingStyle {
-	sizes := [6]float32{1.45, 1.25, 1.12, 1.02, 0.95, 0.9}
-	weights := [6]st.Weight{st.Bold, 650, st.Semibold, st.Semibold, st.Semibold, st.Semibold}
+	sizes := [6]float32{1.375, 1.125, 1, 1, 1, 1}
 	var headings [6]markdown.HeadingStyle
 	for i := range headings {
 		headings[i] = markdown.HeadingStyle{
-			Size: sizes[i], Weight: weights[i], Color: kit.Text,
-			Top: 1.3, Bottom: 0.45,
+			Size: sizes[i], Weight: st.Semibold, Color: kit.Text,
+			Top: 1.5, Bottom: 0.4,
 		}
 	}
+	// 大标题下方多留一点，和它自己的字号相称。
+	headings[0].Bottom, headings[1].Bottom = 0.6, 0.5
 	headings[5].Color = kit.Secondary
 	return headings
 }
@@ -41,18 +43,18 @@ func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 			FontSize:            fontSize,
 			Font:                kit.UIStack(kit.FontFamily.Peek()),
 			CodeFont:            ui.Untrack(kit.MonoStack),
-			LineHeight:          1.62,
+			LineHeight:          1.625,
 			CodeLineHeight:      1.5,
 			Text:                kit.Text,
 			Muted:               kit.Tertiary,
 			Link:                kit.Accent,
 			Strong:              kit.Text,
-			StrongWeight:        st.Bold,
+			StrongWeight:        st.Semibold,
 			LinkWeight:          st.Medium,
 			Code:                kit.Text,
 			CodeBackground:      kit.InlineCodeBg,
-			CodeSize:            0.88,
-			InlineCodeSize:      0.90,
+			CodeSize:            0.875,
+			InlineCodeSize:      0.875,
 			InlineCodeMargin:    0.16,
 			BlockSpacing:        0.88,
 			ItemSpacing:         0.30,

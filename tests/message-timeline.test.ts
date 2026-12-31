@@ -80,7 +80,7 @@ test("模型尚未输出就失败：保留用户消息和回合内失败原因�
     memoryInjectedSummaries: ["失败轮次不应展示这条记忆"]
   })));
   assert.match(markup, /检查项目/u);
-  assert.match(markup, /class="execution-empty-response turn-outcome-notice" role="status"><span class="turn-outcome-notice-text">Connection timed out<\/span>/u);
+  assert.match(markup, /class="execution-empty-response turn-outcome-notice" role="status"><span class="turn-outcome-notice-text">模型太久没有响应，请重试。\nConnection timed out<\/span>/u);
   assert.match(markup, />重试<\/button>/u);
   assert.doesNotMatch(markup, />继续<\/button>/u, "没有恢复断点时不提供继续");
   assert.match(markup, /aria-label="重新生成"/u);
@@ -144,7 +144,7 @@ test("历史失败只有请求耗时：不能用总耗时生成思考步骤", ()
     { type: "user_message", content: "检查项目", messageId: "user-message", time: base.timestamp },
     { type: "error", message: "Connection timed out", time: failure.timestamp }
   ], []));
-  assert.match(markup, /turn-outcome-notice-text">Connection timed out</u, "重启后失败原因仍跟随对应消息");
+  assert.match(markup, /turn-outcome-notice-text">模型太久没有响应，请重试。\nConnection timed out</u, "重启后失败原因仍跟随对应消息");
   assert.doesNotMatch(markup, /data-sender="assistant"/u);
   assert.doesNotMatch(markup, /已思考|Worked for|chat-activity/u);
 });
@@ -168,7 +168,7 @@ test("部分回复后失败：保留已收到的正文、真实思考和工具�
   assert.match(markup, /chat-activity/u);
   assert.equal(turns[0]?.tools[0]?.status, "success");
   assert.equal(turns[0]?.reasoning, "先检查项目入口。");
-  assert.match(markup, /turn-outcome-notice-text">Connection timed out</u);
+  assert.match(markup, /turn-outcome-notice-text">模型太久没有响应，请重试。\nConnection timed out</u);
   assert.match(markup, /复制回复/u);
   assert.doesNotMatch(markup, /chat-meta-indicator|1 条记忆|1 个技能/u);
 });
@@ -195,7 +195,7 @@ test("仅有工具结果的失败不会补出思考或空助手操作栏", () =>
     failure
   ]));
   assert.match(markup, /chat-activity/u);
-  assert.match(markup, /turn-outcome-notice-text">Connection timed out</u);
+  assert.match(markup, /turn-outcome-notice-text">模型太久没有响应，请重试。\nConnection timed out</u);
   assert.doesNotMatch(markup, /已思考|Worked for|assistant-actions/u);
 });
 
@@ -314,7 +314,7 @@ test("生成错误横幅显示原文、模型和关闭按钮，回合内只保�
   const error = "Cannot connect to API: Client network socket disconnected before secure TLS connection was established";
   const markup = renderTurns(buildSessionTimeline([], [...start, { ...failure, error: `${error}\n    at connect (file:///app.js:1)` }]));
   assert.doesNotMatch(markup, /data-sender="assistant"|技术详情|file:\/\/\/app\.js/u);
-  assert.match(markup, /turn-outcome-notice-text">Cannot connect to API/u);
+  assert.match(markup, /turn-outcome-notice-text">和模型服务的连接断开了，请检查网络后重试。\nCannot connect to API/u);
   const banner = renderToStaticMarkup(createElement(GenerationErrorBanner, { error, model: "test-model", onDismiss: noop }));
   assert.match(banner, /role="alert"/u);
   assert.match(banner, /生成错误/u);

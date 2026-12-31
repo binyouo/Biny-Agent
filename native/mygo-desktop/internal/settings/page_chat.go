@@ -236,9 +236,9 @@ func unitInput(label, placeholder, unit string, text *ui.Signal[string], disable
 				commit()
 			}
 		})
-		field.Label(label).Disabled(disabled).FocusRing(false).Style(kit.Grow, st.MinWidth(0), st.Padding(0, 10), kit.Font(12.5), st.TextColor(kit.Text), st.PlaceholderColor(hintColor))
+		field.Label(label).Disabled(disabled).FocusRing(false).Style(kit.Grow, st.MinWidth(0), st.Padding(0, 10), kit.Font(13), st.TextColor(kit.Text), st.PlaceholderColor(hintColor))
 		if unit != "" {
-			ui.Text(unit).Style(st.NoShrink(true), st.PaddingRight(unitPad), kit.Font(10), st.TextColor(kit.Tertiary))
+			ui.Text(unit).Style(st.NoShrink(true), st.PaddingRight(unitPad), kit.Font(11), st.TextColor(kit.Tertiary))
 		}
 		if by != nil {
 			by.keys(box, field.Element)

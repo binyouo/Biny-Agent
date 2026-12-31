@@ -41,7 +41,7 @@ func (r *RemoteClient) View() {
 func (r *RemoteClient) pairView() {
 	ui.Column().Style(fill(), st.Align(st.Center), st.Justify(st.Center), st.Padding(24)).Children(func() {
 		ui.Column().Style(st.Width(st.Fill), st.MaxWidth(380), st.Gap(12)).Children(func() {
-			ui.Text("连接到 Biny").Role(ui.RoleHeading).Style(kit.Font(20), st.FontWeight(st.Semibold))
+			ui.Text("连接到 Biny").Role(ui.RoleHeading).Style(kit.Font(22), st.FontWeight(st.Semibold))
 			ui.Text("粘贴主机 Biny「设置 → 远程访问」中的配对链接。连接全程端到端加密，中继只转发密文。").Style(kit.Font(13), st.LineHeight(1.6), st.TextColor(kit.Secondary))
 			ui.Column().Style(st.Width(st.Fill), st.Gap(6), st.MarginTop(8)).Children(func() {
 				ui.Text("配对链接").Style(kit.Font(12), st.TextColor(kit.Secondary))

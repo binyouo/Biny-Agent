@@ -92,7 +92,7 @@ interface VercelStepRecord {
 }
 
 type AgentLoopDisplayEvent = Extract<AgentEvent, {
-  type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" | "model_retry";
+  type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" | "model_retry" | "provider_retry";
 }>;
 
 export async function* vercelAgentLoopContinue(
@@ -351,7 +351,12 @@ function streamModelStep(state: VercelLoopState) {
         catch (error) {
           attempt.error = errorMessage(error);
           attempt.durationMs = Math.max(0, Date.now() - attempt.startedAtMs);
-          throw withoutLongRetryAfter(retryableEmptySuccessfulResponse(error));
+          const failure = withoutLongRetryAfter(retryableEmptySuccessfulResponse(error));
+          const maxAttempts = (state.maxRetries ?? 0) + 1;
+          if (!state.signal?.aborted && APICallError.isInstance(failure) && failure.isRetryable && state.directAttempts.length < maxAttempts) {
+            state.displayEvents.push({ type: "provider_retry", attempt: state.directAttempts.length + 1, maxAttempts });
+          }
+          throw failure;
         }
       }
     }

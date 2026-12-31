@@ -582,14 +582,16 @@ test("ActivitySegment 汇总跨阶段动作和耗时", () => {
   assert.match(markup, /chat-activity-collapse/u);
 });
 
-test("独立思考显示短耗时，保留十分之一秒精度", () => {
+test("独立思考按整秒显示耗时，不足 1 秒算 1 秒", () => {
   const render = (durationMs: number) => renderToStaticMarkup(createElement(ActivitySegment, {
     steps: [reasoningStep("r", { durationMs })], running: false, projectId: "p1",
     onPreviewFile: () => undefined, onOpenExternal: () => undefined
   }));
   assert.doesNotMatch(render(0), / 秒/u);
   assert.match(render(3000), /3 秒/u);
-  assert.match(render(3200), /3.2 秒/u);
+  assert.match(render(20), />1 秒</u);
+  assert.match(render(400), />1 秒</u);
+  assert.match(render(3200), />3 秒</u);
 });
 
 test("CompactionDivider 渲染压缩药丸并省略缺失段", () => {

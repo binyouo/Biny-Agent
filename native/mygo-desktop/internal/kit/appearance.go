@@ -56,17 +56,17 @@ func Dense(size float32) float32 {
 	return size
 }
 
-// ReadingWidth 是对话栏的最大宽度，会跟随设置变化更新。全宽时不设上限。
+// ReadingWidth 是对话栏的最大宽度，按每行汉字数计算，调大字号时每行字数不变。会跟随设置变化更新，全宽时不设上限。
 func ReadingWidth() float32 {
 	switch ChatWidth.Get() {
 	case "narrow":
-		return 640
+		return 40 * ProseSize(FontSize.Get())
 	case "wide":
-		return 960
+		return 58 * ProseSize(FontSize.Get())
 	case "full":
 		return 100_000
 	}
-	return 760
+	return 46 * ProseSize(FontSize.Get())
 }
 
 // MonoStack 是代码字体及其回退栈，会跟随设置变化更新。所选字体缺字时依次回退到内置字体和系统等宽字体。

@@ -61,7 +61,7 @@ func (p *providers) loginPanel(narrow func() bool) {
 				}
 			})
 		})
-		text := st.Of(kit.Font(10.5), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
+		text := st.Of(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 		actions := func(content func()) {
 			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(content)
 		}
@@ -111,7 +111,7 @@ func (p *providers) loginPanel(narrow func() bool) {
 			})
 		})
 		ui.Show(func() bool { return login.err.Get() != "" }, func() {
-			ui.Text(login.err.Get).Role(ui.RoleAlert).Selectable().Style(kit.Font(10.5), st.LineHeight(1.5), st.TextColor(kit.Red))
+			ui.Text(login.err.Get).Role(ui.RoleAlert).Selectable().Style(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Red))
 		})
 	})
 	ui.Show(connected, p.modelsSection)

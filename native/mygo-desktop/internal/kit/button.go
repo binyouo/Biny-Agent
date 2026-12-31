@@ -51,7 +51,7 @@ func FilledIconButton(name string, size, icon float32, label string, run func())
 // 并排的两个按钮才不会一个带边一个不带、圆角和灰度各不相同。
 var textButton = st.Of(
 	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(6), st.MinHeight(27), st.Padding(0, 12), st.Radius(6), st.NoShrink(true),
-	Font(12.5), st.FontWeight(st.Medium), st.LineHeight(1.4),
+	Font(13), st.FontWeight(st.Medium), st.LineHeight(1.4),
 	st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.5)), FocusRing, Colors(hoverFade),
 )
 

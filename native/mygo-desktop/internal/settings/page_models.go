@@ -140,7 +140,7 @@ func (p *providers) list() {
 			})
 		})
 		ui.Show(func() bool { return len(found()) == 0 }, func() {
-			ui.Text("没有匹配的服务商").Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Padding(18, 10), st.TextAlign(st.Center), kit.Font(10.5), st.TextColor(kit.Tertiary))
+			ui.Text("没有匹配的服务商").Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Padding(18, 10), st.TextAlign(st.Center), kit.Font(11), st.TextColor(kit.Tertiary))
 		})
 	})
 	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(6), st.Padding(9, 12), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Fade(kit.Border, 0.6)), st.TextColor(kit.Tertiary)).Children(func() {
@@ -196,7 +196,7 @@ func (p *providers) master() {
 			})
 		}, saving.Get)
 		ui.Show(failed.Get, func() {
-			ui.Text("服务商状态未保存，请重试").Role(ui.RoleAlert).Style(st.MaxWidth(160), kit.Font(10), st.LineHeight(1.5), st.TextColor(kit.Red))
+			ui.Text("服务商状态未保存，请重试").Role(ui.RoleAlert).Style(st.MaxWidth(160), kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Red))
 		})
 	})
 }
@@ -256,7 +256,7 @@ func (p *providers) testButton() {
 		query, keys := ui.NewSignal(""), &kit.PickList{}
 		ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Padding(7, 10), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Fade(kit.Border, 0.6)), st.TextColor(kit.Tertiary)).Children(func() {
 			kit.Icon("search", 12)
-			keys.Input(query, "搜索要测试的模型", "搜索模型…", func() {}).Style(kit.Font(10.5))
+			keys.Input(query, "搜索要测试的模型", "搜索模型…", func() {}).Style(kit.Font(11))
 		})
 		keys.Keys(ui.ScrollView().Role(ui.RoleMenu).Label("模型")).Style(st.Width(st.Fill), st.MaxHeight(240), st.Padding(4)).Children(func() {
 			ui.Dynamic(func() {
@@ -271,7 +271,7 @@ func (p *providers) testButton() {
 					keys.Add(ui.ButtonBase().Role(ui.RoleMenuItem).Label(name).FocusRing(false).OnClick(func() { open.Set(false); p.test(model) }).Style(
 						st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(1), st.Padding(7, 8), st.Radius(8), st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)),
 					).Children(func() {
-						ui.Text(name).Style(st.SingleLine(true), st.MaxWidth(st.Percent(100)), kit.Font(10.5))
+						ui.Text(name).Style(st.SingleLine(true), st.MaxWidth(st.Percent(100)), kit.Font(11))
 						ui.Text(id).Style(st.SingleLine(true), st.MaxWidth(st.Percent(100)), kit.Font(kit.SizeCaption), st.TextColor(kit.Tertiary))
 					}))
 				}
@@ -294,7 +294,7 @@ func (p *providers) testResult() {
 				return "连接成功（" + formatNumber(latency) + " ms）"
 			}
 			return "连接成功"
-		}).Role(ui.RoleStatus).Selectable().Style(st.Width(st.Fill), kit.Font(10.5), st.LineHeight(1.4), st.TextColor(func() st.Color {
+		}).Role(ui.RoleStatus).Selectable().Style(st.Width(st.Fill), kit.Font(11), st.LineHeight(1.4), st.TextColor(func() st.Color {
 			if yes(p.state().result, "ok") {
 				return kit.Green
 			}
@@ -312,7 +312,7 @@ func (p *providers) enablePanel() {
 			about = "正式使用前需要在下方粘贴 API Key。"
 		}
 		ui.Text("启用 "+e.item.Label).Style(kit.Font(kit.SizeBody), st.FontWeight(st.Semibold))
-		ui.Text(about).Style(kit.Font(10.5), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
+		ui.Text(about).Style(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 		button("启用服务商", primary, func() { p.enable(e) }).Busy(p.saving).Disabled(p.saving).Style(st.MarginTop(2))
 		if e.item.APIKeyURL != "" {
 			p.c.link("获取密钥", e.item.APIKeyURL)

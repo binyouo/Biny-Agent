@@ -125,10 +125,10 @@ func (v *timelineView) reason(p *personalUI, key string, note func() PersonalNot
 			case "ask":
 				kit.Button("少说这类", func() { p.lessOf(key, note().Topic) }).Tooltip(func() string { return "以后少说「" + note().Topic + "」这类" }).Style(st.AlignSelf(st.Start), st.Background(kit.Raised))
 			case "saving":
-				ui.Text("正在记下…").Style(kit.Font(12.5), st.TextColor(kit.Tertiary))
+				ui.Text("正在记下…").Style(kit.Font(13), st.TextColor(kit.Tertiary))
 			case "saved":
 				ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-					ui.Text(func() string { return "好，以后少说「" + note().Topic + "」这类。" }).Style(kit.Grow, kit.Font(12.5), st.LineHeight(1.5), st.TextColor(kit.Text))
+					ui.Text(func() string { return "好，以后少说「" + note().Topic + "」这类。" }).Style(kit.Grow, kit.Font(13), st.LineHeight(1.5), st.TextColor(kit.Text))
 					kit.GhostButton("撤销", func() { p.undoLess(key) })
 				})
 			}

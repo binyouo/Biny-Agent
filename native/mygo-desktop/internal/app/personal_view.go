@@ -31,7 +31,7 @@ func (p *personalUI) title() {
 		return "显示今天的安排"
 	}
 	ui.ButtonBase().Label(label).Tooltip(label).Expanded(p.railVisible).FocusRing(false).OnClick(p.toggleRail).Style(
-		st.Direction(st.Horizontal), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Height(28), st.Padding(0, 9), st.Radius(8), kit.Font(12.5), st.TextColor(kit.Secondary),
+		st.Direction(st.Horizontal), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Height(28), st.Padding(0, 9), st.Radius(8), kit.Font(13), st.TextColor(kit.Secondary),
 		st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
 		kit.Icon("calendar", 14)
@@ -208,7 +208,7 @@ func (p *personalUI) routineRow(r personalRoutine, at, note string) {
 		personalClick, st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Justify(st.Start), st.Gap(10), st.Padding(5, 4), st.When(r.Status == "paused", st.Opacity(0.6)),
 	).Children(func() {
 		if at != "" {
-			ui.Text(at).Style(st.Width(kit.Scaled(38)), st.NoShrink(true), kit.Font(12.5), st.LineHeight(1.5), kit.Tabular, st.TextColor(kit.Tertiary))
+			ui.Text(at).Style(st.Width(kit.Scaled(38)), st.NoShrink(true), kit.Font(13), st.LineHeight(1.5), kit.Tabular, st.TextColor(kit.Tertiary))
 		}
 		ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
 			ui.Text(r.Name).Style(st.Width(st.Fill), st.MaxLines(2), kit.Font(13), st.LineHeight(1.45), st.TextColor(kit.Text))
@@ -329,7 +329,7 @@ func personalHead(title, aside string, color st.Color) {
 
 func personalSummary(text string, lines int) {
 	if text != "" {
-		ui.Text(text).Style(kit.Font(12.5), st.LineHeight(1.5), st.TextColor(kit.Secondary), st.MaxLines(lines), st.Width(st.Fill)).TooltipTruncated()
+		ui.Text(text).Style(kit.Font(13), st.LineHeight(1.5), st.TextColor(kit.Secondary), st.MaxLines(lines), st.Width(st.Fill)).TooltipTruncated()
 	}
 }
 

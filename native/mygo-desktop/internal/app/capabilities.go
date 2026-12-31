@@ -428,7 +428,7 @@ func (m *capabilityMenu) serverList(servers []mcpServer, chosen func() []string,
 				}
 				ui.Text(server.Name).Style(kit.Grow, st.SingleLine(true))
 				if failed {
-					ui.Text("错误").Tooltip(server.LastError).Style(st.NoShrink(true), st.Padding(0, 5), st.Radius(4), st.Background(kit.Fade(kit.Red, 0.16)), st.TextColor(kit.Red), kit.Font(10))
+					ui.Text("错误").Tooltip(server.LastError).Style(st.NoShrink(true), st.Padding(0, 5), st.Radius(4), st.Background(kit.Fade(kit.Red, 0.16)), st.TextColor(kit.Red), kit.Font(11))
 				}
 			})
 		}
