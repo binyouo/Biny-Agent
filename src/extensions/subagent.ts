@@ -301,7 +301,7 @@ export async function prepareSubagentTask(
   const instructions = buildSubagentSystemPrompt(accessMode, definition);
   const permissionStatus = options.permissionManager.getStatus();
   const entries = createSubagentTools(options.toolRegistry, allowedTools, {
-    accessMode, editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore, readPage: options.readPage } }
+    accessMode, editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore } }
   });
   if (execution?.communication) entries.push(createWorkerReportTool(execution.communication));
   const session = execution ? await WorkerSession.open(execution, task, options.workspaceRoot, {
