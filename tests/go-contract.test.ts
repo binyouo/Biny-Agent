@@ -112,7 +112,7 @@ function readPageResult(result: unknown): ReadPageResult {
 
 const readPage: ContractModule<ReadPageCase> = {
   directory: "read-page",
-  // 开关 readPage 在接入时才加，在那之前只核对 Go 的结果和拒绝，不核对回退。
+  name: "readPage",
   method: "read.page",
   withInput: async (contract, run) => await withReadPageCase(contract, async prepared => {
     await run({ params: { path: prepared.path, ...contract.params }, typescript: async () => await readPageWithTypescript(prepared, contract.params) });
@@ -156,7 +156,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
   test(`${module.directory} Go：真实的 biny-server 与样例一致`, { skip, timeout: 60_000 }, async context => {
     const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
-    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true, searchProjection: true }, binaryPath } });
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true, searchProjection: true, readPage: true }, binaryPath } });
     try {
       // 还没有登记修订号的方法，二进制里可以还没有；登记之后缺少这个方法就是失败。
       if (goBackendMethodRevisions[module.method] === undefined) {
