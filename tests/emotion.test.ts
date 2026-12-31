@@ -252,12 +252,12 @@ async function testAgentSessionFatigue(): Promise<void> {
   try {
     const outcome = await agent.runTask("完成一轮情绪测试");
     assert.equal(outcome.status, "completed");
-    assert.ok(agent.getFatigue() >= 1);
+    assert.ok(await savedFatigue() >= 1);
     const fatigueDocument = JSON.parse(await fs.readFile(path.join(workspaceRoot, "agent", "fatigue.json"), "utf8")) as { fatigue: number; messageCount: number };
     assert.equal(fatigueDocument.fatigue, 1.5);
     assert.equal(fatigueDocument.messageCount, 1);
     await agent.startNewSession();
-    assert.ok(agent.getFatigue() >= 1);
+    assert.ok(await savedFatigue() >= 1);
     const persistedAfterNewSession = JSON.parse(await fs.readFile(path.join(workspaceRoot, "agent", "fatigue.json"), "utf8")) as { messageCount: number };
     assert.equal(persistedAfterNewSession.messageCount, 1);
   } catch (error) {
@@ -269,6 +269,12 @@ async function testAgentSessionFatigue(): Promise<void> {
     else process.env[BINY_AGENT_DIR_ENV] = previousAgentDir;
     await rm(workspaceRoot, { recursive: true, force: true }, { diagnostic: true, primary: primaryFailure });
   }
+}
+
+async function savedFatigue(): Promise<number> {
+  const service = new FatigueService();
+  await service.initialize();
+  return service.getFatigue();
 }
 
 async function testCompanionDisabled(): Promise<void> {

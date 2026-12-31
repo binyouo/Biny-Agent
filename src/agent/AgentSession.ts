@@ -3,8 +3,6 @@ import { isRuntimeContext, appendRuntimeContext } from "./context/runtimeContext
 import { declaredTools, supportsNativeToolSearch } from "./core/nativeToolSearch.js";
 import { createVisionProjection, ImageRejectionMemory, imageWithholding, messagesContainImages } from "./context/visionProjection.js";
 import { boundComputerFrames } from "../computer/modelFrames.js";
-import { SelfieAlbum, selfiePrompt } from "./context/selfie.js";
-import { TravelStorage, travelPrompt } from "./context/travel.js";
 import type { TaskCommunication } from "../runtime/TaskCommunication.js";
 import { AcpClient, acpMcpServers } from "../acp/client.js";
 import { runAcpTurn } from "../acp/turn.js";
@@ -18,7 +16,6 @@ import { createFileConfigStore, updateConfig, type AgentConfigStore } from "../c
 import { AGENT_DATABASE_FILE, globalAgentDir } from "../config/paths.js";
 import type { SkillExtractionNotice, SkillExtractionOutcome } from "./skillExtraction.js";
 import {
-  filterPickerModelChoices,
   listModelChoices,
   modelRuntimeInfo,
   type ModelChoice,
@@ -80,7 +77,6 @@ import {
   appendLocalReferenceContext,
   buildPromptBundle,
   type PromptBundle,
-  refreshRuntimeTurnContext,
   appendRuntimeDateContext,
   refreshRuntimeSystemPrompt,
   appendSessionGoalContext,
@@ -111,14 +107,11 @@ import { runSoulCommand as executeSoulCommand } from "./context/soulCommands.js"
 import { renderSoulPrompt } from "./builtinSoul.js";
 import { SoulStorage } from "./context/soulStorage.js";
 import { readSecurityPolicy } from "./context/securityPolicy.js";
-import { EmotionStorage } from "./context/emotionStorage.js";
-import { renderEmotionPrompt } from "./context/emotionPrompt.js";
-import { retainEmotionHistory, withEmotionHistory, withoutEmotion, emotionSnapshotFromPrompt } from "./context/emotionHistory.js";
+import { retainEmotionHistory, withEmotionHistory } from "./context/emotionHistory.js";
 import { isActivityMemory } from "../activity/modelContext.js";
 import { activityContextForTurn, type ActivityChatContext } from "../activity/chatContext.js";
 import { isBareGreeting } from "../activity/greeting.js";
 import { ActivityStore } from "../activity/store.js";
-import { FatigueService } from "./context/fatigue.js";
 import { runMemoryCommand } from "./context/memoryCommands.js";
 import { SessionSearchIndex } from "../session/searchIndex.js";
 import { LocalReferenceService, localReferenceContext, localReferenceProjectId } from "../session/localReferences.js";
@@ -157,17 +150,11 @@ import { archiveToolResult } from "../session/toolResultArchive.js";
 import { TodoStore } from "../session/todoStore.js";
 import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
-import { personalStateDir, readPersonalMainPointer } from "../runtime/personalMain.js";
-import {
-  parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, personalVoicePrompt, readPersonalRunSettings, type PersonalGrants
-} from "../runtime/personalPolicy.js";
+import { personalStateDir } from "../runtime/personalMain.js";
+import { parsePersonalPromise, personalPromiseJudgePrompt } from "../runtime/personalPolicy.js";
 import { noticeKey } from "../runtime/personalNotices.js";
-import { listPersonalRuns } from "../runtime/personalRuns.js";
-import { readProjectMainPointer } from "../runtime/projectMain.js";
-import { projectHandoffRules } from "../runtime/projectHandoff.js";
-import { projectInstructionsPrompt, projectPreferenceRules, readProjectPreferences } from "../runtime/projectPreferences.js";
-import { conversationAsks, listProjectWork, projectFileRules, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
-import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
+import { createTurnExtensions } from "../runtime/turnExtensions/index.js";
+import { TurnExtensions } from "./turnExtension.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { personalConversationLines } from "../runtime/personalConversation.js";
 import { parsePersonalSideReply, personalSideReplyPrompt, type PersonalSideReply } from "../runtime/personalSideReply.js";
@@ -391,16 +378,13 @@ export class AgentSession {
   private readonly sessionSearchIndex = new SessionSearchIndex();
   private readonly identityStorage: IdentityStorage;
   private readonly soulStorage: SoulStorage;
-  private readonly emotionStorage: EmotionStorage;
-  private readonly fatigueService: FatigueService;
+  private readonly turnExtensions: TurnExtensions;
   private readonly parentSessionCache = new Map<string, { hasParent: false } | { hasParent: true; parentSessionId: string; branchPoint?: unknown }>();
   private readonly recordedTerminals = new Map<string, Extract<SessionEvent, { type: "turn_status" }>>();
   private readonly freshlyStartedRunIds = new Set<string>();
   private readonly activityContextAbort = new AbortController();
   private readonly pendingActivityContextTasks = new Set<Promise<unknown>>();
   private activityContextClose: Promise<void> | undefined;
-  private readonly pendingRecipeTasks = new Set<Promise<void>>();
-  private recipeSuggestionsClosed = false;
   private readonly memoryModelFor: (field: MemoryModelField) => AgentModel;
   private readonly toolModel: () => AgentModel | undefined;
   private titleTask?: Promise<void>;
@@ -425,7 +409,6 @@ export class AgentSession {
   /** 正在说、还没落盘的那段回复。 */
   private liveReply = "";
   private activeRunMessageQueues: ActiveRunMessageQueues | undefined;
-  private readonly unavailableLifeContext = new WeakMap<SessionRecorder, Set<string>>();
   private readonly lingeringExternalTools = new Map<Promise<unknown>, { tool: string; toolCallId: string }>();
   private pendingSkillExtraction: Promise<void> = Promise.resolve();
   private pendingSkillExtractions = 0;
@@ -435,11 +418,8 @@ export class AgentSession {
   private retryScopedView = false;
   private closed = false;
   private checkpointPersistenceError: Error | undefined;
-  /** 个人助手用户不在场的回合里批准过的「先问我」类别：本会话内 30 分钟不再问（例如后台运行批准付款后接着订）。 */
-  private readonly personalGrants: PersonalGrants = new Map();
   /** 这个会话在做项目对话派出的一件事。 */
   private doingProjectWork = false;
-  private readonly projectWorkGrants: ProjectWorkGrants = new Set();
   /** 与 ContextMemory history 一一对应；内部 steering 消息没有持久化引用。 */
   private contextMessageReferences: Array<SessionMessageReference | undefined> = [];
   private nextSessionMessageIndex = 0;
@@ -528,8 +508,15 @@ export class AgentSession {
       (model) => this.auxiliaryUsageModels.get(model));
     this.identityStorage = new IdentityStorage();
     this.soulStorage = new SoulStorage();
-    this.emotionStorage = new EmotionStorage();
-    this.fatigueService = new FatigueService();
+    this.turnExtensions = new TurnExtensions(createTurnExtensions({
+      persistenceRoot: () => this.persistenceRoot(),
+      recorder: () => this.recorder,
+      config: () => this.activeConfig,
+      isClosed: () => this.closed,
+      hasTool: (name) => options.toolRegistry.list().some((tool) => tool.name === name),
+      listModels: () => this.listModels(),
+      notifyRecipe: (notice) => { options.onRecipeReady?.(notice); }
+    }));
     const memoryIndexRoot = globalAgentDir();
     const openReadOnlyMemoryIndex = (): MemoryVectorIndex | undefined => MemoryVectorIndex.openReadOnly(memoryIndexRoot);
     this.memoryEmbeddingService = new AgentMemoryClient(memoryIndexRoot,
@@ -658,7 +645,7 @@ export class AgentSession {
     await this.contextMemory.initialize();
     await this.identityStorage.initialize();
     await this.soulStorage.initialize();
-    await this.fatigueService.initialize();
+    await this.turnExtensions.initialize();
   }
 
   private async extensionPrompt(capabilitySelection?: AgentCapabilitySelection, runId?: string): Promise<{ prompt?: string; loadedSkills: string[] }> {
@@ -774,22 +761,6 @@ export class AgentSession {
     }
   }
 
-  /** 个人助手主对话和项目对话带各自的角色说明，项目里的会话都带你写的项目说明。读取指针失败按普通会话处理。 */
-  private async mainConversationPrompt(): Promise<string | undefined> {
-    const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
-    if (main === this.recorder.sessionId) return personalMainPrompt();
-    return [
-      await this.isProjectMain() ? projectMainPrompt() : undefined,
-      projectInstructionsPrompt(readProjectPreferences(this.persistenceRoot()))
-    ].filter(Boolean).join("\n\n") || undefined;
-  }
-
-  /** 分派工具只由 Runtime Host 提供；没有它的入口里，项目对话就是一条普通会话。 */
-  private async isProjectMain(): Promise<boolean> {
-    if (!this.options.toolRegistry.list().some((tool) => tool.name === "ProjectWork")) return false;
-    return await readProjectMainPointer(this.persistenceRoot()).catch(() => undefined) === this.recorder.sessionId;
-  }
-
   /**
    * 主对话回复的最后一句是不是答应了马上要用工具做的事；是的话返回那件事。没有工具模型或判断失败时当作没有。
    * 只看回复末尾一小段，用工具模型判断，不写进会话。
@@ -845,25 +816,6 @@ export class AgentSession {
     return undefined;
   }
 
-  /** 贴在用户消息前的规则：个人助手主对话是怎么说话、还在跑的后台运行和有哪些项目，项目对话是项目里现有的事和你发过的文件。其它会话返回空串。 */
-  private async mainTurnRules(): Promise<string> {
-    const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
-    if (main !== this.recorder.sessionId) {
-      if (!await this.isProjectMain()) return "";
-      return [
-        projectPreferenceRules(readProjectPreferences(this.persistenceRoot()), filterPickerModelChoices(this.listModels())),
-        projectWorkRules(await listProjectWork(this.persistenceRoot()).catch(() => [])),
-        projectFileRules(await conversationAsks(this.persistenceRoot(), this.recorder.sessionId))
-      ].filter(Boolean).join("\n\n");
-    }
-    const runs = await listPersonalRuns().catch(() => []);
-    return [
-      personalBusyRules(runs.filter(run => run.parentSessionId === main)),
-      await projectHandoffRules().catch(() => undefined),
-      this.activeConfig.chat.companionEnabled ? personalVoicePrompt : undefined
-    ].filter(Boolean).join("\n\n");
-  }
-
   /** 重新生成也要使用和普通回合相同的稳定系统提示词，只替换消息上下文。 */
   private async baseSystemPrompt(
     input: string,
@@ -880,8 +832,7 @@ export class AgentSession {
       readSecurityPolicy(),
       this.soulStorage.read(),
       this.parentThreadPrompt(),
-      this.mainConversationPrompt(),
-      this.currentEmotionPrompt(promptNow),
+      this.turnExtensions.promptSections(promptNow),
       this.dailyNotesPrompt(input, promptNow),
       this.activityContextPrompt(input, promptNow, signal)
     ]);
@@ -889,7 +840,7 @@ export class AgentSession {
     if (selectionResult.status === "rejected") throw selectionResult.reason;
     if (contextResult.status === "rejected") throw contextResult.reason;
     const selection = selectionResult.value;
-    const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, personalAssistantPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
+    const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, extensionSections, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
     signal?.throwIfAborted();
     const soulPrompt = soulSnapshot.source === "user"
       ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path, this.activeConfig.chat.companionEnabled)
@@ -905,8 +856,7 @@ export class AgentSession {
       setupUserPath: this.activeConfig.context.identity.enabled && this.activeConfig.context.identity.userEnabled && !identityPrompt
         ? path.join(this.identityStorage.directory, "USER.md") : undefined,
       parentThreadPrompt,
-      personalAssistantPrompt,
-      emotionPrompt,
+      ...extensionSections,
       soulSource: soulSnapshot.source,
       companionEnabled: this.activeConfig.chat.companionEnabled,
       dailyNotesPrompt,
@@ -1035,35 +985,6 @@ export class AgentSession {
     } finally {
       options.signal?.removeEventListener("abort", forwardAbort);
     }
-  }
-
-  private async currentEmotionPrompt(now = new Date()): Promise<string | undefined> {
-    if (!this.activeConfig.chat.companionEnabled) return undefined;
-    const fatigue = await this.fatigueService.currentStatus();
-    const emotion = await this.emotionStorage.readCurrent(now);
-    const recorder = this.recorder;
-    const album = new SelfieAlbum();
-    const optional = async (source: string, read: Promise<string>): Promise<string | undefined> => {
-      try {
-        const prompt = await read;
-        this.unavailableLifeContext.get(recorder)?.delete(source);
-        return prompt;
-      } catch {
-        if (recorder !== this.recorder || this.closed) return undefined;
-        const reported = this.unavailableLifeContext.get(recorder) ?? new Set<string>();
-        if (!reported.has(source)) {
-          reported.add(source);
-          this.unavailableLifeContext.set(recorder, reported);
-          recorder.record({ type: "error", message: `本地${source}状态读取失败，已省略对应上下文。` });
-        }
-        return undefined;
-      }
-    };
-    const [selfies, travel] = await Promise.all([
-      optional("自拍相册", album.list().then(files => selfiePrompt(files.length, album.directory))),
-      optional("旅行", new TravelStorage().read().then(state => travelPrompt(state, now)))
-    ]);
-    return [renderEmotionPrompt(emotion, fatigue), selfies, travel].filter(Boolean).join("\n\n");
   }
 
   async interruptedTurn(): Promise<InterruptedTurn | undefined> {
@@ -1385,17 +1306,6 @@ export class AgentSession {
 
   async getEmbeddingRuntime(): Promise<EmbeddingModelRuntime | undefined> {
     return this.memoryEmbeddingService.embeddingRuntime();
-  }
-
-  getFatigue(): number {
-    return this.fatigueService.getFatigue();
-  }
-
-  private async recordFatigueForMessages(count: number, enabled: boolean): Promise<void> {
-    if (count < 1 || !enabled || !this.activeConfig.chat.companionEnabled) return;
-    for (let index = 0; index < count; index += 1) {
-      await this.fatigueService.recordMessage().catch(() => undefined);
-    }
   }
 
   async searchMemory(query: string, paths: string[], options: MemorySearchOptions = {}): Promise<MemorySearchResult> {
@@ -2138,16 +2048,13 @@ export class AgentSession {
           : [...this.contextMessageReferences, userMessageReference]
       };
     };
-    let fatigueRecorded = false;
-    const recordRootFatigue = async (): Promise<void> => {
-      if (fatigueRecorded || runOptions.recordSessionUserMessage === false) return;
+    const noteRootMessage = async (): Promise<void> => {
+      if (runOptions.recordSessionUserMessage === false) return;
       const isNewUserMessage = (!continuing && !retrying) || runOptions.replacementUserMessage !== undefined;
       if (!isNewUserMessage) return;
       if (runOptions.emotionAnalysis === false && runOptions.replacementUserMessage === undefined) return;
       // 这时本轮还没有刷新 activeConfig，直接看最新配置。
-      if (!(this.currentModelManager()?.getConfigSnapshot() ?? this.activeConfig).chat.companionEnabled) return;
-      fatigueRecorded = true;
-      await this.fatigueService.recordMessage().catch(() => undefined);
+      await this.turnExtensions.userMessagesReceived(1, this.currentModelManager()?.getConfigSnapshot() ?? this.activeConfig);
     };
     try {
     if (ordinaryRootMessage && !userMessageRecorded && this.retryScopedView) {
@@ -2166,7 +2073,7 @@ export class AgentSession {
         messageId: runOptions.messageId, auditOnly: true, metadata: { turnTrigger: "resume_interrupted_task" } }));
       runOptions.emptyTurnAuditRecorded = true;
     }
-    let rootFatiguePromise: Promise<void> | undefined;
+    let rootMessageNoted: Promise<void> | undefined;
     if (!continuing && !admitted) {
       if (!runOptions.retryOrigin) this.freshlyStartedRunIds.add(runtimeRunId);
       if (runOptions.retryOrigin) {
@@ -2183,8 +2090,8 @@ export class AgentSession {
         assertRetryWindow(events, runOptions.retryOrigin, runOptions.retryWindow);
       }
       recordUserMessage();
-      // 疲劳记录与首条消息落盘互不依赖，并发执行避免串行累加耗时。
-      rootFatiguePromise = recordRootFatigue();
+      // 扩展记下新消息与首条消息落盘互不依赖，并发执行避免串行累加耗时。
+      rootMessageNoted = noteRootMessage();
       try {
         if (runOptions.emptyTurn && !runOptions.emptyTurnAuditRecorded) {
           await this.recorder.recordAndFlush({
@@ -2200,7 +2107,7 @@ export class AgentSession {
           undefined, undefined, runOptions.previousTerminals, this.recorder.runtimeHighWater(), runtimeTurnId, runOptions.retryOrigin, runOptions.retryWindow);
         if (runOptions.retryOrigin) this.retryScopedView = true;
       } catch (error) {
-        await rootFatiguePromise;
+        await rootMessageNoted;
         const message = `初始检查点持久化失败：${errorMessage(error)}`;
         const outcome = failedTurn(message, 0, "provider_error");
         this.recordError(message);
@@ -2211,7 +2118,7 @@ export class AgentSession {
         return;
       }
     }
-    await (rootFatiguePromise ?? recordRootFatigue());
+    await (rootMessageNoted ?? noteRootMessage());
     if (abortSignal.aborted) {
       recordUserMessage();
       const outcome = cancelledTurn("Current turn cancelled before execution.", completedStepsBeforeRun, turnCancellationReason(abortSignal));
@@ -2377,14 +2284,7 @@ export class AgentSession {
       const basePrompt = this.baseSystemPrompt(input, turnPersonalization, selection, abortSignal, runtimeRunId)
         .then(async (prompt) => {
           recordPerfPhase("turn.baseSystemPrompt", systemPromptPerfStartedAt, { runId: runtimeRunId }, this.options.workspaceRoot);
-          // 心跳与自动回合都是用户不在场时运行，同样受个人助手的后台规则约束。
-          if (runOptions.source !== undefined) {
-            const personal = await readPersonalRunSettings(this.persistenceRoot(), runOptions.personalRun).catch(() => undefined);
-            if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
-          } else if (!runOptions.emptyTurn) {
-            // 主对话的说话方式贴着新消息放；有后台运行在跑时还要先分流。
-            prompt = appendHostTurnRules(prompt, await this.mainTurnRules());
-          }
+          prompt = appendHostTurnRules(prompt, await this.turnExtensions.turnRules(runOptions));
           return appendExternalTurnContext(prompt, runOptions.promptContext);
         });
       const prepareTurnPerfStartedAt = perfNow();
@@ -2917,24 +2817,12 @@ export class AgentSession {
       const reference = messageReferences[index];
       if (reference) referenceByMessage.set(message, reference);
     }
-    const savedEmotionSnapshots = new Map<string, string>();
-    const refreshEmotion = async (currentMessages: AgentMessage[]): Promise<void> => {
-      if (!this.activeConfig.chat.companionEnabled) return;
-      const prompt = await this.currentEmotionPrompt();
-      refreshRuntimeTurnContext(currentMessages, prompt);
-      const message = [...currentMessages].reverse().find(item => item.role === "user" && !isRuntimeContext(item));
-      const messageId = message && referenceByMessage.get(message)?.id;
-      const snapshot = prompt ? emotionSnapshotFromPrompt(prompt) : undefined;
-      if (message?.role === "user" && snapshot) message.emotionSnapshot = snapshot;
-      if (!messageId || !snapshot || savedEmotionSnapshots.get(messageId) === snapshot) return;
-      this.recorder.record({ type: "message_metadata", messageId, metadata: { emotionSnapshot: snapshot } });
-      savedEmotionSnapshots.set(messageId, snapshot);
-    };
+    const refreshStepContext = this.turnExtensions.stepContext((message) => referenceByMessage.get(message)?.id);
     let loopContext: AgentContext;
     try {
       const initialTools = editingTools(activeModelSettings);
       systemPrompt = refreshRuntimeSystemPrompt(systemPrompt);
-      await refreshEmotion(messages);
+      await refreshStepContext(messages);
       loopContext = { systemPrompt, messages: [...messages], tools: initialTools };
       this.contextMemory.recordToolSchema(declaredTools(initialTools, messages, supportsNativeToolSearch(activeModelSettings.model)));
     } catch (error) {
@@ -3060,7 +2948,7 @@ export class AgentSession {
       appendRuntimeContext(current, "tools", runtimeToolContext(activeRequestContext.tools));
       appendRuntimeContext(current, "todo", (this.options.todoStore?.promptSection() ?? this.options.todoPrompt?.())?.trim() ?? "");
       appendSessionGoalContext(current, this.options.sessionGoals?.get(this.recorder.sessionId));
-      await refreshEmotion(current);
+      await refreshStepContext(current);
     };
     const visionAlias = this.activeConfig.visionModelEnabled === false ? undefined : this.activeConfig.visionModel;
     const projectVision = createVisionProjection({
@@ -3102,8 +2990,7 @@ export class AgentSession {
         const view = pruned[index];
         if (original.role === "toolResult" && view?.role === "toolResult") original.requestSnapshot = { content: view.content, details: view.details };
       }
-      const companion = this.activeConfig.chat.companionEnabled ? pruned : pruned.flatMap(message => withoutEmotion(message) ?? []);
-      const visible = await projectVision(companion, imageWithholding(activeModelSettings.model.supportsVision, this.imageRejections.has(imageModelKey()), visionAlias !== undefined));
+      const visible = await projectVision(this.turnExtensions.projectRequest(pruned), imageWithholding(activeModelSettings.model.supportsVision, this.imageRejections.has(imageModelKey()), visionAlias !== undefined));
       sentImages = messagesContainImages(visible);
       return visible;
     };
@@ -3336,12 +3223,12 @@ export class AgentSession {
         },
         getSteeringMessages: async () => {
           const next = await this.takeQueuedRunMessages(messageQueues, "steer", lastAssistant, referenceByMessage, deliveryHooks);
-          await this.recordFatigueForMessages(next.length, runOptions.emotionAnalysis !== false);
+          if (runOptions.emotionAnalysis !== false) await this.turnExtensions.userMessagesReceived(next.length, this.activeConfig);
           return await saveDeliveredRetryInput([...next, ...await takeTaskNotifications()]);
         },
         getQueuedMessages: async () => {
           const next = await this.takeQueuedRunMessages(messageQueues, "queue", lastAssistant, referenceByMessage, deliveryHooks);
-          await this.recordFatigueForMessages(next.length, runOptions.emotionAnalysis !== false);
+          if (runOptions.emotionAnalysis !== false) await this.turnExtensions.userMessagesReceived(next.length, this.activeConfig);
           const notices = await takeTaskNotifications();
           if (!next.length && !notices.length) messageQueues.accepting = false;
           return await saveDeliveredRetryInput([...next, ...notices]);
@@ -3658,7 +3545,7 @@ export class AgentSession {
           })().catch(() => undefined).finally(() => this.pendingMemoryTasks.delete(memoryTask));
           this.pendingMemoryTasks.add(memoryTask);
         }
-        void this.enqueueRecipeSuggestions(runOptions).catch(() => undefined);
+        this.turnExtensions.turnCompleted(runOptions);
         const extractionRecorder = this.recorder;
         this.pendingSkillExtractions += 1;
         this.pendingSkillExtraction = this.pendingSkillExtraction.then(() => this.enqueueSkillExtraction(runOptions, extractionRecorder))
@@ -3763,7 +3650,7 @@ export class AgentSession {
     const previousRecorder = this.recorder;
     const previousFilePath = await fs.realpath(previousRecorder.filePath).catch(() => path.resolve(previousRecorder.filePath));
     const resumingCurrent = filePath === previousFilePath;
-    await this.drainRecipeSuggestions();
+    await this.turnExtensions.settle();
     let previousClosed = false;
     let replacementRecorder: SessionRecorder | undefined;
     try {
@@ -3867,7 +3754,7 @@ export class AgentSession {
     const previousRecorder = this.recorder;
     let nextRecorder: SessionRecorder | undefined;
     try {
-      await this.drainRecipeSuggestions();
+      await this.turnExtensions.settle();
       await ensureAgentDirs(this.persistenceRoot());
       nextRecorder = new SessionRecorder(this.persistenceRoot(), undefined, undefined, this.options.runtimeEventSink);
       await this.settleSessionMemory(previousRecorder);
@@ -3992,36 +3879,6 @@ export class AgentSession {
     model?: ModelUsageIdentity
   ): void {
     this.recordModelUsage(usage, operation, model);
-  }
-
-  private async enqueueRecipeSuggestions(runOptions: AgentRunOptions): Promise<void> {
-    if (this.recipeSuggestionsClosed) return;
-    const recorder = this.recorder;
-    const sessionId = recorder.sessionId;
-    const persistenceRoot = this.persistenceRoot();
-    const runId = runOptions.runId;
-    const task = this.collectRecipeSuggestions(recorder, sessionId, persistenceRoot, runId)
-      .catch(() => undefined).finally(() => this.pendingRecipeTasks.delete(task));
-    this.pendingRecipeTasks.add(task);
-    await task;
-  }
-
-  private async drainRecipeSuggestions(): Promise<void> {
-    await Promise.allSettled([...this.pendingRecipeTasks]);
-  }
-
-  private async collectRecipeSuggestions(recorder: SessionRecorder, sessionId: string, persistenceRoot: string, runId?: string): Promise<void> {
-    await recorder.flush();
-    const events = await readSessionEvents(recorder.filePath);
-    const store = new RecipeStateStore(persistenceRoot);
-    const states = await store.read(sessionId);
-    const recipes = freshRecipeSuggestions(events, sessionId, states);
-    for (const recipe of recipes) {
-      await store.set(sessionId, recipe.id, "notified");
-      try {
-        this.options.onRecipeReady?.({ recipe, runId });
-      } catch {}
-    }
   }
 
   private async enqueueSkillExtraction(runOptions: AgentRunOptions, recorder: SessionRecorder): Promise<void> {
@@ -4617,13 +4474,12 @@ export class AgentSession {
 
   async close(): Promise<void> {
     this.activeModelOverride?.cancelCatalogRefresh();
-    this.recipeSuggestionsClosed = true;
-    const recipeClose = this.drainRecipeSuggestions();
+    const extensionsClosed = this.turnExtensions.close();
     await this.options.modelManager?.close();
     await this.closeActivityContext();
     await this.acpClient?.close();
     await this.sessionSearchIndex.close();
-    await recipeClose;
+    await extensionsClosed;
     this.titleAbort.abort();
     await this.titleTask;
     await Promise.allSettled([...this.pendingMemoryTasks]);
@@ -4781,9 +4637,7 @@ export class AgentSession {
       capabilities: this.options.capabilities,
       runId: runOptions.runId,
       turnId: runOptions.turnId,
-      toolGate: runOptions.projectWork ? async (toolName, _capability, args) => projectWorkGate(toolName, args, this.projectWorkGrants)
-        : runOptions.source !== undefined ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args, this.personalGrants, runOptions.personalRun)
-        : undefined
+      toolGate: this.turnExtensions.toolGate(runOptions)
     };
   }
 

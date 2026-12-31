@@ -61,7 +61,7 @@
 ## 可执行检查
 
 - `pnpm check:docs` 从首页、贡献指南和公开索引检查可达专题的本地链接、Markdown 锚点和行内文件路径。代码块示例和外部网站不参与检查。
-- `pnpm check:boundaries` 静态检查渲染层、核心与客户端、TUI 展示组件的运行时依赖边界。纯类型引用不产生运行时依赖。
+- `pnpm check:boundaries` 静态检查渲染层、核心与客户端、TUI 展示组件的运行时依赖边界，并检查核心模块之间的直接依赖方向（`permission < tools < llm < session < agent < runtime`）。已有的反向依赖列在 `scripts/boundary-exceptions.json`：新增会失败，消除后须从清单删掉。纯类型引用不产生运行时依赖。
 - `pnpm check:project` 运行检查器回归测试、依赖边界和公开文档检查。CI 静态检查运行该命令。
 
 这些检查覆盖本地引用和可静态解析的依赖。运行时行为通过相关入口测试验证，界面视觉与交互走人工验收。
