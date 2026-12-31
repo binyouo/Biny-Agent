@@ -28,7 +28,7 @@ import { describePermission } from "./activityRows.js";
 import { pairingCode } from "./pairingCode.js";
 import { PersonalPresenceService } from "./personalPresence.js";
 import { projectPreferencesSchema } from "../../runtime/projectPreferences.js";
-import { ProjectHandoffInbox, writeHandoffProjects } from "../../runtime/projectHandoff.js";
+import { writeHandoffProjects } from "../../runtime/projectHandoff.js";
 import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
 import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
@@ -274,16 +274,11 @@ export class BridgeDesktopApi {
     // 侧栏每次读概况时顺带更新主对话能看到的项目列表；读不到数据目录的项目这次不列。
     const publishProjects = async (): Promise<void> => {
       const listed = await Promise.all(state.projects().filter((project) => !project.missing && project.path !== personal.workspacePath).map(async (project) =>
-        await projects.dataRoot(project).then((dataRoot) => ({ id: project.id, name: project.name, path: project.path, dataRoot }), () => undefined)));
+        await projects.dataRoot(project).then((dataRoot) => ({ id: project.id, name: project.name, path: project.path, dataRoot, attachmentRoot: projects.attachmentsRoot(project) }), () => undefined)));
       await writeHandoffProjects(listed.filter((project) => project !== undefined));
     };
-    const handoffs = new ProjectHandoffInbox(async (projectId, message, id) => {
-      const { sessionId } = await projectWork.main(projectIdOf(projectId));
-      await agents.sendPrompt(projectId, sessionId, message, [], undefined, undefined, id, undefined, undefined, undefined, undefined, true);
-      return sessionId;
-    });
-    const warnHandoff = (error: unknown): void => console.warn("[biny] 个人助手转交项目不可用：", redactSecrets(error instanceof Error ? error.message : String(error)));
-    void Promise.all([publishProjects(), handoffs.start()]).catch(warnHandoff);
+    const warnHandoff = (error: unknown): void => console.warn("[biny] 个人助手能看到的项目列表没有更新：", redactSecrets(error instanceof Error ? error.message : String(error)));
+    void publishProjects().catch(warnHandoff);
     handlers.set(desktopIpc.projectWorkOverview, async () => {
       void publishProjects().catch(warnHandoff);
       return await projectWork.overview();
@@ -381,7 +376,7 @@ export class BridgeDesktopApi {
       api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => { live.dispose(); await options.browser?.dispose(); });
     }
     api.disposers.push(
-      () => { handoffs.stop(); }, () => { presence.close(); }, async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
+      () => { presence.close(); }, async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
       async () => { await threadBriefs.close(); }, async () => { await terminals.disposeAll(); }, async () => { await staticPreview.disposeAll(); },
       async () => { await activity.stop(); }, async () => { await embeddings.close(); }, async () => { await mcp.dispose(); }
     );

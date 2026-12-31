@@ -712,6 +712,12 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request(`project.work.${action}`, { workId });
   }
 
+  /** 个人助手转来的活：由项目的 Host 放进自己的项目对话，不占用会话的写入权。 */
+  async projectHandoff(input: { messageId: string; projectName: string; message: string }): Promise<HostOperationResult<{ sessionId: string }>> {
+    if (!this.capabilities.includes("project.handoff")) throw new Error("Not handed over: this project is still running an older version of Biny. Quit and reopen Biny, then try again. Nothing was sent to the project.");
+    return await this.request("project.handoff", input);
+  }
+
   async projectWorkList(): Promise<ProjectWork[]> {
     return await this.request("project.work.list", {}) as ProjectWork[];
   }

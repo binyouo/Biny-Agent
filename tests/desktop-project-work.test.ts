@@ -8,6 +8,8 @@ import { BridgeSessionView } from "../src/desktop/bridge/sessionView.js";
 import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
 import { DesktopProjectWork, summarize } from "../src/desktop/electron/main/DesktopProjectWork.js";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
+import { personalStateDir } from "../src/runtime/personalMain.js";
+import { takeProjectHandoffs } from "../src/runtime/projectHandoff.js";
 import { readProjectMainPointer } from "../src/runtime/projectMain.js";
 import { projectWorkNextInput, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { readSessionCatalogRecord } from "../src/session/catalog.js";
@@ -95,6 +97,18 @@ test("a next step that was not arranged before Biny quit brings the project back
   assert.deepEqual(connects, ["p1"]);
   const { items } = await service.work("p1");
   assert.equal(items[0]?.then, "再改");
+});
+
+test("a project that was just handed work is connected once, so its questions can surface", async (t) => {
+  const { service, connects } = await fixture(t);
+  await takeProjectHandoffs();
+  const marks = path.join(personalStateDir(), "handoffs");
+  await mkdir(marks, { recursive: true });
+  await writeFile(path.join(marks, "a.json"), JSON.stringify({ projectId: "p1" }));
+  await writeFile(path.join(marks, "b.json"), JSON.stringify({ projectId: "removed" }));
+  await service.overview();
+  await service.overview();
+  assert.deepEqual(connects, ["p1"]);
 });
 
 test("dispatched work becomes a card in the project conversation; follow-ups name the work they went to", () => {
