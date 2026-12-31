@@ -260,7 +260,7 @@ export class RuntimeHostServer {
 
   async retireIfIdle(graceMs = 30_000): Promise<boolean> {
     if (this.closePromise || this.lifecycle !== "ready") return false;
-    if (this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork()) {
+    if (this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork(this.connections.size > 0)) {
       this.idleSince = undefined;
       return false;
     }
@@ -269,7 +269,7 @@ export class RuntimeHostServer {
       this.idleSince = undefined;
       return false;
     }
-    if (this.closePromise || this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork() || revision !== this.activityRevision) {
+    if (this.closePromise || this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork(this.connections.size > 0) || revision !== this.activityRevision) {
       this.idleSince = undefined;
       return false;
     }

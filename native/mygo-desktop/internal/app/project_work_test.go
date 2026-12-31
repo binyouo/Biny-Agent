@@ -257,6 +257,55 @@ func TestProjectConversationKeepsEarlyNavigation(t *testing.T) {
 	}
 }
 
+func pullRequestItem(state string, note params) params {
+	pr := params{"url": "https://github.com/acme/app/pull/7", "number": 7, "state": "open", "checks": state}
+	if note != nil {
+		pr["note"] = note
+	}
+	return workFixture("b", "导出文件名带上日期", "review", params{"key": exportNeed, "branch": "biny/export-date", "result": "改好了，PR 开好了。", "pr": pr})
+}
+
+// 它开的 PR：卡片写明检查到哪了，自己修检查时不用你管，有评论才停下来等你。
+func TestProjectWorkFollowsItsPullRequest(t *testing.T) {
+	r := projectRig(t, 1480, 920)
+	var opened []string
+	r.store.platform.OpenURL = func(url string) { opened = append(opened, url) }
+	r.updateWork(pullRequestItem("pending", nil))
+	r.want("PR #7 检查中", "打开 PR", "没问题")
+	r.wantNo("合并到项目")
+	r.shot("project-pr")
+	r.click("打开 PR")
+	if len(opened) != 1 || opened[0] != "https://github.com/acme/app/pull/7" {
+		t.Fatalf("没有打开 PR：%q", opened)
+	}
+
+	fixing := pullRequestItem("failed", nil)
+	fixing["status"], fixing["progress"], fixing["fixing"], fixing["key"] = "running", "看失败的日志", params{"status": "review"}, ""
+	r.updateWork(fixing)
+	r.want("导出文件名带上日期，在修检查", "看失败的日志")
+	r.wantNo("PR #7 检查没过")
+
+	comments := pullRequestItem("passed", params{"kind": "comments", "text": "lin 在 PR 上留了新评论：\nsrc/export.ts:12：文件名里的日期换成本地时区"})
+	r.updateWork(comments)
+	r.want("导出文件名带上日期，PR 有新评论", "让它处理", "先不管")
+	r.shot("project-pr-comments")
+	r.click("导出文件名带上日期，PR 有新评论")
+	r.Advance(time.Second)
+	r.want("打开 PR #7，检查通过")
+	r.shot("project-pr-detail")
+	r.click("让它处理")
+	if calls := r.backend.named("projectWorkAct"); len(calls) != 1 || calls[0].Args[2] != "handle" {
+		t.Fatalf("没有交给它处理 %+v", calls)
+	}
+
+	merged := pullRequestItem("passed", nil)
+	merged["status"], merged["mergedAt"] = "done", time.Now()
+	merged["pr"].(params)["state"] = "merged"
+	r.updateWork(merged)
+	r.want("导出文件名带上日期，已合并")
+	r.wantNo("合并到项目")
+}
+
 // 接力：做完一件后项目对话自己接着安排，卡片写明做完以后要做什么、交过去了哪些文件。
 func TestProjectWorkFollowsThrough(t *testing.T) {
 	r := projectRig(t, 1480, 920)

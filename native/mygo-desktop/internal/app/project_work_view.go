@@ -79,8 +79,19 @@ func (w *projectWork) card(row *Row) {
 				ui.Text(func() string { return item().now() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(12.5), st.TextColor(kit.Tertiary))
 			})
 		})
+		ui.Show(func() bool { return item().prLabel() != "" }, func() {
+			ui.Text(func() string { return item().prLabel() }).Style(st.NoShrink(true), st.NoWrap(true), kit.Font(12), st.TextColor(kit.Tertiary))
+		})
 		ui.Show(known, func() { workState(item) })
 	})
+}
+
+// prLabel 是卡片上的 PR 状态；状态那一栏已经说了的不再说一遍。
+func (w workItem) prLabel() string {
+	if w.PR == nil || w.note() != "" || w.Fixing != nil {
+		return ""
+	}
+	return w.PR.name() + " " + w.PR.status()
 }
 
 // handoff 写明这句话补充给了哪件事，交错了当场就能看出来；点它打开那件事。
@@ -256,6 +267,10 @@ func (w *projectWork) detail() {
 				w.ask(ui.Untrack(item), false)
 			}
 		})
+		ui.Show(func() bool { return item().PR != nil }, func() {
+			heading("PR")
+			w.pullRequest(item)
+		})
 		ui.Show(func() bool { return !item().active() && item().Reason != "" }, func() {
 			heading("停下的原因")
 			ui.Text(func() string { return item().Reason }).Selectable().Style(kit.Font(13), st.LineHeight(1.55), st.TextColor(func() st.Color { return item().color() }))
@@ -293,18 +308,58 @@ func (w *projectWork) detail() {
 			heading("改动在")
 			ui.Text(func() string { return item().Branch }).Selectable().Style(kit.TextMono, st.TextColor(kit.Secondary))
 		})
+		ui.Show(func() bool { return item().Model != "" }, func() {
+			heading("用的模型")
+			ui.Text(func() string { return item().Model }).Selectable().Style(kit.TextMono, st.TextColor(kit.Secondary))
+		})
 	})
 	w.actions(item)
+}
+
+// pullRequest 写明它开的 PR 现在怎样，点开在浏览器里看；有等你定的，把内容写在下面。
+func (w *projectWork) pullRequest(item func() workItem) {
+	text := func(show func(pr workPR) string) func() string {
+		return func() string {
+			if pr := item().PR; pr != nil {
+				return show(*pr)
+			}
+			return ""
+		}
+	}
+	name, status := text(workPR.name), text(workPR.status)
+	ui.ButtonBase().Label(func() string { return "打开 " + name() + "，" + status() }).Tooltip(text(func(pr workPR) string { return pr.URL })).FocusRing(false).OnClick(func() { w.openPR(ui.Untrack(item)) }).Style(
+		st.Direction(st.Horizontal), st.Width(st.Fill), st.MinWidth(0), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Height(32), st.Padding(0, 10), st.Radius(9), st.Background(kit.Soft), st.Hover(st.Background(kit.Hover)), kit.FocusRing, kit.Interactive(kit.Quick),
+	).Children(func() {
+		ui.Text(name).Style(kit.Grow, kit.Font(13), st.TextColor(kit.Text))
+		ui.Text(status).Style(kit.Font(12), st.TextColor(kit.Secondary))
+		kit.Icon("arrow-up-right", 12).Style(st.TextColor(kit.Tertiary))
+	})
+	ui.Show(func() bool { return item().note() != "" }, func() {
+		ui.Text(func() string { return item().note() }).Selectable().Style(st.MarginTop(8), kit.Font(13), st.LineHeight(1.55), st.TextColor(kit.Text))
+	})
+}
+
+func (w *projectWork) openPR(item workItem) {
+	if item.PR != nil && strings.HasPrefix(item.PR.URL, "https://") {
+		w.s.platform.OpenURL(item.PR.URL)
+	}
 }
 
 // workShape 决定一件事现在有哪些按钮。
 type workShape struct {
 	status                 string
 	branch, opened, asking bool
+	// pr 是 PR 的状态，没有时为空；note 表示 PR 上有等你定的。
+	pr   string
+	note bool
 }
 
 func (w workItem) shape() workShape {
-	return workShape{w.Status, w.Branch != "", w.SessionID != "", w.asking()}
+	shape := workShape{status: w.Status, branch: w.Branch != "", opened: w.SessionID != "", asking: w.asking(), note: w.note() != ""}
+	if w.PR != nil {
+		shape.pr = w.PR.State
+	}
+	return shape
 }
 
 func (now workShape) primary() bool {
@@ -334,12 +389,22 @@ func (w *projectWork) choices(now workShape) []workChoice {
 	case "cancelled":
 		return []workChoice{{"接着做", w.resume}}
 	case "review":
+		if now.note {
+			return []workChoice{act("让它处理", "handle"), {"打开 PR", w.openPR}, act("先不管", "accept")}
+		}
+		if now.pr == "open" {
+			return []workChoice{{"打开 PR", w.openPR}, act("没问题", "accept")}
+		}
 		if now.branch {
 			return []workChoice{act("合并到项目", "merge"), act("没问题", "accept")}
 		}
 		return []workChoice{act("没问题", "accept")}
 	case "done":
-		if now.branch {
+		if now.pr == "open" {
+			return []workChoice{{"打开 PR", w.openPR}}
+		}
+		// 压缩合并的认不出来，分支还留着；已经在 PR 里合并过的不用再合并。
+		if now.branch && now.pr != "merged" {
 			return []workChoice{act("合并到项目", "merge")}
 		}
 	}

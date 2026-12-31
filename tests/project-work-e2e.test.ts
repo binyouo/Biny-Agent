@@ -1,11 +1,11 @@
 /**
  * 项目对话的验收，用真实的 Host、Git 工作树和假模型：
- * 一句话说两件事，变成两件各自在工作树里做的事；「刚才那个改一下」回到原来那件；合并后改动进项目目录；重启 Host 后还能接着做。
+ * 一句话说两件事，变成两件各自在工作树里做的事；「刚才那个改一下」回到原来那件；合并后改动进项目目录；重启 Host 后还能接着做；开了 PR 的盯到合并。
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -14,7 +14,8 @@ import { defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { createRuntimeHostFactory } from "../src/runtime/host/runtimeFactory.js";
 import { writeProjectMainPointer } from "../src/runtime/projectMain.js";
-import { listProjectWork, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
+import { readProjectPreferences } from "../src/runtime/projectPreferences.js";
+import { listProjectWork, projectWorkFixInput, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { connectRuntimeHost, startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import { readAttachment, saveAttachment } from "../src/attachments/store.js";
 import { readSessionEvents } from "../src/session/events.js";
@@ -25,7 +26,7 @@ type Message = { role: string; content: unknown };
 const textOf = (content: unknown): string => typeof content === "string" ? content : JSON.stringify(content);
 const call = (id: string, name: string, args: unknown, index = 0) => ({ index, id, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
-test("two asks become two isolated pieces of work, a follow-up returns to the first, and both survive a Host restart", { timeout: 90_000 }, async (t) => {
+test("two asks become two isolated pieces of work, a follow-up returns to the first, and both survive a Host restart", { timeout: 120_000 }, async (t) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-project-e2e-")));
   const savedAgentDir = process.env.BINY_AGENT_DIR;
   process.env.BINY_AGENT_DIR = path.join(root, "..", `${path.basename(root)}-state`);
@@ -38,6 +39,25 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   git("add", "-A");
   git("commit", "-qm", "init");
 
+  // 假的 gh：开 PR 打印地址；读的时候第一次提交检查没过，修过以后已经合并。
+  const bin = path.join(process.env.BINY_AGENT_DIR, "bin");
+  const fixedMark = path.join(bin, "fixed");
+  await mkdir(bin, { recursive: true });
+  await writeFile(path.join(bin, "gh"), `#!${process.execPath}
+const target = process.argv.at(-1).split("?")[0];
+const fixed = require("node:fs").existsSync(${JSON.stringify(fixedMark)});
+const answer = process.argv[2] === "pr" ? "https://github.com/acme/app/pull/7"
+  : target === "user" ? { login: "me" }
+  : target.endsWith("/pulls/7") ? { state: fixed ? "closed" : "open", merged: fixed, mergeable: true, user: { login: "me" }, head: { sha: "a1" } }
+  : target.endsWith("/check-runs") ? { check_runs: [{ id: 1, name: "unit-tests", status: "completed", conclusion: "failure" }] }
+  : target.endsWith("/status") ? { statuses: [] } : [];
+console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
+`);
+  await chmod(path.join(bin, "gh"), 0o755);
+  const savedPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${savedPath ?? ""}`;
+  const fixes: string[] = [];
+
   const mainPrompts: string[] = [];
   const itemPrompts: string[] = [];
   let toolNames: string[] = [];
@@ -45,10 +65,11 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   let sequence = 0;
   let checks = 0;
   const followThroughs: string[] = [];
+  const configured: Array<{ model?: string; prompt: string }> = [];
   const provider = createServer((request, response) => { void (async () => {
     let source = "";
     for await (const chunk of request) source += String(chunk);
-    const body = JSON.parse(source) as { messages: Message[]; tools?: Array<{ function: { name: string } }> };
+    const body = JSON.parse(source) as { model?: string; messages: Message[]; tools?: Array<{ function: { name: string } }> };
     const names = (body.tools ?? []).map((tool) => tool.function.name);
     const lastUser = textOf(body.messages.findLast((message) => message.role === "user" && textOf(message.content).includes("biny-turn-context:end"))?.content ?? "");
     const afterTool = body.messages.at(-1)?.role === "tool";
@@ -64,6 +85,8 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
       delta = afterTool ? { content: "安排好了。" }
         : follow && lastUser.includes("next: 照着改") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "照着改", task: "TASK-NOTES 照着改" })] }
         : follow ? { content: "都做完了。" }
+        : lastUser.includes("以后都用中文") ? { tool_calls: [call(id, "ProjectWork", { action: "configure", instruction: "说明都用中文写。", concurrency: 1, model: "other-test" })] }
+        : lastUser.includes("换个模型写") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "换模型写", task: "TASK-MODEL write notes" })] }
         : lastUser.includes("先看图") ? { tool_calls: [call(id, "ProjectWork", { action: "start", title: "看图", task: "TASK-LOOK", mode: "read", then: "照着改" })] }
         : lastUser.includes("改成红色") ? { tool_calls: [call(id, "ProjectWork", { action: "message", workId, message: "按钮改成红色" })] }
           : { tool_calls: [
@@ -72,7 +95,10 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
           ] };
     } else {
       if (!afterTool) itemPrompts.push(textOf(body.messages));
-      const command = lastUser.includes("红色") ? "echo red > button.txt && git commit -qam red"
+      if (/TASK-MODEL|再补一句/u.test(lastUser)) configured.push({ model: body.model, prompt: textOf(body.messages) });
+      const fixing = lastUser.includes("PULL REQUEST CHECKS FAILED") || textOf(body.messages).includes("PULL REQUEST CHECKS FAILED") && lastUser.includes(projectWorkFixInput);
+      if (fixing && !afterTool) fixes.push(textOf(body.messages));
+      const command = fixing ? `touch '${fixedMark}'` : lastUser.includes("TASK-PR") ? "gh pr create --fill" : lastUser.includes("红色") ? "echo red > button.txt && git commit -qam red"
         : lastUser.includes("TASK-BUTTON") ? "echo blue > button.txt && git commit -qam blue"
           : "echo notes > notes.txt && git add -A && git commit -qm notes";
       const checking = textOf(body.messages).includes("PROJECT WORK CHECK") && lastUser.includes("对照要求检查一遍");
@@ -98,7 +124,7 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   await configStore.save({
     ...structuredClone(defaultConfig), defaultModel: "local-test",
     providers: { local: { type: "openai-compatible", baseUrl: `http://127.0.0.1:${address.port}/v1`, requiresApiKey: false, retry: { maxAttempts: 1 } } },
-    models: { "local-test": { provider: "local", model: "local-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } } },
+    models: { "other-test": { provider: "local", model: "other-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } }, "local-test": { provider: "local", model: "local-test", contextWindow: 128000, capabilities: { tools: true, vision: true, reasoning: false, streaming: true } } },
     thinking: { ...defaultConfig.thinking, enabled: false },
     chat: { ...defaultConfig.chat, defaultToolSelection: "auto", defaultSkillSelection: "none" },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
@@ -123,13 +149,14 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
     provider.closeAllConnections();
     await new Promise<void>((resolve) => provider.close(() => resolve()));
     const state = process.env.BINY_AGENT_DIR!;
+    process.env.PATH = savedPath;
     if (savedAgentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = savedAgentDir;
     await rm(root, { recursive: true, force: true });
     await rm(state, { recursive: true, force: true });
   });
   const works = async (): Promise<ProjectWork[]> => await listProjectWork(root);
-  const until = async (check: (all: ProjectWork[]) => boolean, label: string): Promise<ProjectWork[]> => {
-    const deadline = Date.now() + 20_000;
+  const until = async (check: (all: ProjectWork[]) => boolean, label: string, wait = 20_000): Promise<ProjectWork[]> => {
+    const deadline = Date.now() + wait;
     for (;;) {
       const all = await works();
       if (check(all)) return all;
@@ -203,4 +230,34 @@ test("two asks become two isolated pieces of work, a follow-up returns to the fi
   assert.equal(named(all, "看图").then, undefined);
   assert.deepEqual(named(all, "照着改").requests[0], { ...named(all, "照着改").requests[0], text: "先看图，看完照着改", files: ["home.png"] });
   assert.equal(followThroughs.length, 3);
+
+  // 开了 PR 的：先问你；检查没过回到原会话自己修，不当成你说的话；合并后自动算做完。
+  await live.client.projectWorkMessage(button.workId, "TASK-PR 开个 PR");
+  asking = named(await until((entries) => named(entries, "把按钮改成蓝色").status === "waiting", "opening a pull request asks first"), "把按钮改成蓝色");
+  await live.client.answerPermissionRequest(asking.waitingFor!, { approved: true, action: "allow_once" }, asking.sessionId);
+  await until((entries) => named(entries, "把按钮改成蓝色").pr?.number === 7, "the pull request is noted");
+  all = await until((entries) => named(entries, "把按钮改成蓝色").status === "done", "the check is fixed and the merged pull request settles it", 45_000);
+  assert.equal(fixes.length, 1);
+  assert.match(fixes[0]!, /unit-tests/u);
+  assert.equal(named(all, "把按钮改成蓝色").pr?.state, "merged");
+  assert.equal(named(all, "把按钮改成蓝色").requests.at(-1)?.text, "TASK-PR 开个 PR");
+  const inWork = (await readSessionEvents(sessionFilePath(root, named(all, "把按钮改成蓝色").sessionId!))).filter((event) => event.type === "user_message" && event.content === projectWorkFixInput);
+  assert.deepEqual(inWork.map((event) => event.type === "user_message" && event.metadata?.source), ["auto"]);
+
+  // 说一句就记进项目说明；之后派出的事照着做、用指定的模型，重启后接着用，全局选的模型不变。
+  assert.equal((await live.client.submitPrompt("以后都用中文写说明，一次只做一件，用 other-test").completion).status, "completed");
+  assert.deepEqual(readProjectPreferences(root), { instructions: "说明都用中文写。", concurrency: 1, model: "other-test" });
+  assert.equal((await live.client.submitPrompt("换个模型写").completion).status, "completed");
+  assert.match(mainPrompts.at(-1)!, /PROJECT INSTRUCTIONS[^]*说明都用中文写。/u);
+  all = await until((entries) => named(entries, "换模型写")?.status === "review", "it finishes with the other model");
+  assert.equal(named(all, "换模型写").model, "other-test");
+  await live.client.close();
+  await live.host.close();
+  live = await open();
+  await live.client.projectWorkMessage(named(all, "换模型写").workId, "再补一句");
+  await until((entries) => named(entries, "换模型写").requests.length === 2 && named(entries, "换模型写").status === "review", "the follow-up finishes after a restart");
+  assert.ok(configured.length >= 4);
+  assert.deepEqual([...new Set(configured.map(({ model }) => model))], ["other-test"]);
+  assert.ok(configured.every(({ prompt }) => /PROJECT INSTRUCTIONS[^]*说明都用中文写。/u.test(prompt)));
+  assert.equal((await configStore.load()).defaultModel, "local-test", "the model selected in the app is untouched");
 });

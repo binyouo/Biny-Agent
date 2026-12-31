@@ -18,6 +18,7 @@ import { createFileConfigStore, updateConfig, type AgentConfigStore } from "../c
 import { AGENT_DATABASE_FILE, globalAgentDir } from "../config/paths.js";
 import type { SkillExtractionNotice, SkillExtractionOutcome } from "./skillExtraction.js";
 import {
+  filterPickerModelChoices,
   listModelChoices,
   modelRuntimeInfo,
   type ModelChoice,
@@ -164,6 +165,7 @@ import { noticeKey } from "../runtime/personalNotices.js";
 import { listPersonalRuns } from "../runtime/personalRuns.js";
 import { readProjectMainPointer } from "../runtime/projectMain.js";
 import { projectHandoffRules } from "../runtime/projectHandoff.js";
+import { projectInstructionsPrompt, projectPreferenceRules, readProjectPreferences } from "../runtime/projectPreferences.js";
 import { conversationAsks, listProjectWork, projectFileRules, projectMainPrompt, projectWorkGate, projectWorkRules, type ProjectWorkGrants } from "../runtime/projectWork.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
@@ -777,11 +779,14 @@ export class AgentSession {
     }
   }
 
-  /** 个人助手主对话和项目对话带各自的角色说明。读取指针失败按普通会话处理。 */
+  /** 个人助手主对话和项目对话带各自的角色说明，项目里的会话都带你写的项目说明。读取指针失败按普通会话处理。 */
   private async mainConversationPrompt(): Promise<string | undefined> {
     const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
     if (main === this.recorder.sessionId) return personalMainPrompt();
-    return await this.isProjectMain() ? projectMainPrompt() : undefined;
+    return [
+      await this.isProjectMain() ? projectMainPrompt() : undefined,
+      projectInstructionsPrompt(readProjectPreferences(this.persistenceRoot()))
+    ].filter(Boolean).join("\n\n") || undefined;
   }
 
   /** 分派工具只由 Runtime Host 提供；没有它的入口里，项目对话就是一条普通会话。 */
@@ -851,6 +856,7 @@ export class AgentSession {
     if (main !== this.recorder.sessionId) {
       if (!await this.isProjectMain()) return "";
       return [
+        projectPreferenceRules(readProjectPreferences(this.persistenceRoot()), filterPickerModelChoices(this.listModels())),
         projectWorkRules(await listProjectWork(this.persistenceRoot()).catch(() => [])),
         projectFileRules(await conversationAsks(this.persistenceRoot(), this.recorder.sessionId))
       ].filter(Boolean).join("\n\n");

@@ -28,7 +28,8 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
     dataRoot: async (id) => { if (id === "gone") throw new Error("ENOENT"); return root; }
   }, {
     connected: () => false, connect: async (id) => { connects.push(id); }, message: async () => undefined, act: async () => undefined,
-    approval: (_projectId, sessionId) => sessionId === "s-d" ? { requestId: "p1" } : undefined
+    approval: (_projectId, sessionId) => sessionId === "s-d" ? { requestId: "p1" } : undefined,
+    models: async () => { throw new Error("config unreadable"); }
   });
   const save = async (item: ProjectWork): Promise<void> => {
     const dir = path.join(agentDir(root), "work");
@@ -37,6 +38,14 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   };
   return { root, service, connects, save };
 }
+
+test("project instructions can be edited even when the models cannot be read", async (t) => {
+  const { service } = await fixture(t);
+  assert.deepEqual(await service.preferences("p1"), { instructions: "", concurrency: 3, model: "", models: [] });
+  await service.savePreferences("p1", { instructions: " 都用中文 ", concurrency: 5, model: "fast" });
+  assert.deepEqual(await service.preferences("p1"), { instructions: "都用中文", concurrency: 5, model: "fast", models: [] });
+  await assert.rejects(service.savePreferences("p1", { instructions: "", concurrency: 99, model: "" }));
+});
 
 test("a project has one conversation; starting over keeps the old one under a dated name", async (t) => {
   const { root, service } = await fixture(t);
@@ -74,6 +83,8 @@ test("the overview says what needs the user first, and resumes a project with un
   assert.ok(items.every((item) => !("pending" in item)));
   assert.deepEqual(items.filter((item) => item.approval).map((item) => [item.workId, item.key]), [["work-dddddddd", "work-dddddddd:waiting:p1"]]);
   assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [] });
+  const pr = { url: "https://github.com/acme/app/pull/7", number: 7, state: "open" as const, fixes: 0, seenAt: "2026-01-01T00:00:00.000Z", changedAt: "2026-01-01T00:00:00.000Z", note: { kind: "comments" as const, text: "改个名字" } };
+  assert.equal(summarize([{ ...work("a", "review"), pr }]).needs[0]?.pr, "comments");
   assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [] });
 });
 

@@ -1,6 +1,6 @@
 import type { AttachmentReference } from "../../attachments/store.js";
 import { splitAttachmentReferences } from "../../attachments/references.js";
-import { projectWorkCheckInput, projectWorkNextInput, projectWorkSummaryInput } from "../../runtime/projectWork.js";
+import { projectWorkCheckInput, projectWorkFixInput, projectWorkNextInput, projectWorkSummaryInput } from "../../runtime/projectWork.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
@@ -186,7 +186,7 @@ export function visibleSteps(turn: TimelineTurn): TimelineStep[] {
 
 /** 项目里的事自动触发的几种回合：输入换成你看得懂的说法。 */
 const projectWorkLabels = new Map([
-  [projectWorkCheckInput, "对照你的要求检查"], [projectWorkNextInput, "上一步做完了，接着安排"], [projectWorkSummaryInput, "都做完了"]
+  [projectWorkCheckInput, "对照你的要求检查"], [projectWorkNextInput, "上一步做完了，接着安排"], [projectWorkSummaryInput, "都做完了"], [projectWorkFixInput, "PR 的检查没过，自己修"]
 ]);
 
 function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: BridgeRunState | undefined, resume: string | undefined, last: boolean): BridgeRow[] {

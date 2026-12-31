@@ -3,6 +3,7 @@ package app
 import (
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,13 +27,17 @@ type projectSummary struct {
 }
 
 // workNeed 是停在你这里的一件事；Key 不变就是同一次，只提醒一回。
-type workNeed struct{ Key, WorkID, Title, Status string }
+//
+// PR 是 PR 上要你定的那一类，没有时为空。
+type workNeed struct{ Key, WorkID, Title, Status, PR string }
 
 // workItem 是项目里的一件事，字段含义见 runtime/projectWork.ts。
 type workItem struct {
 	WorkID, Title, Mode, Status, SessionID, Branch, Progress, Result, Reason string
 	Requests                                                                 []workRequest
 	CreatedAt, UpdatedAt, EndedAt, MergedAt                                  time.Time
+	// Model 是派出时指定的模型别名，跟随当前选的时为空。
+	Model string
 	// Then 是做完以后你还要做的事。
 	Then string
 	// Key 是这一次停在你这里的编号，不等你时为空。
@@ -40,6 +45,44 @@ type workItem struct {
 	// Approval 和 Question 是正在等的请求。
 	Approval *Permission
 	Question *workQuestion
+	// PR 是它开的 PR；Fixing 表示正在自己修它的检查。
+	PR     *workPR
+	Fixing *struct{ Status string }
+}
+
+// workPR 的字段含义见 runtime/projectPullRequest.ts。
+type workPR struct {
+	URL, State, Checks   string
+	Number               int
+	Conflict, Unreadable bool
+	Note                 *struct{ Kind, Text string }
+}
+
+var prNotes = map[string]string{"checks": "检查没过", "conflict": "有冲突", "comments": "有新评论"}
+
+func (p workPR) name() string { return "PR #" + strconv.Itoa(p.Number) }
+
+// status 是 PR 现在的样子；没有检查的只写开着。
+func (p workPR) status() string {
+	switch {
+	case p.State == "merged":
+		return "已合并"
+	case p.State == "closed":
+		return "已关闭"
+	case p.Unreadable:
+		return "读不到状态"
+	case p.Conflict:
+		return "有冲突"
+	}
+	return firstOf(map[string]string{"pending": "检查中", "passed": "检查通过", "failed": "检查没过"}[p.Checks], "开着")
+}
+
+// note 是 PR 上等你定的那件事，没有时为空。
+func (w workItem) note() string {
+	if w.Status != "review" || w.PR == nil || w.PR.Note == nil {
+		return ""
+	}
+	return w.PR.Note.Text
 }
 
 type workQuestion struct {
@@ -68,6 +111,9 @@ func (w workItem) state() string {
 	case "queued":
 		return "排队"
 	case "running":
+		if w.Fixing != nil {
+			return "在修检查"
+		}
 		return "在做"
 	case "waiting":
 		if w.Question != nil && w.Approval == nil {
@@ -75,6 +121,9 @@ func (w workItem) state() string {
 		}
 		return "等你同意"
 	case "review":
+		if w.note() != "" {
+			return "PR " + prNotes[w.PR.Note.Kind]
+		}
 		return "等你看"
 	case "failed":
 		return "没做完"
@@ -100,6 +149,9 @@ func (w workItem) now() string {
 		return firstOf(w.Progress, "有一步要你同意")
 	case "failed", "interrupted":
 		return firstLine(firstOf(w.Reason, w.Result))
+	}
+	if note := w.note(); note != "" {
+		return strings.ReplaceAll(note, "\n", " ")
 	}
 	return firstLine(w.Result)
 }
@@ -268,7 +320,7 @@ func (w *projectWork) toggle(id string) {
 	w.s.focusComposer()
 }
 
-// act 停下、收下或合并一件事。
+// act 停下、收下、合并一件事，或让它处理 PR 上等你定的。
 func (w *projectWork) act(item workItem, action string) {
 	w.run(item, func(done func(any, error)) { w.s.client.Invoke(done, "projectWorkAct", w.scope, item.WorkID, action) })
 }
