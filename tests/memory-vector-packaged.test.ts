@@ -1,19 +1,11 @@
-import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { parse } from "yaml";
 import { getLoadablePath } from "sqlite-vec";
-
-test("desktop packaging unpacks the platform SQLite vector extension", async () => {
-  const config = parse(await readFile(new URL("../config/electron-builder.yml", import.meta.url), "utf8")) as { asarUnpack: string[] };
-  const relative = `node_modules/${path.basename(path.dirname(getLoadablePath()))}/${path.basename(getLoadablePath())}`;
-  assert.ok(config.asarUnpack.some(pattern => path.matchesGlob(relative, pattern)), `${relative} must be outside the archive`);
-});
 
 for (const packaged of [true, false]) test(`vector projection loads a real extension in ${packaged ? "packaged Electron" : "a CLI directory named app.asar"}`, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-vec-package-"));

@@ -33,7 +33,7 @@ after(async () => {
 const [agentModule, configModule, timelineModule, permissionModule, runtimeModule,
   eventsModule, recorderModule, replayModule, storeModule, transferModule, toolsModule, catalogModule] = await Promise.all([
   import("../src/agent/AgentSession.js"), import("../src/config/schema.js"),
-  import("../src/desktop/renderer/src/sessionTimeline.js"), import("../src/permission/PermissionManager.js"),
+  import("../src/presentation/sessionTimeline.js"), import("../src/permission/PermissionManager.js"),
   import("../src/runtime/InteractiveAgentRuntime.js"), import("../src/session/events.js"),
   import("../src/session/recorder.js"), import("../src/session/replay.js"),
   import("../src/session/store.js"), import("../src/session/transfer.js"),

@@ -3,9 +3,6 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { ToolActivityDetail } from "../src/desktop/renderer/src/components/ToolActivity.js";
 import { ToolExecutionCoordinator } from "../src/agent/toolExecutionCoordinator.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
@@ -16,7 +13,7 @@ import { TaskCommunication } from "../src/runtime/TaskCommunication.js";
 import { RuntimeEventAuthority } from "../src/runtime/RuntimeAuthority.js";
 import { DurableTaskRunStore } from "../src/runtime/TaskRunStore.js";
 import { workerSessionId } from "../src/runtime/WorkerSession.js";
-import { createSubagentTimelineProjector } from "../src/desktop/renderer/src/subagentTimeline.js";
+import { createSubagentTimelineProjector } from "../src/presentation/subagentTimeline.js";
 
 test("real child Write committed evidence survives inspection and desktop projection", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-child-diff-"));
@@ -44,10 +41,6 @@ test("real child Write committed evidence survives inspection and desktop projec
     assert.match(turn.tools[0]?.diff ?? "", /\+written/);
     assert.equal(turn.tools[0]?.operationId, inspection.activity.find(e => e.change)?.operationId);
     assert.ok(turn.tools[0]?.operationId);
-    const markup = renderToStaticMarkup(React.createElement(ToolActivityDetail, { projectId: "project", tool: turn.tools[0]!, onPreviewFile() {}, onOpenExternal() {} }));
-    assert.match(markup, /已提交变更/);
-    assert.match(markup, /target.txt/);
-    assert.match(markup, /written/);
     await assert.rejects(new TaskCommunication(tasks, "other").inspect("child"), /another session/);
     const paged = createSubagentTimelineProjector();
     let cursor = 0;

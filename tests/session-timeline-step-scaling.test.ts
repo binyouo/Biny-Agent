@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEvent } from "../src/session/events.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
-import { createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 
 const base = { sessionId: "session", runId: "run", timestamp: "2026-10-22T00:00:00.000Z" };
 

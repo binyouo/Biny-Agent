@@ -9,7 +9,7 @@ import { BridgeClient, createSandbox } from "../tests/fixtures/mygo-bridge-clien
 
 const image = path.resolve(process.argv[2] ?? "");
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-assert.equal(path.basename(image), `biny-mygo-beta-${version}-arm64.dmg`, "安装包名称必须带当前版本和架构");
+assert.equal(path.basename(image), `Biny-${version}-arm64.dmg`, "安装包名称必须带当前版本和架构");
 const signed = Boolean(process.env.BINY_MYGO_SIGN_IDENTITY);
 // Electron 的套接字路径有长度上限，目录要短。
 const root = realpathSync(mkdtempSync("/tmp/biny-dmg-"));

@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import vm from "node:vm";
-import ts from "typescript";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
-
-const source = readFileSync(new URL("../src/desktop/renderer/src/components/MarkdownContent.tsx", import.meta.url), "utf8");
-const ast = ts.createSourceFile("MarkdownContent.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ["localPathFromHref", "stripLineSuffix", "looksLikePath"];
-const declarations = names.map(name => {
-  const declaration = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
-  assert.ok(declaration && ts.isFunctionDeclaration(declaration));
-  return declaration.getText(ast);
-});
 const context = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
-vm.runInContext(stripTypeScriptTypes(declarations.join("\n"), { mode: "strip" }), context, { timeout: 1_000 });
 function localPath(href?: string): string | undefined {
   context.href = href;
   return vm.runInContext("localPathFromHref(href)", context, { timeout: 1_000 }) as string | undefined;
@@ -36,40 +23,6 @@ function destination(markdown: string, tag: "a" | "img"): string {
   assert.equal(typeof matches[0]!.url, "string");
   return matches[0]!.url!;
 }
-
-function assertLocalDispatch(methodName: "a" | "img", component: string): void {
-  const methods: ts.MethodDeclaration[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isMethodDeclaration(node) && node.name.getText(ast) === methodName) methods.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(ast);
-  assert.equal(methods.length, 1);
-  const statements = methods[0]!.body!.statements;
-  const pathDeclaration = statements.find(statement => ts.isVariableStatement(statement)
-    && statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === "path"));
-  assert.ok(pathDeclaration && ts.isVariableStatement(pathDeclaration));
-  const initializer = pathDeclaration.declarationList.declarations.find(declaration => declaration.name.getText(ast) === "path")!.initializer;
-  assert.ok(initializer && ts.isCallExpression(initializer));
-  assert.equal(initializer.expression.getText(ast), "localPathFromHref");
-  assert.equal(initializer.arguments.length, 1);
-  assert.equal(initializer.arguments[0]!.getText(ast), methodName === "a" ? "href" : "source");
-  const branch = statements.find(statement => ts.isIfStatement(statement) && statement.expression.getText(ast) === "path");
-  assert.ok(branch && ts.isIfStatement(branch) && ts.isReturnStatement(branch.thenStatement));
-  assert.equal(statements.indexOf(pathDeclaration), 1);
-  assert.equal(statements.indexOf(branch), 2);
-  const rendered = branch.thenStatement.expression;
-  assert.ok(rendered && ts.isJsxSelfClosingElement(rendered));
-  assert.equal(rendered.tagName.getText(ast), component);
-  const pathAttribute = rendered.attributes.properties.find(property => ts.isJsxAttribute(property) && property.name.getText(ast) === "path");
-  assert.ok(pathAttribute && ts.isJsxAttribute(pathAttribute));
-  assert.equal(pathAttribute.initializer?.getText(ast), "{path}");
-}
-
-test("source routing passes the classified local path before fallback branches", () => {
-  assertLocalDispatch("a", "FileLinkCard");
-  assertLocalDispatch("img", "InlineImage");
-});
 
 for (const [name, syntax, encoded, expected] of [
   ["encoded image space", "./images/team%20photo.png", "./images/team%20photo.png", "./images/team photo.png"],

@@ -6,7 +6,7 @@ import path from "node:path";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { createCommandRuntime, type CommandRuntime } from "../src/runtime/CommandRuntime.js";
 import { readSessionEvents } from "../src/session/events.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 
 for (const alwaysInject of [false, true]) for (const executionMode of ["direct", "code_mode"] as const) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-progressive-skill-")));

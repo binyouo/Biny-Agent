@@ -12,7 +12,7 @@ import { DesktopAgentManager } from "../src/desktop/electron/main/DesktopAgentMa
 import { DesktopProjectService } from "../src/desktop/electron/main/DesktopProjectService.js";
 import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStore.js";
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
-import { replaceProjectSessionRoots } from "../src/desktop/renderer/src/app/desktopState.js";
+import { replaceProjectSessionRoots } from "../src/presentation/desktopState.js";
 import { readSessionCatalogRecord, refreshSessionIndex, type SessionCatalogPage } from "../src/session/catalog.js";
 import { RuntimeEventAuthority } from "../src/runtime/RuntimeAuthority.js";
 import { createSessionFile } from "../src/session/store.js";

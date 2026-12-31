@@ -4,7 +4,7 @@ import { BridgeFrameDecoder } from "../src/desktop/bridge/framing.js";
 import { BridgeOutbox } from "../src/desktop/bridge/outbox.js";
 import { bridgeOperations, type BridgeOperation } from "../src/desktop/bridge/protocol.js";
 import { isRemoteProject, RemoteClientWindows } from "../src/desktop/bridge/remoteClient.js";
-import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import type { TimelineTurn } from "../src/presentation/sessionTimeline.js";
 import { remotePairingUrl } from "../src/remote/address.js";
 import type { RemoteRequest } from "../src/remote/api.js";
 import { connectRemoteHost } from "../src/remote/client.js";

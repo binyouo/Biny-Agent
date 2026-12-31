@@ -9,7 +9,6 @@ function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 }
 const extraction = source("src/agent/skillExtraction.ts");
-const bridge = source("src/desktop/renderer/src/app/useDesktopEventBridge.ts");
 const declarations = ["runSkillExtraction", "fileExists"].map((name) => {
   const found = extraction.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name);
   assert.equal(found.length, 1, name);
@@ -17,12 +16,6 @@ const declarations = ["runSkillExtraction", "fileExists"].map((name) => {
   return found[0]!;
 });
 const loops: ts.ForOfStatement[] = [];
-function findLoops(node: ts.Node): void {
-  if (ts.isForOfStatement(node) && node.expression.getText(bridge) === "currentEvents"
-    && node.statement.getText(bridge).includes('event.type === "skill_extraction.updated"')) loops.push(node);
-  ts.forEachChild(node, findLoops);
-}
-findLoops(bridge);
 assert.equal(loops.length, 1, "extract exactly the skill notification loop");
 const calls = new Set([
   "input.installedSkills.find", "input.onAnalyzed", "path.dirname", "fs.readFile", "existingPath?.includes",
@@ -39,7 +32,6 @@ function audit(node: ts.Node, file: ts.SourceFile): void {
   ts.forEachChild(node, (child) => audit(child, file));
 }
 for (const declaration of declarations) audit(declaration, extraction);
-audit(loops[0]!, bridge);
 const printer = ts.createPrinter();
 function printFunction(node: ts.FunctionDeclaration): string {
   const local = ts.factory.updateFunctionDeclaration(node,
@@ -56,17 +48,9 @@ function compile(code: string): string {
   return result.outputText;
 }
 const extractionCode = compile(declarations.map(printFunction).join("\n") + "\nrunSkillExtraction;");
-const bridgeCode = compile(`(function(currentEvents, current) {
-  let card = current;
-  const currentSessionId = "session";
-  const setSkillExtraction = (next) => { card = typeof next === "function" ? next(card) : next; };
-  ${printer.printNode(ts.EmitHint.Unspecified, loops[0]!, bridge)}
-  return card;
-});`);
 
 interface Notice { stage: string; skillName?: string; updated?: boolean }
 interface Outcome extends Notice { installedPath?: string }
-interface Card extends Notice { sessionId: string; runId: string }
 type Entry = "missing" | "directory" | "symlink" | "file";
 function deferred() {
   let resolve!: () => void;
@@ -219,17 +203,4 @@ test("extraction-first leaves an ordinary directory for the publisher's existing
     f.setEntry("symlink");
   }), /already installed/u);
   assert.equal(f.entry, "directory"); assert.equal(f.files.get(f.document), "new");
-});
-
-test("skipped notifications clear only their own card; ordinary done still displays", () => {
-  const reduce = runInNewContext(bridgeCode, {}, { timeout: 1_000, contextCodeGeneration: { strings: false, wasm: false } }) as (events: object[], card?: Card) => Card | undefined;
-  const current: Card = { sessionId: "session", runId: "new", stage: "extracting" };
-  const event = (runId: string, stage: string, sessionId = "session") => ({ type: "skill_extraction.updated", sessionId, runId, stage, skillName: "workflow" });
-  assert.equal(reduce([event("old", "skipped")], current), current);
-  assert.equal(reduce([event("new", "skipped", "other-session")], current), current);
-  assert.equal(reduce([event("new", "skipped")], current), undefined);
-  const done = reduce([event("new", "done")]);
-  assert.equal(done?.runId, "new"); assert.equal(done?.stage, "done");
-  assert.equal(reduce([event("new", "extracting"), event("new", "skipped")]), undefined);
-  assert.equal(reduce([event("new", "extracting"), event("old", "skipped")])?.runId, "new");
 });

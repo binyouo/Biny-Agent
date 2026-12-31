@@ -1,20 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
-import ts from "typescript";
-
-const source = readFileSync(new URL("../src/desktop/renderer/src/components/MarkdownContent.tsx", import.meta.url), "utf8");
-const ast = ts.createSourceFile("MarkdownContent.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const declarations = ["localPathFromHref", "stripLineSuffix", "looksLikePath"].map(name => {
-  const declaration = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
-  assert.ok(declaration && ts.isFunctionDeclaration(declaration));
-  return declaration.getText(ast);
-});
 const context = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
-vm.runInContext(stripTypeScriptTypes(declarations.join("\n"), { mode: "strip" }), context, { timeout: 1_000 });
 function localPath(href: string): string | undefined {
   context.href = href;
   return vm.runInContext("localPathFromHref(href)", context, { timeout: 1_000 }) as string | undefined;

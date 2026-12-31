@@ -19,18 +19,18 @@ pnpm dev -- init
 
 ```bash
 pnpm dev -- chat
-pnpm desktop:dev
+pnpm mygo:dev
 pnpm build:cli
 pnpm build
 ```
 
-`build:cli` 只构建 CLI；`build` 包含 CLI、Desktop 及原生依赖构建。构建入口在本地检查源码、依赖、工具链及产物；输入和输出均未变化时复用已有结果，文件变更、删除或产物缺失时重新构建。缓存只保存在 `node_modules/.cache/biny/build`，不上传 Actions 缓存，也不替代类型检查或测试。`CI=true` 时始终完整构建；`pnpm build:cli --force` 或 `pnpm build:desktop --force` 可强制重建。在其他项目使用当前 CLI 时，先执行 `pnpm link --global`，再切到目标项目运行 `biny`。
+`build:cli` 只构建 CLI；`build` 另外构建桌面端后台服务 `out/main`。桌面应用由 `pnpm mygo:build` 构建，见[开发规范](docs/DEVELOPMENT.md#mygo-桌面版)。构建入口在本地检查源码、依赖、工具链及产物；输入和输出均未变化时复用已有结果，文件变更、删除或产物缺失时重新构建。缓存只保存在 `node_modules/.cache/biny/build`，不上传 Actions 缓存，也不替代类型检查或测试。`CI=true` 时始终完整构建；`pnpm build:cli --force` 或 `pnpm build:desktop-main --force` 可强制重建。在其他项目使用当前 CLI 时，先执行 `pnpm link --global`，再切到目标项目运行 `biny`。
 
-Windows 使用相同的 `pnpm desktop:dev` 开发入口，`pnpm desktop:pack` 生成应用目录，`pnpm desktop:dist` 生成 NSIS 安装程序与 ZIP；安装包尚未配置 Windows 代码签名。这些命令先准备 Electron 与 PTY 原生依赖。macOS 的 `desktop:pack` 生成应用目录，`desktop:dist` 生成 DMG 安装包。
+Windows 使用相同的 `pnpm mygo:dev` 开发入口，`pnpm mygo:build` 生成应用，加 `--installer` 生成安装程序；安装包尚未配置 Windows 代码签名。macOS 上加 `--dmg` 生成安装包。
 
-`node scripts/run-tests.mjs windows` 验证平台选择、真实 Host 多客户端连接、认证、退出重启与进程树清理；真实 DACL 用例仅在 Windows 运行。CI 的 Windows lane 另检查构建后的 Electron headless Host；打包输入变更或全量验证时生成安装包，不执行模型 API 或替代人工界面验收。Windows 上还需人工检查中文输入法、粘贴、快捷键、窗口与终端缩放、会话交接、终端关闭和安装卸载。
+`node scripts/run-tests.mjs windows` 验证平台选择、真实 Host 多客户端连接、认证、退出重启与进程树清理；真实 DACL 用例仅在 Windows 运行。CI 的 Windows lane 另检查构建后的 Electron headless Host，不执行模型 API 或替代人工界面验收。Windows 上还需人工检查中文输入法、粘贴、快捷键、窗口与终端缩放、会话交接、终端关闭和安装卸载。
 
-代码入口与数据职责见 [架构](docs/ARCHITECTURE.md)。终端展示使用 `@earendil-works/pi-tui`，Desktop 使用 Electron；界面层负责适配，运行与持久化逻辑在核心模块中维护。
+代码入口与数据职责见 [架构](docs/ARCHITECTURE.md)。终端展示使用 `@earendil-works/pi-tui`，桌面界面用 Go 和 MyGo 绘制，不再使用 Electron 或 React 界面；界面层负责适配，运行与持久化逻辑在核心模块中维护。
 
 ## 行为变更
 
@@ -64,7 +64,7 @@ CI 根据 Git 改动及源码反向依赖选择标准测试。PR 在实际合并
 
 权限、Agent、Runtime、Session、配置、Provider/扩展等源码变更同样按反向依赖选择测试，不因所属目录直接触发全量。依赖、工作流、构建/测试脚本、共享测试夹具、删除/重命名、未知路径、无法解析的依赖或没有测试依赖的源码变更，运行全量。push 无法取得成功祖先时也运行全量；PR 的历史运行查询失败只失去耗时信息，不改变其比较范围。纯 README、贡献指南和 `docs/**/*.md` 变更通过事件范围的路径判断跳过依赖安装、静态检查、测试与构建，只保留轻量计划和 `Validate`。不使用整个 PR 工作流的 `paths-ignore`，以免必需检查缺失而阻塞合并；分支保护应只要求汇总的 `Validate`，不要要求条件执行的单个任务。无法确认变更范围时仍执行正常校验。文档 tip 的 push 成功不会成为后续代码验证的成功祖先，避免跳过此前尚未通过的代码；该提交经过手动或定时全量验证成功后仍可作为基准。每日北京时间 03:17 的定时 CI 和手动 `workflow_dispatch` 均运行全量（包含 Windows 打包）；GitHub 调度实际启动时间可能延迟。发布前可手动运行完整 CI，不用局部验证代替发布检查。
 
-计划生成后，静态检查、标准测试、Runtime E2E、Linux 构建、Renderer 和 Windows 验证按所选范围并行运行；它们不相互传递产物，不等待静态检查结束。任何必需任务失败或取消，最终 `Validate` 仍报告失败。同一 PR 的新运行取消旧运行；main/master 的 push、定时和手动运行按 run ID 隔离，不会互相取消或替换排队中的提交。
+计划生成后，静态检查、标准测试、Runtime E2E、Linux 构建和 Windows 验证按所选范围并行运行；它们不相互传递产物，不等待静态检查结束。任何必需任务失败或取消，最终 `Validate` 仍报告失败。同一 PR 的新运行取消旧运行；main/master 的 push、定时和手动运行按 run ID 隔离，不会互相取消或替换排队中的提交。
 
 标准测试选中 1000 个及以上文件时最多分为 8 个任务，400–999 个文件最多 4 个，其余情况最多 2 个；只有一个测试文件时只启动一个任务，没有标准测试时整组跳过。增加分片会消耗更多并行 runner；每片仍执行完整计划中的一部分，不跳过测试。CI 每个任务同时运行 4 个文件（`--concurrency=4`），每个文件仍有独立进程和数据目录，输出在该文件结束后整段打印；核对真实时间、受不了 CPU 争用的文件列在 `run-tests.mjs` 的 `EXCLUSIVE` 中，并行部分结束后单独运行；本地默认逐个执行。CI 从成功祖先的产物继承历史耗时，按长任务优先、当前累计耗时最少的分片分配；新测试使用已知测试耗时中位数。没有可用耗时则按名称排序轮流分配，不会因此减少测试。所有任务下载同一份计划，避免各自读取不同历史而造成漏项或重复。计划绑定 checkout 提交，提交变化后须重新生成。
 
@@ -86,9 +86,9 @@ node scripts/ci-test-plan.mjs --full
 
 计划记录基准、head、选择原因、测试文件和历史耗时；运行器只执行标准测试或 E2E，计划中要求的其他检查仍需单独运行。`--shard` 从 1 开始；所有分片覆盖计划选择的完整标准测试集且没有重复。`--report` 记录测试执行、清理和总耗时及退出码；失败时保留已执行结果并停止该分片，清理失败不能报告成功。PR 中一个分片失败后，取消尚未完成的其他标准测试分片；push、定时和手动运行保留其他分片继续诊断。已启动分片通过 `always()` 尝试上传已有报告，取消的分片不视为通过。最终 Validate 要求所有选中的任务通过，仅接受计划明确不需要的任务为 skipped；失败、取消、缺失均不算通过。
 
-Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows lane 执行的测试或全量验证时运行；无关的纯测试变更不启动 Windows 构建。类型检查统一在静态门禁执行，Windows 不重复运行。完整 NSIS/ZIP 打包只在全量验证时运行，所有打包配置、依赖、资源和脚本变更都属于全量触发范围。MyGo 受影响时另有 `MyGo Windows package` 任务构建安装程序，并实际安装、启动、卸载一遍；全量验证时上传安装包 `windows-mygo-x64`，不随 Release 公开发布。CI 的 ZIP/NSIS 测试包使用压缩级别 1，仍执行完整打包和压缩流程；发布配置不变。已压缩的安装包上传时不再重复压缩。Windows 只额外缓存锁文件及准备脚本匹配的 Electron PTY 构建结果，在 Node 平台测试之后恢复，避免影响 Node/Electron ABI 边界。Renderer 记忆设置夹具只在其运行依赖受影响或全量验证时启动；未知动态依赖仍保守保留。Linux 构建由 Desktop 构建统一包含 CLI。测试运行器、计划器及模型元数据的前置回归在静态任务运行一次，不在四个分片重复。
+Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows lane 执行的测试或全量验证时运行；无关的纯测试变更不启动 Windows 构建。类型检查统一在静态门禁执行，Windows 不重复运行。MyGo 受影响时另有 `MyGo Windows package` 任务构建安装程序，并实际安装、启动、卸载一遍；全量验证时上传安装包 `windows-mygo-x64`，不随 Release 公开发布。已压缩的安装包上传时不再重复压缩。测试运行器、计划器及模型元数据的前置回归在静态任务运行一次，不在四个分片重复。
 
-为缩短等待，平台检查拆成互不等待的任务，各自构建所需的内容。Windows 的 Desktop 构建和打包在 `Windows desktop build` 中进行；PR 只生成 NSIS，ZIP 由 main、定时和手动运行生成。PR 的 MyGo 安装包不压缩，main、定时和手动运行使用与发布相同的 LZMA；打包后的运行时由 `MyGo Windows runtime` 另行试用。macOS 的四条 lane（聊天界面对拍、回放打包后的会话、构建并核对应用（含设置页对拍）、原生界面测试）在 `MyGo macOS` 一个任务里依次运行，一次运行同一时刻只占用一台 Mac。一条 lane 失败后其余 lane 照常运行；步骤名以所属 lane 开头，任务末尾汇总各 lane 的结论和失败的步骤，`Validate` 按 lane 判断。设置页、面板和主窗口在 macOS 上做竞态检测；其余包在 macOS 上普通运行一次，竞态检测由 Linux 上的 `MyGo race detection` 完成。原生辅助程序按源码、构建脚本和系统镜像缓存。GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被取消；这类任务自动重新排队一次，`Validate` 等重试结束后才给出结论。真实失败和运行超时不会自动重跑。
+为缩短等待，平台检查拆成互不等待的任务，各自构建所需的内容。Windows 上构建后的后台 Host 由 `Windows desktop Host` 检查。PR 的 MyGo 安装包不压缩，main、定时和手动运行使用与发布相同的 LZMA；打包后的运行时由 `MyGo Windows runtime` 另行试用。macOS 的四条 lane（聊天画面核对、回放打包后的会话、构建并核对应用（含设置页）、原生界面测试）在 `MyGo macOS` 一个任务里依次运行，一次运行同一时刻只占用一台 Mac。一条 lane 失败后其余 lane 照常运行；步骤名以所属 lane 开头，任务末尾汇总各 lane 的结论和失败的步骤，`Validate` 按 lane 判断。设置页、面板和主窗口在 macOS 上做竞态检测；其余包在 macOS 上普通运行一次，竞态检测由 Linux 上的 `MyGo race detection` 完成。原生辅助程序按源码、构建脚本和系统镜像缓存。GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被取消；这类任务自动重新排队一次，`Validate` 等重试结束后才给出结论。真实失败和运行超时不会自动重跑。
 
 `pnpm test:runner` 验证影响选择、累计比较基准、全量回退、门禁、分片覆盖、失败传播和进程目录隔离，并在隔离夹具中实际执行选中测试与全量测试，确认两者都捕获注入的运行行为与文件输入错误。当前选择器对动态读取采取保守范围；受影响测试通过不等于所有未运行的行为都已验证。
 
@@ -104,11 +104,11 @@ Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows 
 
 Beta 使用 `<major>.<minor>.<patch>-beta.N`，同一版本线每次新发布递增 `N`；已有 tag 不覆盖。工作流或验证环境故障可修复后按原 tag 重试；标签内的应用源码需要修改时创建新版本。进入稳定版或调整主版本时另行确定版本。发布前收齐本次范围内的并行改动，确认对应源码的 CI、构建和产物检查结果；安装、首次启动及界面交互的人工验收结果单独说明。
 
-桌面版公开下载只提供 macOS Apple Silicon 的 DMG，包括正式版 `Biny-<版本>-arm64.dmg` 和原生界面测试版 `biny-mygo-beta-<版本>-arm64.dmg`；TUI 与 CLI 使用同一个 npm 包，在 macOS 和 Windows 安装。`pnpm build:desktop` 先从应用原稿生成平台图标，打包使用同一批资源。发布工作流只构建、上传 DMG，不额外提供 ZIP 或校验和文件。
+桌面版公开下载只提供 macOS Apple Silicon 的 DMG，即 `Biny-<版本>-arm64.dmg`；TUI 与 CLI 使用同一个 npm 包，在 macOS 和 Windows 安装。应用图标由 `pnpm build:icons` 从原稿生成。发布工作流只构建、上传 DMG，不额外提供 ZIP 或校验和文件。
 
-版本来源为 `package.json`。通过 [Prepare release](.github/workflows/prepare-release.yml) 手动输入新版本，工作流提交版本、创建 `v<version>` tag，再启动 [Release Desktop and TUI](.github/workflows/release-desktop.yml)。后者并行执行标签源码的静态检查、12 片标准测试、运行时及产物校验、Apple Silicon 构建和 MyGo 安装包构建；审计、类型检查、lint 和前置测试只在独立 Ubuntu 任务中执行一次，macOS 只承担原生构建和安装验证。全部校验与 TUI 安装验证通过后才能创建 GitHub Release；已有标签的失败构建可通过其 `tag` 输入重试。只有 Actions 成功且 Release 安装包实际上传完成，才算发布完成。
+版本来源为 `package.json`。通过 [Prepare release](.github/workflows/prepare-release.yml) 手动输入新版本，工作流提交版本、创建 `v<version>` tag，再启动 [Release Desktop and TUI](.github/workflows/release-desktop.yml)。后者并行执行标签源码的静态检查、12 片标准测试、运行时及产物校验、TUI 打包和 Apple Silicon 桌面安装包构建；审计、类型检查、lint 和前置测试只在独立 Ubuntu 任务中执行一次，macOS 只承担原生构建和安装验证。全部校验与 TUI 安装验证通过后才能创建 GitHub Release；已有标签的失败构建可通过其 `tag` 输入重试。只有 Actions 成功且 Release 安装包实际上传完成，才算发布完成。
 
-TUI 与 CLI 发布同一份 npm 包：桌面构建生成 `tui-npm` 工作流产物，并在 macOS 与 Windows 安装验证。发布完成后下载该产物，使用 `npm publish <包文件> --tag latest --ignore-scripts` 发布；确认 npm 账号已登录且版本与 Git 标签一致。
+TUI 与 CLI 发布同一份 npm 包：发布工作流生成 `tui-npm` 产物，并在 macOS 与 Windows 安装验证。发布完成后下载该产物，使用 `npm publish <包文件> --tag latest --ignore-scripts` 发布；确认 npm 账号已登录且版本与 Git 标签一致。
 
 ### macOS 签名与公证
 
@@ -126,7 +126,7 @@ TUI 与 CLI 发布同一份 npm 包：桌面构建生成 `tui-npm` 工作流产�
 
 例如通过 `base64 < DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_BASE64` 写入证书，其余值可用 `gh secret set <名称>` 交互录入。私钥和密码保留在钥匙串或 GitHub Secrets，不加入仓库或发布说明。
 
-凭据配置后，发版时保持 `unsigned=false`；electron-builder 导入证书、签署 App 及嵌套组件，启用 Hardened Runtime 并执行公证。签名、公证失败会阻止发布。MyGo 使用同一组凭据，由 `scripts/sign-mygo-app.mjs` 从内到外签署包内程序并提交公证，所需权限写在 `native/mygo-desktop/entitlements`；`scripts/verify-mygo-dmg.mjs` 从安装包复制出应用，检查签名后实际启动界面和后台进程。下载产物后用 `codesign --verify --deep --strict --verbose=2 Biny.app`、`spctl --assess --verbose --type exec Biny.app` 和 `xcrun stapler validate Biny.app` 核验，安装与系统权限仍需人工验收。
+凭据配置后，发版时保持 `unsigned=false`；工作流导入证书，由 `scripts/sign-mygo-app.mjs` 从内到外签署包内程序，启用 Hardened Runtime 并提交公证。签名、公证失败会阻止发布。所需权限写在 `native/mygo-desktop/entitlements`；`scripts/verify-mygo-dmg.mjs` 从安装包复制出应用，检查签名后实际启动界面和后台进程。下载产物后用 `codesign --verify --deep --strict --verbose=2 Biny.app`、`spctl --assess --verbose --type exec Biny.app` 和 `xcrun stapler validate Biny.app` 核验，安装与系统权限仍需人工验收。
 
 当前无 Apple 凭据时可显式选择 `unsigned=true`，适用于 Beta 或稳定版；该模式使用 ad-hoc 签名并关闭 Hardened Runtime、公证与 Gatekeeper 构建评估，发布说明保留安装限制。版本是否为稳定版不代表安装包已通过 Apple 签名或公证。
 

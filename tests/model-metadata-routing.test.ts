@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lookupModelMetadata } from "../src/ai/modelMetadata.js";
 import { defaultConfig, configSchema, type ProviderConfig } from "../src/config/schema.js";
-import { providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";
-import { stagedModelChoices } from "../src/desktop/renderer/src/components/settings/providerModelProjection.js";
+import { providerCatalog } from "../src/presentation/providerCatalog.js";
 import { ModelRuntime } from "../src/llm/ModelRuntime.js";
 import { ProviderRegistry } from "../src/llm/ProviderRuntime.js";
 
@@ -76,20 +75,6 @@ test("未知模型继续显式使用保守预算，不把它保存成声明容�
   assert.equal(config.models.selected?.contextWindow, undefined);
 });
 
-test("设置草稿补齐容量后清除 fallback，普通编辑保留原容量，换模型不继承", () => {
-  const choice = new ModelRuntime(configFor(domestic, "future-unknown-model")).listModels().find((model) => model.alias === "selected")!;
-  const input = { alias: "selected", displayName: "GLM", providerAlias: "sample", providerType: "openai-compatible", model: choice.model, supportsTools: true };
-  const declared = stagedModelChoices([choice], [{ ...input, contextWindow: 1_000_000 }], [], {})[0]!;
-  assert.equal(declared.contextWindow, 1_000_000);
-  assert.equal(declared.contextWindowIsFallback, false);
-  const edited = stagedModelChoices([declared], [input], [], {})[0]!;
-  assert.equal(edited.contextWindow, 1_000_000);
-  assert.equal(edited.contextWindowIsFallback, false);
-  const changed = stagedModelChoices([declared], [{ ...input, model: "different-model" }], [], {})[0]!;
-  assert.equal(changed.contextWindow, undefined);
-  assert.equal(changed.contextWindowIsFallback, true);
-});
-
 test("获取只含模型 ID 的实时目录后，Runtime 仍返回已知容量并保留请求地址", async () => {
   const config = configFor({ ...domestic, apiKey: "test-key" });
   const requests: string[] = [];
@@ -140,16 +125,6 @@ test("模型目录不保存用户能力覆盖，恢复自动后使用当前元�
   assert.equal(providers.require("sample").getModels().find((entry) => entry.id === "glm-5.3-flash")?.capabilities.vision, true);
   config.providers.sample!.modelProfiles = {};
   assert.equal(new ProviderRegistry(config).forModel("selected").model.capabilities?.vision, true);
-});
-
-test("能力草稿的空字段保持自动，手动关闭推理不被档位表重新开启", () => {
-  const choice = new ModelRuntime(configFor(domestic)).listModels().find((entry) => entry.alias === "selected")!;
-  const draft = stagedModelChoices([choice], [], [], {
-    sample: { "glm-5.3-flash": { capabilities: { vision: undefined, reasoning: false }, thinkingLevelMap: { off: "none", high: "high" } } }
-  })[0]!;
-  assert.equal(draft.capabilities?.vision, true);
-  assert.equal(draft.capabilities?.reasoning, false);
-  assert.deepEqual(draft.efforts, []);
 });
 
 test("旧能力配置不能在解析阶段阻止启用当前模型的推理", () => {

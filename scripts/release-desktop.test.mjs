@@ -8,10 +8,13 @@ import { parse } from "yaml";
 import { entitlementsFor, nestedCode } from "./sign-mygo-app.mjs";
 
 const workflow = parse(readFileSync(new URL("../.github/workflows/release-desktop.yml", import.meta.url), "utf8"));
-const signingCheck = workflow.jobs.build.steps.find(step => step.name === "Verify macOS signing configuration").run;
+const signingCheck = workflow.jobs.mygo.steps.find(step => step.name === "Verify macOS signing configuration").run;
 
-test("desktop release builds only Apple Silicon", () => {
-  assert.deepEqual(workflow.jobs.build.strategy.matrix.include.map(entry => entry.arch), ["arm64"]);
+test("the only desktop installer comes from the native app job on Apple Silicon", () => {
+  const uploads = Object.entries(workflow.jobs).flatMap(([job, { steps }]) => steps
+    .filter(step => step.uses?.startsWith("actions/upload-artifact") && step.with.name.startsWith("macos-")).map(step => [job, step.with.name]));
+  assert.deepEqual(uploads, [["mygo", "macos-arm64"]]);
+  assert.equal(workflow.jobs.mygo["runs-on"], "macos-15");
 });
 
 for (const [name, unsigned, tag, credentials, expected] of [
@@ -47,33 +50,6 @@ test("prepare release accepts the current package version without changing it", 
   }
 });
 
-test("unsigned packager does not receive empty signing credential variables", () => {
-  const build = workflow.jobs.build.steps.find(step => step.name === "Build macOS package").run.replaceAll("${{ matrix.arch }}", "arm64");
-  const cwd = mkdtempSync(path.join(os.tmpdir(), "biny-release-packager-"));
-  try {
-    const pnpm = path.join(cwd, "pnpm");
-    writeFileSync(pnpm, `#!/bin/sh
-if [ "$1" = "exec" ] && [ "$2" = "electron-builder" ]; then
-  [ "\${CSC_LINK+x}\${CSC_KEY_PASSWORD+x}\${APPLE_ID+x}\${APPLE_APP_SPECIFIC_PASSWORD+x}\${APPLE_TEAM_ID+x}" = "" ] || exit 42
-  printf '%s\\n' "$@"
-fi
-`);
-    chmodSync(pnpm, 0o755);
-    const result = spawnSync("/bin/bash", ["--noprofile", "--norc", "-e", "-c", build], {
-      cwd, env: { PATH: `${cwd}:${process.env.PATH}`, RELEASE_UNSIGNED: "true", CSC_LINK: "", CSC_KEY_PASSWORD: "", APPLE_ID: "", APPLE_APP_SPECIFIC_PASSWORD: "", APPLE_TEAM_ID: "" },
-      encoding: "utf8", timeout: 5000,
-    });
-    assert.equal(result.status, 0, "Unsigned packaging must remove credential variables, including empty ones");
-    const args = result.stdout.split("\n");
-    assert.ok(args.includes("--config"));
-    assert.ok(args.includes("config/electron-builder.yml"));
-    assert.ok(args.includes("--config.mac.identity=-"));
-    assert.deepEqual(args.slice(args.indexOf("--mac") + 1, args.indexOf("--arm64")), ["dmg"]);
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
 for (const tag of ["v0.0.1-beta.1", "v0.0.1"]) {
   for (const exists of [false, true]) {
     test(`${tag} release ${exists ? "upload" : "creation"} publishes only DMG installers`, () => {
@@ -82,7 +58,7 @@ for (const tag of ["v0.0.1-beta.1", "v0.0.1"]) {
       const assets = path.join(cwd, "release-assets");
       try {
         mkdirSync(assets);
-        for (const name of ["Biny-arm64.dmg", "biny-mygo-beta-0.0.1-arm64.dmg", "Biny-x64.dmg", "Biny-arm64.zip", "SHA256SUMS.txt"]) {
+        for (const name of ["Biny-0.0.1-arm64.dmg", "Biny-0.0.1-x64.dmg", "Biny-arm64.zip", "SHA256SUMS.txt"]) {
           writeFileSync(path.join(assets, name), "fixture");
         }
         const gh = path.join(cwd, "gh");
@@ -96,9 +72,7 @@ for (const tag of ["v0.0.1-beta.1", "v0.0.1"]) {
           encoding: "utf8", timeout: 5000,
         });
         assert.equal(result.status, 0, result.stdout + result.stderr);
-        assert.deepEqual(result.stdout.split("\n").filter(arg => arg.startsWith("release-assets/")).sort((a, b) => a.localeCompare(b)), [
-          "release-assets/Biny-arm64.dmg", "release-assets/biny-mygo-beta-0.0.1-arm64.dmg",
-        ]);
+        assert.deepEqual(result.stdout.split("\n").filter(arg => arg.startsWith("release-assets/")).sort((a, b) => a.localeCompare(b)), ["release-assets/Biny-0.0.1-arm64.dmg"]);
         const notes = readFileSync(path.join(cwd, "release-notes.md"), "utf8");
         assert.ok(notes.includes("arm64.dmg"));
         assert.ok(!notes.includes("x64.dmg"));
@@ -107,8 +81,7 @@ for (const tag of ["v0.0.1-beta.1", "v0.0.1"]) {
           assert.ok(result.stdout.split("\n").includes("--notes-file"));
           assert.equal(result.stdout.split("\n").includes("--prerelease"), tag.includes("-"));
         }
-        // 稳定版说明里只有 MyGo 那一行可以标为测试版。
-        if (!tag.includes("-")) assert.doesNotMatch(notes.replace(/^.*biny-mygo-beta-.*$/mu, ""), /Beta|供测试使用/iu);
+        if (!tag.includes("-")) assert.doesNotMatch(notes, /Beta|供测试使用/iu);
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }
@@ -116,13 +89,13 @@ for (const tag of ["v0.0.1-beta.1", "v0.0.1"]) {
   }
 }
 
-test("MyGo release blocks publishing and signs only when a certificate is required", () => {
+test("desktop release blocks publishing and signs only when a certificate is required", () => {
   const { mygo, publish } = workflow.jobs;
   assert.ok(publish.needs.includes("mygo"));
   const upload = mygo.steps.find(step => step.uses?.startsWith("actions/upload-artifact"));
   assert.match(upload.with.name, /^macos-/u);
   const names = mygo.steps.map(step => step.name);
-  assert.ok(names.indexOf("Verify the installed app") > names.indexOf("Build MyGo disk image"));
+  assert.ok(names.indexOf("Verify the installed app") > names.indexOf("Build disk image"));
   const signing = mygo.steps.find(step => step.name === "Import Developer ID certificate");
   assert.equal(signing.if, "env.RELEASE_UNSIGNED != 'true'");
   assert.equal(mygo.env.CSC_LINK, undefined, "依赖安装等步骤不应拿到签名凭据");

@@ -50,7 +50,6 @@ import type { DesktopPreviewService } from "./DesktopPreviewService.js";
 import { StaticPreviewServer } from "./StaticPreviewServer.js";
 import { fetchSiteIconDataUrl } from "./siteIcon.js";
 import { QuickChatContextService } from "./QuickChatContextService.js";
-import type { QuickChatWindowController } from "./quickChatWindow.js";
 import { runtimeMutationStartsWork } from "./settingsRuntimeGate.js";
 import { sessionExportBaseName } from "../../../session/transfer.js";
 import { activitySettingsPatchSchema } from "../../../activity/settings.js";
@@ -68,7 +67,7 @@ import { createTemporalModelExtractor } from "../../../session/temporalModelExtr
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
 import type { DesktopPersonalService } from "./DesktopPersonalService.js";
-import type { DesktopShell } from "./desktopShell.js";
+import type { DesktopShell, QuickChatWindowController } from "./desktopShell.js";
 import type { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
 
 interface IpcContext {

@@ -10,7 +10,7 @@ Biny 遵循「本地优先（Local-first）」与「记忆优先（Memory-first�
 
 ```mermaid
 flowchart LR
-    Desktop[Desktop 桌面端] --> IPC[Electron 主进程 IPC]
+    Desktop[Desktop 桌面端] --> IPC[桌面适配器]
     IPC --> Host[Runtime Host]
     Terminal[TUI / CLI chat] --> Host
     Host --> Runtime[InteractiveAgentRuntime]
@@ -35,7 +35,8 @@ flowchart LR
 
 | 核心目录 | 实际职责与设计边界 |
 | --- | --- |
-| [`src/desktop/`](../src/desktop/) | Electron 主进程、渲染层、本地 IPC 通信与 macOS 原生窗口集成。 |
+| [`src/desktop/`](../src/desktop/) | 桌面端后台：MyGo 适配器（`bridge/`）、后台服务（`electron/main/`）和图表等沙盒页面（`pages/`）。界面在 [`native/mygo-desktop/`](../native/mygo-desktop/)。 |
+| [`src/presentation/`](../src/presentation/) | 桌面适配器、手机远程和终端共用的展示投影，不依赖平台接口。 |
 | [`src/tui/`](../src/tui/) | 终端交互界面：键盘导航、Thinking 状态动效与事件流渲染（基于 Pi-TUI，无 React/Ink）。 |
 | [`src/cli/`](../src/cli/) | 命令行参数解析、子命令路由与无界面批处理执行入口。 |
 | [`src/agent/`](../src/agent/) | Agent 核心循环：上下文组装、提示词工程、大模型调用与工具编排。 |

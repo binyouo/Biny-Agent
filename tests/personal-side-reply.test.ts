@@ -8,7 +8,7 @@ import { AgentSession } from "../src/agent/AgentSession.js";
 import type { ModelStreamEvent } from "../src/agent/core/types.js";
 import { BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
 import { defaultConfig } from "../src/config/schema.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import { InteractiveAgentRuntime } from "../src/runtime/InteractiveAgentRuntime.js";
