@@ -1,0 +1,23 @@
+{
+  "name": "file-under-regular-file",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "file.txt/x",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOTDIR",
+      "message": "ENOTDIR: not a directory, open '{base}/file.txt/x'"
+    }
+  },
+  "goError": "unsupported_file_access"
+}

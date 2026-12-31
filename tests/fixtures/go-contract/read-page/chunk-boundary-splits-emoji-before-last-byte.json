@@ -1,0 +1,27 @@
+{
+  "name": "chunk-boundary-splits-emoji-before-last-byte",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65533
+      },
+      {
+        "text": "😀\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65537,
+    "contentSha256": "0801489318bbc0a25057a476039d675c76bc49f8d278c895010610fa1eb3a6be",
+    "lines": 1,
+    "hasMore": false
+  }
+}

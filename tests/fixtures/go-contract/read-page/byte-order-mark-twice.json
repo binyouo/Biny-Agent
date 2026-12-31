@@ -1,0 +1,26 @@
+{
+  "name": "byte-order-mark-twice",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "77u/"
+      },
+      {
+        "base64": "77u/"
+      },
+      {
+        "text": "a"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "﻿﻿a",
+    "lines": 1,
+    "hasMore": false
+  }
+}

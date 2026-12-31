@@ -1,0 +1,26 @@
+{
+  "name": "chunk-boundary-splits-emoji-next-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "text": "😀\ntail"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "tail",
+    "lines": 1,
+    "hasMore": false
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "invalid-utf8-expands-to-line-limit",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "base64": "/w=="
+        },
+        "count": 349525
+      },
+      {
+        "text": "a\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 1048576,
+    "contentSha256": "aa741c01806752ece500c17ad199f52a79799f3eca77f0086143975495d85d45",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

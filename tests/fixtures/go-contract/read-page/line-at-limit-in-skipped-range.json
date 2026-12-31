@@ -1,0 +1,26 @@
+{
+  "name": "line-at-limit-in-skipped-range",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048576
+      },
+      {
+        "text": "\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "b",
+    "lines": 1,
+    "hasMore": false
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "line-at-limit-multibyte",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "中"
+        },
+        "count": 349525
+      },
+      {
+        "text": "a\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 1048576,
+    "contentSha256": "6e31a16a2814a896c4f4ad8394c3b71b71a070d4085efcf68433bd604c994a60",
+    "lines": 1,
+    "hasMore": false
+  }
+}

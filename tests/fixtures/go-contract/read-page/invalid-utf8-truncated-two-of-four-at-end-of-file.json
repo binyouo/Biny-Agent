@@ -1,0 +1,21 @@
+{
+  "name": "invalid-utf8-truncated-two-of-four-at-end-of-file",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "8J8="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "�",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

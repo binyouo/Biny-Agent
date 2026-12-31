@@ -1,0 +1,23 @@
+{
+  "name": "path-lone-high-surrogate",
+  "file": {
+    "kind": "regular",
+    "name": "a�.txt",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "a\ud800.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_lone_surrogate"
+}
