@@ -3,14 +3,15 @@
  * 补充要求、停下、收下和合并交给这个项目的 Host。
  */
 import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
-import { attentionKey, listProjectWork, nextRelay, projectWorkActive, type ProjectWork } from "../../../runtime/projectWork.js";
+import { attentionKey, listProjectWork, nextRelay, projectWorkActive, watchesPullRequest, type ProjectWork } from "../../../runtime/projectWork.js";
+import type { PullRequestNote } from "../../../runtime/projectPullRequest.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../../../session/catalog.js";
 import { createSessionId } from "../../../session/recorder.js";
 import { createSessionFile, ensureAgentDirs } from "../../../session/store.js";
 import { redactSecrets } from "../../../utils/secrets.js";
 
-export type ProjectWorkAction = "stop" | "accept" | "merge";
+export type ProjectWorkAction = "stop" | "accept" | "merge" | "handle";
 
 /** 侧栏里一个项目那一行要显示的内容。 */
 export interface DesktopProjectWorkSummary {
@@ -23,7 +24,7 @@ export interface DesktopProjectWorkSummary {
   /** 最该让你知道的一句。 */
   line?: string;
   /** 每件停在你这里的事；key 不变就是同一次，界面据此只提醒一回。 */
-  needs: Array<{ key: string; workId: string; title: string; status: ProjectWork["status"] }>;
+  needs: Array<{ key: string; workId: string; title: string; status: ProjectWork["status"]; pr?: PullRequestNote["kind"] }>;
 }
 
 /** 界面看到的一件事。 */
@@ -83,7 +84,7 @@ export class DesktopProjectWork {
     const dataRoot = await this.projects.dataRoot(projectId);
     const [mainSessionId, items] = await Promise.all([readProjectMainPointer(dataRoot), listProjectWork(dataRoot)]);
     return { mainSessionId, items: items.map(({ pending: _pending, pendingFiles: _files, ...item }) => ({
-      ...item, key: attentionKey(item), approval: item.status === "waiting" && item.sessionId ? this.hosts.approval(projectId, item.sessionId) : undefined
+      ...item, pr: item.pr && { ...item.pr, note: item.pr.note && { kind: item.pr.note.kind, text: item.pr.note.text } }, key: attentionKey(item), approval: item.status === "waiting" && item.sessionId ? this.hosts.approval(projectId, item.sessionId) : undefined
     })) };
   }
 
@@ -96,7 +97,7 @@ export class DesktopProjectWork {
   }
 
   private recover(projectId: string, works: readonly ProjectWork[]): void {
-    if (this.recovered.has(projectId) || !works.some(projectWorkActive) && !nextRelay(works)) return;
+    if (this.recovered.has(projectId) || !works.some(projectWorkActive) && !nextRelay(works) && !works.some((work) => watchesPullRequest(work))) return;
     this.recovered.add(projectId);
     if (this.hosts.connected(projectId)) return;
     void this.hosts.connect(projectId).catch((error: unknown) => {
@@ -136,5 +137,5 @@ export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWor
   const attention = attentionOrder.flatMap((status) => works.filter((work) => work.status === status));
   const [first] = attention;
   const line = first ? `${attentionText[first.status] ?? ""}：${first.title}` : working[0] && `在做：${working.find(({ status }) => status === "running")?.title ?? working[0].title}`;
-  return { working: working.length, attention: attention.length, line, needs: attention.map((work) => ({ key: attentionKey(work)!, workId: work.workId, title: work.title, status: work.status })) };
+  return { working: working.length, attention: attention.length, line, needs: attention.map((work) => ({ key: attentionKey(work)!, workId: work.workId, title: work.title, status: work.status, ...work.pr?.note ? { pr: work.pr.note.kind } : {} })) };
 }

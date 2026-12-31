@@ -2545,7 +2545,7 @@ export class DesktopAgentManager {
     return await unwrapHostOperationResult(runtime.projectWorkMessage(workId, text, loaded));
   }
 
-  async projectWorkAction(projectId: string, action: "stop" | "accept" | "merge", workId: string): Promise<unknown> {
+  async projectWorkAction(projectId: string, action: "stop" | "accept" | "merge" | "handle", workId: string): Promise<unknown> {
     const { runtime } = await this.ensureRuntime(projectId);
     return await unwrapHostOperationResult(runtime.projectWorkAction(action, workId));
   }

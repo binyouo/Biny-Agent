@@ -74,6 +74,8 @@ test("the overview says what needs the user first, and resumes a project with un
   assert.ok(items.every((item) => !("pending" in item)));
   assert.deepEqual(items.filter((item) => item.approval).map((item) => [item.workId, item.key]), [["work-dddddddd", "work-dddddddd:waiting:p1"]]);
   assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [] });
+  const pr = { url: "https://github.com/acme/app/pull/7", number: 7, state: "open" as const, fixes: 0, seenAt: "2026-01-01T00:00:00.000Z", changedAt: "2026-01-01T00:00:00.000Z", note: { kind: "comments" as const, text: "改个名字" } };
+  assert.equal(summarize([{ ...work("a", "review"), pr }]).needs[0]?.pr, "comments");
   assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [] });
 });
 

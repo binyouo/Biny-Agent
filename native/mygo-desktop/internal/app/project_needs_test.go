@@ -184,6 +184,15 @@ func TestProjectNeedsRemindOnce(t *testing.T) {
 		t.Fatalf("同时来的几件合成一条：%q", sent)
 	}
 
+	commented := need("work-bbbbbbbb:review:2", "work-bbbbbbbb", "导出文件名带上日期", "review")
+	commented["pr"] = "comments"
+	last := open
+	needs(commented)
+	if len(sent) != 3 || sent[2] != "示例项目｜PR 有新评论：导出文件名带上日期" {
+		t.Fatalf("PR 上的事要说清楚：%q", sent)
+	}
+	open = last
+
 	// 从通知点进来，直接看到那件事。
 	r.updateWork(exportItem(), importItem(nil))
 	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})

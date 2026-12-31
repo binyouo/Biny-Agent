@@ -134,6 +134,9 @@ func (n *workNeeds) remind(projects []projectSummary) {
 
 func needText(needs []workNeed) string {
 	if len(needs) == 1 {
+		if note := prNotes[needs[0].PR]; note != "" && needs[0].Status == "review" {
+			return "PR " + note + "：" + needs[0].Title
+		}
 		return map[string]string{"waiting": "等你定：", "failed": "没做完：", "interrupted": "中断了：", "review": "做完了，等你看："}[needs[0].Status] + needs[0].Title
 	}
 	titles := make([]string, len(needs))
@@ -293,12 +296,23 @@ func (n *workNeeds) card(id string) {
 
 // outcome 是结果或停下的原因，长的在里面滚动。
 func (n *workNeeds) outcome(item func() workItem) {
+	// PR 评论是别人写的，按纯文字显示，不解析里面的图片和链接。
+	ui.Show(func() bool { return item().note() != "" }, func() {
+		ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(200)).Children(func() {
+			ui.Text(func() string { return item().note() }).Selectable().Style(kit.Font(13), st.LineHeight(1.55), st.TextColor(kit.Text))
+		})
+	})
 	ui.DynamicOn(func() string {
-		if now := item(); now.Status == "review" {
+		if now := item(); now.note() != "" {
+			return "-"
+		} else if now.Status == "review" {
 			return now.Result
 		}
 		return ""
 	}, func(result string) {
+		if result == "-" {
+			return
+		}
 		if result == "" {
 			ui.Text(func() string { return item().now() }).Selectable().Style(kit.Font(13), st.LineHeight(1.55), st.TextColor(kit.Secondary))
 			return

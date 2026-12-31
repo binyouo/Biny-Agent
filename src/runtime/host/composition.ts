@@ -1029,6 +1029,8 @@ export class RuntimeHostExecution {
         return await this.host.executeControl(async () => await this.businessComposition.projectWork.accept(requiredString(payload.workId, "workId")), runtime);
       case "project.work.merge":
         return await this.host.executeControl(async () => await this.businessComposition.projectWork.merge(requiredString(payload.workId, "workId")), runtime);
+      case "project.work.handle":
+        return await this.host.executeControl(async () => await this.businessComposition.projectWork.handlePullRequest(requiredString(payload.workId, "workId")), runtime);
       case "graph.pause":
         return await this.host.executeControl(async () => commands.graphs.pauseGraph(requiredString(payload.graphId, "graphId")), runtime);
       case "graph.resume":
