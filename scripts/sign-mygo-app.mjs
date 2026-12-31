@@ -1,6 +1,6 @@
 // 由 mygo build 在生成磁盘映像前调用（mygo.json 的 macos.signCommand）：嵌入 Electron 辅助程序，由内到外签名，需要时公证。
 // 用法：node scripts/sign-mygo-app.mjs <.app>
-// 没有设置 BINY_MYGO_SIGN_IDENTITY 时使用 ad-hoc 签名，不启用 Hardened Runtime，也不公证。
+// 设置 BINY_MYGO_SIGN_IDENTITY 时按发布要求签名并公证。否则用 BINY_MYGO_LOCAL_IDENTITY（本机开发证书）或 ad-hoc 签名，不启用 Hardened Runtime，也不公证。
 import { execFileSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -52,8 +52,21 @@ export function entitlementsFor(name) {
   return undefined;
 }
 
-function sign(app, identity) {
-  const release = identity !== "-";
+/** 从 security find-identity 的输出里选开发证书，返回证书的哈希。 */
+export function developmentIdentity(identities) {
+  return /^\s*\d+\) ([0-9A-F]{40}) "Apple Development: /mu.exec(identities)?.[1];
+}
+
+/**
+ * 本机构建用的签名身份。ad-hoc 签名只能按这一次构建的哈希识别，重新构建后系统会当成另一个应用，
+ * 屏幕录制和辅助功能都要重新授权；用固定证书签名就不会。没有开发证书时仍用 ad-hoc。
+ */
+export function localIdentity() {
+  return process.env.BINY_MYGO_LOCAL_IDENTITY
+    || developmentIdentity(execFileSync("security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" })) || "-";
+}
+
+function sign(app, identity, release) {
   for (const name of [...nestedCode(app), ""]) {
     const entitlements = release ? entitlementsFor(name) : undefined;
     execFileSync("codesign", ["--force", "--sign", identity,
@@ -96,7 +109,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!app.endsWith(".app")) throw new Error("用法：node scripts/sign-mygo-app.mjs <.app>");
   // MyGo 的资源复制会展开 framework 中的符号链接，用 ditto 原样嵌入。
   run("ditto", [path.join(root, "out/mygo/electron"), path.join(app, "Contents/Resources/electron")]);
-  const identity = process.env.BINY_MYGO_SIGN_IDENTITY || "-";
-  sign(app, identity);
-  if (identity !== "-") notarize(app);
+  const identity = process.env.BINY_MYGO_SIGN_IDENTITY || process.env.BINY_MYGO_LOCAL_IDENTITY || "-";
+  const release = Boolean(process.env.BINY_MYGO_SIGN_IDENTITY) && identity !== "-";
+  sign(app, identity, release);
+  if (release) notarize(app);
 }
