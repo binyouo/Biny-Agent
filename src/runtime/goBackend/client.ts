@@ -24,7 +24,7 @@ export interface GoBackendClientOptions {
   /** 连续多少次请求等不到回复后结束进程，默认 2。全部请求合计一次，每个方法再各计一次，见 countTimeout。 */
   maxConsecutiveTimeouts?: number;
   /** 服务端对某个业务请求回了话时调用：成功、带 id 的拒绝、它自己报告的超时都算，本端超时之后才到的也算。 */
-  onReply?: (method: string) => void;
+  onReply?: (method: string, ok: boolean) => void;
   /**
    * 连接因失败而结束时调用一次，正常关闭不调用。ready 表示握手已经完成。
    * stalledMethod 是连续超时达到阈值的那个方法，其他原因的失败没有。
@@ -230,7 +230,7 @@ export class GoBackendClient {
         // 超时或取消之后才到的回复没有对应的在途请求。
         const request = this.pending.get(response.id);
         const method = request?.method ?? this.overdue.get(response.id);
-        if (method !== undefined && method !== "hello") this.replied(method, response.id);
+        if (method !== undefined && method !== "hello") this.replied(method, response.id, response.ok);
         if (response.ok) request?.resolve(response.result);
         else request?.reject(serverError(response.error));
       }
@@ -240,13 +240,13 @@ export class GoBackendClient {
   }
 
   /** 服务端对这个方法的一个请求回了话，不论内容：进程有反应，两个连续超时的计数都重新开始。 */
-  private replied(method: string, id: string): void {
+  private replied(method: string, id: string, ok: boolean): void {
     this.overdue.delete(id);
     this.consecutiveTimeouts = 0;
     // 只清次数，保留同一批的起点：只用一个方法时，两个计数的每一步都相同。
     const own = this.methodTimeouts.get(method);
     if (own) own.count = 0;
-    this.onReply?.(method);
+    this.onReply?.(method, ok);
   }
 
   private failExited(): void {

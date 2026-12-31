@@ -533,6 +533,52 @@ test("重建后的进程没有成功过又失效时进入冷却，成功过则�
   assert.equal((await pids()).length, 3);
 });
 
+const crashes = [
+  ["连接级错误", call("test.emptyId", { params: { code: "invalid_json" } }), "invalid_json"],
+  ["进程崩溃", call("test.crash"), "process_exited"]
+] as const;
+
+for (const [name, crash, reason] of crashes) {
+  test(`每个进程先回拒绝再出${name}：拒绝不让异常退出重新计数，两次之后整体冷却，不再起新进程`, limit, async context => {
+    const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
+    for (let round = 0; round < 2; round += 1) {
+      await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+      await assertOutcome(backend, crash, reason);
+    }
+    for (let index = 0; index < 3; index += 1) await assertOutcome(backend, refusal, "cooling_down");
+    assert.match(assertFallback(await backend.run("usageScan", call("ping")), "cooling_down"), new RegExp(reason, "u"));
+    assert.equal((await pids()).length, 2);
+  });
+
+  test(`${name}之间夹着成功的回复时不冷却，旁边的拒绝不影响`, limit, async context => {
+    const { backend, pids } = await fixture(context, {}, {}, { now: () => 0 });
+    for (let round = 0; round < 3; round += 1) {
+      await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+      await assertOutcome(backend, call("ping"), "go");
+      await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+      await assertOutcome(backend, crash, reason);
+    }
+    await assertOutcome(backend, call("ping"), "go");
+    assert.equal((await pids()).length, 4);
+  });
+
+  test(`拒绝加${name}造成的冷却到期后恢复，成功之后重新计数`, limit, async context => {
+    let clock = 0;
+    const { backend, pids } = await fixture(context, {}, {}, { now: () => clock, cooldownMs: 500 });
+    for (let round = 0; round < 2; round += 1) {
+      await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+      await assertOutcome(backend, crash, reason);
+    }
+    await assertOutcome(backend, call("ping"), "cooling_down");
+    clock = 500;
+    await assertOutcome(backend, call("ping"), "go");
+    await assertOutcome(backend, refusal, "unsupported_lone_surrogate");
+    await assertOutcome(backend, crash, reason);
+    await assertOutcome(backend, call("ping"), "go");
+    assert.equal((await pids()).length, 4);
+  });
+}
+
 test("子进程拿不到调用方的密钥等环境变量", limit, async context => {
   process.env.GO_BACKEND_TEST_API_KEY = "secret";
   context.after(() => { delete process.env.GO_BACKEND_TEST_API_KEY; });
