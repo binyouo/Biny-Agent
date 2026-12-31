@@ -153,4 +153,5 @@ Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.pat
 
 重新生成
   在仓库根目录运行：node --import tsx tests/fixtures/go-contract/read-page/generate.ts
-  expected 由脚本调用现有 TypeScript 实现得到，不要手工修改。输入和 goError 写在 cases-*.ts 里。只在 macOS 和 Linux 上运行。
+  expected 由脚本调用现有 TypeScript 实现得到，不要手工修改。输入和 goError 写在 cases-*.ts 里。
+  只能在 macOS 上以普通用户运行：部分样例要求文件系统不区分大小写和规范化形式，并且不是 root，条件不满足时脚本报错退出。

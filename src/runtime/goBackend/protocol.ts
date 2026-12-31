@@ -36,7 +36,7 @@ export type GoBackendFailureReason =
   /** 方法的修订号与本端编译时的不同，或者服务端没有报告修订号，请求没有发出。 */
   | "method_revision_mismatch"
   | "process_exited"
-  /** 连续多次请求超时，进程被判定为卡死并结束。 */
+  /** 连续多次请求等不到回复，进程被判定为卡死并结束。服务端自己报告的 deadline_exceeded 是回复，不算。 */
   | "process_unresponsive"
   /** 之前的失败还在冷却期内，没有尝试 Go。 */
   | "cooling_down"
