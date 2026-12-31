@@ -3,9 +3,13 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 )
 
 func TestStorageLimitAllowsOtherSettingsToSave(t *testing.T) {
@@ -52,8 +56,6 @@ func TestComputerHistoryPage(t *testing.T) {
 		runtime.StorageBytes = 0
 		return runtime
 	})
-	r.backend.set("activityRequestPermission", func([]any) any { return nil })
-	r.backend.set("openSystemSettings", func([]any) any { return nil })
 	r.backend.set("activitySearch", []activitySearchResult{{ID: "e1", Application: "Xcode", Summary: "编辑 MyGo 设置页", OccurredAt: "2026-12-17T08:00:00Z"}})
 	r.backend.set("activityReport", ActivityReport{Date: "today", Markdown: "## 今日总结\n- 完成 Computer History 设置页", SessionCount: 1})
 
@@ -86,23 +88,19 @@ func TestComputerHistoryPage(t *testing.T) {
 	if args := r.last("activityUpdateSettings"); !same(fields(args[0]), doc{"enabled": true}) {
 		t.Fatal(args)
 	}
-	r.click("申请并打开设置")
-	if args := r.last("activityRequestPermission"); len(args) != 1 || args[0] != "screen-recording" {
-		t.Fatal(args)
-	}
-	if args := r.last("openSystemSettings"); len(args) != 1 || args[0] != "screen-recording" {
-		t.Fatal(args)
-	}
+	r.want("现在只记录活动事件")
 	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "granted", OpenSettingsCapable: true})
-	r.click("刷新权限状态")
+	// 授权结束后自动重新读取，不用手动刷新。
+	r.click("现在授权屏幕录制")
 	r.want("已授权")
+	r.wantNo("现在只记录活动事件")
 	r.wantNo("未授权屏幕录制")
 	r.c.Client.Emit("activityEvent", json.RawMessage(`{"state":"running","collectorAvailable":true,"sessions":4,"screenRecordingGranted":true}`))
 	r.settle()
 	r.want("正在记录")
-	r.click("申请并打开设置")
-	if args := r.last("activityRequestPermission"); len(args) != 1 || args[0] != "accessibility" {
-		t.Fatal(args)
+	r.click("授权辅助功能")
+	if !slices.Equal(r.granting, []string{screenRecording, accessibility}) {
+		t.Fatal(r.granting)
 	}
 	r.click("添加应用")
 	r.want("Secret App")
@@ -290,18 +288,45 @@ func TestActivityChangesQueue(t *testing.T) {
 	}
 }
 
-// 申请失败时仍打开系统设置，并说明原因。
-func TestActivityPermissionFailureStillOpensSettings(t *testing.T) {
+// 引导失败时说明原因，页面仍可再次授权。
+func TestActivityPermissionFailure(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.grantErr = errors.New("无法打开系统设置")
+	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "denied", Accessibility: true, OpenSettingsCapable: true})
+	r.open("Computer History")
+	r.click("授权屏幕录制")
+	if len(r.failures) != 1 || r.failures[0] != "无法打开系统设置" {
+		t.Fatal(r.failures)
+	}
+	r.want("需授权")
+}
+
+// 系统已经授权而记录程序还没有生效时，说明要重新打开应用。
+func TestActivityGrantNeedsRelaunch(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	fields(r.snapshot, "activity")["enabled"] = true
-	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "denied", Accessibility: true, OpenSettingsCapable: true})
-	r.backend.set("activityRequestPermission", errors.New("采集组件没有响应。"))
+	r.backend.set("activitySnapshot", activityRuntime{State: "running", CollectorAvailable: true})
+	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "granted", Accessibility: true, OpenSettingsCapable: true})
 	r.open("Computer History")
-	r.click("申请并打开设置")
-	if args := r.last("openSystemSettings"); args[0] != "screen-recording" {
-		t.Fatal(args)
-	}
-	r.want("采集组件没有响应。")
+	r.want("退出并重新打开 Biny 后恢复截图")
+}
+
+// 断线提示在后台恢复后收起，其他失败原因保留。
+func TestActivityDisconnectNoticeClearsOnReconnect(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("activityUpdateSettings", bridge.ErrDisconnected)
+	r.open("Computer History")
+	r.click("启用 Computer History")
+	r.want(bridge.ErrDisconnected.Error())
+	r.c.Client.Emit(desk.BackendReady, nil)
+	r.settle()
+	r.wantNo(bridge.ErrDisconnected.Error())
+
+	r.backend.set("activityUpdateSettings", errors.New("设置没有保存。"))
+	r.click("启用 Computer History")
+	r.c.Client.Emit(desk.BackendReady, nil)
+	r.settle()
+	r.want("设置没有保存。")
 }
 
 // 版本属于当前项目，要连同项目一起提交。被拒绝后重新读取，再点一次就用新版本。

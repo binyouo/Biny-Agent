@@ -110,6 +110,29 @@ func TestConnCancelledCallIgnoresLateReply(t *testing.T) {
 	serverOut.Close()
 }
 
+// 后台请求界面打开系统设置、选择文件时，编号是 UUID，不能当成回复解析而断开连接。
+func TestConnKeepsWindowRequestsWithStringID(t *testing.T) {
+	serverIn, clientOut := io.Pipe()
+	clientIn, serverOut := io.Pipe()
+	events := make(chan json.RawMessage, 1)
+	conn := NewConn(clientIn, clientOut, func(e json.RawMessage) { events <- e })
+	defer conn.Close()
+	go func() {
+		ReadFrame(serverIn)
+		WriteFrame(serverOut, map[string]any{"type": "window", "id": "6f1c2a52-7f0e-4c39-9d53-0d7f1f8b8c11", "action": "shell.external"})
+		WriteFrame(serverOut, map[string]any{"type": "response", "id": 1, "result": map[string]any{}})
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := conn.Call(ctx, "ping", nil, nil); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	var event struct{ ID, Action string }
+	if err := json.Unmarshal(<-events, &event); err != nil || event.ID != "6f1c2a52-7f0e-4c39-9d53-0d7f1f8b8c11" || event.Action != "shell.external" {
+		t.Fatalf("event = %+v, err = %v", event, err)
+	}
+}
+
 // 用 shell 脚本代替适配器，验证监管循环本身。
 func scriptCommand(t *testing.T, script string) Command {
 	if runtime.GOOS == "windows" {

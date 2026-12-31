@@ -371,7 +371,13 @@ func (q *QuickChat) contextChip() {
 			switch {
 			case front.PermissionDenied:
 				kit.GhostButton("授权辅助功能", func() {
-					q.main.client.Run(q.chat.fail, "openSystemSettings", "accessibility")
+					q.main.shell.GrantPermission("accessibility", func(err error) {
+						if err != nil {
+							q.chat.fail(err)
+							return
+						}
+						q.readWindow()
+					})
 				}).Style(kit.Font(12), st.Padding(3, 8))
 			case context.Traversal == nil || context.Traversal.Content == "":
 				kit.GhostButton("读取内容", q.readWindow).Busy(q.reading).Disabled(q.reading).Style(kit.Font(12), st.Padding(3, 8))

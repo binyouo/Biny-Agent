@@ -3,11 +3,12 @@
 // 运行时含本机架构的原生模块，macOS 版和 Windows 版各自在对应系统上构建。
 // --installer 用于 Windows，额外生成 out/mygo/release/*-setup-*.exe，不签名。
 // --dmg 用于 macOS，额外生成 out/mygo/release/*.dmg。设置 BINY_MYGO_SIGN_IDENTITY 和 APPLE_* 后使用 Developer ID 签名并公证，否则为 ad-hoc 签名。
+// 不带 --dmg 的本机构建优先用钥匙串里的 Apple Development 证书签名，重新构建后系统权限仍然有效；BINY_MYGO_LOCAL_IDENTITY 可指定证书，设为 - 时用 ad-hoc。
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { notarize } from "./sign-mygo-app.mjs";
+import { localIdentity, notarize } from "./sign-mygo-app.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const output = path.join(root, "out/mygo");
@@ -278,6 +279,8 @@ function buildApp() {
   cpSync(path.join(root, "build/icon-master.png"), path.join(resources, "icon.png"));
   const identity = process.env.BINY_MYGO_SIGN_IDENTITY || "-";
   const dmg = process.argv.includes("--dmg");
+  // 安装包会发给别人，不用个人的开发证书。
+  process.env.BINY_MYGO_LOCAL_IDENTITY = dmg ? "-" : localIdentity();
   // 嵌入 Electron 辅助程序、签名和公证由 mygo.json 的 signCommand 完成，磁盘映像里的就是最终的应用。
   run("go", ["tool", "mygo", "build", "-version", manifest(root).version, "-sign", identity, ...dmg ? [] : ["-skip-dmg"]], project);
   const files = readdirSync(path.join(output, "app"), { recursive: true });

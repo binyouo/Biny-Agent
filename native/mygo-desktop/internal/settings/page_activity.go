@@ -140,7 +140,13 @@ func (c *Center) activityPage() {
 		if !a.runtime.loading.Peek() {
 			a.runtime.load()
 		}
-		done()
+		// 用户在系统设置里授权后，回到这里就能看到结果，不用手动刷新。
+		c.Client.Invoke(func(next activityPermissions, err error) {
+			if err == nil {
+				a.permissions.use(next)
+			}
+			done()
+		}, "activityPermissions")
 	})
 	// 推送已包含完整快照，直接替换并使较早发出的轮询失效。
 	ui.OnCleanup(c.Client.On("activityEvent", a.runtime.use))
@@ -168,7 +174,7 @@ func (a *activityPage) change(key string, value any) {
 	a.work.err.Set("")
 	a.draft.updateActivity(doc{key: value}, func(err error) {
 		if err != nil {
-			a.work.err.Set(err.Error())
+			a.work.fail(err)
 			return
 		}
 		a.runtime.load()
@@ -279,6 +285,12 @@ func (a *activityPage) overview() {
 					a.update(doc{"enabled": on}, nil)
 				}, a.work.busy)
 			}))
+			ui.Show(a.missingScreen, func() {
+				line(func() {
+					ui.Column().Style(kit.Grow).Children(func() { note("没有屏幕录制权限，现在只记录活动事件，不截图。") })
+					button("授权", primary, func() { a.requestPermission(screenRecording) }).Label("现在授权屏幕录制")
+				})
+			})
 			ui.Show(a.runtime.ready.Get, func() {
 				activityStats(a.runtime.get)
 			})
@@ -402,36 +414,40 @@ func (a *activityPage) permissionsSection() {
 						note(detail)
 					})
 					ui.Show(func() bool { return !granted() }, func() {
-						button("申请并打开设置", secondary, func() { a.requestPermission(pane) }).Disabled(a.work.busy)
+						button("授权", secondary, func() { a.requestPermission(pane) }).Label("授权" + title)
 					})
 				})
 			}
 			rows(func() {
-				permission("屏幕录制", "用于截屏和识别画面中的文字。", "screen-recording", func() bool { return a.permissions.get().ScreenRecording == "granted" })
-				permission("辅助功能", "用于统计按键和点击。", "accessibility", func() bool { return a.permissions.get().Accessibility })
+				permission("屏幕录制", "用于截屏和识别画面中的文字。", screenRecording, func() bool { return a.permissions.get().ScreenRecording == "granted" })
+				permission("辅助功能", "用于统计按键和点击。", accessibility, func() bool { return a.permissions.get().Accessibility })
 			})
 			ui.Show(func() bool {
 				return yes(a.draft.activity(), "enabled") && a.runtime.get().CollectorAvailable && a.permissions.get().ScreenRecording != "granted"
 			}, func() { note("未授权屏幕录制，截图与 OCR 暂不可用。") })
+			ui.Show(a.needsRelaunch, func() {
+				note("屏幕录制已授权，但记录程序还没有生效。退出并重新打开 Biny 后恢复截图。")
+			})
 		})
 	})
 }
 
 func (a *activityPage) requestPermission(pane string) {
-	if !a.work.start("permission") {
-		return
-	}
-	// 申请没有成功时更需要打开系统设置，由用户自己授权。
-	a.Client.Invoke(func(_ struct{}, failure error) {
-		a.Client.Invoke(func(_ struct{}, err error) {
-			if err == nil {
-				err = failure
-			}
-			a.work.finish(err)
-			a.permissions.load()
-			a.runtime.load()
-		}, "openSystemSettings", pane)
-	}, "activityRequestPermission", pane)
+	a.grant(pane, func() {
+		a.permissions.load()
+		a.runtime.load()
+	})
+}
+
+// missingScreen 表示正在记录，但没有屏幕录制权限。
+func (a *activityPage) missingScreen() bool {
+	return kit.Mac && yes(a.draft.activity(), "enabled") && a.permissions.ready.Get() && a.permissions.get().OpenSettingsCapable && a.permissions.get().ScreenRecording != "granted"
+}
+
+// needsRelaunch 表示系统已经授权，正在运行的记录程序仍按没有权限处理。
+func (a *activityPage) needsRelaunch() bool {
+	runtime := a.runtime.get()
+	return yes(a.draft.activity(), "enabled") && a.permissions.get().ScreenRecording == "granted" && runtime.State == "running" && !runtime.ScreenRecordingGranted
 }
 
 func (a *activityPage) sensitiveApps() {

@@ -25,6 +25,8 @@ type Platform struct {
 	ChooseFiles  func(done func([]string))
 	OpenURL      func(string)
 	RevealPath   func(string)
+	// GrantPermission 引导用户在系统设置里授权，见 desk.Shell。
+	GrantPermission func(kind string, done func(error))
 	// Quit 走一遍正常的退出流程，有任务在运行时会先询问。
 	Quit func()
 	// Notify 在窗口不在前台时发一条系统通知，sound 为真时带系统提示音，点按后执行 open。
@@ -251,7 +253,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		goalOpen: ui.NewSignal(false), goalEdit: ui.NewSignal[*goalEdit](nil), goalText: ui.NewSignal(""), goalSaving: ui.NewSignal(false), goalErr: ui.NewSignal(""),
 	}
 	s.notices.Reveal = platform.RevealPath
-	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, Saved: s.notices.Saved, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
+	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, Saved: s.notices.Saved, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles, GrantPermission: platform.GrantPermission}
 	s.tools = ui.NewSignalFunc(composerCatalog{}, nil)
 	s.slashResult, s.bootError = ui.NewSignal[*slashResult](nil), ui.NewSignal("")
 	s.compactions = newCompactions(s)
@@ -343,6 +345,7 @@ func (s *Store) OnPhase(phase bridge.Phase, err error) {
 		s.SetSystemDark(s.systemDark)
 		s.panels.Restarted()
 		s.bootstrap()
+		s.client.Emit(desk.BackendReady, nil)
 	case bridge.Restarting, bridge.Failed:
 		// 断线期间的停止、审批都会得到明确失败；运行事实等重连后重新读取。
 		s.stopping.Set("")

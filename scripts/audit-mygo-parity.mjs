@@ -36,6 +36,7 @@ const bridge = {
 const native = {
   ...Object.fromEntries(["createTerminal", "listTerminals", "writeTerminal", "resizeTerminal", "disposeTerminal", "terminalEvent"].map(key => [key, "panels/terminal.go"])),
   ...Object.fromEntries(["quickChatToggle", "quickChatHide", "quickChatClose", "quickChatOpenInMain", "quickChatGetClickThrough", "quickChatSetClickThrough", "quickChatFocusInput", "quickChatClickThroughChanged"].map(key => [key, "app/quick_chat.go"])),
+  activityRequestPermission: "permission/system.go", openSystemSettings: "permission/system.go",
   quickChatScreenContext: "app/quick_chat.go", referenceOpen: "app/launch.go", settingsCloseRequest: "settings/center.go", settingsCloseResponse: "settings/center.go", browserSnapshot: "panels/browser.go",
   openBrowser: "panels/browser.go", browserAction: "panels/browser.go", browserBounds: "panels/browser.go", browserState: "panels/browser.go"
 };

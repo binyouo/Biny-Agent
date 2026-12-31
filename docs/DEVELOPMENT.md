@@ -47,7 +47,7 @@
 - 打包版默认共享，界面偏好和窗口位置保存在 `~/Library/Application Support/Biny/native`。设置自定义数据目录或指定 `BINY_MYGO_MODE=isolated` 时隔离，使用包内 Node、独立数据目录（默认 `Biny Isolated`）和 Keychain 服务。共享模式会执行原版的配置恢复与凭据迁移，不能当作只读查看器。
 - 工作区终端使用本机 Shell，每个项目保留自己的标签页。项目浏览器使用 WebKit，登录状态按项目隔离。共享模式的 Agent 浏览器、网站登录和 Chrome 配对由 Electron 处理，与项目浏览器分开。
 - `pnpm mygo:dev` 启动开发窗口。首次运行会构建适配器，之后修改 Go 源码会重新编译并重启窗口。TypeScript 或运行依赖改动后，停止开发进程并执行 `pnpm mygo:dev --rebuild`。默认使用独立的 `Biny Dev` 数据目录和 `com.biny.isolated.dev` 钥匙串服务。
-- `pnpm mygo:build` 构建 `out/mygo/Biny.app`。加 `--dmg` 会在 `out/mygo/release` 生成安装包，可用 `node scripts/verify-mygo-dmg.mjs <dmg>` 验证，验证时会短暂打开一个使用临时数据的窗口。`--runtime-only` 更新 `out/mygo/runtime` 和同级的 `electron`，缺少对应架构的 Electron 时需先安装匹配的依赖。构建需要 Go 1.27.3，`go.mod` 固定版本，Go 工具链会自动选用。
+- `pnpm mygo:build` 构建 `out/mygo/Biny.app`。钥匙串里有 Apple Development 证书时用它签名，重新构建后屏幕录制和辅助功能授权仍然有效；没有证书时为 ad-hoc 签名，每次重新构建都要重新授权。`BINY_MYGO_LOCAL_IDENTITY` 可指定证书，设为 `-` 时强制 ad-hoc。加 `--dmg` 会在 `out/mygo/release` 生成安装包，可用 `node scripts/verify-mygo-dmg.mjs <dmg>` 验证，验证时会短暂打开一个使用临时数据的窗口。`--runtime-only` 更新 `out/mygo/runtime` 和同级的 `electron`，缺少对应架构的 Electron 时需先安装匹配的依赖。构建需要 Go 1.27.3，`go.mod` 固定版本，Go 工具链会自动选用。
 - 开发时先更新运行依赖，再进入 `native/mygo-desktop` 执行 `BINY_MYGO_RUNTIME=<仓库>/out/mygo/runtime BINY_MYGO_DATA_DIR=<临时目录> go run .`。使用不同的隔离目录可以与已打开的 Biny 同时运行。
 - Windows 版在 Windows 上用同样的 `pnpm mygo:dev`、`pnpm mygo:build` 开发和构建，运行时含原生模块，不能从 macOS 交叉打包。加 `--installer` 会在 `out/mygo/release` 生成未签名的安装程序，可用 `node scripts/verify-mygo-setup.mjs <setup.exe>` 验证安装、启动和卸载，本机已装有 Biny 时会拒绝运行。
 - 普通 Node 在 Windows 上没有可持久保存凭据的位置，因此 Windows 打包版默认使用共享模式，由包内 Electron 加密保存；指定 `BINY_MYGO_MODE=isolated` 时模型凭据只能来自环境变量。Computer Use、Appshots、屏幕文字识别、日历和导入浏览器登录态依赖 macOS 接口，在 Windows 上不提供。截取窗口仍可用，但不能自动查找画面里的邮箱，需要自行打码。

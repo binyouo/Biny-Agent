@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { parse } from "yaml";
-import { entitlementsFor, nestedCode } from "./sign-mygo-app.mjs";
+import { developmentIdentity, entitlementsFor, nestedCode } from "./sign-mygo-app.mjs";
 
 const workflow = parse(readFileSync(new URL("../.github/workflows/release-desktop.yml", import.meta.url), "utf8"));
 const signingCheck = workflow.jobs.build.steps.find(step => step.name === "Verify macOS signing configuration").run;
@@ -154,6 +154,13 @@ if [ "$1" = "find-identity" ]; then echo "  1) $IDENTITY '$IDENTITY_NAME: Exampl
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("MyGo local builds pick only an Apple Development certificate", () => {
+  const development = "B".repeat(40);
+  const other = `  1) ${"A".repeat(40)} "Developer ID Application: Example (TEAM)"\n`;
+  assert.equal(developmentIdentity(`${other}  2) ${development} "Apple Development: Example (TEAM)"\n     2 valid identities found\n`), development);
+  assert.equal(developmentIdentity(`${other}     1 valid identities found\n`), undefined);
 });
 
 test("MyGo signs nested code once, from the inside out", () => {

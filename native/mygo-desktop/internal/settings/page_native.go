@@ -84,7 +84,7 @@ func (c *Center) computerPage() {
 			if method == "computerTest" {
 				tested.Set(true)
 			}
-			if method == "computerTest" || method == computerAccessibility {
+			if method == "computerTest" {
 				status.load()
 			}
 		}, method, args...)
@@ -143,7 +143,7 @@ func (c *Center) computerPage() {
 			ui.Dynamic(func() {
 				d := diagnostics.get()
 				ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Gap(px(12))).Children(func() {
-					permission := func(label, state string) {
+					permission := func(label, kind, state string) {
 						icon, tone := "help", kit.Tertiary
 						if state == "granted" {
 							icon, tone = "circle-check", kit.Green
@@ -152,11 +152,14 @@ func (c *Center) computerPage() {
 						}
 						ui.Row().Role(ui.RoleStatus).Label(label+" · "+permissionState(state)).Style(computerField, kit.Grow, st.MinWidth(px(150))).Children(func() {
 							ui.Text(label).Style(kit.Grow, kit.Font(13))
+							if state == "denied" {
+								button("授权", secondary, func() { c.grant(kind, refresh) }).Label("授权" + label)
+							}
 							kit.Icon(icon, 16).Style(st.TextColor(tone)).Tooltip(permissionState(state))
 						})
 					}
-					permission("辅助功能", d.Permissions.Accessibility)
-					permission("屏幕录制", d.Permissions.ScreenRecording)
+					permission("辅助功能", accessibility, d.Permissions.Accessibility)
+					permission("屏幕录制", screenRecording, d.Permissions.ScreenRecording)
 				})
 				if d.FocusGuard == "unavailable" {
 					ui.Column().Style(computerField, st.Align(st.Start), st.BorderColor(kit.Red), st.TextColor(kit.Red)).Children(func() {
@@ -166,7 +169,6 @@ func (c *Center) computerPage() {
 				}
 			})
 			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(px(10)), st.Wrap(true)).Children(func() {
-				iconButton("shield", "授权辅助功能", secondary, func() { inspect(computerAccessibility) }).Disabled(work.busy)
 				iconButton("refresh", func() string {
 					if diagnostics.ready.Get() {
 						return "刷新"
@@ -285,7 +287,6 @@ func (c *Center) computerPage() {
 					control("停止控制", "stop", danger)
 				}
 			})
-			button("屏幕录制设置", secondary, func() { c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") })
 		})
 	})
 }
@@ -297,11 +298,11 @@ type appshotsState struct {
 }
 
 func appshotError(message string) string {
-	switch {
-	case strings.Contains(message, "tap_unavailable"), strings.Contains(message, "accessibility_not_granted"), strings.Contains(message, "ax_not_granted"):
-		return "请在辅助功能设置中允许 Biny Computer Use，然后重试快捷键。"
-	case strings.Contains(message, "screen_recording"), strings.Contains(message, "sc_not_granted"):
-		return "请在屏幕录制设置中允许 Biny Computer Use，然后重新截图。"
+	switch permission := appshotPermission(message); {
+	case permission == accessibility:
+		return "需要辅助功能权限，授权 Biny 后重试快捷键。"
+	case permission == screenRecording:
+		return "需要屏幕录制权限，授权 Biny 后重新截图。"
 	case strings.Contains(message, "excluded"), strings.Contains(message, "application_excluded"):
 		return "当前应用在排除名单里（截图与窗口上下文都不会被采集）。请切到别的应用后重试。"
 	case strings.Contains(message, "frontmost_changed"):
@@ -320,8 +321,15 @@ func appshotError(message string) string {
 	return message
 }
 
-func appshotNeedsAccessibility(message string) bool {
-	return strings.Contains(message, "tap_unavailable") || strings.Contains(message, "accessibility_not_granted") || strings.Contains(message, "ax_not_granted")
+// appshotPermission 是失败原因对应的缺少的权限，与权限无关时为空。
+func appshotPermission(message string) string {
+	switch {
+	case strings.Contains(message, "tap_unavailable"), strings.Contains(message, "accessibility_not_granted"), strings.Contains(message, "ax_not_granted"):
+		return accessibility
+	case strings.Contains(message, "screen_recording"), strings.Contains(message, "sc_not_granted"):
+		return screenRecording
+	}
+	return ""
 }
 
 func (c *Center) appshotsPage() {
@@ -340,12 +348,21 @@ func (c *Center) appshotsPage() {
 			work.run(key, func(next appshotsState) { status.use(next); c.draft.reload() }, "appshotsSettings", doc{key: value})
 		}
 	}
+	warm := func() { work.run("warm", status.use, "appshotsPrewarm") }
+	// grantFor 在失败原因是缺少权限时，给出对应的授权按钮。
+	grantFor := func(message func() string) {
+		ui.DynamicOn(func() string { return appshotPermission(message()) }, func(kind string) {
+			if kind != "" {
+				button("授权", secondary, func() { c.grant(kind, warm) }).Disabled(work.busy)
+			}
+		})
+	}
 	failure(status.err.Get, status.load)
 	ui.Show(status.ready.Get, func() {
 		sectionAbout("应用截图", "截取前台窗口和可用的辅助功能上下文，加入聊天草稿。不会自动发送。", func() {
 			extensionToolbar(func() {
 				button("立即截图", primary, func() { work.run("capture", status.use, "appshotsCapture") }).Disabled(func() bool { return work.busy() || status.get().Capturing || c.hooks.project() == "" })
-				button("预热与重试", secondary, func() { work.run("warm", status.use, "appshotsPrewarm") }).Disabled(work.busy)
+				button("预热与重试", secondary, warm).Disabled(work.busy)
 			})
 			form(func() {
 				note("截图目标")
@@ -374,31 +391,17 @@ func (c *Center) appshotsPage() {
 					return "未开启快捷键监听。"
 				})
 				alert(func() string { return appshotError(status.get().Error) })
-				ui.Show(func() bool { return appshotNeedsAccessibility(status.get().Error) }, func() {
-					button("打开辅助功能设置", secondary, func() {
-						work.run("access", func(_ doc) {
-							status.load()
-							work.run("warm", status.use, "appshotsPrewarm")
-						}, "computerAccessibility")
-					}).Disabled(work.busy)
-				})
+				grantFor(func() string { return status.get().Error })
 			})
 		})
 		section("组件权限", func() {
-			note("屏幕录制用于截取窗口，辅助功能用于快捷键和窗口上下文。请授权 Biny Computer Use。")
+			note("屏幕录制用于截取窗口，辅助功能用于快捷键和窗口上下文，都授权给 Biny。")
 			extensionToolbar(func() {
-				button("辅助功能设置", secondary, func() { c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") })
-				button("屏幕录制设置", secondary, func() { c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") })
+				button("授权辅助功能", secondary, func() { c.grant(accessibility, warm) })
+				button("授权屏幕录制", secondary, func() { c.grant(screenRecording, warm) })
 			})
 		})
 	})
 	alert(func() string { return appshotError(work.err.Get()) })
-	ui.Show(func() bool { return appshotNeedsAccessibility(work.err.Get()) }, func() {
-		button("打开辅助功能设置", secondary, func() {
-			work.run("access", func(_ doc) {
-				status.load()
-				work.run("warm", status.use, "appshotsPrewarm")
-			}, "computerAccessibility")
-		}).Disabled(work.busy)
-	})
+	grantFor(work.err.Get)
 }
