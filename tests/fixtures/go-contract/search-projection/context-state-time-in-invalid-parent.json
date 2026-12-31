@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-in-invalid-parent",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"budget\":null,\"checkpoint\":{\"createdAt\":\"1\"}}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

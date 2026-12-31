@@ -1,10 +1,17 @@
 {
   "name": "refusal-order-proto-before-number",
   "input": {
-    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":null,\"n\":1e1000,\"__proto__\":1}\n"
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"},\"n\":1e1000,\"__proto__\":1}\n"
   },
   "expected": {
-    "rows": []
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
   },
   "goError": "unsupported_proto_key"
 }

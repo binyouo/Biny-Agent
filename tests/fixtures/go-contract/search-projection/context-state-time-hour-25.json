@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-hour-25",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"hour-25\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T25:00:00.000Z\"}}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}
