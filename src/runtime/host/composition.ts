@@ -319,7 +319,8 @@ export class RuntimeHostExecution {
 
   /** 做事的会话再载入时（重启、从卡片打开）接着用派出时定的模型，不改你平时选的那个。 */
   private async workRunOptions(sessionId: string): Promise<RunCommandOptions | undefined> {
-    return this.knownModel(await this.businessComposition?.projectWork.modelOf(sessionId));
+    const catalog = await readSessionCatalogRecord(this.host.registration.persistenceRoot, sessionId).catch(() => undefined);
+    return catalog?.background?.kind === "work" ? this.knownModel(await this.businessComposition.projectWork.modelOf(sessionId)) : undefined;
   }
 
   /** 模型后来被删掉的，改用当前选的。 */
