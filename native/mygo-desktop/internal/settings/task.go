@@ -1,11 +1,14 @@
 package settings
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 )
 
@@ -36,8 +39,23 @@ func (t *task) start(name string) bool {
 func (t *task) finish(err error) {
 	t.name.Set("")
 	if err != nil {
-		t.err.Set(err.Error())
+		t.fail(err)
 	}
+}
+
+// fail 显示失败原因。连接断开的提示在后台恢复后收起，其他失败留到下一次操作。
+func (t *task) fail(err error) {
+	t.err.Set(err.Error())
+	if !errors.Is(err, bridge.ErrDisconnected) {
+		return
+	}
+	var cancel func()
+	cancel = t.client.On(desk.BackendReady, func(json.RawMessage) {
+		cancel()
+		if t.err.Peek() == err.Error() {
+			t.err.Set("")
+		}
+	})
 }
 
 // run 执行一个桌面接口，成功后回调 done。done 可以为空。

@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 280 项，同名引用 222，未检出 16，专用协议 19，原生路径 23。
+共 280 项，同名引用 220，未检出 16，专用协议 19，原生路径 25。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -191,7 +191,7 @@
 | `activitySettings` | `desktop:activity:settings` | 同名引用 | app/tray.go |
 | `activityApplications` | `desktop:activity:applications` | 同名引用 | settings/page_activity.go |
 | `activityUpdateSettings` | `desktop:activity:update-settings` | 同名引用 | app/tray.go |
-| `activityRequestPermission` | `desktop:activity:request-permission` | 同名引用 | settings/page_activity.go |
+| `activityRequestPermission` | `desktop:activity:request-permission` | 原生路径 | permission/system.go |
 | `activitySearch` | `desktop:activity:search` | 同名引用 | settings/page_activity.go |
 | `activitySessionDetail` | `desktop:activity:session-detail` | 同名引用 | settings/activity_detail.go |
 | `activitySnapshotPreview` | `desktop:activity:snapshot-preview` | 同名引用 | settings/activity_detail.go |
@@ -231,7 +231,7 @@
 | `readInlineImage` | `desktop:file:read-image` | 同名引用 | app/markdown_media_view.go |
 | `openWorkspaceFile` | `desktop:file:open` | 同名引用 | app/attachments.go |
 | `openExternal` | `desktop:external:open` | 同名引用 | settings/page_mcp.go |
-| `openSystemSettings` | `desktop:system-settings:open` | 同名引用 | app/quick_chat.go |
+| `openSystemSettings` | `desktop:system-settings:open` | 原生路径 | permission/system.go |
 | `setSidebarWidth` | `desktop:ui:sidebar-width` | 同名引用 | app/sidebar_view.go |
 | `setFilePanelWidth` | `desktop:ui:file-panel-width` | 同名引用 | panels/inspector.go |
 | `setThemePreference` | `desktop:ui:theme` | 同名引用 | settings/draft.go |

@@ -22,6 +22,8 @@ type Layout struct {
 	CaptureBackgrounds string
 	// TextReader 是随包的本机文字识别程序，截图时用来找出邮箱。
 	TextReader string
+	// PermissionHelper 查询和登记 macOS 的屏幕录制、辅助功能权限。
+	PermissionHelper string
 	// App 是安装好的界面程序，只在共享模式使用随包运行时的时候填写，后台据此登记启动位置，供命令行版唤起。
 	App string
 }
@@ -67,6 +69,7 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 		Node: filepath.Clean(node), Entry: filepath.Join(runtime, "dist", "desktop", "bridge", "main.js"),
 		CaptureBackgrounds: filepath.Join(runtime, "shared", "out", "renderer", "capture-backgrounds"),
 		TextReader:         filepath.Join(runtime, "out", "native", "activity-ocr"),
+		PermissionHelper:   filepath.Join(runtime, "out", "native", "activity-input-monitor"),
 	}
 	if mode != "" && mode != "isolated" && mode != "shared" {
 		return layout, fmt.Errorf("无效的 BINY_MYGO_MODE：%q（仅支持 isolated 或 shared）", mode)

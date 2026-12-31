@@ -23,6 +23,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/host"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/mainqueue"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/permission"
 )
 
 const appName = "Biny"
@@ -37,6 +38,7 @@ type desktop struct {
 	quick          *app.QuickChat
 	quickWindow    *mygo.Window
 	settingsWindow *mygo.Window
+	permissions    *permission.Guide
 	remotes        *app.RemoteClients
 	remoteWindows  []*mygo.Window
 	tray           *mygo.Tray
@@ -44,6 +46,7 @@ type desktop struct {
 	confirming     bool
 	// captureHidden 表示为了截图暂时收起了窗口，settingsHidden 表示其中包括设置窗口。
 	captureHidden, settingsHidden bool
+	permissionWindow              permissionWindow
 }
 
 func main() {
@@ -66,6 +69,8 @@ func main() {
 	kit.RegisterFonts()
 	d := &desktop{}
 	d.queue = mainqueue.New(d.dispatch)
+	d.permissionWindow.d = d
+	d.permissions = d.newPermissionGuide(layout, executable)
 	logFile := openLog(layout.LogFile)
 	backend := desk.Backend(failedBackend{layoutErr})
 	if layoutErr == nil {
@@ -128,7 +133,7 @@ func (d *desktop) dispatch(run func()) {
 	mygo.RunOnMain(func() {
 		// 各窗口共用状态：更新只执行一次，之后每个窗口各自重画。
 		ran := false
-		for _, window := range append([]*mygo.Window{d.window, d.quickWindow, d.settingsWindow}, d.remoteWindows...) {
+		for _, window := range append([]*mygo.Window{d.window, d.quickWindow, d.settingsWindow, d.permissionWindow.window}, d.remoteWindows...) {
 			if window != nil && !window.IsDestroyed() {
 				window.Update(run)
 				run, ran = func() {}, true
@@ -253,6 +258,9 @@ func (d *desktop) lifecycle() {
 			return
 		}
 		stopped = true
+		if d.permissions != nil {
+			d.permissions.Close()
+		}
 		// 先关队列：界面线程此后不再取事件，读取方不能等在队列上，否则适配器无法写完退出。
 		d.queue.Close()
 		d.store.SaveDrafts(2 * time.Second)
@@ -278,7 +286,7 @@ func (d *desktop) chooseFiles(parent *mygo.Window, done func([]string)) {
 }
 
 func (d *desktop) platform(layout host.Layout) app.Platform {
-	return app.Platform{
+	platform := app.Platform{
 		Shared: layout.Shared, CaptureBackgrounds: layout.CaptureBackgrounds, TextReader: layout.TextReader,
 		CaptureWindow: func(done func([]byte, error)) {
 			window := d.window
@@ -367,6 +375,10 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 		},
 		Window: d.windowRequest,
 	}
+	if d.permissions != nil {
+		platform.GrantPermission = d.grantPermission
+	}
+	return platform
 }
 
 func (d *desktop) menu() *mygo.Menu {

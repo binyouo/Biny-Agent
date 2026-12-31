@@ -13,4 +13,7 @@ type Shell struct {
 	RevealPath func(string)
 	// ChooseFiles 打开系统文件面板，取消时不回调。
 	ChooseFiles func(func([]string))
+	// GrantPermission 引导用户授予屏幕录制（screen-recording）或辅助功能（accessibility）权限，结束后在界面线程回调一次，结果需要重新读取。
+	// 只有 macOS 提供。系统把随包组件的权限也记在 Biny 名下，所有入口授权的都是 Biny。
+	GrantPermission func(kind string, done func(error))
 }

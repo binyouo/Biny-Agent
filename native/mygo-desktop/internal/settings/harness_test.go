@@ -125,11 +125,14 @@ func (b *fakeBackend) set(method string, value any) {
 
 type rig struct {
 	*ui.Tester
-	t         *testing.T
-	c         *Center
-	backend   *fakeBackend
-	posts     chan func()
-	failures  []string
+	t        *testing.T
+	c        *Center
+	backend  *fakeBackend
+	posts    chan func()
+	failures []string
+	// granting 是请求过的授权，grantErr 不为空时引导失败。
+	granting  []string
+	grantErr  error
 	opened    []string
 	committed []string
 	snapshot  doc
@@ -161,6 +164,10 @@ func newRig(t *testing.T, width, height float32) *rig {
 		Client: client, Prefs: desk.OpenPrefs(""), Tell: func(text string) { r.failures = append(r.failures, text) }, Fail: func(err error) { r.failures = append(r.failures, err.Error()) },
 		OpenURL: func(url string) { r.opened = append(r.opened, url) }, RevealPath: func(path string) { r.opened = append(r.opened, path) },
 		ChooseFiles: func(done func([]string)) { done(r.files) },
+		GrantPermission: func(kind string, done func(error)) {
+			r.granting = append(r.granting, kind)
+			done(r.grantErr)
+		},
 	}
 	r.c = New(shell, Hooks{
 		Workspace:         func() (desk.Workspace, bool) { return r.workspace.Get(), r.project.Get() },

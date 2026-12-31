@@ -14,6 +14,22 @@ if CommandLine.arguments.contains("--permissions") {
     emit(["screenRecordingGranted": CGPreflightScreenCaptureAccess(), "accessibilityGranted": AXIsProcessTrusted()])
     exit(0)
 }
+// 授权引导按固定间隔调用：授权结果，以及系统设置窗口在屏幕上的位置（左上角原点）。读取窗口位置不需要屏幕录制权限。
+if CommandLine.arguments.contains("--permission-guide") {
+    var value: [String: Any] = ["screenRecordingGranted": CGPreflightScreenCaptureAccess(), "accessibilityGranted": AXIsProcessTrusted()]
+    let owners = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map { $0.processIdentifier })
+    let windows = owners.isEmpty ? [] : CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let frames = windows.compactMap { info -> CGRect? in
+        guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owners.contains(owner), info[kCGWindowLayer as String] as? Int == 0,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+        return frame.width > 320 && frame.height > 240 ? frame : nil
+    }
+    if let frame = frames.max(by: { $0.width * $0.height < $1.width * $1.height }) {
+        value["settingsWindow"] = ["x": Int(frame.minX), "y": Int(frame.minY), "width": Int(frame.width), "height": Int(frame.height)]
+    }
+    emit(value)
+    exit(0)
+}
 if CommandLine.arguments.contains("--request-permission") {
     requestPermission(CommandLine.arguments.last ?? "")
     exit(0)

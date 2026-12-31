@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestComputerControlsAreExplicit(t *testing.T) {
 	r.backend.set("computerControl", doc{"state": "paused", "preview": true})
 	r.backend.set("computerDiagnostics", doc{"strictApproval": true, "permissions": doc{"accessibility": "granted", "screenRecording": "denied"}, "approvals": []doc{{"bundleId": "test.demo", "appName": "Demo"}}})
 	r.open("Computer Use")
-	if len(r.backend.named("computerDiagnostics")) != 0 || len(r.backend.named("computerTest")) != 0 || len(r.backend.named("computerAccessibility")) != 0 {
+	if len(r.backend.named("computerDiagnostics")) != 0 || len(r.backend.named("computerTest")) != 0 || len(r.granting) != 0 {
 		t.Fatal("页面加载不应启动诊断、申请权限或测试截图")
 	}
 	r.click("暂停控制")
@@ -73,13 +74,11 @@ func TestAppshotPermissionLink(t *testing.T) {
 	r := newRig(t, 960, 730)
 	r.c.hooks.Shared = true
 	r.backend.set("appshotsState", doc{"settings": doc{"target": "current"}, "error": "tap_unavailable"})
-	r.backend.set("computerAccessibility", doc{})
 	r.backend.set("appshotsPrewarm", doc{"settings": doc{"target": "current"}, "active": true})
 	r.open("Appshots")
-	r.want("打开辅助功能设置")
-	r.click("打开辅助功能设置")
-	if len(r.backend.named("computerAccessibility")) != 1 || len(r.backend.named("appshotsPrewarm")) != 1 {
-		t.Fatal("permission link should request accessibility and prewarm")
+	r.click("授权")
+	if !slices.Equal(r.granting, []string{accessibility}) || len(r.backend.named("appshotsPrewarm")) != 1 {
+		t.Fatal("应引导辅助功能授权，结束后重新预热", r.granting)
 	}
 }
 func TestNativeSettingsBounds(t *testing.T) {
@@ -137,6 +136,10 @@ func TestComputerDiagnosticsAndSwitches(t *testing.T) {
 	r.backend.set("computerTest", doc{"sdkLoaded": true, "runtimeReady": true, "driverVersion": "1.2.3", "uptimeSeconds": 23, "permissions": report["permissions"]})
 	r.open("Computer Use")
 	r.click("检查权限")
+	r.click("授权辅助功能")
+	if !slices.Equal(r.granting, []string{accessibility}) || len(r.backend.named("computerDiagnostics")) != 2 {
+		t.Fatal("授权结束后应重新检查权限", r.granting)
+	}
 	r.want("焦点保护未生效", "已安装 · v1.2.3", "严格应用审批", "画中画")
 	r.click("桌面控制")
 	r.last("computerEnable")

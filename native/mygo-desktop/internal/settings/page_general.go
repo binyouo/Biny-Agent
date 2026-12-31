@@ -476,23 +476,7 @@ func (c *Center) systemPermissions() {
 	work := c.task()
 	permissions := func(value doc) { app.Set(value) }
 	grant := func(pane string) func() {
-		return func() {
-			if !work.start(pane) {
-				return
-			}
-			c.Client.Invoke(func(_ json.RawMessage, err error) {
-				if err != nil {
-					work.finish(err)
-					return
-				}
-				c.Client.Invoke(func(_ json.RawMessage, err error) {
-					work.finish(err)
-					if err == nil {
-						work.run("refresh", permissions, "activityPermissions")
-					}
-				}, "openSystemSettings", pane)
-			}, "activityRequestPermission", pane)
-		}
+		return func() { c.grant(pane, func() { work.run("refresh", permissions, "activityPermissions") }) }
 	}
 	item := func(title, detail string, granted func() bool, label string, run func()) {
 		row(title, detail, func() {
@@ -503,7 +487,7 @@ func (c *Center) systemPermissions() {
 	}
 	section("系统权限", func() {
 		rows(func() {
-			row("屏幕录制与辅助功能", "普通聊天无需授权。修改权限后请手动刷新。桌面控制组件的权限在「Computer Use」页管理。", func() {
+			row("屏幕录制与辅助功能", "普通聊天无需授权。Computer History、Computer Use、应用截图和快速对话共用这两项权限，都记在 Biny 名下。", func() {
 				button(func() string {
 					if app.Get() != nil {
 						return "刷新权限"
@@ -517,8 +501,8 @@ func (c *Center) systemPermissions() {
 				}).Disabled(work.busy)
 			})
 			ui.Show(func() bool { return app.Get() != nil }, func() {
-				item("屏幕录制", "用于活动记录截图和远程查看屏幕。", func() bool { return str(app.Get(), "screenRecording") == "granted" }, "授权", grant("screen-recording"))
-				item("辅助功能", "用于快速对话读取窗口文字和活动记录统计输入。", func() bool { return yes(app.Get(), "accessibility") }, "授权", grant("accessibility"))
+				item("屏幕录制", "用于活动记录截图、应用截图、桌面控制和远程查看屏幕。", func() bool { return str(app.Get(), "screenRecording") == "granted" }, "授权", grant(screenRecording))
+				item("辅助功能", "用于桌面控制、截图快捷键、快速对话读取窗口文字和活动记录统计输入。", func() bool { return yes(app.Get(), "accessibility") }, "授权", grant(accessibility))
 			})
 			ui.Show(func() bool { return work.err.Get() != "" }, func() {
 				line(func() { ui.Text(work.err.Get).Role(ui.RoleAlert).Selectable().Style(kit.Grow, st.TextColor(kit.Red)) })

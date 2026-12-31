@@ -123,6 +123,9 @@ func (c *Client) On[T any](method string, fn func(T)) (cancel func()) {
 	}
 }
 
+// BackendReady 是界面自己发出的通知：后台启动或重新连接完成。
+const BackendReady = "backendReady"
+
 // Emit 把一条桌面推送交给订阅者。
 func (c *Client) Emit(method string, payload json.RawMessage) {
 	for _, entry := range c.listeners[method] {
