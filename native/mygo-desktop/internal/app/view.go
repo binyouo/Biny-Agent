@@ -349,7 +349,7 @@ func (s *Store) sessionLimitBanner() {
 							return "接近上限后可能无法继续，请在个人助手设置中新建主对话。"
 						}
 						if s.viewingProjectMain() {
-							return "接近上限后可能无法继续，建议开始新的对话。项目里的事都还在，这段对话会收进「以前的会话」。"
+							return "接近上限后可能无法继续，建议开始新的对话。项目里的事都还在，这段对话会收进「目录」里。"
 						}
 						return "接近上限后可能无法继续，越大打开和回放越慢，建议分叉出新会话继续。"
 					}).Style(kit.Font(11), st.TextColor(kit.Secondary))

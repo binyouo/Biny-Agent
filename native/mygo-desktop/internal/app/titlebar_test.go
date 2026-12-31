@@ -25,20 +25,20 @@ func TestBreadcrumbRevealsProjectInSidebar(t *testing.T) {
 	r.open("s1", 1, userRow("u", "测试"))
 	r.state("s1", func(*SessionState) {})
 	d := r.store.side
-	crumb := r.bounds("在项目中显示 示例项目")
+	crumb := r.bounds("在侧栏中显示 示例项目")
 	if left := d.layout.width.Peek(); crumb.X < left || crumb.X > left+30 || crumb.Y+crumb.H > titlebarHeight {
 		t.Fatalf("项目应在标题栏左侧：%+v", crumb)
 	}
 	r.shot("breadcrumb")
 
 	d.openProjects.Delete("p1")
-	d.history.Set(false)
+	d.projects.Set(false)
 	d.layout.toggle()
 	r.Advance(time.Second)
-	r.click("在项目中显示 示例项目")
+	r.click("在侧栏中显示 示例项目")
 	r.Advance(400 * time.Millisecond)
-	if d.layout.collapsed.Peek() || !d.history.Peek() || !d.openProjects.Has("p1") || d.revealed.Peek() != r.store.here() {
-		t.Fatalf("没有在侧栏找到会话：收起=%t 分区=%t 项目=%t 目标=%v", d.layout.collapsed.Peek(), d.history.Peek(), d.openProjects.Has("p1"), d.revealed.Peek())
+	if d.layout.collapsed.Peek() || !d.projects.Peek() || !d.openProjects.Has("p1") || d.revealed.Peek() != r.store.here() {
+		t.Fatalf("没有在侧栏找到会话：收起=%t 分区=%t 项目=%t 目标=%v", d.layout.collapsed.Peek(), d.projects.Peek(), d.openProjects.Has("p1"), d.revealed.Peek())
 	}
 	r.Advance(200 * time.Millisecond)
 	r.shot("breadcrumb-revealed")
@@ -63,7 +63,7 @@ func TestBreadcrumbScrollsToSessionBeyondLimit(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleButton, "会话15"); ok {
 		t.Fatal("会话应先收在「显示全部」里")
 	}
-	r.click("在项目中显示 示例项目")
+	r.click("在侧栏中显示 示例项目")
 	for range 20 {
 		r.Advance(50 * time.Millisecond)
 	}
@@ -112,7 +112,7 @@ func TestNewTaskCreatesWorktreeOnlyWhenSending(t *testing.T) {
 func TestHeroNamesProjectInTitlebar(t *testing.T) {
 	r := started(t)
 	r.shot("hero")
-	if crumb := r.bounds("在项目中显示 示例项目"); crumb.Y+crumb.H > titlebarHeight {
+	if crumb := r.bounds("在侧栏中显示 示例项目"); crumb.Y+crumb.H > titlebarHeight {
 		t.Fatalf("首页应在标题栏显示项目：%+v", crumb)
 	}
 }
@@ -165,7 +165,7 @@ func TestBreadcrumbShrinksLongTitle(t *testing.T) {
 	r.Advance(time.Second)
 	r.shot("breadcrumb-narrow")
 	group, ok := r.AccessByRole(ui.RoleGroup, "当前位置")
-	crumb := r.bounds("在项目中显示 示例项目")
+	crumb := r.bounds("在侧栏中显示 示例项目")
 	if !ok || crumb.X < sidebarChromeWidth || crumb.W < 60 || group.Bounds.X+group.Bounds.W > 720-r.store.panels.RailInset() {
 		t.Fatalf("标题栏布局越界：%+v %+v", group.Bounds, crumb)
 	}

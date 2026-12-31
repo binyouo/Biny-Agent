@@ -52,9 +52,16 @@ func (s *Store) titleBar() {
 	})
 }
 
-// breadcrumb 是「项目 / 会话」。点项目在侧栏里找到当前会话；新任务页也显示，说明会在哪个项目里执行。
+// breadcrumb 是「项目 / 会话」。点它在侧栏里找到当前会话；新任务页也显示，说明会在哪个项目里执行。
 func (s *Store) breadcrumb() {
 	project := ui.NewMemo(func() desk.Project { return s.workspace.Get().Project })
+	// 在项目里时写项目的名字，其余写目录名。
+	place := func() string {
+		if s.inProject(desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}) {
+			return s.work.overview.Get()[project.Get().ID].Name
+		}
+		return project.Get().Name
+	}
 	title := func() string {
 		if s.session.Get() == "" {
 			return "新任务"
@@ -69,17 +76,17 @@ func (s *Store) breadcrumb() {
 			inWork := func() bool { return s.work.ofSession(s.session.Get()) != nil }
 			ui.ButtonBase().Label(func() string {
 				if inWork() {
-					return "回到项目对话 " + project.Get().Name
+					return "回到项目对话 " + place()
 				}
-				return "在项目中显示 " + project.Get().Name
+				return "在侧栏中显示 " + place()
 			}).Tooltip(func() string {
 				if inWork() {
 					return "回到项目对话"
 				}
 				if project.Get().Missing {
-					return "在项目中显示（路径不可用：" + project.Get().Path + "）"
+					return "在侧栏中显示（路径不可用：" + project.Get().Path + "）"
 				}
-				return "在项目中显示"
+				return "在侧栏中显示"
 			}).FocusRing(false).OnClick(func() {
 				if ui.Untrack(inWork) {
 					s.OpenProjectMain(project.Peek().ID, false)
@@ -90,7 +97,7 @@ func (s *Store) breadcrumb() {
 				st.Height(24), st.MaxWidth(200), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 6), st.Radius(7), st.TextColor(kit.Secondary),
 				st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
 			).Children(func() {
-				ui.Text(func() string { return project.Get().Name }).Style(st.SingleLine(true), st.MinWidth(0), st.When(func() bool { return project.Get().Missing }, st.TextColor(kit.Red)))
+				ui.Text(place).Style(st.SingleLine(true), st.MinWidth(0), st.When(func() bool { return project.Get().Missing }, st.TextColor(kit.Red)))
 			})
 			ui.Show(func() bool { return title() != "" }, func() {
 				ui.Text("/").AccessHidden(true).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), st.Opacity(0.6))

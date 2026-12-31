@@ -27,7 +27,7 @@ func workRow(id, title string) map[string]any {
 	return map[string]any{"key": "work-" + id, "kind": "work", "turn": "t1", "work": params{"workId": "work-" + strings.Repeat(id, 8), "title": title}}
 }
 
-// projectRig 停在项目对话里：一句话派出的几件事各一张卡片，两条旧会话留在「以前的会话」。
+// projectRig 停在项目对话里：一句话派出的几件事各一张卡片。项目叫「账本改版」，它的目录「示例项目」里还有两条会话。
 func projectRig(t *testing.T, width, height float32) *rig {
 	t.Helper()
 	r := newRig(t, width, height)
@@ -41,7 +41,7 @@ func projectRig(t *testing.T, width, height float32) *rig {
 		workFixture("d", "补上导入失败的提示", "waiting", params{"branch": "biny/import-error", "progress": "要推送代码或开 PR，先问你。"}),
 		workFixture("e", "去掉没用的依赖", "done", params{"mergedAt": time.Now().Add(-2 * time.Hour), "result": "删掉了 3 个没用到的依赖。"}),
 	)
-	r.clickSide("示例项目")
+	r.openWork()
 	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{
 		map[string]any{"key": "u1", "kind": "user", "turn": "t1", "user": params{"text": "登录按钮改成深蓝，导出的文件名带上日期，再查一下为什么启动这么慢", "messageId": "m1"}},
 		workRow("a", "登录按钮改成深蓝"), workRow("b", "导出文件名带上日期"), workRow("c", "查清楚为什么启动慢"),
@@ -77,12 +77,12 @@ func (r *rig) keepSessions() {
 	r.backend.set("listSessionTreePage", desk.SessionPage{ProjectID: "p1", Revision: "2", Sessions: r.store.catalog.sessions.Peek()})
 }
 
-// showPast 展开「以前的会话」和其中的示例项目。
-func (r *rig) showPast() {
-	r.store.side.history.Set(true)
-	r.store.side.openProjects.Add("p1")
+// openWork 读到项目后从侧栏点开它。
+func (r *rig) openWork() {
+	r.t.Helper()
+	r.store.work.refresh()
 	r.settle()
-	r.Advance(time.Second)
+	r.clickSide("账本改版")
 }
 
 func (r *rig) setWork(items ...params) {
@@ -98,7 +98,7 @@ func (r *rig) setWork(items ...params) {
 		}
 	}
 	r.backend.set("projectWork", params{"mainSessionId": "main", "items": items})
-	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "mainSessionId": "main", "working": working, "attention": attention, "line": line}})
+	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "name": "账本改版", "pinned": true, "mainSessionId": "main", "working": working, "attention": attention, "line": line}})
 }
 
 func TestProjectConversation(t *testing.T) {
@@ -106,21 +106,21 @@ func TestProjectConversation(t *testing.T) {
 	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" || calls[0].Params["paged"] != true {
 		t.Fatalf("没有打开项目对话 %+v", calls)
 	}
-	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "2 件事等你处理", "等你 2", "在做 2", "以前的会话")
-	// 旧会话收起在最下面，项目对话本身不列进去。
-	if r.listed("会话一") {
-		t.Fatal("旧会话应当先收起")
-	}
+	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "2 件事等你处理", "等你 2", "在做 2", "已置顶", "目录")
 	r.shot("project-main")
-	r.clickSide("以前的会话")
+	// 目录照常展开、照常新建会话。
+	r.store.side.openProjects.Add("p1")
+	r.settle()
 	r.Advance(time.Second)
-	if !r.listed("会话一") || !r.listed("会话二") {
-		t.Fatal("展开后应当找得到每一条旧会话")
+	if !r.listed("会话一") || !r.listed("会话二") || !r.listed("新建任务 示例项目") {
+		t.Fatal("目录里应当找得到每一条会话和新建按钮")
 	}
-	r.shot("project-history")
+	r.shot("project-directory")
+	r.store.side.openProjects.Delete("p1")
+	r.settle()
+	r.Advance(time.Second)
 
 	// 右侧平时是列表；点开卡片看经过和结果，对话还在。
-	r.clickSide("以前的会话")
 	r.click("导出文件名带上日期，等你看")
 	r.Advance(time.Second)
 	r.want("结果", "你说的", "biny/export-date", "合并到项目", "没问题", "打开完整对话", "交给「导出文件名带上日期」", "三件事分开做")
@@ -185,7 +185,7 @@ func TestProjectWorkSessionLeadsBackToTheConversation(t *testing.T) {
 	if here := r.store.here(); here.SessionID != "wd" {
 		t.Fatalf("没有打开做这件事的对话：%v", here)
 	}
-	r.click("回到项目对话 示例项目")
+	r.click("回到项目对话 账本改版")
 	r.timeline("main", 2, 1, params{"reset": true, "rows": []any{workRow("a", "登录按钮改成深蓝")}})
 	r.settle()
 	if here := r.store.here(); here != projectMainRef {
@@ -198,12 +198,11 @@ func TestProjectConversationStates(t *testing.T) {
 	r.ready()
 	r.backend.set("projectMain", projectMainRef)
 	r.setWork()
-	r.clickSide("示例项目")
+	r.openWork()
 	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{}})
 	r.state("main", func(*SessionState) {})
 	r.settle()
 	r.want("每件一张卡片")
-	r.wantNo("以前的会话")
 	r.shot("project-empty")
 
 	narrow := projectRig(t, 900, 700)
@@ -236,25 +235,94 @@ func TestProjectFollowUpNamesItsWork(t *testing.T) {
 	r.want("结果", "合并到项目")
 }
 
-// 启动数据还没到时就点开了某个会话（例如从通知进来），启动完成后要留在那里。
-func TestProjectConversationKeepsEarlyNavigation(t *testing.T) {
+// 没有手动新建过项目时，打开目录、启动和新建任务都不会带出项目对话。
+func TestDirectoriesNeverBecomeProjects(t *testing.T) {
 	r := newRig(t, 1000, 700)
-	r.backend.set("projectMain", projectMainRef)
-	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
 	r.ready(sessionOne)
-	r.timeline("s1", 1, 1, params{"reset": true, "rows": []RowData{{Key: "a", Kind: "assistant", Turn: "t", Done: true, Text: "原来的内容"}}})
-	r.want("原来的内容")
-	if calls := r.backend.named("projectMain"); len(calls) != 0 {
-		t.Fatalf("又被拉回了项目对话 %+v", calls)
+	r.keepSessions()
+	r.backend.set("projectWorkOverview", []params{{"projectId": "p1"}})
+	r.store.work.refresh()
+	r.settle()
+	r.wantNo("已置顶")
+	r.click("新建任务")
+	r.store.SelectProject("p1")
+	r.settle()
+	r.open("s1", 1, demoRows()...)
+	r.store.leaveSession()
+	r.settle()
+	if calls := append(r.backend.named("projectMain"), r.backend.named("projectMainCreate")...); len(calls) != 0 {
+		t.Fatalf("目录被当成了项目 %+v", calls)
 	}
+	if r.store.session.Peek() != "" {
+		t.Fatal("应当停在新任务页")
+	}
+	r.shot("sidebar-no-project")
+}
 
-	// 没去别处时照常进入项目对话。
-	r = newRig(t, 1000, 700)
-	r.backend.set("projectMain", projectMainRef)
+// 从顶部的「项目」新建：默认用目录名，建好就置顶并打开；之后可以改名、取消置顶和移除。
+func TestCreateProject(t *testing.T) {
+	r := newRig(t, 1000, 700)
 	r.ready(sessionOne)
-	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" {
-		t.Fatalf("启动后没有进入项目对话 %+v", calls)
+	r.keepSessions()
+	r.backend.set("projectMainCreate", errors.New("磁盘写不进去"))
+	r.click("新建项目")
+	r.Advance(time.Second)
+	r.shot("project-create")
+	r.click("新建")
+	r.want("磁盘写不进去")
+	r.backend.set("projectMainCreate", projectMainRef)
+	r.backend.set("projectMain", projectMainRef)
+	r.setWork()
+	r.click("新建")
+	if calls := r.backend.named("projectMainCreate"); len(calls) != 2 || calls[1].Args[0] != "p1" || calls[1].Args[1] != "示例项目" {
+		t.Fatalf("新建的参数不对 %+v", calls)
 	}
+	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{}})
+	r.settle()
+	r.Advance(time.Second)
+	if here := r.store.here(); here != projectMainRef {
+		t.Fatalf("建好后没有打开：%v", here)
+	}
+	r.want("已置顶", "账本改版", "每件一张卡片")
+	r.wantNo("起个名字")
+	r.shot("project-created")
+
+	// 已经有项目的目录不能再选。
+	r.click("新建项目")
+	r.Advance(time.Second)
+	r.click("新建")
+	if calls := r.backend.named("projectMainCreate"); len(calls) != 2 {
+		t.Fatalf("同一个目录建了两个项目 %+v", calls)
+	}
+	// 换一个还不在列表里的文件夹：加进目录并选中，不离开现在的对话。
+	other := testWorkspace()
+	other.Project = desk.Project{ID: "p2", Name: "新文件夹", Path: "/work/新文件夹"}
+	r.backend.set("openProject", other)
+	r.click("选择文件夹…")
+	if r.store.here() != projectMainRef {
+		t.Fatalf("选文件夹时离开了现在的对话：%v", r.store.here())
+	}
+	r.backend.set("projectMainCreate", errors.New("先不建"))
+	r.click("新建")
+	if calls := r.backend.named("projectMainCreate"); len(calls) != 3 || calls[2].Args[0] != "p2" || calls[2].Args[1] != "新文件夹" {
+		t.Fatalf("没有用刚选的文件夹 %+v", calls)
+	}
+	r.click("取消")
+	r.Advance(time.Second)
+
+	r.click("账本改版 项目操作")
+	r.click("取消置顶项目")
+	r.wantNo("已置顶")
+	if r.listed("账本改版") == false {
+		t.Fatal("取消置顶后项目应当还在侧栏")
+	}
+	r.click("账本改版 项目操作")
+	r.backend.set("projectWorkOverview", []params{{"projectId": "p1"}})
+	r.click("移除项目")
+	if calls := r.backend.named("projectMainRemove"); len(calls) != 1 || r.store.here() != (desk.SessionRef{ProjectID: "p1"}) {
+		t.Fatalf("移除后应当回到目录的新任务页 %+v %v", calls, r.store.here())
+	}
+	r.wantNo("账本改版")
 }
 
 func pullRequestItem(state string, note params) params {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -20,10 +21,13 @@ const (
 )
 
 // projectSummary 是侧栏里一个项目那一行的内容，与 DesktopProjectWork.ts 一致。
+//
+// Name 是手动新建项目时起的名字；为空说明它只是一个目录，没有项目对话。
 type projectSummary struct {
-	ProjectID, MainSessionID, Line string
-	Working, Attention             int
-	Needs                          []workNeed
+	ProjectID, Name, MainSessionID, Line string
+	Pinned                               bool
+	Working, Attention                   int
+	Needs                                []workNeed
 }
 
 // workNeed 是停在你这里的一件事；Key 不变就是同一次，只提醒一回。
@@ -366,6 +370,11 @@ func (s *Store) isProjectMain(ref desk.SessionRef) bool {
 	return ref.SessionID != "" && s.work.overview.Get()[ref.ProjectID].MainSessionID == ref.SessionID
 }
 
+// inProject 表示这个位置在项目里：项目对话，或它派出的一件事。
+func (s *Store) inProject(ref desk.SessionRef) bool {
+	return s.isProjectMain(ref) || ref.ProjectID == s.project.Get() && s.work.ofSession(ref.SessionID) != nil
+}
+
 func (s *Store) viewingProjectMain() bool {
 	return s.isProjectMain(desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()})
 }
@@ -375,7 +384,7 @@ func (s *Store) isPersonalProject(id string) bool {
 	return ok && project.Path == s.personalPath && project.Path != ""
 }
 
-// OpenProjectMain 打开项目的固定对话，没有时由后台创建；fresh 时另起一个，原来的留在「以前的会话」里。
+// OpenProjectMain 打开项目的固定对话；fresh 时另起一个，原来的收进目录。没有新建成项目的目录不会因此多出一个。
 func (s *Store) OpenProjectMain(id string, fresh bool) {
 	if s.isPersonalProject(id) {
 		s.OpenPersonal()
@@ -385,8 +394,13 @@ func (s *Store) OpenProjectMain(id string, fresh bool) {
 		s.selectProject(id, nil)
 		return
 	}
+	s.openMain(id, "projectMain", id, fresh)
+}
+
+// openMain 向后台要项目对话，再打开它。
+func (s *Store) openMain(id, method string, args ...any) {
 	// 切换期间继续显示原来的内容；没有内容可显示时提示正在恢复。
-	nav := s.begin(desk.SessionRef{ProjectID: id})
+	nav := s.begin(desk.SessionRef{ProjectID: id, SessionID: s.work.overview.Peek()[id].MainSessionID})
 	s.loading.Set(len(s.rows.Peek()) == 0)
 	s.client.Invoke(func(main desk.SessionRef, err error) {
 		if nav != s.nav {
@@ -400,24 +414,77 @@ func (s *Store) OpenProjectMain(id string, fresh bool) {
 		if main.SessionID == "" {
 			return
 		}
-		overview := map[string]projectSummary{}
-		for project, summary := range s.work.overview.Peek() {
-			overview[project] = summary
-		}
-		summary := overview[id]
-		summary.ProjectID, summary.MainSessionID = id, main.SessionID
-		overview[id] = summary
-		s.work.overview.Set(overview)
-		// 新任务页里没发出去的内容跟到项目对话里。
-		if draft := s.composers[draftKey(id, "")]; draft != nil && ui.Untrack(draft.filled) {
-			draft.isolated.Set(false)
-			draft.move(main.SessionID)
-		}
+		s.work.patch(id, func(summary *projectSummary) { summary.MainSessionID = main.SessionID })
 		s.OpenSession(main)
 		s.work.refresh()
 		s.catalog.Refresh(id, "", main.SessionID)
 		s.FocusInput()
-	}, "projectMain", id, fresh)
+	}, method, args...)
+}
+
+// create 把一个目录新建成项目并打开它的对话。
+func (w *projectWork) create(id, name string, done func(error)) {
+	s := w.s
+	s.client.Invoke(func(main desk.SessionRef, err error) {
+		if err == nil {
+			w.patch(id, func(summary *projectSummary) {
+				if summary.Name == "" {
+					summary.Name, summary.Pinned = name, true
+				}
+				summary.MainSessionID = main.SessionID
+			})
+			s.side.pinned.Set(true)
+			s.OpenProjectMain(id, false)
+			w.refresh()
+		}
+		done(err)
+	}, "projectMainCreate", id, name)
+}
+
+// update 改项目的名字或置顶，成功后先更新这一行。
+func (w *projectWork) update(id string, change params, done func(error)) {
+	w.s.client.Invoke(func(_ any, err error) {
+		if err == nil {
+			w.patch(id, func(summary *projectSummary) {
+				if name, ok := change["name"].(string); ok {
+					summary.Name = name
+				}
+				if pinned, ok := change["pinned"].(bool); ok {
+					summary.Pinned = pinned
+				}
+			})
+		}
+		if err != nil || change["name"] != nil {
+			done(err)
+		}
+	}, "projectMainUpdate", id, change)
+}
+
+// remove 只移除项目，目录和会话都留着。正看着它时回到这个目录的新任务页。
+func (w *projectWork) remove(id string) {
+	s := w.s
+	s.client.Invoke(func(_ any, err error) {
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		inside := ui.Untrack(func() bool { return s.inProject(s.active()) }) && s.active().ProjectID == id
+		w.patch(id, func(summary *projectSummary) { *summary = projectSummary{ProjectID: id} })
+		if inside {
+			s.NewTask(id, true, false)
+		}
+		s.catalog.Refresh(id, "")
+		w.refresh()
+	}, "projectMainRemove", id)
+}
+
+func (w *projectWork) patch(id string, change func(*projectSummary)) {
+	next := maps.Clone(w.overview.Peek())
+	summary := next[id]
+	summary.ProjectID = id
+	change(&summary)
+	next[id] = summary
+	w.overview.Set(next)
 }
 
 // sendToWork 把项目对话里的话直接交给选中的那件事，它回到自己的会话里接着做。

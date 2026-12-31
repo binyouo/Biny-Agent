@@ -589,10 +589,6 @@ func (s *Store) bootstrap() {
 		if boot.SelectedSessionID == "" {
 			s.loading.Set(false)
 			s.claimStray()
-			// 启动期间已经去了别处（例如从通知点进来），不要再拉回项目对话。
-			if s.nav == 0 {
-				s.OpenProjectMain(boot.Workspace.Project.ID, false)
-			}
 			return
 		}
 		s.OpenSession(desk.SessionRef{ProjectID: boot.Workspace.Project.ID, SessionID: boot.SelectedSessionID})

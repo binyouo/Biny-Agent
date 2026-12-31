@@ -213,7 +213,7 @@ func (r *rig) event(value any) {
 	r.Frame()
 }
 
-// newTask 进入新任务页。项目里的入口都通向项目对话，这一页留给快速对话和还没有项目对话的时候。
+// newTask 进入新任务页。
 func (r *rig) newTask() {
 	r.store.NewTask("p1", true, false)
 	r.settle()

@@ -126,8 +126,7 @@ func (n *workNeeds) remind(projects []projectSummary) {
 		if !n.primed || len(fresh) == 0 {
 			continue
 		}
-		known, _ := n.w.s.catalog.project(project.ProjectID)
-		n.w.s.alert(firstOf(known.Name, "Biny"), needText(fresh), func() { n.show(project.ProjectID, fresh[0].WorkID) })
+		n.w.s.alert(firstOf(project.Name, "Biny"), needText(fresh), func() { n.show(project.ProjectID, fresh[0].WorkID) })
 	}
 	n.primed = true
 }

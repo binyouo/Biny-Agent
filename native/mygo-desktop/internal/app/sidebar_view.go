@@ -1,8 +1,6 @@
 package app
 
 import (
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +31,12 @@ func (d *sidebar) reflow() st.Attr {
 func (d *sidebar) view() {
 	l := &d.layout
 	d.tree = ui.NewMemoFunc(d.buildTree, func(_, _ *sideTree) bool { return false })
-	ui.Watch(func() string { return d.s.active().ProjectID }, func(id, _ string) {
+	ui.Watch(func() string {
+		if at := d.s.active(); !d.s.inProject(at) {
+			return at.ProjectID
+		}
+		return ""
+	}, func(id, _ string) {
 		if id != "" {
 			d.openProjects.Add(id)
 		}
@@ -119,36 +122,53 @@ func (d *sidebar) sections() {
 		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Secondary})), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() { biny.View() })
 
-	ui.Show(func() bool { return len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0 }, func() {
-		d.sectionView("置顶", d.pinned, nil, func() {
+	d.nav()
+	ui.Show(func() bool {
+		return len(d.workProjects(true)) > 0 || len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0
+	}, func() {
+		d.sectionView("已置顶", d.pinned, nil, func() {
+			d.workList(true)
 			d.sessionList(func() []desk.SessionRef { return d.tree.Get().pinned }, true, false)
 			d.projectList("pinned")
 		})
 	})
-	d.sectionView("项目", d.projects, d.projectActions, func() {
+	ui.Show(func() bool { return len(d.workProjects(false)) > 0 }, func() {
+		d.sectionView("项目", d.created, nil, func() { d.workList(false) })
+	})
+	d.sectionView("目录", d.projects, d.projectActions, func() {
 		d.projectList("projects")
 		ui.Show(func() bool { return len(d.section(false)) == 0 }, func() {
 			emptyRow(func() string {
 				if len(d.tree.Get().order) == 0 {
-					return "暂无项目，点击 + 添加"
+					return "暂无目录，点击 + 添加"
 				}
-				return "所有项目已置顶"
+				return "所有目录已置顶"
 			})
 		})
 	})
-	ui.Show(func() bool { return len(d.past()) > 0 || len(d.tree.Get().loose) > 0 }, func() {
-		// 收起时仍要知道里面有会话在跑。
-		running := func() bool {
-			return !d.history.Get() && slices.ContainsFunc(slices.Collect(maps.Values(d.tree.Get().sessions)), desk.Session.Running)
-		}
-		d.sectionView("以前的会话", d.history, func() {
-			ui.Show(running, func() { kit.WorkingIndicator(false).Style(st.MarginRight(8)) })
-		}, func() {
-			ui.For(d.past, func(id string) string { return id }, d.pastProject)
-			ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
-				d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
-			})
+	ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
+		d.sectionView("对话", d.dialogue, nil, func() {
+			d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
 		})
+	})
+}
+
+// nav 是列表上方的固定入口。项目只在这里手动新建。
+func (d *sidebar) nav() {
+	s := d.s
+	item := func(icon, text, label string, run func()) {
+		ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(
+			st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(10), st.Padding(0, 8), st.Radius(8), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary),
+			st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), kit.FocusRing, kit.Interactive(hoverTime),
+		).Children(func() {
+			kit.Icon(icon, 16)
+			ui.Text(text).Style(st.NoWrap(true))
+		})
+	}
+	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(1), st.Padding(0, 8), st.MarginTop(12)).Children(func() {
+		item("compose", "新建", "新建任务", s.NewTopLevelTask)
+		item("search", "搜索", "搜索", s.OpenSearch)
+		item("layers", "项目", "新建项目", s.dialogs.showCreateProject)
 	})
 }
 
@@ -180,26 +200,28 @@ var turn = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: rowTime, 
 
 func (d *sidebar) projectActions() {
 	sorting, creating := ui.NewSignal(false), ui.NewSignal(false)
-	kit.DropMenu(kit.IconButton("more", 24, 14, "项目排序", nil), sorting, kit.MenuOption{Label: "项目排序菜单", Width: 180}, func(m *kit.Menu) {
+	kit.DropMenu(kit.IconButton("more", 24, 14, "目录排序", nil), sorting, kit.MenuOption{Label: "目录排序菜单", Width: 180}, func(m *kit.Menu) {
 		m.Heading("排序方式")
 		for _, item := range [][2]string{{"recent", "最近打开"}, {"manual", "手动排序"}} {
 			m.Choice(item[1], d.sort.Peek() == item[0], func() { d.setSort(item[0]) })
 		}
 	})
-	kit.DropMenu(kit.IconButton("add", 24, 14, "添加项目", nil), creating, kit.MenuOption{Label: "添加项目菜单"}, func(m *kit.Menu) {
-		m.Item("add", "新建空项目", d.s.dialogs.showNewProject)
+	kit.DropMenu(kit.IconButton("add", 24, 14, "添加目录", nil), creating, kit.MenuOption{Label: "添加目录菜单"}, func(m *kit.Menu) {
+		m.Item("add", "新建空目录", d.s.dialogs.showNewProject)
 		m.Item("folder", "使用现有文件夹", d.s.OpenProject)
 		m.Item("globe", "远程主机上的文件夹", d.s.dialogs.showRemoteProject)
 	})
 }
 
 func (d *sidebar) projectList(section string) {
-	ui.For(func() []string { return d.section(section == "pinned") }, func(id string) string { return id }, func(id string) { d.projectItem(id, section) })
+	ui.For(func() []string { return d.section(section == "pinned") }, func(id string) string { return id }, func(id string) { d.projectGroup(id, section) })
 }
 
-// projectItem 是一个项目：可以拖动换位置，点开就是它的对话。
-func (d *sidebar) projectItem(id, section string) {
+// projectGroup 是一个目录和其中的会话，可以拖动换位置。
+func (d *sidebar) projectGroup(id, section string) {
 	project := ui.NewMemo(func() desk.Project { return d.tree.Get().projects[id] })
+	open := func() bool { return d.openProjects.Has(id) }
+	roots := func() []desk.SessionRef { return d.tree.Get().roots[id] }
 	mark := func(after bool) func() bool {
 		return func() bool { return d.drop.Get() == dropMark{ID: id, After: after} }
 	}
@@ -231,22 +253,24 @@ func (d *sidebar) projectItem(id, section string) {
 			}
 		})
 	group.Children(func() {
-		d.projectRow(project, section)
+		d.directoryRow(project, section, open)
+		kit.Reveal(open, func() {
+			ui.Box().Style(st.Position(st.Absolute), st.Left(15.5), st.Top(2), st.Bottom(4), st.Width(1), st.Background(kit.SidebarBorder))
+			ui.Show(func() bool { return len(roots()) == 0 && !d.canLoadRoots(id) }, func() {
+				emptyRow(func() string { return "没有聊天" }).Style(st.MarginLeft(24))
+			}, func() { d.collapsibleList(id, projectSessionLimit, roots) })
+		})
 		line(false)
 		line(true)
 	})
 }
 
-func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string) {
+func (d *sidebar) directoryRow(project *ui.Memo[desk.Project], section string, open func() bool) {
 	s, id := d.s, project.Peek().ID
 	menu := ui.NewSignal(false)
-	name := func() string { return project.Get().Name }
-	work := func() projectSummary { return s.work.overview.Get()[id] }
-	active := func() bool {
-		at := s.active()
-		return at.ProjectID == id && (at.SessionID == "" || s.isProjectMain(at) || s.work.ofSession(at.SessionID) != nil)
-	}
-	row := ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(9))
+	active := func() bool { at := s.active(); return at.ProjectID == id && at.SessionID == "" }
+	lit := st.Of(st.GroupHover(st.TextColor(kit.Text)), st.When(active, st.TextColor(kit.Text)), hoverFade)
+	row := ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(8))
 	d.scrollTo(row, desk.SessionRef{ProjectID: id})
 	row.Drag(draggedProject{id, section}).OnDragging(func(on bool) {
 		if on {
@@ -257,11 +281,64 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string) {
 		d.dragging.Set("")
 		d.drop.Set(dropMark{})
 	}).Children(func() {
+		ui.ButtonBase().Label(func() string { return project.Get().Name }).Expanded(open).FocusRing(false).
+			OnClick(func() { d.openProjects.Toggle(id) }).Style(
+			kit.Grow, st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
+			st.GroupHover(st.PaddingRight(58)), st.GroupFocusWithin(st.PaddingRight(58)), st.When(menu, st.PaddingRight(58)), lit, kit.FocusRing,
+		).Children(func() {
+			ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
+				if bitmap := dataImage(icon); bitmap != nil {
+					ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(16), st.NoShrink(true)).AccessHidden(true)
+					return
+				}
+				kit.IconOf(func() string {
+					if open() {
+						return "folder-open"
+					}
+					return "folder"
+				}, 16)
+			})
+			ui.Text(func() string { return project.Get().Name }).Style(st.SingleLine(true), st.MinWidth(0))
+			ui.Box().Style(st.Size(12), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Tertiary), st.Rotate(-90), st.When(open, st.Rotate(0), st.Opacity(0)),
+				st.GroupHover(st.Opacity(1), st.TextColor(kit.Secondary)), st.GroupFocusWithin(st.Opacity(1)), st.When(active, st.TextColor(kit.Secondary)), turn).Children(func() { kit.Icon("chevron", 12) })
+			ui.Spacer()
+			ui.Show(func() bool { return project.Get().Missing }, func() {
+				ui.Box().Label("路径不可用").Tooltip("路径不可用").Style(st.Size(5), st.Radius(2.5), st.NoShrink(true), st.Background(kit.Red))
+			})
+			count := func() string { return countLabel(len(d.tree.Get().roots[id]), d.canLoadRoots(id)) }
+			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), kit.Font(kit.SizeCaption), st.FontWeight(st.Regular), st.FontFeatures("tnum"),
+				st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade)
+		})
+		ui.Row().Style(st.Position(st.Absolute), st.Top(4), st.Right(4), st.Align(st.Center), st.Gap(1), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
+			kit.IconButton("compose", 24, 14, "新建任务 "+project.Peek().Name, func() { s.NewTask(id, false, false) }).Tooltip("新建任务")
+			more := kit.IconButton("more", 24, 14, project.Peek().Name+" 目录操作", nil).Tooltip("目录操作")
+			kit.DropMenu(more, menu, kit.MenuOption{Label: "目录操作菜单"}, func(m *kit.Menu) { d.projectMenu(m, project.Peek()) })
+		})
+	})
+}
+
+func (d *sidebar) workList(pinned bool) {
+	ui.Column().Style(st.Width(st.Fill), st.Gap(1), st.Padding(1, 8)).Children(func() {
+		ui.For(func() []string { return d.workProjects(pinned) }, func(id string) string { return id }, d.workRow)
+	})
+}
+
+// workRow 是一个手动新建的项目，点开就是它的对话。
+func (d *sidebar) workRow(id string) {
+	s := d.s
+	project := ui.NewMemo(func() desk.Project { return d.tree.Get().projects[id] })
+	menu := ui.NewSignal(false)
+	work := func() projectSummary { return s.work.overview.Get()[id] }
+	name := func() string { return work().Name }
+	active := func() bool { at := s.active(); return at.ProjectID == id && s.inProject(at) }
+	row := ui.Row().Group().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), d.reflow())
+	d.scrollTo(row, desk.SessionRef{ProjectID: id, SessionID: projectRow})
+	row.Children(func() {
 		ui.ButtonBase().Label(name).AccessSelected(active).FocusRing(false).OnClick(func() { s.OpenProjectMain(id, false) }).Style(
-			kit.Grow, st.Height(func() float32 { return kit.Dense(44) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(9), st.Padding(0, 8), st.Radius(9), st.Overflow(st.Clip), st.TextColor(kit.Secondary),
+			kit.Grow, st.MinHeight(func() float32 { return kit.Dense(34) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(9), st.Padding(4, 8), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary),
 			st.Hover(st.Background(kit.Hover)), st.When(active, st.Background(sessionTint), st.Hover(st.Background(sessionTint))), kit.FocusRing, kit.Interactive(hoverTime),
 		).Children(func() {
-			d.projectTile(project, active)
+			d.projectTile(project, name, active)
 			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
 				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeSidebar), st.LineHeight(1.35), st.FontWeight(st.Medium), st.When(active, st.TextColor(kit.Text)), st.GroupHover(st.TextColor(kit.Text)), hoverFade)
 				ui.Show(func() bool { return work().Line != "" }, func() {
@@ -283,79 +360,67 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string) {
 			})
 		})
 		ui.Row().Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Right(6), st.Align(st.Center), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
-			more := kit.IconButton("more", 24, 14, project.Peek().Name+" 项目操作", nil).Tooltip("项目操作")
-			kit.DropMenu(more, menu, kit.MenuOption{Label: "项目操作菜单"}, func(m *kit.Menu) { d.projectMenu(m, project.Peek()) })
+			more := kit.IconButton("more", 24, 14, "项目操作", nil).Label(func() string { return name() + " 项目操作" }).Tooltip("项目操作")
+			kit.DropMenu(more, menu, kit.MenuOption{Label: "项目操作菜单"}, func(m *kit.Menu) { d.workMenu(m, project.Peek(), s.work.overview.Peek()[id]) })
 		})
 	})
 }
 
 // projectTile 是项目自己的图标，没有时用名称的首字。
-func (d *sidebar) projectTile(project *ui.Memo[desk.Project], active func() bool) {
+func (d *sidebar) projectTile(project *ui.Memo[desk.Project], name func() string, active func() bool) {
 	ui.Box().AccessHidden(true).Style(
-		st.Size(28), st.NoShrink(true), st.Radius(8), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft), st.TextColor(kit.Secondary),
+		st.Size(20), st.NoShrink(true), st.Radius(6), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft), st.TextColor(kit.Secondary),
 		st.When(active, st.TextColor(kit.Text)), kit.Colors(kit.Quick),
 	).Children(func() {
 		ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
 			if bitmap := dataImage(icon); bitmap != nil {
-				ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(18))
+				ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(14))
 				return
 			}
 			ui.Text(func() string {
-				for _, letter := range strings.TrimSpace(project.Get().Name) {
+				for _, letter := range strings.TrimSpace(name()) {
 					return strings.ToUpper(string(letter))
 				}
 				return ""
-			}).Style(kit.Font(13), st.FontWeight(st.Semibold), st.LineHeight(1))
-		})
-	})
-}
-
-// pastProject 是「以前的会话」里一个项目的旧会话。
-func (d *sidebar) pastProject(id string) {
-	name := func() string { return d.tree.Get().projects[id].Name }
-	open := func() bool { return d.openProjects.Has(id) }
-	roots := func() []desk.SessionRef { return d.tree.Get().roots[id] }
-	ui.Column().Style(st.Width(st.Fill), st.Padding(1, 8), st.NoShrink(true), d.reflow()).Children(func() {
-		ui.ButtonBase().Group().Label(func() string { return name() + " 以前的会话" }).Expanded(open).FocusRing(false).OnClick(func() { d.openProjects.Toggle(id) }).Style(
-			st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(30) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary),
-			st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
-		).Children(func() {
-			kit.IconOf(func() string {
-				if open() {
-					return "folder-open"
-				}
-				return "folder"
-			}, 15)
-			ui.Text(name).AccessHidden(true).Style(st.SingleLine(true), st.MinWidth(0))
-			ui.Spacer()
-			count := func() string { return countLabel(len(roots()), d.canLoadRoots(id)) }
-			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), kit.Font(kit.SizeCaption), kit.Tabular)
-		})
-		kit.Reveal(open, func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Left(15.5), st.Top(2), st.Bottom(4), st.Width(1), st.Background(kit.SidebarBorder))
-			d.collapsibleList(id, projectSessionLimit, roots)
+			}).Style(kit.Font(11), st.FontWeight(st.Semibold), st.LineHeight(1))
 		})
 	})
 }
 
 func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project) {
 	s, id := d.s, project.ID
-	pin := "置顶项目"
+	pin := "置顶目录"
 	if project.Pinned {
-		pin = "取消置顶项目"
+		pin = "取消置顶目录"
 	}
-	m.Item("compose", "开始新的对话", func() { s.OpenProjectMain(id, true) }).Tooltip("现在这段收进「以前的会话」，项目里的事都还在").Disabled(project.Missing)
+	m.Item("compose", "新建隔离任务", func() { s.NewTask(id, false, true) }).Tooltip("在独立 Git 工作树中修改文件").Disabled(project.Missing)
 	m.Item("pin", pin, func() { d.arm(); s.PinProject(id, !project.Pinned) })
 	m.Item("download", "导入会话…", func() { s.ImportSession(id) })
-	m.Item("refresh", "刷新项目状态", func() { s.RefreshProject(id) })
+	m.Item("refresh", "刷新目录状态", func() { s.RefreshProject(id) })
 	m.Item("external", kit.RevealLabel(), func() { s.client.Run(s.fail, "revealProject", id) })
 	m.Item("terminal", "在终端中打开", func() { s.client.Run(s.fail, "openProjectTerminal", id) })
-	m.Item("file", "项目说明…", func() { s.dialogs.preferences.Set(projectTarget{ID: id, Name: project.Name}) }).Tooltip("这个项目里的事都照着做；也能调同时做几件、用哪个模型").Disabled(project.Missing)
-	m.Item("edit", "重命名项目", func() {
+	m.Item("edit", "重命名目录", func() {
 		s.dialogs.rename.Set(renameTarget{Kind: "project", Ref: desk.SessionRef{ProjectID: id}, Title: project.Name})
 	})
 	m.Separator()
-	m.Danger("trash", "移除项目", func() { s.RemoveProject(id) }).Tooltip("仅从侧栏移除，不会删除本地文件")
+	m.Danger("trash", "移除目录", func() { s.RemoveProject(id) }).Tooltip("仅从侧栏移除，不会删除本地文件")
+}
+
+func (d *sidebar) workMenu(m *kit.Menu, project desk.Project, work projectSummary) {
+	s, id := d.s, project.ID
+	pin := "置顶项目"
+	if work.Pinned {
+		pin = "取消置顶项目"
+	}
+	m.Item("compose", "开始新的对话", func() { s.OpenProjectMain(id, true) }).Tooltip("现在这段收进「目录」里，项目里的事都还在").Disabled(project.Missing)
+	m.Item("pin", pin, func() { d.arm(); s.work.update(id, params{"pinned": !work.Pinned}, s.fail) })
+	m.Item("file", "项目说明…", func() { s.dialogs.preferences.Set(projectTarget{ID: id, Name: work.Name}) }).Tooltip("这个项目里的事都照着做；也能调同时做几件、用哪个模型").Disabled(project.Missing)
+	m.Item("edit", "重命名项目", func() {
+		s.dialogs.rename.Set(renameTarget{Kind: "work", Ref: desk.SessionRef{ProjectID: id}, Title: work.Name})
+	})
+	m.Item("external", kit.RevealLabel(), func() { s.client.Run(s.fail, "revealProject", id) })
+	m.Separator()
+	m.Danger("trash", "移除项目", func() { d.arm(); s.work.remove(id) }).Tooltip("目录、文件和说过的话都留着，对话收进「目录」里")
 }
 
 // collapsibleList 先显示前几条一级会话，其余收在「显示全部」后面。
@@ -652,7 +717,7 @@ func (d *sidebar) sessionMenu(m *kit.Menu, session desk.Session) {
 	}
 }
 
-// chrome 是始终停在左上角的三个按钮，侧栏收起后仍可使用。
+// chrome 停在左上角。搜索和新建平时在侧栏里，侧栏收起后才移到这里。
 func (d *sidebar) chrome() {
 	l, s := &d.layout, d.s
 	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.End), st.Gap(4), st.Padding(10, 18, 0, 78), st.When(!kit.Mac, st.Justify(st.Start), st.PaddingLeft(14)),
@@ -667,8 +732,10 @@ func (d *sidebar) chrome() {
 			return kit.IconButton(icon, 28, 16, label, run).Style(st.Radius(8))
 		}
 		button("sidebar", "收起侧栏", l.toggle).Label(toggle).Tooltip(toggle).Expanded(l.visible)
-		button("search", "搜索", s.OpenSearch)
-		button("compose", "新建任务", s.NewTopLevelTask)
+		ui.Show(func() bool { return !l.visible() }, func() {
+			button("search", "搜索", s.OpenSearch)
+			button("compose", "新建任务", s.NewTopLevelTask)
+		})
 	})
 }
 

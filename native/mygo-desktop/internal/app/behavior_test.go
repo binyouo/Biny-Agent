@@ -661,7 +661,6 @@ func TestContextMenusAndTooltipsStayAnchored(t *testing.T) {
 			r.ready(sessions...)
 			r.open("s0", 1, demoRows()...)
 			r.state("s0", func(*SessionState) {})
-			r.store.side.history.Set(true)
 			r.store.setFontSize(c.font)
 			r.SetZoom(c.zoom)
 			r.SetScale(c.scale)

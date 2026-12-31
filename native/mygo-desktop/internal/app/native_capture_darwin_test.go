@@ -63,7 +63,6 @@ func TestNativeWindowCapture(t *testing.T) {
 		win.SetAlwaysOnTop(true) // 窗口被完全挡住时框架暂停布局和绘制
 		win.ShowInactive()
 		win.Update(func() {
-			store.side.history.Set(true) // 旧会话平时收起，展开后标题才在画面里
 			store.side.openProjects.Add("p1")
 			store.OnPhase(bridge.Ready, nil)
 			store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})

@@ -127,7 +127,7 @@ func (w *projectWork) recipient() {
 // welcome 是还没说过话的项目对话。
 func (w *projectWork) welcome() {
 	ui.Column().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(24), st.PaddingRight(func() float32 { return 24 + w.s.panels.RailInset() })).Children(func() {
-		ui.Text(func() string { return w.s.workspace.Get().Project.Name }).Role(ui.RoleHeading).Style(kit.Font(20), st.FontWeight(st.Medium), st.TextAlign(st.Center))
+		ui.Text(func() string { return w.s.work.overview.Get()[w.s.project.Get()].Name }).Role(ui.RoleHeading).Style(kit.Font(20), st.FontWeight(st.Medium), st.TextAlign(st.Center))
 		ui.Text("想做什么，直接说。几件事可以放在一句话里，Biny 会分开做，每件一张卡片，做完等你看。").Style(st.MaxWidth(420), kit.Font(13.5), st.LineHeight(1.6), st.TextColor(kit.Secondary), st.TextAlign(st.Center))
 	})
 }

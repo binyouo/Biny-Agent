@@ -1,4 +1,4 @@
-/** 桌面端的项目对话：第一次进入时建好、另起一个时旧的留着；侧栏一行要说什么；对话里派出的事单独成一张卡片。 */
+/** 桌面端的项目对话：手动新建才有、另起一个时旧的留着；侧栏一行要说什么；对话里派出的事单独成一张卡片。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -8,7 +8,7 @@ import { BridgeSessionView } from "../src/desktop/bridge/sessionView.js";
 import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
 import { DesktopProjectWork, summarize } from "../src/desktop/electron/main/DesktopProjectWork.js";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
-import { readProjectMainPointer } from "../src/runtime/projectMain.js";
+import { readProjectMain, readProjectMainPointer, writeProjectMainPointer } from "../src/runtime/projectMain.js";
 import { projectWorkNextInput, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { readSessionCatalogRecord } from "../src/session/catalog.js";
 import type { SessionEvent } from "../src/session/recorder.js";
@@ -25,7 +25,8 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const connects: string[] = [];
   const service = new DesktopProjectWork({
     list: () => [{ id: "p1", name: "账本", path: root }, { id: "gone", name: "拔掉的盘", path: "/gone" }],
-    dataRoot: async (id) => { if (id === "gone") throw new Error("ENOENT"); return root; }
+    dataRoot: async (id) => { if (id === "gone") throw new Error("ENOENT"); return root; },
+    deleteSession: async (_projectId, sessionId) => { await rm(sessionFilePath(root, sessionId)); }
   }, {
     connected: () => false, connect: async (id) => { connects.push(id); }, message: async () => undefined, act: async () => undefined,
     approval: (_projectId, sessionId) => sessionId === "s-d" ? { requestId: "p1" } : undefined,
@@ -49,31 +50,69 @@ test("project instructions can be edited even when the models cannot be read", a
 
 test("a project has one conversation; starting over keeps the old one under a dated name", async (t) => {
   const { root, service } = await fixture(t);
-  const [first, again] = await Promise.all([service.main("p1"), service.main("p1")]);
+  await assert.rejects(service.main("p1"), /还没有新建项目/u);
+  assert.equal(await readProjectMain(root), undefined, "opening a directory does not turn it into a project");
+  const [first, again] = await Promise.all([service.create("p1", "账本改版"), service.create("p1", "另一个名字")]);
   assert.equal(first.sessionId, again.sessionId, "opening twice at once does not create two");
-  assert.equal((await readSessionCatalogRecord(root, first.sessionId))?.title, "账本");
+  assert.equal((await readSessionCatalogRecord(root, first.sessionId))?.title, "账本改版");
   await writeFile(sessionFilePath(root, first.sessionId), "history\n");
 
   const next = await service.main("p1", true);
   assert.notEqual(next.sessionId, first.sessionId);
   assert.equal(await readProjectMainPointer(root), next.sessionId);
-  assert.match((await readSessionCatalogRecord(root, first.sessionId))?.title ?? "", /^账本（到 \d+ 月 \d+ 日）$/u);
+  assert.match((await readSessionCatalogRecord(root, first.sessionId))?.title ?? "", /^账本改版（到 \d+ 月 \d+ 日）$/u);
   assert.equal(await readFile(sessionFilePath(root, first.sessionId), "utf8"), "history\n");
 
   await rm(sessionFilePath(root, next.sessionId));
   const repaired = await service.main("p1");
   assert.ok((await listSessionFiles(root)).includes(`${repaired.sessionId}.jsonl`), "a deleted conversation is replaced");
-  await assert.rejects(service.main("unknown"), /已移除/u);
+  await assert.rejects(service.create("unknown", "x"), /已移除/u);
+});
+
+test("a project can be renamed, unpinned and removed without touching the directory", async (t) => {
+  const { root, service, save } = await fixture(t);
+  const { sessionId } = await service.create("p1", "账本改版");
+  await service.update("p1", { pinned: false });
+  await service.update("p1", { name: "账本二期" });
+  assert.deepEqual(await readProjectMain(root), { sessionId, name: "账本二期", pinned: false });
+  await writeFile(sessionFilePath(root, sessionId), "history\n");
+  await save(work("a", "running"));
+  await assert.rejects(service.remove("p1"), /还有事没做完/u);
+  await save(work("a", "done"));
+  await service.remove("p1");
+  assert.equal((await service.overview())[0]?.name, undefined);
+  assert.equal(await readFile(sessionFilePath(root, sessionId), "utf8"), "history\n", "the conversation stays in the directory");
+  await assert.rejects(service.update("p1", { pinned: true }), /已经移除/u);
+});
+
+test("conversations created just by opening a directory are cleaned up; used ones stay as projects", async (t) => {
+  const { root, service } = await fixture(t);
+  await mkdir(path.dirname(sessionFilePath(root, "auto")), { recursive: true });
+  await writeFile(sessionFilePath(root, "auto"), "");
+  await writeProjectMainPointer(root, "auto");
+  await service.migrate();
+  assert.equal(await readProjectMain(root), undefined);
+  assert.deepEqual(await listSessionFiles(root), []);
+
+  await writeFile(sessionFilePath(root, "used"), "history\n");
+  await writeProjectMainPointer(root, "used");
+  await service.migrate();
+  assert.deepEqual(await readProjectMain(root), { sessionId: "used", name: "账本", pinned: true });
+
+  const { sessionId } = await service.main("p1", true);
+  await service.migrate();
+  assert.equal(await readProjectMainPointer(root), sessionId, "a project the user created is kept even before its first message");
 });
 
 test("the overview says what needs the user first, and resumes a project with unfinished work once", async (t) => {
   const { service, connects, save } = await fixture(t);
+  await service.create("p1", "账本改版");
   await save(work("a", "running"));
   await save(work("b", "queued", { pending: "secret task" }));
   await save(work("c", "review"));
   await save(work("d", "waiting", { sessionId: "s-d", waitingFor: "p1" }));
   const [project, unavailable] = await service.overview();
-  assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", mainSessionId: undefined, working: 2, attention: 2, line: "等你定：事d", needs: [
+  assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", name: "账本改版", pinned: true, mainSessionId: undefined, working: 2, attention: 2, line: "等你定：事d", needs: [
     { key: "work-dddddddd:waiting:p1", workId: "work-dddddddd", title: "事d", status: "waiting" }, { key: "work-cccccccc:review:", workId: "work-cccccccc", title: "事c", status: "review" }
   ] });
   assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0, needs: [] });
@@ -91,6 +130,9 @@ test("the overview says what needs the user first, and resumes a project with un
 test("a next step that was not arranged before Biny quit brings the project back up", async (t) => {
   const { service, connects, save } = await fixture(t);
   await save(work("a", "review", { batch: "ask-1", then: "再改" }));
+  await service.overview();
+  assert.deepEqual(connects, [], "a directory without a project stays quiet");
+  await service.create("p1", "账本改版");
   await service.overview();
   assert.deepEqual(connects, ["p1"]);
   const { items } = await service.work("p1");
