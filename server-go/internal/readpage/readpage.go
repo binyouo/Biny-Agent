@@ -447,8 +447,9 @@ func sameFileSnapshot(left, right fileSnapshot) bool {
 
 // assertFileBinding mirrors safeFileIo.ts:605-623 for the read path, with the
 // contract's split between failed calls (access) and failed conditions
-// (binding). The canonical path comes from the open descriptor so that it
-// reports the on-disk spelling, matching fs.realpath.
+// (binding). canonicalPath matches fs.realpath for the requested path; on
+// macOS it comes from the open descriptor so that it reports the on-disk
+// spelling.
 func assertFileBinding(filePath string, handle *os.File) (fileSnapshot, error) {
 	descriptorInfo, err := handle.Stat()
 	if err != nil {
@@ -458,7 +459,7 @@ func assertFileBinding(filePath string, handle *os.File) (fileSnapshot, error) {
 	if err != nil {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat failed: %v", err))
 	}
-	canonical, err := canonicalPathFromHandle(handle)
+	canonical, err := canonicalPath(filePath, handle)
 	if err != nil {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("realpath failed: %v", err))
 	}
@@ -508,7 +509,7 @@ func pathMatchesDirectoryEntry(filePath string, descriptor fileSnapshot) (bool, 
 		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("open parent failed: %v", err))
 	}
 	defer parent.Close()
-	canonicalDir, err := canonicalPathFromHandle(parent)
+	canonicalDir, err := canonicalPath(dir, parent)
 	if err != nil {
 		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("parent realpath failed: %v", err))
 	}

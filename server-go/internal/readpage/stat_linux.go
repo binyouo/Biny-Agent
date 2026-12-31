@@ -5,7 +5,7 @@ package readpage
 import (
 	"fmt"
 	"os"
-	"strings"
+	"path/filepath"
 	"syscall"
 )
 
@@ -25,16 +25,10 @@ func snapshotFromInfo(info os.FileInfo) (fileSnapshot, error) {
 	}, nil
 }
 
-// canonicalPathFromHandle reads /proc/self/fd/<fd>, which resolves symlinks
-// and reports the on-disk path. Linux has not been run in this environment;
-// this path is compiled and vetted only.
-func canonicalPathFromHandle(handle *os.File) (string, error) {
-	target, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", handle.Fd()))
-	if err != nil {
-		return "", err
-	}
-	if strings.HasSuffix(target, " (deleted)") {
-		return "", fmt.Errorf("descriptor path was deleted")
-	}
-	return target, nil
+// canonicalPath resolves the requested path like system realpath. Reading
+// /proc/self/fd/<fd> instead would report " (deleted)" after the opened file
+// is replaced by a rename, while realpath(path) still succeeds and the
+// identity check against lstat reports unsupported_file_binding.
+func canonicalPath(filePath string, _ *os.File) (string, error) {
+	return filepath.EvalSymlinks(filePath)
 }

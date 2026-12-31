@@ -25,13 +25,13 @@ func snapshotFromInfo(info os.FileInfo) (fileSnapshot, error) {
 	}, nil
 }
 
-// canonicalPathFromHandle uses F_GETPATH on the opened descriptor. Measured on
-// macOS APFS: it resolves every symlink component and returns the on-disk
-// spelling (case and Unicode normalization). For a file with multiple hard
-// links F_GETPATH consults the kernel name cache and may return any link name,
-// so callers treat a mismatch as a hint to verify the requested last component
+// canonicalPath uses F_GETPATH on the opened descriptor. Measured on macOS
+// APFS: it resolves every symlink component and returns the on-disk spelling
+// (case and Unicode normalization). For a file with multiple hard links
+// F_GETPATH consults the kernel name cache and may return any link name, so
+// callers treat a mismatch as a hint to verify the requested last component
 // through the parent directory (which cannot have hard links).
-func canonicalPathFromHandle(handle *os.File) (string, error) {
+func canonicalPath(_ string, handle *os.File) (string, error) {
 	var buffer [1024]byte
 	_, _, errno := syscall.Syscall(
 		syscall.SYS_FCNTL,
