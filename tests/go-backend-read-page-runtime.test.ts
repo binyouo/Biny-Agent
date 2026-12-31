@@ -18,7 +18,7 @@ const realBinary = process.env.BINY_GO_SERVER ? path.resolve(process.env.BINY_GO
 const fileText = "from disk\nsecond \"quoted\"\r\nthird\n";
 
 /** command 是放进 sh 脚本里 exec 的命令。脚本每次启动往 started 追加一行，用来确认起过几个进程。 */
-async function fixture(context: TestContext, command: string, readPage: boolean | undefined, hashline: boolean, remote = false) {
+async function fixture(context: TestContext, command: string, readPage: boolean | undefined, hashline: boolean, remote = false, delegate = false) {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "go-read-page-runtime-")));
   const root = path.join(base, "root");
   await fs.mkdir(root);
@@ -33,9 +33,12 @@ async function fixture(context: TestContext, command: string, readPage: boolean 
     for await (const chunk of request) chunks.push(Buffer.from(chunk as Uint8Array));
     const body = JSON.parse(Buffer.concat(chunks).toString()) as { tools?: unknown[]; messages: { role: string; content: unknown }[] };
     const result = body.messages.findLast(message => message.role === "tool");
-    if (result) toolResults.push(typeof result.content === "string" ? result.content : JSON.stringify(result.content));
+    // delegate：主回合调用 Task，由子代理去读；只记子代理收到的 Read 结果。
+    const worker = JSON.stringify(body.messages[0]?.content).includes("focused, bounded worker inside Biny");
+    if (result && (!delegate || worker)) toolResults.push(typeof result.content === "string" ? result.content : JSON.stringify(result.content));
+    const [name, args] = delegate && !worker ? ["Task", { task: "Read file.txt and report.", background: false }] : ["Read", { path: "file.txt" }];
     const delta = !Array.isArray(body.tools) || result ? { content: "done" }
-      : { tool_calls: [{ index: 0, id: "read", type: "function", function: { name: "Read", arguments: JSON.stringify({ path: "file.txt" }) } }] };
+      : { tool_calls: [{ index: 0, id: "read", type: "function", function: { name, arguments: JSON.stringify(args) } }] };
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`${[{ choices: [{ index: 0, delta, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" in delta ? "tool_calls" : "stop" }] }]
       .map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`);
@@ -53,7 +56,7 @@ async function fixture(context: TestContext, command: string, readPage: boolean 
     models: { "local-test": { provider: "local", model: "chat", contextWindow: 128_000, capabilities: { tools: true, reasoning: false, streaming: true } } },
     thinking: { ...defaultConfig.thinking, enabled: false },
     permission: { ...defaultConfig.permission, mode: "full-access", criticalAlwaysAsk: false },
-    extensions: { ...defaultConfig.extensions, skills: [], subagent: { ...defaultConfig.extensions.subagent, enabled: false } },
+    extensions: { ...defaultConfig.extensions, skills: [], subagent: { ...defaultConfig.extensions.subagent, enabled: delegate } },
     checkpoints: { enabled: false },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
     activity: { ...defaultConfig.activity, enabled: false }, heartbeat: { ...defaultConfig.heartbeat, enabled: false }
@@ -80,7 +83,7 @@ async function fixture(context: TestContext, command: string, readPage: boolean 
     root, runtime,
     /** 跑一个真正的模型回合，返回模型收到的 Read 结果。 */
     turn: async () => {
-      const outcome = await runtime.agent.runTask("Read file.txt", { emotionAnalysis: false, capabilitySelection: { tools: ["Read"], skills: "none" } });
+      const outcome = await runtime.agent.runTask("Read file.txt", { emotionAnalysis: false, capabilitySelection: { tools: [delegate ? "Task" : "Read"], skills: "none" } });
       assert.equal(outcome.status, "completed");
       assert.equal(toolResults.length, 1, "模型应当恰好收到一次 Read 的结果");
       return toolResults[0]!;
@@ -120,6 +123,13 @@ for (const hashline of [false, true]) {
       assert.deepEqual(await fallbacks(), []);
     });
   }
+
+  test(`配置打开 readPage（${mode}）：经 Task 派出的子代理的 Read 也把页交给 Go`, posixOnly, async context => {
+    const { root, runtime, turn, requests } = await fixture(context, fake, true, hashline, false, true);
+    assert.ok((await turn()).includes(inMessage(hashline, "from go")));
+    assert.deepEqual((await requests()).map(request => request.params), [{ path: path.join(root, "file.txt"), startLine: 1, lineCount: 200 }]);
+    await runtime.close();
+  });
 
   // 回合里按编辑模式重建的 Read 读的是本机的数据目录（原有行为）。远程项目里它不能把页交给 Go。
   test(`远程项目（${mode}）：配置打开 readPage 时回合里的 Read 也不交给 Go，不起进程`, posixOnly, async context => {
