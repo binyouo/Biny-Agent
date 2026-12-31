@@ -55,6 +55,8 @@ export class GoBackend {
   private failuresSinceSuccess = 0;
   private serverVersion: string | undefined;
   private cooldown: { until: number; reason: GoBackendFailureReason } | undefined;
+  /** 每个方法因连续超时让进程被结束的次数，以及由此而来的暂停。只在这个方法成功时清除。 */
+  private readonly stalls = new Map<string, { count: number; until?: number }>();
 
   constructor(private readonly options: GoBackendOptions) {}
 
@@ -68,7 +70,7 @@ export class GoBackend {
         throw new GoBackendError("input_too_large", `Input is ${String(call.inputBytes)} bytes, over the ${String(goBackendMaxInputBytes)}-byte limit.`);
       }
       call.check?.();
-      const client = this.connect();
+      const client = this.connect(call.method);
       let result: unknown;
       try {
         result = await client.request(call.method, call.params?.() ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
@@ -76,6 +78,7 @@ export class GoBackend {
         this.serverVersion = client.serverVersion ?? this.serverVersion;
       }
       this.failuresSinceSuccess = 0;
+      this.stalls.delete(call.method);
       try {
         const value = await call.parse(result);
         call.signal?.throwIfAborted();
@@ -100,9 +103,11 @@ export class GoBackend {
     if (failed) throw failed.reason;
   }
 
-  private connect(): GoBackendClient {
+  private connect(method: string): GoBackendClient {
     if (this.closed) throw new GoBackendError("client_closed", "Go backend is closed.");
     if (this.cooldown && this.now() < this.cooldown.until) throw new GoBackendError("cooling_down", `Go backend is paused after ${this.cooldown.reason}.`);
+    const stalledUntil = this.stalls.get(method)?.until;
+    if (stalledUntil !== undefined && this.now() < stalledUntil) throw new GoBackendError("cooling_down", `Go backend ${method} is paused after process_unresponsive.`);
     for (const client of this.clients) {
       if (client.state === "open") return client;
       if (client.state === "stopped") this.clients.delete(client);
@@ -112,7 +117,7 @@ export class GoBackend {
     try {
       const client = new GoBackendClient({
         binaryPath, args, clientVersion: installedVersion(), handshakeTimeoutMs, closeTimeoutMs, maxConsecutiveTimeouts,
-        onFailure: (error, ready) => this.recordFailure(error, ready)
+        onFailure: (error, ready, stalledMethod) => this.recordFailure(error, ready, stalledMethod)
       });
       this.clients.add(client);
       return client;
@@ -122,10 +127,20 @@ export class GoBackend {
     }
   }
 
-  /** 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在有请求成功之前又失败才冷却。 */
-  private recordFailure(error: GoBackendError, ready: boolean): void {
+  /**
+   * 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在有请求成功之前又失败才冷却。
+   * 一个方法连续超时让进程被结束时另记在这个方法上：别的方法还在成功，上面的计数会被清零，整体永远不冷却。
+   * 同一个方法第二次这样，就只暂停这个方法，其他方法照常使用 Go。
+   */
+  private recordFailure(error: GoBackendError, ready: boolean, stalledMethod?: string): void {
+    const until = this.now() + (this.options.cooldownMs ?? 30_000);
     this.failuresSinceSuccess += 1;
-    if (!ready || this.failuresSinceSuccess >= 2) this.cooldown = { until: this.now() + (this.options.cooldownMs ?? 30_000), reason: error.reason };
+    if (!ready || this.failuresSinceSuccess >= 2) this.cooldown = { until, reason: error.reason };
+    if (stalledMethod === undefined) return;
+    const stall = this.stalls.get(stalledMethod) ?? { count: 0 };
+    this.stalls.set(stalledMethod, stall);
+    stall.count += 1;
+    if (stall.count >= 2) stall.until = until;
   }
 
   private now(): number {

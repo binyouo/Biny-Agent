@@ -1,0 +1,17 @@
+{
+  "name": "lone-surrogate-in-key",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"text\",\"k\\ud800\":1}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "text",
+        "tokens": "text"
+      }
+    ]
+  },
+  "goError": "unsupported_lone_surrogate"
+}

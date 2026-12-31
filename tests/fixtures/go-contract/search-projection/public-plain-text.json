@@ -1,0 +1,40 @@
+{
+  "name": "public-plain-text",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"plain answer\"}\n{\"type\":\"assistant_message\",\"content\":\"line one\\nline two\\n\"}\n{\"type\":\"assistant_message\",\"content\":\"no trailing newline\\nlast\"}\n{\"type\":\"assistant_message\",\"content\":\"\\n\\nleading blank lines\"}\n{\"type\":\"assistant_message\",\"content\":\"trailing spaces are kept  \\n\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "plain answer",
+        "tokens": "plain answer"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "line one\nline two\n",
+        "tokens": "line one two"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "no trailing newline\nlast",
+        "tokens": "no trailing newline last"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "\n\nleading blank lines",
+        "tokens": "leading blank lines"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "trailing spaces are kept  \n",
+        "tokens": "trailing spaces are kept"
+      }
+    ]
+  }
+}

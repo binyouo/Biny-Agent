@@ -1,0 +1,17 @@
+{
+  "name": "lone-low-surrogate",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"a\\udc00b\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "a\udc00b",
+        "tokens": ""
+      }
+    ]
+  },
+  "goError": "unsupported_lone_surrogate"
+}

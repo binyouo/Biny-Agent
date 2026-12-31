@@ -1,0 +1,16 @@
+{
+  "name": "blank-and-whitespace-lines",
+  "input": {
+    "text": "\n\n \t\n 　﻿\n\r\n{\"type\":\"user_message\",\"content\":\"after blanks\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 6,
+        "role": "user",
+        "content": "after blanks",
+        "tokens": "after blanks"
+      }
+    ]
+  }
+}

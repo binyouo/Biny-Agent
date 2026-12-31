@@ -1,0 +1,10 @@
+{
+  "name": "context-state-escaped-key",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"context\\u0053tate\":1}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_message_field"
+}

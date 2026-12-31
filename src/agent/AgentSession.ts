@@ -219,6 +219,8 @@ export interface AgentSessionOptions {
   permissionManager: PermissionManager;
   recorder: SessionRecorder;
   releaseSessionResources?: () => Promise<void>;
+  /** 会话搜索索引的每批行交给它计算，见 SessionSearchBatchProjector；没有时由索引自己计算。 */
+  projectSearchBatch?: import("../session/searchProjection.js").SessionSearchBatchProjector;
   modelManager?: ModelManager;
   skillPrompt?: string | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string | undefined | Promise<string | undefined>);
   skillNames?: (selection?: AgentCapabilitySelection["skills"], runId?: string) => string[];
@@ -386,7 +388,7 @@ export class AgentSession {
   private readonly contextMemory: ContextMemory;
   private readonly createStagingContextMemory: () => ContextMemory;
   private readonly localMemory: LocalMemory;
-  private readonly sessionSearchIndex = new SessionSearchIndex();
+  private readonly sessionSearchIndex: SessionSearchIndex;
   private readonly identityStorage: IdentityStorage;
   private readonly soulStorage: SoulStorage;
   private readonly emotionStorage: EmotionStorage;
@@ -446,6 +448,7 @@ export class AgentSession {
   private activeModelOverride?: ModelManager;
   private activePersonalization: ResolvedChatPersonalization;
   constructor(private readonly options: AgentSessionOptions) {
+    this.sessionSearchIndex = new SessionSearchIndex(undefined, options.projectSearchBatch);
     this.activeConfig = options.config;
     this.activePersonalization = resolveChatPersonalization(
       options.config.context.memory,

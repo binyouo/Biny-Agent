@@ -1,0 +1,46 @@
+{
+  "name": "tokens-digits-and-punctuation",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"2026-01-01 10:30:00\"}\n{\"type\":\"user_message\",\"content\":\"1,234.56 + 7 = 8\"}\n{\"type\":\"user_message\",\"content\":\"100% (ok) [1] {2} <3> #4 @5 !6 ?7 *8 &9\"}\n{\"type\":\"user_message\",\"content\":\"a,b;c:d'e\\\"f\"}\n{\"type\":\"user_message\",\"content\":\"e-mail user@example.com https://example.com/a?b=c&d=e#f\"}\n{\"type\":\"user_message\",\"content\":\"１２３ ４.５\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "2026-01-01 10:30:00",
+        "tokens": "2026-01-01 10 30 00"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "1,234.56 + 7 = 8",
+        "tokens": "234.56"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "100% (ok) [1] {2} <3> #4 @5 !6 ?7 *8 &9",
+        "tokens": "100 ok"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "a,b;c:d'e\"f",
+        "tokens": ""
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "e-mail user@example.com https://example.com/a?b=c&d=e#f",
+        "tokens": "e-mail user example.com https //example.com/a"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "１２３ ４.５",
+        "tokens": ""
+      }
+    ]
+  }
+}

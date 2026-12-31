@@ -1,0 +1,16 @@
+{
+  "name": "number-exponent-in-damaged-line",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"n\":1e1000},\n{\"type\":\"user_message\",\"content\":\"damaged\",\"n\":10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\n{\"type\":\"user_message\",\"content\":\"damaged\",\"n\":1e1000.5}\n{\"type\":\"user_message\",\"content\":\"damaged lines are skipped, not refused\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 4,
+        "role": "user",
+        "content": "damaged lines are skipped, not refused",
+        "tokens": "damaged lines are skipped not refused"
+      }
+    ]
+  }
+}

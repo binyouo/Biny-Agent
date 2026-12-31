@@ -1,0 +1,16 @@
+{
+  "name": "other-event-types",
+  "input": {
+    "text": "{\"type\":\"tool_call\",\"tool\":\"Bash\",\"args\":{\"command\":\"echo\"},\"assistantContent\":\"not indexed\"}\n{\"type\":\"tool_result\",\"tool\":\"Bash\",\"result\":\"not indexed\",\"content\":\"not indexed\"}\n{\"type\":\"error\",\"message\":\"not indexed\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"not indexed\"}]}}\n{\"type\":\"turn_interrupted\",\"reason\":\"paused\",\"content\":\"not indexed\"}\n{\"type\":\"unknown_type\",\"content\":\"not indexed\"}\n{\"content\":\"no type\"}\n{\"type\":null,\"content\":\"null type\"}\n{\"type\":1,\"content\":\"number type\"}\n{\"type\":\"\",\"content\":\"empty type\"}\n{\"type\":\"user_message \",\"content\":\"type with a space\"}\n{\"type\":[\"user_message\"],\"content\":\"array type\"}\n{\"type\":\"user_message\",\"content\":\"indexed\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 14,
+        "role": "user",
+        "content": "indexed",
+        "tokens": "indexed"
+      }
+    ]
+  }
+}

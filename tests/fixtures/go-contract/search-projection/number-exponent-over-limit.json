@@ -1,0 +1,17 @@
+{
+  "name": "number-exponent-over-limit",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":1e1000}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}

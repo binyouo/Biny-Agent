@@ -1,0 +1,70 @@
+{
+  "name": "public-partial-tag-at-end",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"visible\\n<thi\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n<\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n</thin\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n  <think\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n<thinking\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n</thinking\"}\n{\"type\":\"assistant_message\",\"content\":\"<thi\\nwith a newline it is kept\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n<thx\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\nx<thi\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>a</think><thi\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>a</think>  </\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n <　\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "<thi\nwith a newline it is kept",
+        "tokens": "thi with newline it is kept"
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "content": "visible\n<thx",
+        "tokens": "visible thx"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "visible\nx<thi",
+        "tokens": "visible thi"
+      },
+      {
+        "line": 12,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      }
+    ]
+  }
+}

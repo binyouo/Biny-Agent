@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import { GoBackend, type GoBackendModule } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
+import { projectSessionSearchBatch } from "../src/session/searchProjection.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
 import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
 import { randomGlob, randomPath, seededRandom } from "./helpers/globCases.js";
 import { withWorkspaceTree, type TreeEntry } from "./helpers/workspaceTree.js";
+import { buildUnicodeTable, serializeUnicodeTable, type UnicodeTable } from "./fixtures/go-contract/search-projection/unicode/table.js";
 
 /** 样例格式和比较规则见各目录的 README.txt。 */
 interface ContractCase {
@@ -19,7 +21,7 @@ interface ContractCase {
   goError?: string;
 }
 
-interface UsageCase extends ContractCase {
+interface BytesCase extends ContractCase {
   input: { text: string } | { base64: string };
 }
 
@@ -37,7 +39,8 @@ interface ContractInput {
 interface ContractModule<Case extends ContractCase> {
   /** fixtures/go-contract 下的目录名。 */
   directory: string;
-  name: GoBackendModule;
+  /** 模块开关的名字。还没有接入开关的模块没有，这时只核对 Go 的拒绝，不核对回退。 */
+  name?: GoBackendModule;
   method: string;
   /** 准备输入，run 结束后清理。 */
   withInput: (contract: Case, run: (input: ContractInput) => Promise<void>) => Promise<void>;
@@ -47,9 +50,9 @@ interface ContractModule<Case extends ContractCase> {
   goOnlyCases?: Case[];
 }
 
-const bytesOf = ({ input }: UsageCase) => "text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64");
+const bytesOf = ({ input }: BytesCase) => "text" in input ? Buffer.from(input.text, "utf8") : Buffer.from(input.base64, "base64");
 
-const usageScan: ContractModule<UsageCase> = {
+const usageScan: ContractModule<BytesCase> = {
   directory: "usage-scan",
   name: "usageScan",
   method: "usage.scan",
@@ -63,6 +66,16 @@ const usageScan: ContractModule<UsageCase> = {
     const input = { text: `{"type":"assistant_message","usage":${usage}}\n` };
     return { name: `usage 嵌套使整行深 ${String(depth)} 层`, input, expected: JSON.parse(`{"contributions":[{"usage":[${usage}]}],"invalidLines":0}`), goError: "unsupported_nesting_depth" };
   })
+};
+
+const searchProjection: ContractModule<BytesCase> = {
+  directory: "search-projection",
+  name: "searchProjection",
+  method: "search.project",
+  withInput: async (contract, run) => {
+    const bytes = bytesOf(contract);
+    await run({ params: { contentBase64: bytes.toString("base64") }, typescript: () => projectSessionSearchBatch(bytes) });
+  }
 };
 
 const globIgnoreCase = path.matchesGlob("A", "a*");
@@ -110,7 +123,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
   test(`${module.directory} Go：真实的 biny-server 与样例一致`, { skip, timeout: 60_000 }, async context => {
     const client = new GoBackendClient({ binaryPath, clientVersion: "contract-test" });
-    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true }, binaryPath } });
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: true, workspaceScan: true, searchProjection: true }, binaryPath } });
     try {
       for (const contract of [...cases, ...module.goOnlyCases ?? []]) {
         await context.test(contract.name, async () => await module.withInput(contract, async ({ params, typescript }) => {
@@ -120,6 +133,7 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
             return;
           }
           await assert.rejects(request, { name: "GoBackendError", reason: contract.goError });
+          if (module.name === undefined) return;
           const outcome = await backend.run(module.name, { method: module.method, params: () => params, timeoutMs: 10_000, parse: (result): unknown => result, typescript });
           // 大小写规则与当前系统不同的样例，回退后得不到 expected。
           if (module.appliesToTypescript?.(contract) ?? true) assertSame(outcome.value, contract.expected);
@@ -134,6 +148,28 @@ function checkContract<Case extends ContractCase>(module: ContractModule<Case>):
 
 checkContract(usageScan);
 checkContract(workspaceScan);
+checkContract(searchProjection);
+
+// Go 按这张表核对自己的实现。表由生成它的 Node 决定，见 README.txt 第八节。
+// 只硬性核对决定索引内容的部分：空白集合决定哪些行和正文算空，tokenKinds 决定每个码点小写之后属于哪一类，
+// 小写结果里有词字符的码点还决定词的文字，前后文相关的两项保证可以逐码点归类。
+// 其余码点的小写映射只是把一个分隔换成另一个分隔，新的 Unicode 版本增加这样的映射不改变 content 和 tokens。
+test("search-projection 的 Unicode 对照表里决定索引内容的部分与当前 Node 一致", context => {
+  const file = fileURLToPath(new URL("./fixtures/go-contract/search-projection/unicode/table.json", import.meta.url));
+  const text = readFileSync(file, "utf8");
+  const stored = JSON.parse(text) as UnicodeTable;
+  const current = buildUnicodeTable();
+  for (const key of ["trimWhitespace", "regexWhitespace", "contextDependentLowerCase", "finalSigmaSamples", "tokenKinds"] as const) {
+    assert.deepEqual(current[key], stored[key], `unicode/table.json 的 ${key} 与 Node ${process.version} 的实测结果不同`);
+  }
+  const inToken = ([codePoint]: [number, number[]]) => stored.tokenKinds.some(([from, to]) => codePoint >= from && codePoint <= to);
+  assert.deepEqual(current.lowerCase.filter(inToken), stored.lowerCase.filter(inToken), `小写结果里有词字符的码点，映射与 Node ${process.version} 的实测结果不同`);
+  if (serializeUnicodeTable(current) !== text) {
+    const known = new Set(stored.lowerCase.map(entry => JSON.stringify(entry)));
+    const now = new Set(current.lowerCase.map(entry => JSON.stringify(entry)));
+    context.diagnostic(`Node ${process.version}（Unicode ${process.versions.unicode}）的 lowerCase 比对照表多 ${String([...now].filter(entry => !known.has(entry)).length)} 条、少 ${String([...known].filter(entry => !now.has(entry)).length)} 条，都不涉及词字符`);
+  }
+});
 
 test("发送前对 glob 的判断与样例里 Go 的拒绝一致", () => {
   const directory = fileURLToPath(new URL("./fixtures/go-contract/workspace-scan/", import.meta.url));

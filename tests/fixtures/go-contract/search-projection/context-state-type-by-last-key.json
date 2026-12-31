@@ -1,0 +1,10 @@
+{
+  "name": "context-state-type-by-last-key",
+  "input": {
+    "text": "{\"type\":\"tool_result\",\"tool\":\"t\",\"contextState\":1,\"type\":\"user_message\",\"content\":\"user\"}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_message_field"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "refusal-order-proto-before-number",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":null,\"n\":1e1000,\"__proto__\":1}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_proto_key"
+}

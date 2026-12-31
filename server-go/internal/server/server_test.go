@@ -223,12 +223,12 @@ func TestHandshakeSuccessAndShutdown(t *testing.T) {
 	if result.ProtocolVersion != 1 || result.ServerVersion != "1.2.3" {
 		t.Fatalf("hello result = %+v", result)
 	}
-	wantMethods := []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	wantMethods := []string{"cancel", "hello", "ping", "search.project", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", result.Methods, wantMethods)
 	}
-	if len(result.Revisions) != 2 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 {
-		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1", result.Revisions)
+	if len(result.Revisions) != 3 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 || result.Revisions["search.project"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:1", result.Revisions)
 	}
 	for _, builtinName := range []string{"hello", "ping", "cancel", "shutdown", "debug.sleep"} {
 		if _, listed := result.Revisions[builtinName]; listed {
@@ -262,7 +262,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	want := []string{"cancel", "debug.sleep", "hello", "ping", "search.project", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}
@@ -279,7 +279,7 @@ func TestDebugMethodsGatedByFlag(t *testing.T) {
 	result = decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, hello)
-	want = []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	want = []string{"cancel", "hello", "ping", "search.project", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(result.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", result.Methods, want)
 	}
@@ -608,5 +608,73 @@ func TestUsageScanDeadlineExceeded(t *testing.T) {
 		Pong bool `json:"pong"`
 	}](t, c.read(2*time.Second)); !pong.Pong {
 		t.Fatal("server did not keep serving after usage.scan deadline")
+	}
+}
+
+func TestSearchProjectInvalidParams(t *testing.T) {
+	c := newTestClient(t, server.Options{})
+	c.hello("h1")
+
+	c.send(map[string]any{"id": "sp-missing", "method": "search.project", "params": map[string]any{}})
+	resp := c.read(2 * time.Second)
+	requireError(t, resp, "sp-missing", "invalid_request")
+	if !strings.Contains(resp.Error.Message, "required") {
+		t.Fatalf("missing message = %q", resp.Error.Message)
+	}
+
+	c.send(map[string]any{"id": "sp-null", "method": "search.project", "params": map[string]any{"contentBase64": nil}})
+	resp = c.read(2 * time.Second)
+	requireError(t, resp, "sp-null", "invalid_request")
+	if !strings.Contains(resp.Error.Message, "string") {
+		t.Fatalf("null message = %q", resp.Error.Message)
+	}
+
+	c.send(map[string]any{"id": "sp-number", "method": "search.project", "params": map[string]any{"contentBase64": 1}})
+	resp = c.read(2 * time.Second)
+	requireError(t, resp, "sp-number", "invalid_request")
+	if !strings.Contains(resp.Error.Message, "string") {
+		t.Fatalf("number message = %q", resp.Error.Message)
+	}
+
+	c.send(map[string]any{"id": "sp-base64", "method": "search.project", "params": map[string]any{"contentBase64": "!!!"}})
+	resp = c.read(2 * time.Second)
+	requireError(t, resp, "sp-base64", "invalid_request")
+	if !strings.Contains(resp.Error.Message, "base64") {
+		t.Fatalf("base64 message = %q", resp.Error.Message)
+	}
+
+	oversized := bytes.Repeat([]byte("\n"), 4*1024*1024+1)
+	c.send(map[string]any{"id": "sp-too-large-batch", "method": "search.project", "params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString(oversized)}})
+	resp = c.read(2 * time.Second)
+	requireError(t, resp, "sp-too-large-batch", "invalid_request")
+
+	c.send(map[string]any{"id": "ping", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(2*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after invalid search.project params")
+	}
+}
+
+func TestSearchProjectOversizedResultReturnsFrameTooLarge(t *testing.T) {
+	c := newTestClient(t, server.Options{})
+	c.hello("h1")
+
+	// 2.7 MiB of '<' is under the 4 MiB input limit, but JSON encoding expands
+	// each '<' to \u003c, pushing the response past the 16 MiB frame limit.
+	line := `{"type":"user_message","content":"` + strings.Repeat("<", 2_831_155) + `"}` + "\n"
+	c.send(map[string]any{
+		"id":     "sp-large",
+		"method": "search.project",
+		"params": map[string]any{"contentBase64": base64.StdEncoding.EncodeToString([]byte(line))},
+	})
+	resp := c.read(10 * time.Second)
+	requireError(t, resp, "sp-large", "frame_too_large")
+
+	c.send(map[string]any{"id": "ping", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(2*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after oversized search.project result")
 	}
 }
