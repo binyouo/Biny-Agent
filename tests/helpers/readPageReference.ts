@@ -17,7 +17,11 @@ export function describeReadPage({ content, lines, hasMore }: ReadPageResult): R
 
 function describeError(error: unknown, base: string): ReadPageExpected {
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
-  const message = (error instanceof Error ? error.message : String(error)).replaceAll(base, "{base}");
+  const syscall = typeof error === "object" && error !== null && "syscall" in error ? error.syscall : undefined;
+  const full = (error instanceof Error ? error.message : String(error)).replaceAll(base, "{base}");
+  // 绑定核对的 lstat 和 realpath 同时发出，文件在途中被删时哪一个先失败不固定（实测约千分之三是 realpath），
+  // 所以这两个调用的报错只记到系统调用名之前。
+  const message = syscall === "lstat" || syscall === "realpath" ? full.split(", ", 1)[0]! : full;
   return { error: { code, message } };
 }
 

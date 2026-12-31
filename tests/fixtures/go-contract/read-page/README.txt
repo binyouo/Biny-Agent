@@ -29,6 +29,8 @@ Go 的拒绝只能比 TypeScript 更保守，不能更宽。Go 只读 params.pat
   expected 是 TypeScript 的结果：{ "content", "lines", "hasMore" }；content 的 UTF-8 超过 4096 字节时换成
   { "contentBytes", "contentSha256", "lines", "hasMore" }（UTF-8 字节数和 SHA-256 的十六进制）；TypeScript 报错时是
   { "error": { "code"?, "message" } }，message 里的 base 写成 {base}。
+  失败的系统调用是 lstat 或 realpath 时，message 只记到第一个逗号之前（不含系统调用名和路径）：这两个调用同时发出，
+  文件在途中被删时哪一个先失败不固定，实测 4000 次里约 10 次是 realpath。
   goError 是原因码，表示 Go 必须以它拒绝。TypeScript 报错的样例都带 goError；TypeScript 成功而 Go 必须拒绝的也带。
   两侧都枚举本目录的 *.json，不要写死清单。目录不存在或没有样例时应失败，不能跳过。
 

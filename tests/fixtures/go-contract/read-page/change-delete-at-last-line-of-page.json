@@ -19,7 +19,7 @@
   "expected": {
     "error": {
       "code": "ENOENT",
-      "message": "ENOENT: no such file or directory, lstat '{base}/file.txt'"
+      "message": "ENOENT: no such file or directory"
     }
   },
   "goError": "unsupported_file_access"
