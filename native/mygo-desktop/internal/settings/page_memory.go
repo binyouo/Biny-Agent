@@ -330,7 +330,7 @@ func (m *memories) busy() bool   { return m.work.busy() }
 func (m *memories) paused() bool { return m.busy() || m.draft.hooks.running() }
 
 // act 执行一个会改变记忆的动作，成功后刷新列表，结果显示在顶部。
-func (m *memories) act(name string, done func(doc) string, method string, args ...any) {
+func (m *memories) act(name string, done func(doc) string, method string, extra ...any) {
 	if !m.work.start(name) {
 		return
 	}
@@ -345,7 +345,7 @@ func (m *memories) act(name string, done func(doc) string, method string, args .
 		if message != "" {
 			m.notify("记忆", message, strings.HasPrefix(message, "记忆整理失败"))
 		}
-	}, method, append([]any{m.draft.project}, args...)...)
+	}, method, append([]any{m.draft.project}, extra...)...)
 }
 
 // field 是名称、说明在左，输入框在右的一行。

@@ -57,12 +57,14 @@
 - 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。`mygo-bridge-everyday`、`mygo-bridge-diagram` 和 `mygo-bridge-browser-live` 在 Windows 上也能运行，运行时取 `out/mygo/runtime`。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。
 - 图表、公式和远程画面在后台的沙盒页面里渲染，源码在 `src/desktop/pages`。手机远程、终端和适配器共用的展示投影在 `src/presentation`，不能依赖 Node、Electron 或任何一种界面。
 - 功能现状和验收边界见 [MyGo 功能审计](MYGO_PARITY.md)。
+- 桌面接口只在 TypeScript 里定义：请求和推送写在 `src/desktop/protocol.ts` 的 `DesktopApi`、`DesktopEvents`，只有 MyGo 使用的写在 `src/desktop/bridge/nativeIpc.ts`。处理函数的参数个数和返回内容由类型检查核对。改动后运行 `node scripts/generate-mygo-protocol.mjs`，它更新共用的 Go 结构 `internal/desk/protocol_gen.go` 和接口清单 `internal/desk/testdata/protocol.json`；忘记运行时 `pnpm check:project` 会失败。要让更多类型生成 Go 结构，在脚本的 `structs` 里加一项。
+- `go test ./internal/desk` 核对 Go 里每一处 `Invoke`、`Run` 和 `On`：接口名、参数个数和类型，以及读取的字段。用 `doc` 读取的设置数据只核对接口名和参数，字段名仍靠各自的测试。
 - 分帧、操作和消息结构定义在 `src/desktop/bridge/protocol.ts` 与 `framing.ts`，两端一起发布。结构不兼容时递增 `bridgeProtocolVersion`，并同步 Go 端常量。
 
 ## 可执行检查
 
 - `pnpm check:docs` 从首页、贡献指南和公开索引检查可达专题的本地链接、Markdown 锚点和行内文件路径。代码块示例和外部网站不参与检查。
 - `pnpm check:boundaries` 静态检查沙盒页面与共用展示逻辑、核心与客户端、TUI 展示组件的运行时依赖边界。纯类型引用不产生运行时依赖。
-- `pnpm check:project` 运行检查器回归测试、依赖边界和公开文档检查。CI 静态检查运行该命令。
+- `pnpm check:project` 运行检查器回归测试、依赖边界、MyGo 接口生成结果和公开文档检查。CI 静态检查运行该命令。
 
 这些检查覆盖本地引用和可静态解析的依赖。运行时行为通过相关入口测试验证，界面视觉与交互走人工验收。

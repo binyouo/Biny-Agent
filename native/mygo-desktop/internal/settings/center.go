@@ -163,7 +163,7 @@ func New(shell desk.Shell, hooks Hooks) *Center {
 			c.draft.reload()
 		}
 	})
-	shell.Client.On("remoteAccessChanged", func(doc) {
+	shell.Client.On("remoteAccessChanged", func(struct{}) {
 		c.remoteVersion.Set(c.remoteVersion.Peek() + 1)
 	})
 	return c
