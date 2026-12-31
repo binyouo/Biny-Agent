@@ -18,6 +18,8 @@ type Layout struct {
 	windows                                 bool
 	Shared                                  bool
 	DataDir, AgentDir, LogFile, Node, Entry string
+	// Desktop 是桌面端日常数据的目录，只在共享模式填写。
+	Desktop string
 	// CaptureBackgrounds 是截图背景图的目录，只用于界面，缺少时不影响启动。
 	CaptureBackgrounds string
 	// TextReader 是随包的本机文字识别程序，截图时用来找出邮箱。
@@ -26,20 +28,20 @@ type Layout struct {
 	App string
 }
 
-// Resolve 选择桌面档案与运行时。隔离模式使用包内 Node，共享模式使用随包的辅助程序。
+// Resolve 选择桌面档案与运行时，两种模式都用包内的 Node。
 func Resolve(getenv func(string) string, executable, home string) (Layout, error) {
 	return resolve(runtime.GOOS == "windows", getenv, executable, home)
 }
 
 func resolve(windows bool, getenv func(string) string, executable, home string) (Layout, error) {
 	appData, resources := filepath.Join(home, "Library", "Application Support"), filepath.Join(filepath.Dir(executable), "..", "Resources")
-	nodeName, electron := "node", filepath.Join("Electron.app", "Contents", "MacOS", "Electron")
+	nodeName := "node"
 	if windows {
 		appData, resources = getenv("APPDATA"), filepath.Dir(executable)
 		if appData == "" {
 			appData = filepath.Join(home, "AppData", "Roaming")
 		}
-		nodeName, electron = "node.exe", "electron.exe"
+		nodeName = "node.exe"
 	}
 	mode := strings.TrimSpace(getenv("BINY_MYGO_MODE"))
 	dataDir := getenv("BINY_MYGO_DATA_DIR")
@@ -48,16 +50,19 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 	if dataDir == "" {
 		dataDir = filepath.Join(appData, "Biny Isolated")
 		if shared {
-			// 与 Electron 辅助程序的 userData 同在一处，界面自己的文件单独放一层。
+			// 与后台的日常数据同在一处，界面自己的文件单独放一层。
 			dataDir = filepath.Join(appData, "Biny", "native")
 		}
 	}
-	runtime := getenv("BINY_MYGO_RUNTIME")
+	runtime, node := getenv("BINY_MYGO_RUNTIME"), getenv("BINY_MYGO_NODE")
+	// 后台会拿到日常数据的密钥，安装好的应用只运行包里的程序，不接受外部指定。
+	if _, err := os.Stat(filepath.Join(resources, "runtime")); shared && err == nil {
+		runtime, node = "", ""
+	}
 	bundled := runtime == ""
 	if bundled {
 		runtime = filepath.Join(resources, "runtime")
 	}
-	node := getenv("BINY_MYGO_NODE")
 	if node == "" {
 		node = filepath.Join(runtime, "bin", nodeName)
 	}
@@ -72,7 +77,7 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 		return layout, fmt.Errorf("无效的 BINY_MYGO_MODE：%q（仅支持 isolated 或 shared）", mode)
 	}
 	if shared {
-		layout.Shared = true
+		layout.Shared, layout.Desktop = true, filepath.Join(appData, "Biny")
 		if bundled {
 			layout.App = executable
 		}
@@ -81,7 +86,6 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 		if _, err := os.Stat(filepath.Join(layout.Entry, "main.mjs")); err != nil {
 			return layout, fmt.Errorf("缺少共享模式入口：%w", err)
 		}
-		layout.Node = filepath.Join(filepath.Dir(runtime), "electron", electron)
 	}
 	for _, path := range []string{layout.DataDir, layout.Node, layout.Entry} {
 		if !filepath.IsAbs(path) {
@@ -94,6 +98,18 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 		}
 	}
 	return layout, nil
+}
+
+// ServiceEnvironment 去掉能让 Node 或系统加载器运行外部代码的变量，其余原样交给后台。
+func ServiceEnvironment(current []string) []string {
+	return slices.DeleteFunc(slices.Clone(current), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		name = strings.ToUpper(name)
+		if name == "NODE_EXTRA_CA_CERTS" || name == "NODE_TLS_REJECT_UNAUTHORIZED" {
+			return false
+		}
+		return strings.HasPrefix(name, "NODE_") || strings.HasPrefix(name, "DYLD_") || name == "BINY_KEY" || name == "BINY_KEY_FD"
+	})
 }
 
 // Environment 生成子进程环境。丢弃所有 BINY_*、Electron 和 Node 注入项（保留证书相关变量），根据当前模式写入共享标记或隔离设置。

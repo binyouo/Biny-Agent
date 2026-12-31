@@ -1,6 +1,6 @@
 // 独立沙盒页面，仅复用图表引擎和主题。没有 preload 和桌面 API，联网由主进程按每次请求放行。
 import "./styles/theme.css";
-import { readDiagramColors, renderBeautifulDiagram, renderStandardDiagram } from "./components/diagram/diagramRendering.js";
+import { DIAGRAM_FONT, readDiagramColors, renderBeautifulDiagram, renderStandardDiagram } from "./components/diagram/diagramRendering.js";
 import { renderInfographic, type RenderedInfographic } from "./components/infographicRendering.js";
 import { readThemeColors } from "./themeColors.js";
 
@@ -25,6 +25,8 @@ async function render({ code, dark, language, network }: DiagramInput) {
   svg.setAttribute("height", String(canvas.height));
   if (!(svg instanceof SVGSVGElement)) throw new Error("图表不是 SVG");
   svg.style.removeProperty("max-width");
+  // 清理后的流程图不带字体，系统网页引擎会把中文画成宋体。
+  if (!svg.style.fontFamily) svg.style.fontFamily = DIAGRAM_FONT;
   const image = new Image();
   // decode() 要等页面画出下一帧，Windows 上看不见的窗口不出画面，会一直等下去。
   const loaded = new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => { reject(new Error("图表图片无法读取")); }; });

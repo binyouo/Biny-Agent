@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import sharp from "sharp";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -122,21 +124,19 @@ class NavigationContents extends EventEmitter {
     assert.equal(this.destroyed, false, "never capture a destroyed page");
     this.captures++;
     if (this.captureError) throw new Error(this.captureError);
-    return {
-      resize: ({ width }: { width: number }) => {
-        assert.equal(width, 1024);
-        return { toJPEG: (quality: number) => {
-          assert.equal(quality, 50);
-          return Buffer.from(this.title);
-        } };
-      }
-    };
+    const picture = await sharp({ create: { width: 2048, height: 1024, channels: 3, background: pageColor(this.title) } }).png().toBuffer();
+    return { toPNG: () => picture };
   }
   isLoading(): boolean { return false; }
   isDestroyed(): boolean { return this.destroyed; }
   setWindowOpenHandler(): void {}
   stop(): void {}
   close(): void { this.destroyed = true; this.emit("destroyed"); }
+}
+/** 每个标题一种颜色，用来认出截图来自哪个网页。 */
+function pageColor(title: string): { r: number; g: number; b: number } {
+  const [r, g, b] = createHash("sha256").update(title).digest();
+  return { r: r!, g: g!, b: b! };
 }
 class NavigationView {
   static instances: NavigationView[] = [];
@@ -481,7 +481,12 @@ async function assertPreview(source: PreviewSource, owner: NavigationContents, p
   assert.equal(source.sessionId, sessionId);
   const image = await source.capture();
   assert.equal(image.mimeType, "image/jpeg");
-  assert.equal(Buffer.from(image.dataBase64, "base64").toString(), owner.title, "lazy capture must retain the action's actual page");
+  const picture = sharp(Buffer.from(image.dataBase64, "base64"));
+  const { format, width, height } = await picture.metadata();
+  assert.deepEqual([format, width, height], ["jpeg", 1024, 512]);
+  const { r, g, b } = pageColor(owner.title);
+  const { channels } = await picture.stats();
+  for (const [index, value] of [r, g, b].entries()) assert.ok(Math.abs(channels[index]!.mean - value) < 8, "lazy capture must retain the action's actual page");
 }
 
 async function previewAttributionTests(t: TestContext, Service: BrowserServiceClass): Promise<void> {

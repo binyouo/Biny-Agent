@@ -40,6 +40,8 @@ type Command struct {
 	Node, Entry string
 	Env         []string
 	Log         io.Writer
+	// Key 取出交给适配器的数据密钥，可能要等用户在钥匙串里授权。隔离模式不设置。
+	Key func() ([]byte, error)
 }
 
 // Supervisor 拥有适配器进程。意外退出时有限次重启，之后停下等用户重试。
@@ -127,7 +129,7 @@ func (s *Supervisor) run(session func() error) {
 		}
 		restarts++
 		var failure *Error
-		if restarts > maxRestarts || errors.As(err, &failure) && (failure.Code == "protocol_mismatch" || failure.Code == "profile_busy") {
+		if restarts > maxRestarts || errors.As(err, &failure) && (failure.Code == "protocol_mismatch" || failure.Code == "key_unavailable" || failure.Code == "profile_busy") {
 			s.logf("后台进入失败态 (restarts=%d): %v", restarts, err)
 			s.onPhase(Failed, err)
 			select {
@@ -150,6 +152,28 @@ func (s *Supervisor) run(session func() error) {
 
 // session 运行一个适配器进程直到它退出，返回退出原因。
 func (s *Supervisor) session() error {
+	var key []byte
+	if s.command.Key != nil {
+		// 钥匙串授权没有时限，用户这时退出应用，不能等他先回答。
+		type answer struct {
+			key []byte
+			err error
+		}
+		got := make(chan answer, 1)
+		go func() {
+			key, err := s.command.Key()
+			got <- answer{key, err}
+		}()
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case a := <-got:
+			if a.err != nil {
+				return &Error{Code: "key_unavailable", Message: a.err.Error()}
+			}
+			key = a.key
+		}
+	}
 	cmd := exec.Command(s.command.Node, s.command.Entry)
 	cmd.Env = append([]string(nil), s.command.Env...)
 	// 退出后如有孙进程继承了输出管道，WaitDelay 防止 Wait 无限阻塞。
@@ -157,7 +181,7 @@ func (s *Supervisor) session() error {
 	tail := &tailBuffer{next: s.command.Log}
 	cmd.Stdout = tail
 	cmd.Stderr = tail
-	link, err := newLink(cmd)
+	link, err := newLink(cmd, key)
 	if err != nil {
 		return err
 	}
@@ -175,10 +199,17 @@ func (s *Supervisor) session() error {
 	handshake, cancel := context.WithTimeout(s.ctx, handshakeTimeout)
 	conn, err := link.connect(handshake, gone, s.onEvent)
 	if err == nil {
+		// 后台启动时就要向界面查询显示器、创建网页，握手完成前也能回复。
+		s.mu.Lock()
+		s.conn, s.pid = conn, cmd.Process.Pid
+		s.mu.Unlock()
 		err = conn.Call(handshake, "hello", map[string]any{"protocol": ProtocolVersion, "client": "mygo"}, nil)
 	}
 	cancel()
 	if err != nil {
+		s.mu.Lock()
+		s.conn, s.pid = nil, 0
+		s.mu.Unlock()
 		var connErr error
 		if conn != nil {
 			connErr = conn.Err()
@@ -201,9 +232,6 @@ func (s *Supervisor) session() error {
 		}
 		return err
 	}
-	s.mu.Lock()
-	s.conn, s.pid = conn, cmd.Process.Pid
-	s.mu.Unlock()
 	s.readyAt = time.Now()
 	s.logf("后台已就绪 (pid=%d, 用时 %s)", cmd.Process.Pid, time.Since(started).Round(time.Millisecond))
 	s.onPhase(Ready, nil)

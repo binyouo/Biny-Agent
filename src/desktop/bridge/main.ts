@@ -19,7 +19,7 @@ try {
   const openChannel = takeBridgeChannel();
   const environment = requireIsolatedEnvironment();
   if (hostArgument >= 0) {
-    // 与适配器同一入口启动 Host，启动计划因此不会去找 Electron。
+    // 与适配器同一入口启动 Host，启动计划因此不会去找已安装的应用。
     const { runRuntimeHostProcess } = await import("../../runtime/hostProcess.js");
     await runRuntimeHostProcess(process.argv.slice(hostArgument + 1));
   } else {

@@ -5,9 +5,9 @@ import path from "node:path";
 import type { App } from "electron";
 import type { CredentialStore } from "../../../config/credentials.js";
 import { assertTestStatePathIsolated } from "../../../config/paths.js";
+import { dataKeyCipher, hasDataKey, LEGACY_CREDENTIALS_FILE, SEALED_CREDENTIALS_FILE } from "../../../config/sealedFile.js";
 import { moveIntoPlace } from "../../../utils/fs.js";
 
-const CREDENTIALS_FILE = "credentials.enc";
 const encryptionKeySwitch = "--biny-encryption-key";
 
 export interface SafeStorageCipher {
@@ -84,10 +84,16 @@ export class DesktopSafeStorageCredentialStore implements CredentialStore {
 
   constructor(
     root: string,
-    private readonly cipherSource: () => Promise<SafeStorageCipher> | SafeStorageCipher = electronSafeStorageCipher
+    private readonly cipherSource: () => Promise<SafeStorageCipher> | SafeStorageCipher = electronSafeStorageCipher,
+    fileName = LEGACY_CREDENTIALS_FILE
   ) {
     assertTestStatePathIsolated(root);
-    this.filePath = path.join(root, CREDENTIALS_FILE);
+    this.filePath = path.join(root, fileName);
+  }
+
+  /** 由 Biny 主程序交来数据密钥的进程读写新文件，Electron 版继续用自己的。 */
+  static open(root: string): DesktopSafeStorageCredentialStore {
+    return hasDataKey() ? new DesktopSafeStorageCredentialStore(root, () => dataKeyCipher(), SEALED_CREDENTIALS_FILE) : new DesktopSafeStorageCredentialStore(root);
   }
 
   async get(account: string): Promise<string | undefined> {

@@ -54,7 +54,7 @@ func (s *Store) newPanels() *panels.Panels {
 	p := panels.New(s.shell, project, session)
 	p.SidebarWidth = func() float32 { return s.side.layout.flow.Get() }
 	p.SidebarResizing = s.side.layout.resizing.Get
-	p.NewPage, p.WindowOrigin = s.platform.NewPage, s.platform.WindowOrigin
+	p.NewPage, p.EmbedPage = s.platform.NewPage, s.platform.EmbedPage
 	p.Isolated = s.inWorktree
 	p.MarkWeb = func(el ui.Element, page *mygo.WebView) { s.markWeb(el, page) }
 	p.Draft = func(text string) { s.currentComposer().AppendText(text) }

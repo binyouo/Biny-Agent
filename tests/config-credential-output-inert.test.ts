@@ -140,7 +140,7 @@ function harness(route: "file" | "desktop", input = seed()) {
     ConfigRevisionConflictError: class ConfigRevisionConflictError extends Error {},
     FileModelsStore: forbidden, restoreProviderCatalogs: forbidden,
     listModelChoices: forbidden, saveModelSelection: forbidden,
-    existsSync: (path: string) => { assert.equal(path, "/synthetic-config-root/credentials.enc"); return route === "desktop"; },
+    hasDesktopCredentials: (path: string) => { assert.equal(path, "/synthetic-config-root"); return route === "desktop"; },
     path: { join: (...parts: string[]) => parts.join("/") },
     readFile: forbidden,
     createFileConfigStore: (path: string) => { assert.equal(path, "/synthetic-config-root"); fileCalls += 1; return store; },

@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import type { Command } from "commander";
 import { globalConfigDir } from "../../config/paths.js";
+import { hasDesktopCredentials } from "../../config/sealedFile.js";
 import { createFileConfigStore, type AgentConfigStore } from "../../config/store.js";
 import { requestDesktopCommand } from "./desktop.js";
 
@@ -44,7 +43,7 @@ export function registerConfigurationCommands(program: Command, wrap: (action: (
   };
   const execute = async (action: string, input: Record<string, unknown>, json?: boolean): Promise<void> => {
     let value: unknown;
-    if (existsSync(path.join(configRoot, "credentials.enc"))) {
+    if (hasDesktopCredentials(configRoot)) {
       try {
         value = await requestDesktopCommand("configuration", { operation: action, input });
       } catch (error) {

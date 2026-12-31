@@ -4,7 +4,9 @@ import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import type { Writable } from "node:stream";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
+import { dataKeyHandoff, hasDataKey } from "../../config/sealedFile.js";
 import { secureLocalIpcEndpoint } from "../../utils/localIpc.js";
 import {
   acquireHostLock, desktopApplicationLaunch, ensureRuntimeHostDirectory, isProcessAlive, readRegistration, removeRegistration,
@@ -241,10 +243,15 @@ async function spawnMemoryOwner(root: string, configRoot: string): Promise<HostR
   const entryPath = path.join(path.dirname(currentFile), `../memoryProcess${currentFile.endsWith(".ts") ? ".ts" : ".js"}`);
   const plan = runtimeHostLaunchPlan(path.join(root, ".memory-owner"), {
     workspaceRoot: root, configDir: configRoot, entryPath, lifecycleMode: "service",
-    electronAppPath: process.versions.electron === undefined ? undefined : desktopMemoryEntry ?? desktopApplicationLaunch(configRoot).appPath
+    electronAppPath: process.versions.electron === undefined && !(hasDataKey() && desktopMemoryEntry) ? undefined : desktopMemoryEntry ?? desktopApplicationLaunch(configRoot).appPath
   });
   const args = plan.args.map(arg => arg === "--biny-runtime-host" ? "--biny-memory-owner" : arg);
-  const child = spawn(plan.executable, args, { env: { ...plan.env, BINY_AGENT_DIR: root }, detached: true, stdio: "ignore", windowsHide: true });
+  const key = dataKeyHandoff(3);
+  const child = spawn(plan.executable, args, {
+    env: { ...plan.env, ...key.env, BINY_AGENT_DIR: root }, detached: true, windowsHide: true,
+    stdio: ["ignore", "ignore", "ignore", ...key.pipe ? ["pipe" as const] : []]
+  });
+  key.send(child.stdio[3] as Writable | undefined);
   let failure: Error | undefined;
   child.once("error", error => { failure = error; });
   child.unref();

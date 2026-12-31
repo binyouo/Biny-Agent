@@ -163,6 +163,8 @@ Parts of Biny are copied, ported or adapted from this project, including:
 - skills in src/bundled-skills
 - the iOS app in mobile/ios
 - the session row highlight in native/mygo-desktop/internal/app/sidebar_highlight.go
+- the WebKit page, dialog and input handling in native/mygo-desktop/internal/webhost
+  and native/mygo-desktop/internal/webinput
 - the Computer Use engine in native/computer-use/alma
 - the browser extension in src/browser-extension and its connection to Biny in
   src/browser/BrowserRelay.ts

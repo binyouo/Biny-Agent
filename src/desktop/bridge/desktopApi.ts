@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { createActivityMemoryPipeline, matchActivityProject } from "../../activity/memoryPipeline.js";
-import { focusedWindowProbePath, getActivityPermissions, inputMonitorPath, isolatedCapture } from "./activity.js";
+import { focusedWindowProbePath, getActivityPermissions, inputMonitorPath, activityCapture } from "./activity.js";
 import { computerDesktopEndpoint } from "../../computer/desktopActivity.js";
 import { globalAgentDir } from "../../config/paths.js";
 import type { FileConfigStore } from "../../config/store.js";
@@ -30,8 +30,8 @@ import { PersonalPresenceService } from "./personalPresence.js";
 import { projectPreferencesSchema } from "../../runtime/projectPreferences.js";
 import { ProjectHandoffInbox, writeHandoffProjects } from "../../runtime/projectHandoff.js";
 import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
-import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
-import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
+import { DesktopRemoteStore, SEALED_REMOTE_FILE } from "../electron/main/DesktopRemoteStore.js";
+import { dataKeyCipher } from "../../config/sealedFile.js";
 import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
 import type { DesktopSettingsTransaction } from "../electron/main/DesktopSettingsTransaction.js";
 import { DesktopSkillService } from "../electron/main/DesktopSkillService.js";
@@ -55,7 +55,6 @@ interface BridgeDesktopOptions {
   userDataRoot: string;
   browser?: RegisterContext["browser"];
   /** 共享浏览器的标签平时所在的窗口，与 browser 一起提供。 */
-  browserHost?: () => import("electron").BaseWindow;
   /** 命令行和 Agent 连接桌面应用的本地通道。 */
   automation?: BrowserAutomationEndpoint;
   version: string;
@@ -163,14 +162,9 @@ export class BridgeDesktopApi {
       indexEntry: async (entry) => await agents.indexActivityMemoryEntry(entry),
       findSimilarEntries: async (query, search) => await agents.findMemorySimilarEntries(query, search)
     });
-    const capture = options.shared ? await import("../electron/main/activityCapture.js") : undefined;
     const activity = new ActivityRecorderService({
       configStore, inputMonitorPath,
-      ...capture ? {
-        captureDesktopScreen: capture.captureActivityDesktopScreen,
-        encodeFrame: capture.encodeActivityFrame,
-        recompressSnapshot: capture.recompressActivitySnapshot
-      } : isolatedCapture,
+      ...activityCapture,
       writeMemories: memoryPipeline.writeMemories,
       getEmbeddingRuntime,
       emit: (snapshot) => emit("activityEvent", snapshot)
@@ -178,8 +172,8 @@ export class BridgeDesktopApi {
     // 要先核对已有截图，记录多时较慢，不挡着界面启动。只有读写 Computer History 的接口才等它。
     const activityReady = activity.initialize().catch((error: unknown) => console.warn("[Activity]", redactSecrets(String(error))));
     const remoteStore = new DesktopRemoteStore(desktopRoot, options.shared
-      ? electronSafeStorageCipher
-      : async () => ({ isAvailable: () => false, encrypt: () => { throw new Error("系统加密存储不可用。"); }, decrypt: () => { throw new Error("系统加密存储不可用。"); } }));
+      ? async () => dataKeyCipher()
+      : async () => ({ isAvailable: () => false, encrypt: () => { throw new Error("系统加密存储不可用。"); }, decrypt: () => { throw new Error("系统加密存储不可用。"); } }), SEALED_REMOTE_FILE);
     await remoteStore.load();
     if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
     const remoteProvider: RemoteHostProvider = {
@@ -340,19 +334,19 @@ export class BridgeDesktopApi {
         console.warn("[ThreadBrief]", redactSecrets(error instanceof Error ? error.message : String(error)));
       });
     };
-    if (options.browser && options.browserHost) {
+    if (options.browser) {
       const browser = options.browser;
       handlers.set(desktopIpc.browserScreenshot, async (_event, projectId, tabId) => {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return await browser.captureEmbeddedPNG(projects.requireProject(projectId).id, tabId);
       });
       const { BrowserLive } = await import("./browserLive.js");
-      const live = new BrowserLive(browser, options.browserHost);
+      const live = new BrowserLive(browser);
       const liveTab = (projectId: unknown, tabId: unknown): [string, string] => {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return [projects.requireProject(projectId).id, tabId];
       };
-      handlers.set(desktopIpc.browserLiveShow, async (_event, projectId, tabId, area) => { await live.show(...liveTab(projectId, tabId), area); });
+      handlers.set(desktopIpc.browserLiveShow, async (_event, projectId, tabId, visible) => await live.show(...liveTab(projectId, tabId), visible === true));
       handlers.set(desktopIpc.browserLiveNext, async (_event, projectId, tabId) => await live.next(liveTab(projectId, tabId)[1]));
       handlers.set(desktopIpc.browserLiveInput, async (_event, projectId, tabId, events) => { await live.input(liveTab(projectId, tabId)[1], events); });
       const { attachNativeServices } = await import("./nativeServices.js");
@@ -361,7 +355,7 @@ export class BridgeDesktopApi {
         appshot: event => emit("appshotsEvent", event),
         navigate: target => emit("computerNavigate", target),
         show: async visible => { await options.port.request(visible ? "window.show" : "window.hide", {}); }
-      }, options.browser, projects, configStore, () => settings.assertRuntimeReady(), activity, () => remoteAccess.iceServers());
+      }, options.browser, projects, configStore, () => settings.assertRuntimeReady(), activity);
       remoteProvider.screen = services.screen;
       api.releaseComputer = services.release;
       api.pauseComputer = services.pause;

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { BridgeClient, createSandbox } from "../tests/fixtures/mygo-bridge-client.mjs";
@@ -55,9 +56,9 @@ try {
   // /D 必须在最后，并且不能加引号。
   execFileSync(setup, ["/S", `/D=${install}`], { windowsVerbatimArguments: true, stdio: "inherit", timeout: 600_000 });
   const app = path.join(install, "Biny.exe");
-  const runtime = path.join(install, "runtime"), electron = path.join(install, "electron", "electron.exe");
+  const runtime = path.join(install, "runtime");
   const node = path.join(runtime, "bin", "node.exe");
-  for (const file of [app, electron, node, path.join(install, "ghostty-vt.dll")]) assert.ok(existsSync(file), `安装后缺少 ${file}`);
+  for (const file of [app, node, path.join(install, "ghostty-vt.dll")]) assert.ok(existsSync(file), `安装后缺少 ${file}`);
   execFileSync(node, ["-e", 'for (const name of ["node-pty", "sharp", "onnxruntime-node"]) require(name); const { DatabaseSync } = require("node:sqlite"); require("sqlite-vec").load(new DatabaseSync(":memory:", { allowExtension: true }));'], { cwd: runtime, stdio: "inherit" });
   execFileSync(path.join(runtime, "node_modules", "@vscode", `ripgrep-win32-${process.arch}`, "bin", "rg.exe"), ["--version"], { stdio: "inherit" });
 
@@ -65,7 +66,7 @@ try {
   sandboxes.push(isolated.root, shared.root, ui.root);
   const { BINY_AGENT_DIR: _agent, BINY_KEYCHAIN_SERVICE: _service, ...clean } = shared.env;
   await hello("隔离模式", path.join(runtime, "dist", "desktop", "bridge", "main.js"), node, isolated);
-  await hello("共享模式", path.join(runtime, "shared"), electron, { root: shared.root, env: clean }, { BINY_MYGO_SHARED: "1" });
+  await hello("共享模式", path.join(runtime, "shared"), node, { root: shared.root, key: randomBytes(32), env: clean }, { BINY_MYGO_SHARED: "1" });
 
   const { BINY_AGENT_DIR: _uiAgent, BINY_KEYCHAIN_SERVICE: _uiService, ...uiEnv } = ui.env;
   const data = path.join(root, "data"), log = path.join(data, "logs", "adapter.log");

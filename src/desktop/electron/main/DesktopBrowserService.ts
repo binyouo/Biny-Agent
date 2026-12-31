@@ -7,7 +7,7 @@ import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertFetchableUrl, type HostnameResolver } from "../../../tools/web/addressPolicy.js";
 import { promisify } from "node:util";
-import { BrowserWindow, WebContentsView, clipboard, session, type BaseWindow, type NativeImage, type WebContents, type Cookie, type CookiesSetDetails } from "electron";
+import { BrowserWindow, WebContentsView, clipboard, session, type NativeImage, type WebContents, type Cookie, type CookiesSetDetails } from "electron";
 import { desktopIpc, type DesktopCookieJarStatus, type DesktopBrowserSnapshot, type DesktopBrowserTab, type DesktopBrowserAction, type DesktopBrowserBounds } from "../../protocol.js";
 import type { BrowserAutomationEndpoint, BrowserDomSnapshot } from "../../../tools/browser.js";
 import { BrowserRelay } from "../../../browser/BrowserRelay.js";
@@ -43,6 +43,14 @@ import { localIpcEndpoint, removeLocalIpcEndpoint, secureLocalIpcEndpoint } from
 import { BrowserEnvironmentStore, browserPartitionForEnvironment, type BrowserEnvironmentInput } from "../../browserEnvironments.js";
 
 const execFileAsync = promisify(execFile);
+
+/** 单独为一次读取准备的分区。collect 把新的登录状态带回原分区，dispose 在网页都关闭后调用。 */
+interface IsolatedPartition { partition: string; collect(): Promise<void>; dispose(): Promise<void> }
+
+async function fitJpeg(image: Buffer, size: { width: number; height?: number }, quality: number): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
+  return await sharp(image).resize({ ...size, fit: size.height ? "fill" : "inside" }).flatten({ background: "#ffffff" }).jpeg({ quality }).toBuffer();
+}
 
 const browserPartition = "persist:biny-browser";
 const xiaohongshuPartition = "persist:biny-xiaohongshu";
@@ -94,8 +102,7 @@ export class DesktopBrowserService {
         this.previewActivity?.({ id: `relay:${target.browserId}:${target.tabId}`, label: target.browserName, sessionId: target.sessionId,
           capture: async () => {
             const response = await relay.glance(target.browserId, target.tabId);
-            const { nativeImage } = await import("electron");
-            const image = nativeImage.createFromBuffer(Buffer.from(response.data, "base64")).resize({ width: 1024 }).toJPEG(50);
+            const image = await fitJpeg(Buffer.from(response.data, "base64"), { width: 1024 }, 50);
             if (image.byteLength > 1048576) throw new Error("browser_preview_budget_exceeded");
             return { mimeType: "image/jpeg", dataBase64: image.toString("base64") };
           }
@@ -169,9 +176,10 @@ export class DesktopBrowserService {
     private readonly assertCookieMutationAllowed: () => void = () => undefined,
     private readonly resolveWebHostname?: HostnameResolver,
     private readonly browserEnvironments = new BrowserEnvironmentStore(),
-    // MyGo 没有 Electron 主窗口。标签由本服务持有，平时放在 hiddenHost 给出的看不见的窗口里，显示时移交给同一套浮窗。
+    // MyGo 没有 Electron 主窗口。标签由本服务持有，平时在后台运行，由面板或浮窗显示。
     private readonly detachedState?: (snapshot: DesktopBrowserSnapshot) => void,
-    private readonly hiddenHost?: () => BaseWindow
+    /** 系统网页引擎不能逐个拦截请求，由它为读取网页准备一个先检查地址的分区。没有时在 Electron 的请求拦截里检查。 */
+    private readonly isolatePartition?: (partition: string, check: (url: URL) => Promise<void>) => Promise<IsolatedPartition>
   ) {}
 
   browserEnvironmentSnapshot() { return this.browserEnvironments.list(); }
@@ -351,7 +359,7 @@ export class DesktopBrowserService {
     return this.browserAction(projectId, action);
   }
 
-  browserAction(projectId: string, action: DesktopBrowserAction, partition?: string, background = false): DesktopBrowserSnapshot {
+  browserAction(projectId: string, action: DesktopBrowserAction, partition?: string, background = false, isolated?: string): DesktopBrowserSnapshot {
     const host = this.desktopWindow;
     if (!this.detachedState && (!host || host.isDestroyed())) throw new Error("浏览器主窗口不可用。");
     if ((action.type === "new" || action.type === "navigate") && action.url !== undefined && !isHttpUrl(action.url)) throw new Error("浏览器仅支持 HTTP 和 HTTPS 地址。");
@@ -366,7 +374,7 @@ export class DesktopBrowserService {
       const managedEnvironmentPartition = targetPartition === browserPartitionForEnvironment(environmentId);
       if (!background) this.hideEmbeddedBrowser();
       if (targetPartition === browserPartition) this.attachCookieListener();
-      const view = new WebContentsView({ webPreferences: { partition: targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+      const view = new WebContentsView({ webPreferences: { partition: isolated ?? targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
       view.setBounds({ x: 0, y: 0, width: 1180, height: 820 });
       this.parkView(view);
       const id = randomUUID();
@@ -552,14 +560,12 @@ export class DesktopBrowserService {
   }
 
   /** 标签没有移到浮窗时所在的窗口。 */
-  private tabHost(): BaseWindow | undefined {
-    const host = this.desktopWindow ?? this.hiddenHost?.();
-    return host?.isDestroyed() ? undefined : host;
+  private tabHost(): BrowserWindow | undefined {
+    return this.desktopWindow?.isDestroyed() ? undefined : this.desktopWindow;
   }
 
-  /** 收起标签。Windows 上只有放在窗口里且没有隐藏的网页才有尺寸，否则点击会被丢掉；看不见的窗口里不用再隐藏一次。 */
   private parkView(view: WebContentsView): void {
-    view.setVisible(this.hiddenHost !== undefined);
+    view.setVisible(false);
     this.tabHost()?.contentView.addChildView(view);
   }
 
@@ -847,7 +853,7 @@ export class DesktopBrowserService {
 
   async importXiaohongshuCookies(): Promise<DesktopCookieJarStatus> {
     this.assertCookieMutationAllowed();
-    const text = clipboard.readText();
+    const text = await Promise.resolve(clipboard.readText());
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error("Cookie 内容超过 1 MB。");
     const cookies = parseCookieJar(text);
     if (!cookies.length || cookies.some((cookie) => !isXiaohongshuDomain(cookie.domain))) throw new Error("请提供仅包含小红书域名的 Cookie-Editor JSON。");
@@ -1018,7 +1024,7 @@ export class DesktopBrowserService {
               }
             }
             this.previewActivity({ id: `browser:${contents.id}`, label: contents.getTitle() || "浏览器", projectId, sessionId,
-              capture: async () => { if (contents.isDestroyed()) throw new Error("browser_preview_closed"); const image = (await this.capturePage(contents)).resize({ width: 1024 }).toJPEG(50); if (image.byteLength > 1048576) throw new Error("browser_preview_budget_exceeded"); return { mimeType: "image/jpeg", dataBase64: image.toString("base64") }; }
+              capture: async () => { if (contents.isDestroyed()) throw new Error("browser_preview_closed"); const image = await fitJpeg((await this.capturePage(contents)).toPNG(), { width: 1024 }, 50); if (image.byteLength > 1048576) throw new Error("browser_preview_budget_exceeded"); return { mimeType: "image/jpeg", dataBase64: image.toString("base64") }; }
             });
           } catch (error) { console.error("Browser preview notification failed after completed action", error instanceof Error ? error.name : "Error"); }
         }
@@ -1094,6 +1100,7 @@ export class DesktopBrowserService {
     const timer = setTimeout(() => controller.abort(new Error("网页读取超时，请重试。")), timeoutMs);
     let window: BrowserWindow | undefined;
     let contents: WebContents | undefined;
+    let isolated: IsolatedPartition | undefined;
     let projectId: string | undefined;
     let tabId: string | undefined;
     let completed = false;
@@ -1114,18 +1121,29 @@ export class DesktopBrowserService {
         this.requireBrowserEnvironment(environmentId);
       }
       controller.signal.throwIfAborted();
-      this.guardWebPartition(partition);
+      // 网页要去的地址被拒绝时，用拒绝的原因结束读取，而不是笼统的加载失败。
+      const heading = { host: target.host };
+      if (this.isolatePartition) {
+        // 用户允许访问内网时没有要挡的地址，直接用原来的分区。
+        if (!allowPrivateNetwork) isolated = await Promise.race([this.isolatePartition(partition, async (url) => {
+          try { await assertFetchableUrl(url, { allowPrivateNetwork, resolveHostname: this.resolveWebHostname }); }
+          catch (error) {
+            if (url.host === heading.host || url.hostname === heading.host) controller.abort(error instanceof Error ? error : new Error("网页地址不可访问。"));
+            throw error;
+          }
+        }), interrupted]);
+      } else this.guardWebPartition(partition);
       const visible = args.visible === true && typeof args.projectId === "string" && this.showing(args.projectId);
       if (visible) {
         projectId = args.projectId as string;
-        const state = this.browserAction(projectId, { type: "new", environmentId }, partition);
+        const state = this.browserAction(projectId, { type: "new", environmentId }, partition, false, isolated?.partition);
         tabId = state.activeId!;
         const tab = this.embeddedProjects.get(projectId)!.tabs.get(tabId)!;
         tab.state.url = target.href;
         contents = tab.view.webContents;
         this.emitBrowserState(projectId);
       } else {
-        window = new BrowserWindow({ show: false, webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, disableDialogs: true } });
+        window = new BrowserWindow({ show: false, webPreferences: { partition: isolated?.partition ?? partition, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, disableDialogs: true } });
         contents = window.webContents;
       }
       const page = contents;
@@ -1133,6 +1151,8 @@ export class DesktopBrowserService {
       let redirects = 0;
       const maxRedirects = args.maxRedirects === 0 ? 0 : readNumber(args.maxRedirects, 5, 20);
       page.on("did-navigate", (_event, _url, code: number) => { if (typeof code === "number") status = code; });
+      page.on("did-start-navigation", (_event, url, _inPlace, mainFrame) => { if (mainFrame && URL.canParse(url)) heading.host = new URL(url).host; });
+      page.on("will-redirect", (_event, url) => { if (URL.canParse(url)) heading.host = new URL(url).host; });
       page.on("will-redirect", (event) => { if (++redirects > maxRedirects) { event.preventDefault(); controller.abort(new Error("网页跳转次数超过限制。")); } });
       page.once("destroyed", () => { this.guardedPages.delete(page.id); controller.abort(new Error("网页已关闭。")); });
       page.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -1195,8 +1215,11 @@ export class DesktopBrowserService {
         if (window || !completed) this.guardedPages.delete(contents.id);
         if (!contents.isDestroyed()) contents.stop();
       }
+      await isolated?.collect().catch(() => undefined);
       if (window && !window.isDestroyed()) window.destroy();
       if (!completed && projectId && tabId && this.embeddedProjects.get(projectId)?.tabs.has(tabId)) this.browserAction(projectId, { type: "close", tabId });
+      // 留给用户看的标签还在用这个分区。
+      if (window || !completed) await isolated?.dispose().catch(() => undefined);
     }
   }
 
@@ -1247,19 +1270,20 @@ export class DesktopBrowserService {
     if (method === "clipboard") {
       if (args.action === "read") {
         const { includeImage } = browserClipboardReadSchema.parse({ includeImage: args.includeImage });
-        const text = clipboard.readText();
+        // Biny 的界面进程异步返回剪贴板内容，Electron 直接返回，两种都要能用。
+        const text = await Promise.resolve(clipboard.readText());
         const result = { text: text.slice(0, maxBrowserClipboardReadCharacters), truncated: text.length > maxBrowserClipboardReadCharacters };
         if (!includeImage) return result;
-        const image = clipboard.readImage();
+        const image = await Promise.resolve(clipboard.readImage());
         if (image.isEmpty()) return { ...result, hasImage: false };
         const { width, height } = image.getSize();
         if (width * height > 32_000_000) return { ...result, hasImage: true, imageStatus: "too_large" };
         const scale = Math.min(1, 1280 / width, 1600 / height);
-        const resized = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: "good" });
-        let data = resized.toJPEG(65);
+        const png = image.toPNG();
+        let data = await fitJpeg(png, { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }, 65);
         if (data.length > maxBrowserClipboardImageBytes) {
           const smallScale = Math.min(scale, 960 / width, 1200 / height);
-          data = image.resize({ width: Math.max(1, Math.round(width * smallScale)), height: Math.max(1, Math.round(height * smallScale)), quality: "good" }).toJPEG(45);
+          data = await fitJpeg(png, { width: Math.max(1, Math.round(width * smallScale)), height: Math.max(1, Math.round(height * smallScale)) }, 45);
         }
         if (data.length > maxBrowserClipboardImageBytes) return { ...result, hasImage: true, imageStatus: "too_large" };
         return { ...result, hasImage: true, imageStatus: "available", imageData: data.toString("base64") };
@@ -1540,11 +1564,11 @@ export class DesktopBrowserService {
   }
 
   /** 现成的画面，网页刚变化时可能还是上一帧，适合持续刷新的预览。没有显示在任何窗口里的网页没有现成的画面，只能让它画一帧。 */
-  private async capturePage(contents: WebContents, signal?: AbortSignal): Promise<NativeImage> {
+  private async capturePage(contents: WebContents, signal?: AbortSignal): Promise<Pick<NativeImage, "toPNG">> {
     try { return await contents.capturePage(); }
     catch {
       const image = await this.drawPNG(contents, signal);
-      return (await import("electron")).nativeImage.createFromBuffer(image);
+      return { toPNG: () => image };
     }
   }
 

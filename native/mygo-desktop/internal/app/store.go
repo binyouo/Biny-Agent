@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo"
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
@@ -20,11 +22,11 @@ import (
 type Platform struct {
 	Shared  bool
 	NewPage panels.PageFactory
-	// WindowOrigin 是主窗口内容区左上角在屏幕上的位置。
-	WindowOrigin func() (x, y float32)
-	ChooseFiles  func(done func([]string))
-	OpenURL      func(string)
-	RevealPath   func(string)
+	// EmbedPage 在当前位置放入后台打开的网页，网页已关闭时返回 false。
+	EmbedPage   func(id string, style ...st.Attr) (ui.Element, *mygo.WebView, bool)
+	ChooseFiles func(done func([]string))
+	OpenURL     func(string)
+	RevealPath  func(string)
 	// Quit 走一遍正常的退出流程，有任务在运行时会先询问。
 	Quit func()
 	// Notify 在窗口不在前台时发一条系统通知，sound 为真时带系统提示音，点按后执行 open。

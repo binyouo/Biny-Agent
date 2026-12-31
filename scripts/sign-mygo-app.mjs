@@ -1,4 +1,4 @@
-// 由 mygo build 在生成磁盘映像前调用（mygo.json 的 macos.signCommand）：嵌入 Electron 辅助程序，由内到外签名，需要时公证。
+// 由 mygo build 在生成磁盘映像前调用（mygo.json 的 macos.signCommand）：由内到外签名，需要时公证。
 // 用法：node scripts/sign-mygo-app.mjs <.app>
 // 没有设置 BINY_MYGO_SIGN_IDENTITY 时使用 ad-hoc 签名，不启用 Hardened Runtime，也不公证。
 import { execFileSync } from "node:child_process";
@@ -46,7 +46,7 @@ export function nestedCode(app) {
 /** Hardened Runtime 默认禁止的能力，按实际使用的程序放开。 */
 export function entitlementsFor(name) {
   if (name === "") return "app";
-  if (name === "Contents/Resources/runtime/bin/node" || name.includes("/node_modules/@oven/bun-") || name.startsWith("Contents/Resources/electron/") && !/\.(?:framework|dylib)$/u.test(name)) return "node";
+  if (name === "Contents/Resources/runtime/bin/node" || name.includes("/node_modules/@oven/bun-")) return "node";
   if (name.endsWith("/calendar-reader")) return "calendar";
   if (name.endsWith("/computer-use.app") || name.endsWith("/activity-browser-tab")) return "automation";
   return undefined;
@@ -95,7 +95,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const app = path.resolve(process.argv[2] ?? "");
   if (!app.endsWith(".app")) throw new Error("用法：node scripts/sign-mygo-app.mjs <.app>");
   // MyGo 的资源复制会展开 framework 中的符号链接，用 ditto 原样嵌入。
-  run("ditto", [path.join(root, "out/mygo/electron"), path.join(app, "Contents/Resources/electron")]);
   const identity = process.env.BINY_MYGO_SIGN_IDENTITY || "-";
   sign(app, identity);
   if (identity !== "-") notarize(app);

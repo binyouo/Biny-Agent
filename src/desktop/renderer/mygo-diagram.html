@@ -2,10 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src data:; connect-src https:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; font-src data:; img-src data:; connect-src https:; base-uri 'none'; form-action 'none'">
   <title>图表</title>
+  <link rel="stylesheet" href="diagram.css">
 </head>
 <body>
-  <script type="module" src="/src/mygoDiagram.ts"></script>
+  <script src="diagram.js"></script>
 </body>
 </html>

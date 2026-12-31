@@ -3,14 +3,14 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
-import { BridgeClient, createSharedSandbox, packagedElectron } from "./fixtures/mygo-bridge-client.mjs";
+import { BridgeClient, createSharedSandbox, packagedNode } from "./fixtures/mygo-bridge-client.mjs";
 
 const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
 test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后仍可继续", {
   skip: !runtime, timeout: 60_000
 }, async () => {
   const sandbox = createSharedSandbox("biny-diagram-");
-  const client = new BridgeClient(path.join(runtime!, "shared"), sandbox, { node: packagedElectron(runtime) });
+  const client = new BridgeClient(path.join(runtime!, "shared"), sandbox, { node: packagedNode(runtime!), web: true });
   try {
     await client.call("hello", { protocol: 2 });
     const render = async (code: string, dark = false, language = "mermaid") => {

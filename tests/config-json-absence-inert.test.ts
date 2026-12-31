@@ -57,7 +57,7 @@ function fixture(config: Record<string, unknown>, encrypted = false, failure?: E
     console: { log: (...values: unknown[]) => stdout.push(format(...values)), error: (...values: unknown[]) => stderr.push(format(...values)) },
     globalConfigDir: () => "/synthetic-agent",
     path: { join: (...parts: string[]) => parts.join("/") },
-    existsSync: (file: string) => { assert.equal(file, "/synthetic-agent/credentials.enc"); return encrypted; },
+    hasDesktopCredentials: (root: string) => { assert.equal(root, "/synthetic-agent"); return encrypted; },
     createFileConfigStore: (root: string) => { assert.equal(root, "/synthetic-agent"); assert.equal(encrypted, false); return store; },
     redactSecrets: (value: string) => value,
     readFile: forbidden, writeSetting: forbidden, updateConfig: forbidden,
