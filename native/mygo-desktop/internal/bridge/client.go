@@ -78,19 +78,26 @@ func (c *Conn) read(r io.Reader, onEvent func(json.RawMessage)) {
 			readErr = fmt.Errorf("read frame: %w", err)
 			return
 		}
+		var kind struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(body, &kind); err != nil {
+			readErr = fmt.Errorf("decode frame: %w", err)
+			return
+		}
+		// 推送的其他字段由接收方解析：反向窗口请求的 id 是字符串，与回复的数字编号不同。
+		if kind.Type != "response" {
+			onEvent(body)
+			continue
+		}
 		var head struct {
-			Type   string          `json:"type"`
 			ID     uint64          `json:"id"`
 			Result json.RawMessage `json:"result"`
 			Error  *Error          `json:"error"`
 		}
 		if err := json.Unmarshal(body, &head); err != nil {
-			readErr = fmt.Errorf("decode frame: %w", err)
+			readErr = fmt.Errorf("decode response: %w", err)
 			return
-		}
-		if head.Type != "response" {
-			onEvent(body)
-			continue
 		}
 		c.mu.Lock()
 		ch := c.pending[head.ID]
