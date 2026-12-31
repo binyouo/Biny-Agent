@@ -260,7 +260,7 @@ export class ProjectWorkService {
     return this.relaying !== undefined || this.relayTimer !== undefined || [...this.entries.values()].some(({ work }) => projectWorkActive(work));
   }
 
-  /** 有 PR 要盯：Biny 开着时 Host 不因为空闲退出。 */
+  /** 有 PR 要盯：有客户端连着时 Host 不因为空闲退出。 */
   isWatching(): boolean {
     return this.works().some(work => watchesPullRequest(work));
   }

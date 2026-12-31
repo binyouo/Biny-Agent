@@ -25,9 +25,8 @@ import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
 import type { AgentRuntimeUpdate } from "../agentEvents.js";
 
 export interface RuntimeHostBusinessComposition {
-  hasActiveWork(): boolean;
-  /** 没有正在做的，但桌面端开着时要留着看的：项目里的事开的 PR。 */
-  isWatching(): boolean;
+  /** observed 表示有客户端连着：这时还开着的 PR 也算，没人看着时不为它留在后台。 */
+  hasActiveWork(observed?: boolean): boolean;
   start(): void;
   stop(): void;
   handleRuntimeUpdate(update: AgentRuntimeUpdate): void;
@@ -194,9 +193,8 @@ export function createRuntimeHostBusinessComposition(
   });
 
   return {
-    hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
-      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || projectWork.hasActiveWork() || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
-    isWatching: () => projectWork.isWatching(),
+    hasActiveWork: (observed) => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
+      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || projectWork.hasActiveWork() || (observed === true && projectWork.isWatching()) || followUps.hasActiveWork() || sideReplies.hasActiveWork() || diary.hasActiveWork() || soulGrowth.hasActiveWork(),
     personalRuns,
     projectWork,
     sideReplies,
