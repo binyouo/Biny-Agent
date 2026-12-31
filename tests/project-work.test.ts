@@ -9,6 +9,7 @@ import { ensureAgentDirs, sessionFilePath } from "../src/session/store.js";
 import type { AgentRuntimeUpdate } from "../src/runtime/agentEvents.js";
 import { WorktreeDirtyError } from "../src/runtime/host/worktree.js";
 import type { InteractiveRuntimeHandle } from "../src/runtime/InteractiveAgentRuntime.js";
+import { projectInstructionsPrompt, projectPreferenceRules, readProjectPreferences, writeProjectPreferences } from "../src/runtime/projectPreferences.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../src/runtime/projectMain.js";
 import { attentionKey, conversationAsks, listProjectWork, projectFileRules, projectWorkGate, projectWorkNextInput, projectWorkSummaryInput, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
 
@@ -189,6 +190,39 @@ test("at most three run at once, follow-ups do not wait for a slot, and in-place
   assert.equal(other.sessions.length, 2);
   other.sessions[0]!.end("completed", "好了。");
   await until(() => other.sessions.length === 3, "the second in-place job follows");
+});
+
+test("the project's settings decide how many run at once and which model new work uses", async (t) => {
+  const models = [{ alias: "fast", displayName: "快的模型" }, { alias: "strong", displayName: "强的模型" }];
+  const used: Array<string | undefined> = [];
+  const { root, sessions, service } = await fixture(t, { models: () => models, pullRequestTickMs: 20, createRuntime: async (_isolated, model) => {
+    used.push(model);
+    const session = new FakeSession(`item-${sessions.length + 1}`);
+    session.service = service;
+    sessions.push(session);
+    return { runtime: session.runtime };
+  } });
+  await service.configure({ concurrency: 1, model: "强的模型", instruction: "界面文字都用中文。" });
+  await service.configure({ instruction: "改完跑测试。" });
+  assert.deepEqual(readProjectPreferences(root), { instructions: "界面文字都用中文。\n改完跑测试。", concurrency: 1, model: "strong" });
+  assert.match(projectInstructionsPrompt(readProjectPreferences(root))!, /改完跑测试。/u);
+  assert.match(projectPreferenceRules(readProjectPreferences(root), models), /up to 1 .*model strong.*\n.*fast \(快的模型\)/u);
+
+  const first = await start(service, "一");
+  await service.dispatch({ title: "二", task: "二", mode: "isolated", parentSessionId: "main", model: "FAST" });
+  await until(() => sessions.length === 1, "one starts");
+  await tick(20);
+  assert.equal(sessions.length, 1);
+  // 在界面里改的只写文件，排队的不用等前一件做完。
+  await writeProjectPreferences(root, { instructions: "", concurrency: 2, model: "gone" });
+  await until(() => sessions.length === 2, "raising the limit starts the queued one");
+  await start(service, "三");
+  assert.deepEqual(used, ["strong", "fast"]);
+  await until(async () => await service.modelOf("item-1") === "strong", "the conversation keeps the model it started with");
+  assert.equal((await find(root, first.workId)).model, "strong");
+  assert.equal((await listProjectWork(root)).find(({ title }) => title === "三")?.model, undefined, "a model that no longer exists is ignored");
+  await assert.rejects(service.dispatch({ title: "四", task: "四", mode: "isolated", parentSessionId: "main", model: "nope" }), /Unknown model "nope"\. Models: fast, strong/u);
+  await assert.rejects(service.configure({ instruction: "长".repeat(8_001) }), /8000/u);
 });
 
 test("work interrupted by a restart is marked and continues in its conversation; queued work starts by itself", async (t) => {

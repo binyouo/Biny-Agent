@@ -399,6 +399,13 @@ export class DesktopAgentManager {
     return { writerConflict: this.writerConflicts.get(key), runtimeError: this.sessionErrors.get(key) ?? this.runtimeErrors.get(projectId) };
   }
 
+  /** 这个项目里可以选的模型。 */
+  async projectModels(projectId: string): Promise<Array<{ alias: string; label: string }>> {
+    const config = await this.configStore.load(this.projects.requireProject(projectId).path);
+    const catalogs = await restoreProviderCatalogs(Object.keys(config.providers), this.modelsStore, config.providers);
+    return listPickerModelChoices(config, catalogs).map(({ alias, displayName }) => ({ alias, label: displayName }));
+  }
+
   async workspaceSnapshot(projectId: string, refreshDetails = true): Promise<DesktopWorkspaceSnapshot> {
     const project = await this.projects.refreshStoredProject(projectId, refreshDetails);
     const managed = this.residentRuntime(projectId);

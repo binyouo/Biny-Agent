@@ -6,6 +6,7 @@ import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
 import { attentionKey, listProjectWork, nextRelay, projectWorkActive, watchesPullRequest, type ProjectWork } from "../../../runtime/projectWork.js";
 import type { PullRequestNote } from "../../../runtime/projectPullRequest.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
+import { readProjectPreferences, writeProjectPreferences, type ProjectPreferences } from "../../../runtime/projectPreferences.js";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../../../session/catalog.js";
 import { createSessionId } from "../../../session/recorder.js";
 import { createSessionFile, ensureAgentDirs } from "../../../session/store.js";
@@ -45,6 +46,7 @@ interface Hosts {
   message(projectId: string, workId: string, text: string, attachments: DesktopAttachment[]): Promise<unknown>;
   act(projectId: string, action: ProjectWorkAction, workId: string): Promise<unknown>;
   approval(projectId: string, sessionId: string): unknown;
+  models(projectId: string): Promise<Array<{ alias: string; label: string }>>;
 }
 
 const attentionText: Partial<Record<ProjectWork["status"], string>> = { waiting: "等你定", failed: "没做完", interrupted: "中断了", review: "等你看" };
@@ -94,6 +96,16 @@ export class DesktopProjectWork {
 
   async act(projectId: string, action: ProjectWorkAction, workId: string): Promise<void> {
     await this.hosts.act(projectId, action, workId);
+  }
+
+  /** 「项目说明」窗口的内容；模型配置读不到时照样能改说明。 */
+  async preferences(projectId: string): Promise<ProjectPreferences & { models: Array<{ alias: string; label: string }> }> {
+    const [dataRoot, models] = await Promise.all([this.projects.dataRoot(projectId), this.hosts.models(projectId).catch(() => [])]);
+    return { ...readProjectPreferences(dataRoot), models };
+  }
+
+  async savePreferences(projectId: string, preferences: ProjectPreferences): Promise<void> {
+    await writeProjectPreferences(await this.projects.dataRoot(projectId), preferences);
   }
 
   private recover(projectId: string, works: readonly ProjectWork[]): void {

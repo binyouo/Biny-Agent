@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { clearMaskRecords, maskingDetail, maskingOverview } from "../../privacy/record.js";
 import { forkSession } from "../../session/fork.js";
+import { filterPickerModelChoices } from "../../llm/ModelManager.js";
 import { validateRunOptions, type RunCommandOptions } from "../oneShot.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -194,7 +195,8 @@ export class RuntimeHostExecution {
   constructor(private readonly host: RuntimeHostServer, runtime: InteractiveRuntimeHandle, commands: CommandRuntime, registration: HostRegistration, createRuntime: RuntimeHostFactory, options: RuntimeHostExecutionOptions = {}) {
     this.createRuntime = async (sessionId, factoryOptions) => {
       const creating = (async () => {
-        const host = await createRuntime(sessionId, factoryOptions);
+        const host = await createRuntime(sessionId, factoryOptions?.runOptions || sessionId === undefined ? factoryOptions
+          : { ...factoryOptions, runOptions: await this.workRunOptions(sessionId) });
         if (this.host.closePromise) {
           try { await host.runtime.close(); }
           catch (error) { this.cleanupFailures.push(error); throw error; }
@@ -243,7 +245,8 @@ export class RuntimeHostExecution {
           return (await this.registry.createFresh({ isolation: "shared", resourceRegistry: this.resourceRegistry })).runtime;
         },
       projectWork: {
-        createRuntime: async (isolated) => await this.createWorkRuntime(isolated),
+        createRuntime: async (isolated, model) => await this.createWorkRuntime(isolated, model),
+        models: () => filterPickerModelChoices(this.commands.agent.listModels()),
         resolveRuntime: async (sessionId) => {
           const { runtime } = this.registry.get(sessionId) ?? await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
           return { runtime, branch: (await this.worktrees.get(sessionId))?.branch };
@@ -296,7 +299,8 @@ export class RuntimeHostExecution {
   }
 
   /** 新建一条做事的会话；项目用不了工作树（不是 Git 仓库、还没有提交）时在项目目录里做。 */
-  private async createWorkRuntime(isolated: boolean): Promise<ProjectWorkRuntime> {
+  private async createWorkRuntime(isolated: boolean, model?: string): Promise<ProjectWorkRuntime> {
+    const runOptions = this.knownModel(model);
     if (isolated) {
       const sessionId = randomUUID();
       let options: RuntimeHostFactoryOptions | undefined;
@@ -306,11 +310,22 @@ export class RuntimeHostExecution {
         if (!(error instanceof WorktreeUnavailableError)) throw error;
       }
       if (options) {
-        const { runtime } = await this.registry.createFresh({ ...options, resourceRegistry: this.resourceRegistry });
+        const { runtime } = await this.registry.createFresh({ ...options, runOptions, resourceRegistry: this.resourceRegistry });
         return { runtime, branch: (await this.worktrees.get(sessionId))?.branch };
       }
     }
-    return { runtime: (await this.registry.createFresh({ isolation: "shared", resourceRegistry: this.resourceRegistry })).runtime };
+    return { runtime: (await this.registry.createFresh({ isolation: "shared", runOptions, resourceRegistry: this.resourceRegistry })).runtime };
+  }
+
+  /** 做事的会话再载入时（重启、从卡片打开）接着用派出时定的模型，不改你平时选的那个。 */
+  private async workRunOptions(sessionId: string): Promise<RunCommandOptions | undefined> {
+    const catalog = await readSessionCatalogRecord(this.host.registration.persistenceRoot, sessionId).catch(() => undefined);
+    return catalog?.background?.kind === "work" ? this.knownModel(await this.businessComposition.projectWork.modelOf(sessionId)) : undefined;
+  }
+
+  /** 模型后来被删掉的，改用当前选的。 */
+  private knownModel(model: string | undefined): RunCommandOptions | undefined {
+    return model && this.commands.agent.listModels().some(({ alias }) => alias === model) ? { model } : undefined;
   }
 
   private async closeIdleSession(sessionId: string): Promise<void> {

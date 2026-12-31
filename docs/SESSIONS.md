@@ -103,7 +103,9 @@ Desktop 支持对已发送的历史消息进行二次编辑：
 MyGo 里每个项目只有一个固定对话。你在里面直接说要做什么，Biny 决定谁来做，不用自己开会话、选分支或建工作树：
 
 - **分派**：一句话里说几件事，会分成几件，各在自己的会话里做，对话里每件一张卡片。能马上答的直接回答。
-- **在哪里做**：要改代码的默认各用一个独立工作树和分支；只看不改的在项目目录里做；你明确要改项目目录，或项目不是 Git 仓库时，直接在项目目录里改，这类一次只做一件。同时最多做三件，多的排队。
+- **在哪里做**：要改代码的默认各用一个独立工作树和分支；只看不改的在项目目录里做；你明确要改项目目录，或项目不是 Git 仓库时，直接在项目目录里改，这类一次只做一件。默认同时最多做三件，多的排队。
+- **项目说明**：项目菜单的「项目说明…」里写这个项目的长期要求，项目对话、派出去的事和「以前的会话」都照着做；也可以在项目对话里说「以后都……」，Biny 会加一条进去。只存在这台电脑的项目数据目录里，不进仓库；要让所有人都照着做的，仍写在仓库的 `AGENTS.md` 里。说明不会放宽授权和安全规则。
+- **几件一起做、用哪个模型**：同一个窗口里可以改同时最多做几件（1 到 6），和派出去的事默认用哪个模型；也可以直接说「一次只做一件」「以后用某个模型做」，或只给某一件指定模型。模型在派出时定下，之后补充要求、重启都接着用，不改你平时选的那个；已经派出的不能换。指定的模型后来被删掉时，跟随当前选的。Biny 自己接力或总结时不会改这些设置。
 - **图片和文件**：跟着一句话发的附件，会和这句话派出的事、补充的要求一起交过去；说清楚要用哪张或用之前发的那张，就只带那些。排队或重启后仍然带着，卡片的「你说的」里写着交过去了哪些。
 - **接力**：说「先查清楚，查完再改」，先做前面的，「再改」记在卡片的「做完以后」里；做完后项目对话自己带着结论接着派下一件，对话里标着「上一步做完了，接着安排」。要等几件都做完的，会等齐。没做完的先等你处理，你让停的不再往下做。要在同一处改动上接着改的几步，算一件事，不拆开。同一句话最多派出二十件。
 - **接回原处**：说「刚才那个改一下」会回到原来那件事的会话接着做，做完、失败或中断过的也一样，对话里写明交给了哪件。点开卡片后，输入框上方会写「交给「…」」，这时说的话直接交给它，点 × 回到由 Biny 安排。
@@ -118,7 +120,7 @@ MyGo 里每个项目只有一个固定对话。你在里面直接说要做什么
 - **重启**：没开始的继续排队；做到一半的标成「中断了」，点「接着做」从原会话继续。
 - **以前的会话**：原来的会话都在侧栏「以前的会话」里，按项目分组，默认收起，照常打开、搜索和继续。项目菜单的「开始新的对话」换一个空的项目对话，旧的也收进这里，派出去的事不受影响，但旧对话里记着的「做完以后」不再自动接着派。
 
-做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。Electron 版和终端没有项目对话，照旧一个会话一件事。
+做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts)、[`projectPreferences.ts`](../src/runtime/projectPreferences.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。Electron 版和终端没有项目对话，照旧一个会话一件事。
 
 ## 终端对话（TUI 与 CLI Chat）
 

@@ -308,6 +308,10 @@ func (w *projectWork) detail() {
 			heading("改动在")
 			ui.Text(func() string { return item().Branch }).Selectable().Style(kit.TextMono, st.TextColor(kit.Secondary))
 		})
+		ui.Show(func() bool { return item().Model != "" }, func() {
+			heading("用的模型")
+			ui.Text(func() string { return item().Model }).Selectable().Style(kit.TextMono, st.TextColor(kit.Secondary))
+		})
 	})
 	w.actions(item)
 }
