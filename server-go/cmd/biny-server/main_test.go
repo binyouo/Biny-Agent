@@ -228,10 +228,10 @@ func TestE2EProtocolLifecycle(t *testing.T) {
 	if hello.ProtocolVersion != 1 || hello.ServerVersion != "e2e-version" {
 		t.Fatalf("hello = %+v", hello)
 	}
-	if len(hello.Revisions) != 4 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 || hello.Revisions["search.project"] != 2 || hello.Revisions["read.page"] != 1 {
-		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:2 read.page:1", hello.Revisions)
+	if len(hello.Revisions) != 5 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 || hello.Revisions["search.project"] != 2 || hello.Revisions["read.page"] != 1 || hello.Revisions["session.summary"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:2 read.page:1 session.summary:1", hello.Revisions)
 	}
-	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "read.page", "search.project", "shutdown", "usage.scan", "workspace.scan"}
+	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "read.page", "search.project", "session.summary", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, wantMethods)
 	}
@@ -282,7 +282,7 @@ func TestE2EDebugMethodsDisabled(t *testing.T) {
 	hello := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, c.hello("h1"))
-	want := []string{"cancel", "hello", "ping", "read.page", "search.project", "shutdown", "usage.scan", "workspace.scan"}
+	want := []string{"cancel", "hello", "ping", "read.page", "search.project", "session.summary", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, want)
 	}

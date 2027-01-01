@@ -11,27 +11,30 @@ import (
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
 	"github.com/binyouo/Biny-Agent/server-go/internal/readpage"
 	"github.com/binyouo/Biny-Agent/server-go/internal/searchproject"
+	"github.com/binyouo/Biny-Agent/server-go/internal/sessionsummary"
 	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
 	"github.com/binyouo/Biny-Agent/server-go/internal/workspacescan"
 )
 
 const (
-	methodHello         = "hello"
-	methodPing          = "ping"
-	methodCancel        = "cancel"
-	methodShutdown      = "shutdown"
-	methodUsageScan     = "usage.scan"
-	methodWorkspaceScan = "workspace.scan"
-	methodSearchProject = "search.project"
-	methodReadPage      = "read.page"
-	methodDebugSleep    = "debug.sleep"
+	methodHello          = "hello"
+	methodPing           = "ping"
+	methodCancel         = "cancel"
+	methodShutdown       = "shutdown"
+	methodUsageScan      = "usage.scan"
+	methodWorkspaceScan  = "workspace.scan"
+	methodSearchProject  = "search.project"
+	methodReadPage       = "read.page"
+	methodSessionSummary = "session.summary"
+	methodDebugSleep     = "debug.sleep"
 )
 
 const (
-	usageScanRevision     = 1
-	workspaceScanRevision = 1
-	searchProjectRevision = 2
-	readPageRevision      = 1
+	usageScanRevision      = 1
+	workspaceScanRevision  = 1
+	searchProjectRevision  = 2
+	readPageRevision       = 1
+	sessionSummaryRevision = 1
 )
 
 // Handler implements one protocol method.
@@ -63,6 +66,7 @@ func (s *Server) builtinMethods() (map[string]method, error) {
 		businessMethod(methodWorkspaceScan, workspaceScanRevision, s.handleWorkspaceScan),
 		businessMethod(methodSearchProject, searchProjectRevision, s.handleSearchProject),
 		businessMethod(methodReadPage, readPageRevision, s.handleReadPage),
+		businessMethod(methodSessionSummary, sessionSummaryRevision, s.handleSessionSummary),
 	}
 	if s.enableDebugMethods {
 		table = append(table, builtinMethod(methodDebugSleep, s.handleDebugSleep))
@@ -326,6 +330,17 @@ func (s *Server) handleSearchProject(ctx context.Context, req protocol.Request) 
 func (s *Server) handleReadPage(ctx context.Context, req protocol.Request) (any, error) {
 	result, err := readpage.Handle(ctx, req.Params)
 	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Server) handleSessionSummary(ctx context.Context, req protocol.Request) (any, error) {
+	result, err := sessionsummary.Handle(ctx, req.Params)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, causeToError(context.Cause(ctx))
+		}
 		return nil, err
 	}
 	return result, nil

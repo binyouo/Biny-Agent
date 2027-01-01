@@ -1,0 +1,125 @@
+["","",""]
+["plain text","plain text","plain text"]
+["  padded  ","  padded  ","  padded  "]
+["﻿feff　","﻿feff　","﻿feff　"]
+["<skill name=\"a\">do it</skill>","Skill: a","<skill name=\"a\">do it</skill>"]
+["<skill x name=\"😀b\">  task  </skill>tail","Skill: 😀b\n\ntail","<skill x name=\"😀b\">  task  </skill>tail"]
+["<skill name=\"a\"></skill>","Skill: a","<skill name=\"a\"></skill>"]
+["<skill name=\"a\">   </skill>","Skill: a","<skill name=\"a\">   </skill>"]
+["<skill name=\"a\">unclosed","Skill: a","<skill name=\"a\">unclosed"]
+["<skillx name=\"a\">no</skillx>","<skillx name=\"a\">no</skillx>","<skillx name=\"a\">no</skillx>"]
+["<skill\nname=\"a\">task</skill>","Skill: a","<skill\nname=\"a\">task</skill>"]
+["<skill name=\"\">x</skill>","<skill name=\"\">x</skill>","<skill name=\"\">x</skill>"]
+["<skill name=\"a>b\">task</skill>","Skill: a>b","<skill name=\"a>b\">task</skill>"]
+["before\n\nThis is a verifier-driven task.\nafter","before","before\n\nThis is a verifier-driven task.\nafter"]
+["\n\nThis is a verifier-driven task.","\n\nThis is a verifier-driven task.","\n\nThis is a verifier-driven task."]
+["Continue the same project-level task autonomously.\n\nOriginal objective: obj\n\nPrevious attempt feedback: fb","obj","Continue the same project-level task autonomously.\n\nOriginal objective: obj\n\nPrevious attempt feedback: fb"]
+["Continue the same project-level task autonomously. no markers","Continue the same project-level task autonomously. no markers","Continue the same project-level task autonomously. no markers"]
+["Continue the same project-level task autonomously.\n\nOriginal objective: obj\n\nPrevious attempt feedback:","obj","Continue the same project-level task autonomously.\n\nOriginal objective: obj\n\nPrevious attempt feedback:"]
+["Continue the same project-level task autonomously.\n\nPrevious attempt feedback: fb\n\nOriginal objective: obj","Continue the same project-level task autonomously.\n\nPrevious attempt feedback: fb\n\nOriginal objective: obj","Continue the same project-level task autonomously.\n\nPrevious attempt feedback: fb\n\nOriginal objective: obj"]
+["a<biny_notification>x</biny_notification>b","a<biny_notification>x</biny_notification>b","ab"]
+["<think>secret</think>answer","<think>secret</think>answer","answer"]
+["<thinking>\nsecret\n</thinking>\nanswer","<thinking>\nsecret\n</thinking>\nanswer","\nanswer"]
+["```\n<think>keep</think>\n```","```\n<think>keep</think>\n```","```\n<think>keep</think>\n```"]
+["</think> tail","</think> tail",""]
+["answer<biny_notif","answer<biny_notif","answer"]
+["Continue the same project-level task autonomously.﻿","Continue the same project-level task autonomously.﻿","Continue the same project-level task autonomously.﻿"]
+[" name=\"😀b\"<biny_notification> xname=\"q\"<think>   ``` <biny_no ᠎<biny_noContinue the same project-level task autonomously.\r\n"," name=\"😀b\"<biny_notification> xname=\"q\"<think>   ``` <biny_no ᠎<biny_noContinue the same project-level task autonomously.\r\n"," name=\"😀b\""]
+["Continue the same project-level task autonomously.    ```\u0000</skill>><skill</th</skill>\t</th","Continue the same project-level task autonomously.    ```\u0000</skill>><skill</th</skill>\t</th","Continue the same project-level task autonomously.    ```\u0000</skill>><skill</th</skill>\t</th"]
+["Continue the same project-level task autonomously.    ```\n\nThis is a verifier-driven task.~~~</biny_notification>　<biny_notification></th<skill","Continue the same project-level task autonomously.    ```","Continue the same project-level task autonomously.    ```\n\nThis is a verifier-driven task.~~~</biny_notification>　"]
+["Continue the same project-level task autonomously.﻿\n","Continue the same project-level task autonomously.﻿\n","Continue the same project-level task autonomously.﻿\n"]
+["\n\nThis is a verifier-driven task.　</skill><biny_no ","\n\nThis is a verifier-driven task.　</skill><biny_no ","\n\nThis is a verifier-driven task.　</skill><biny_no "]
+["<thinking><think>　    ``` xname=\"q\">><","<thinking><think>　    ``` xname=\"q\">><",""]
+[" \t name=\"😀b\"\u0000\u000b name=\"a\"````"," \t name=\"😀b\"\u0000\u000b name=\"a\"````"," \t name=\"😀b\"\u0000\u000b name=\"a\"````"]
+["Continue the same project-level task autonomously.    ```​","Continue the same project-level task autonomously.    ```​","Continue the same project-level task autonomously.    ```​"]
+[" xname=\"q\"\n\nPrevious attempt feedback:\n\nOriginal objective:     ```\n\nOriginal objective: <thinking>\u0000"," xname=\"q\"\n\nPrevious attempt feedback:\n\nOriginal objective:     ```\n\nOriginal objective: <thinking>\u0000"," xname=\"q\"\n\nPrevious attempt feedback:\n\nOriginal objective:     ```\n\nOriginal objective: <thinking>\u0000"]
+["\n\nThis is a verifier-driven task. name=\"a\"\tContinue the same project-level task autonomously.᠎</skill> ","\n\nThis is a verifier-driven task. name=\"a\"\tContinue the same project-level task autonomously.᠎</skill> ","\n\nThis is a verifier-driven task. name=\"a\"\tContinue the same project-level task autonomously.᠎</skill> "]
+["</thinking><skill \r<skill  \u0000　","</thinking><skill \r<skill  \u0000　","</thinking><skill \r<skill  \u0000　"]
+["Continue the same project-level task autonomously.~~~﻿<skill</biny_notification>text    ```᠎ name=\"😀b\"\n\nPrevious attempt feedback:</thinking><","Continue the same project-level task autonomously.~~~﻿<skill</biny_notification>text    ```᠎ name=\"😀b\"\n\nPrevious attempt feedback:</thinking><","Continue the same project-level task autonomously.~~~﻿<skill</biny_notification>text    ```᠎ name=\"😀b\"\n\nPrevious attempt feedback:</thinking>"]
+["<skill name=\"😀b\"\u000b xname=\"q\" <biny_no name=\"😀b\"text\t","<skill name=\"😀b\"\u000b xname=\"q\" <biny_no name=\"😀b\"text\t","<skill name=\"😀b\"\u000b xname=\"q\" <biny_no name=\"😀b\"text\t"]
+["<skill xname=\"q\" name=\"😀b\"</think><中文 \u000b\r","Skill: 😀b","<skill xname=\"q\" name=\"😀b\"</think><中文 \u000b\r"]
+["Continue the same project-level task autonomously.   ```\t","Continue the same project-level task autonomously.   ```\t","Continue the same project-level task autonomously.   ```\t"]
+["\n\nOriginal objective: Continue the same project-level task autonomously.","\n\nOriginal objective: Continue the same project-level task autonomously.","\n\nOriginal objective: Continue the same project-level task autonomously."]
+["<skill name=\"a\"``` ","<skill name=\"a\"``` ","<skill name=\"a\"``` "]
+["<skill name=\"😀b\"👨‍👩\r\n","<skill name=\"😀b\"👨‍👩\r\n","<skill name=\"😀b\"👨‍👩\r\n"]
+["Continue the same project-level task autonomously.\r<think>\n\nThis is a verifier-driven task.```\u000b<thinking><think>é</thinking>","Continue the same project-level task autonomously.\r<think>","Continue the same project-level task autonomously.\r<think>\n\nThis is a verifier-driven task.```\u000b<thinking><think>é</thinking>"]
+["   ```js᠎᠎<thinking>js\r","   ```js᠎᠎<thinking>js\r","   ```js᠎᠎<thinking>js\r"]
+["Continue the same project-level task autonomously. name=\"a\"","Continue the same project-level task autonomously. name=\"a\"","Continue the same project-level task autonomously. name=\"a\""]
+["Continue the same project-level task autonomously. name=\"😀b\"</think></skill>\n\nOriginal objective: ​\u0000<biny_no","Continue the same project-level task autonomously. name=\"😀b\"</think></skill>\n\nOriginal objective: ​\u0000<biny_no","Continue the same project-level task autonomously. name=\"😀b\"</think></skill>\n\nOriginal objective: ​\u0000"]
+["Continue the same project-level task autonomously.\u0000","Continue the same project-level task autonomously.\u0000","Continue the same project-level task autonomously.\u0000"]
+["Continue the same project-level task autonomously.﻿>\n~~~</biny_notification><skill ~~~~~~<skill ~~~","Continue the same project-level task autonomously.﻿>\n~~~</biny_notification><skill ~~~~~~<skill ~~~","Continue the same project-level task autonomously.﻿>\n~~~</biny_notification><skill ~~~~~~<skill ~~~"]
+["​<text​\u0000\r\n👨‍👩\u0000﻿ ","​<text​\u0000\r\n👨‍👩\u0000﻿ ","​<text​\u0000\r\n👨‍👩\u0000﻿ "]
+["Continue the same project-level task autonomously.​\n\nOriginal objective: \r\n</th    ```\u000b","Continue the same project-level task autonomously.​\n\nOriginal objective: \r\n</th    ```\u000b","Continue the same project-level task autonomously.​\n\nOriginal objective: \r\n</th    ```\u000b"]
+["<biny_notification>text </skill>​ xname=\"q\"\r\n<```","<biny_notification>text </skill>​ xname=\"q\"\r\n<```",""]
+["Continue the same project-level task autonomously.<think><thi","Continue the same project-level task autonomously.<think><thi","Continue the same project-level task autonomously.<think><thi"]
+["\n\nThis is a verifier-driven task.\t中文</think>","\n\nThis is a verifier-driven task.\t中文</think>","\n\nThis is a verifier-driven task.\t中文</think>"]
+["Continue the same project-level task autonomously.````᠎<biny_notext\té\n\nThis is a verifier-driven task.","Continue the same project-level task autonomously.````᠎<biny_notext\té","Continue the same project-level task autonomously.````᠎<biny_notext\té\n\nThis is a verifier-driven task."]
+["Continue the same project-level task autonomously.\t \t\u000b text﻿　></thinking>","Continue the same project-level task autonomously.\t \t\u000b text﻿　></thinking>","Continue the same project-level task autonomously.\t \t\u000b text﻿　></thinking>"]
+["</biny_notification>texté \t</skill>中文​","</biny_notification>texté \t</skill>中文​","</biny_notification>texté \t</skill>中文​"]
+["    ```","    ```","    ```"]
+["Continue the same project-level task autonomously.\r````<thi​","Continue the same project-level task autonomously.\r````<thi​","Continue the same project-level task autonomously.\r````<thi​"]
+["    ```<biny_no​text<biny_no᠎👨‍👩﻿<biny_notification>\n\nThis is a verifier-driven task.","    ```<biny_no​text<biny_no᠎👨‍👩﻿<biny_notification>","    ```<biny_no​text<biny_no᠎👨‍👩﻿"]
+["᠎ name=\"😀b\"","᠎ name=\"😀b\"","᠎ name=\"😀b\""]
+["​~~~ xname=\"q\"   ``` name=\"a\"~~~\u0000< ","​~~~ xname=\"q\"   ``` name=\"a\"~~~\u0000< ","​~~~ xname=\"q\"   ``` name=\"a\"~~~\u0000< "]
+["Continue the same project-level task autonomously. xname=\"q\"</biny_notification></biny_notification>","Continue the same project-level task autonomously. xname=\"q\"</biny_notification></biny_notification>","Continue the same project-level task autonomously. xname=\"q\"</biny_notification></biny_notification>"]
+["Continue the same project-level task autonomously.text>\n\nThis is a verifier-driven task.\r\u000b````\n👨‍👩 ","Continue the same project-level task autonomously.text>","Continue the same project-level task autonomously.text>\n\nThis is a verifier-driven task.\r\u000b````\n👨‍👩 "]
+["<skill name=\"😀b\"\n\nPrevious attempt feedback:Continue the same project-level task autonomously. name=\"a\"    ```᠎","<skill name=\"😀b\"\n\nPrevious attempt feedback:Continue the same project-level task autonomously. name=\"a\"    ```᠎","<skill name=\"😀b\"\n\nPrevious attempt feedback:Continue the same project-level task autonomously. name=\"a\"    ```᠎"]
+["<skill ```","<skill ```","<skill ```"]
+["</th   ```</think>\n\nPrevious attempt feedback:​\r\n","</th   ```</think>\n\nPrevious attempt feedback:​\r\n","</th   ```</think>\n\nPrevious attempt feedback:​\r\n"]
+[" \t\njs"," \t\njs"," \t\njs"]
+["Continue the same project-level task autonomously.中文","Continue the same project-level task autonomously.中文","Continue the same project-level task autonomously.中文"]
+["\n\n\nThis is a verifier-driven task.\r</biny_notification>\n~~~","","\n\n\nThis is a verifier-driven task.\r</biny_notification>\n~~~"]
+["\t","\t","\t"]
+["><skill name=\"😀b\"js</thinking> xname=\"q\"　","><skill name=\"😀b\"js</thinking> xname=\"q\"　","><skill name=\"😀b\"js</thinking> xname=\"q\"　"]
+["    ```👨‍👩é<thi \t   ```</biny_notification>\n</th</think></th","    ```👨‍👩é<thi \t   ```</biny_notification>\n</th</think></th","    ```👨‍👩é<thi \t   ```</biny_notification>\n</th</think></th"]
+["<thi\n\nThis is a verifier-driven task.​👨‍👩　</thé name=\"a\"\n\nOriginal objective:  \ntext","<thi","<thi\n\nThis is a verifier-driven task.​👨‍👩　</thé name=\"a\"\n\nOriginal objective:  \ntext"]
+["</th </biny_notification>~~~","</th </biny_notification>~~~","</th </biny_notification>~~~"]
+["   ```<think>᠎text</thé>\n\nPrevious attempt feedback:Continue the same project-level task autonomously.\t","   ```<think>᠎text</thé>\n\nPrevious attempt feedback:Continue the same project-level task autonomously.\t","   ```<think>᠎text</thé>\n\nPrevious attempt feedback:Continue the same project-level task autonomously.\t"]
+["<skill name=\"a\" 中文👨‍👩<thinking>\n\nPrevious attempt feedback:\r<biny_no","Skill: a","<skill name=\"a\" 中文👨‍👩<thinking>\n\nPrevious attempt feedback:\r"]
+["\n\nPrevious attempt feedback:~~~　","\n\nPrevious attempt feedback:~~~　","\n\nPrevious attempt feedback:~~~　"]
+["\n<biny_notification></th</thtext name=\"a\"\r</biny_notification>    ```</skill>\r\n</thinking>","\n<biny_notification></th</thtext name=\"a\"\r</biny_notification>    ```</skill>\r\n</thinking>","\n    ```</skill>\r\n"]
+["Continue the same project-level task autonomously.﻿ ﻿","Continue the same project-level task autonomously.﻿ ﻿","Continue the same project-level task autonomously.﻿ ﻿"]
+["<skill xname=\"q\"<thi\r\n~~~   ```","<skill xname=\"q\"<thi\r\n~~~   ```","<skill xname=\"q\"<thi\r\n~~~   ```"]
+[" <skill```é<biny_notification>\r"," <skill```é<biny_notification>\r"," <skill```é"]
+[" name=\"😀b\""," name=\"😀b\""," name=\"😀b\""]
+["<skill xname=\"q\"````᠎","<skill xname=\"q\"````᠎","<skill xname=\"q\"````᠎"]
+["\n中文<thi\n","\n中文<thi\n","\n中文<thi\n"]
+["\u0000\n\nThis is a verifier-driven task.👨‍👩 name=\"😀b\"</thinking>","\u0000","\u0000\n\nThis is a verifier-driven task.👨‍👩 name=\"😀b\"</thinking>"]
+["<biny_no```   ``` name=\"a\" name=\"a\" name=\"😀b\"\n\nThis is a verifier-driven task.","<biny_no```   ``` name=\"a\" name=\"a\" name=\"😀b\"","<biny_no```   ``` name=\"a\" name=\"a\" name=\"😀b\"\n\nThis is a verifier-driven task."]
+["~~~</biny_notification>\u0000","~~~</biny_notification>\u0000","~~~</biny_notification>\u0000"]
+["Continue the same project-level task autonomously.<thi```","Continue the same project-level task autonomously.<thi```","Continue the same project-level task autonomously.<thi```"]
+["Continue the same project-level task autonomously.<think>```<skill \ntext\u000b\r\n","Continue the same project-level task autonomously.<think>```<skill \ntext\u000b\r\n","Continue the same project-level task autonomously.<think>```<skill \ntext\u000b\r\n"]
+["text</biny_notification>><","text</biny_notification>><","text</biny_notification>>"]
+["<skill 　```    ```","<skill 　```    ```","<skill 　```    ```"]
+["      ```\r\n\n\nThis is a verifier-driven task.᠎中文᠎\r\n","      ```","      ```\r\n\n\nThis is a verifier-driven task.᠎中文᠎\r\n"]
+["<skill name=\"a\"texttext\n\nPrevious attempt feedback:>\t\n xname=\"q\"<biny_no```","Skill: a","<skill name=\"a\"texttext\n\nPrevious attempt feedback:>\t\n xname=\"q\"<biny_no```"]
+["    ```~~~\u000b <skill᠎</skill><think> name=\"a\">text","    ```~~~\u000b <skill᠎</skill><think> name=\"a\">text","    ```~~~\u000b <skill᠎</skill><think> name=\"a\">text"]
+["\n<biny_no```` 　</thinking>\r\n中文````>","\n<biny_no```` 　</thinking>\r\n中文````>","\n<biny_no```` 　</thinking>\r\n中文````>"]
+["<skill xname=\"q\"👨‍👩 </thinking>js</skill>\r\n﻿\u000b </biny_notification><skill\n\nThis is a verifier-driven task.","<skill xname=\"q\"👨‍👩 </thinking>js</skill>\r\n﻿\u000b </biny_notification><skill","<skill xname=\"q\"👨‍👩 </thinking>js</skill>\r\n﻿\u000b </biny_notification><skill\n\nThis is a verifier-driven task."]
+["text﻿\u0000﻿\n\nPrevious attempt feedback: \n\nThis is a verifier-driven task.\r\n</think>    ```</biny_notification>","text﻿\u0000﻿\n\nPrevious attempt feedback:","text﻿\u0000﻿\n\nPrevious attempt feedback: \n\nThis is a verifier-driven task.\r\n"]
+["</skill><think></thinking> xname=\"q\"````Continue the same project-level task autonomously.\u000b</th<skill \n\nOriginal objective: ","</skill><think></thinking> xname=\"q\"````Continue the same project-level task autonomously.\u000b</th<skill \n\nOriginal objective: ","</skill><think></thinking> xname=\"q\"````Continue the same project-level task autonomously.\u000b</th<skill \n\nOriginal objective: "]
+["<skill name=\"a\"é<thinking>👨‍👩﻿ name=\"a\"~~~","Skill: a","<skill name=\"a\"é<thinking>👨‍👩﻿ name=\"a\"~~~"]
+[" xname=\"q\"é<biny_notification>\n\nOriginal objective: ﻿\u0000<thinking>"," xname=\"q\"é<biny_notification>\n\nOriginal objective: ﻿\u0000<thinking>"," xname=\"q\"é"]
+[" name=\"a\" 👨‍👩<thinking>\n"," name=\"a\" 👨‍👩<thinking>\n"," name=\"a\" 👨‍👩<thinking>\n"]
+["\n\nPrevious attempt feedback:\n\nThis is a verifier-driven task.","\n\nPrevious attempt feedback:","\n\nPrevious attempt feedback:\n\nThis is a verifier-driven task."]
+["Continue the same project-level task autonomously.Continue the same project-level task autonomously.﻿​\t</thinking><biny_no name=\"a\"","Continue the same project-level task autonomously.Continue the same project-level task autonomously.﻿​\t</thinking><biny_no name=\"a\"","Continue the same project-level task autonomously.Continue the same project-level task autonomously.﻿​\t</thinking><biny_no name=\"a\""]
+["    ```text﻿text</biny_notification>","    ```text﻿text</biny_notification>","    ```text﻿text</biny_notification>"]
+["👨‍👩<thi <thinking><biny_no</skill>","👨‍👩<thi <thinking><biny_no</skill>","👨‍👩<thi <thinking><biny_no</skill>"]
+["Continue the same project-level task autonomously.\n\nThis is a verifier-driven task.</biny_notification>\t<thinking>````   ```中文``````","Continue the same project-level task autonomously.","Continue the same project-level task autonomously.\n\nThis is a verifier-driven task.</biny_notification>\t<thinking>````   ```中文``````"]
+[" name=\"a\""," name=\"a\""," name=\"a\""]
+[" \u0000\n name=\"a\"</biny_notification>\n\nOriginal objective:     ``` name=\"a\"\r é"," \u0000\n name=\"a\"</biny_notification>\n\nOriginal objective:     ``` name=\"a\"\r é"," \u0000\n name=\"a\"</biny_notification>\n\nOriginal objective:     ``` name=\"a\"\r é"]
+["\n\nThis is a verifier-driven task.</thinking><biny_no name=\"😀b\"","\n\nThis is a verifier-driven task.</thinking><biny_no name=\"😀b\"","\n\nThis is a verifier-driven task.</thinking><biny_no name=\"😀b\""]
+["　text<thitext","　text<thitext","　text<thitext"]
+["</think>᠎\r</th ","</think>᠎\r</th ","</think>᠎\r</th "]
+["Continue the same project-level task autonomously.<biny_no<biny_notification>text\r","Continue the same project-level task autonomously.<biny_no<biny_notification>text\r","Continue the same project-level task autonomously.<biny_no"]
+["Continue the same project-level task autonomously.text\r    ```<think>>","Continue the same project-level task autonomously.text\r    ```<think>>","Continue the same project-level task autonomously.text\r    ```<think>>"]
+["　</biny_notification><think></biny_notification>~~~　᠎\r\n<think>\r\n👨‍👩 name=\"a\"","　</biny_notification><think></biny_notification>~~~　᠎\r\n<think>\r\n👨‍👩 name=\"a\"","　</biny_notification><think></biny_notification>~~~　᠎\r\n"]
+["Continue the same project-level task autonomously.<biny_notification><Continue the same project-level task autonomously.js​</biny_notification>\n\nOriginal objective: ​","Continue the same project-level task autonomously.<biny_notification><Continue the same project-level task autonomously.js​</biny_notification>\n\nOriginal objective: ​","Continue the same project-level task autonomously.\n\nOriginal objective: ​"]
+["<skill xname=\"q\"Continue the same project-level task autonomously.　<thi<\n\nOriginal objective:     ```👨‍👩</biny_notification>👨‍👩 ","<skill xname=\"q\"Continue the same project-level task autonomously.　<thi<\n\nOriginal objective:     ```👨‍👩</biny_notification>👨‍👩 ","<skill xname=\"q\"Continue the same project-level task autonomously.　<thi<\n\nOriginal objective:     ```👨‍👩</biny_notification>👨‍👩 "]
+["Continue the same project-level task autonomously.\n\nPrevious attempt feedback:👨‍👩","Continue the same project-level task autonomously.\n\nPrevious attempt feedback:👨‍👩","Continue the same project-level task autonomously.\n\nPrevious attempt feedback:👨‍👩"]
+["<skill xname=\"q\"᠎``` name=\"a\"</skill>```\t\n　<thinking>~~~~~~","Skill: a","<skill xname=\"q\"᠎``` name=\"a\"</skill>```\t\n"]
+["Continue the same project-level task autonomously.\n\nOriginal objective: ","Continue the same project-level task autonomously.\n\nOriginal objective: ","Continue the same project-level task autonomously.\n\nOriginal objective: "]
+["<biny_no<thié   ```<</thinking>\t中文</th</think>中文</thinking>","<biny_no<thié   ```<</thinking>\t中文</th</think>中文</thinking>","<biny_no<thié   ```<</thinking>\t中文</th</think>中文</thinking>"]
+["﻿   ```<skill​中文\n\nOriginal objective: éé<thi\n","﻿   ```<skill​中文\n\nOriginal objective: éé<thi\n","﻿   ```<skill​中文\n\nOriginal objective: éé<thi\n"]
+["Continue the same project-level task autonomously.~~~\n\nPrevious attempt feedback:   ```<biny_notification>　~~~\t<thinking>   ```\r\n","Continue the same project-level task autonomously.~~~\n\nPrevious attempt feedback:   ```<biny_notification>　~~~\t<thinking>   ```\r\n","Continue the same project-level task autonomously.~~~\n\nPrevious attempt feedback:   ```"]
+["\r","\r","\r"]
