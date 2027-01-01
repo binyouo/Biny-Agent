@@ -1,10 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { listSessionCatalog, querySessionCatalogItems, type SessionCatalogQuery } from "./catalog.js";
-import { readBoundSessionBytes, readSessionEvents } from "./events.js";
+import { readBoundSessionBytes, readSessionEvents, type SessionFileRequest } from "./events.js";
 import type { SessionMessageSlice } from "./locatedMessages.js";
 import { replaySessionEvents } from "./replay.js";
-import { listAllSessionFiles, resolveSessionFile } from "./store.js";
+import { listAllSessionFiles, readSessionFileOrCached, resolveSessionFile } from "./store.js";
 import { openGlobalUsageProjection, usageFingerprintKey, type UsageProjection } from "./usageProjection.js";
 import { scanUsageContributions, type UsageContribution, type UsageScanResult } from "./usageScan.js";
 import { maxSessionFileBytes } from "./limits.js";
@@ -23,7 +23,14 @@ function messageText(message: AgentMessage): string {
 
 export interface SessionMessagesOptions { offset: number; limit: number; full?: boolean; fromEnd?: boolean }
 
-export async function readSessionMessages(workspaceRoot: string, session: string, options: SessionMessagesOptions) {
+/** 由上层注入的另一种取页实现，必须与完整回放得到的页相同。返回 undefined 表示没有结果。 */
+export type SessionMessagesReader = (request: SessionFileRequest & { page: SessionMessagesOptions }) => Promise<SessionMessageSlice | undefined>;
+
+export async function readSessionMessages(workspaceRoot: string, session: string, options: SessionMessagesOptions, readPage?: SessionMessagesReader) {
+  // 最多问一次 readPage，不占下面逐行读取的重试次数。没有结果、出错或者期间文件变了，都重新打开文件从头读，报错也只来自那里。
+  const read = readPage && await readSessionFileOrCached(workspaceRoot, session, () => undefined,
+    async (handle, filePath, { size }, storage) => ({ slice: await readPage({ handle, filePath, size, storage, page: options }) }), 1).catch(() => undefined);
+  if (read?.value.slice) return sessionMessagesPage(session, options, read.value.slice);
   const events = await readSessionEvents(await resolveSessionFile(workspaceRoot, session));
   const replay = replaySessionEvents(events, { includeCompactedMessages: true });
   const start = pageStart(replay.messages.length, options);
