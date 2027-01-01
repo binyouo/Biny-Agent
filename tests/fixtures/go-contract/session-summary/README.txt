@@ -92,6 +92,8 @@
   "queue"。取第一条，content 为空字符串也算。
   助手消息：取最后一条 content 不是空字符串的 assistant_message，不看 auditOnly。清理之后是空的也算，不再往前找。
   time 是任何字符串，原样返回，空字符串也算有。取值按行的先后，不按时间的先后。
+  turn_status 的未知键嵌套接近 9996 层时，TypeScript 能解析，但把摘要写进内存缓存时 structuredClone 会栈溢出并报错（层数取决于当时的栈）。
+  这一步在得到各项结果之后，用不用 Go 的结果都会经过，报错相同，所以 Go 照常接受，不必为它拒绝。
 
   用户消息的清理（src/session/publicMessage.ts 的 publicUserMessage），依次：
     1. 开头匹配 /^<skill\b[^>]*\bname="([^"]+)"[^>]*>/u（\b 只认 ASCII 的 0-9 A-Z a-z _；[^>]* 贪婪，取最后一个能匹配的 name）：

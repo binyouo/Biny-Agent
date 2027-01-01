@@ -24,7 +24,9 @@ export const isTimeRule = ({ rule }: EventField) => rule.includes("Invalid times
 const hash = "0123456789abcdef".repeat(4);
 
 const children = new Map(eventFields.map(({ path }) => [path, eventFields.filter(field => field.path.startsWith(`${path}.`) && !/[.[<{]/u.test(field.path.slice(path.length + 1)))]));
-const unionValues = ({ rule }: EventField) => rule.replace(/^by \w+ /u, "").split("|");
+/** 一个对象直接的键。 */
+export const childrenOf = (path: string) => children.get(path)!;
+export const unionValues = ({ rule }: EventField) => rule.replace(/^by \w+ /u, "").split("|");
 const keyOf = (path: string) => path.slice(path.lastIndexOf(".") + 1);
 
 /** 最小的合法值。 */

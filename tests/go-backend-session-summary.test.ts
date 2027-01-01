@@ -159,6 +159,21 @@ test("Go 读的途中文件被追加时丢掉结果，摘要是追加之后的",
   assert.deepEqual(actual, expected);
 });
 
+test("turn_status 嵌套极深时，用 Go 的结果和逐行解析的结局相同", limit, async context => {
+  for (const depth of [1_000, 9_990]) {
+    const line = `{"type":"turn_status","status":"completed","stopReason":"s","steps":1,"deep":${"[".repeat(depth)}${"]".repeat(depth)}}`;
+    const content = `${lines[0]!}\n${line}\n`;
+    const { root, file, summarize, requests, reasons } = await fixture(context, { sessionSummary: { result: summaryFacts(Buffer.from(content)).facts as unknown as Record<string, unknown> } }, { content });
+    const outcome = async (summarizer?: SessionFileSummarizer) => await readSessionSummary(root, "one", summarizer).then(summary => JSON.stringify(summary), (error: unknown) => (error as Error).message);
+    const go = await outcome(summarize);
+    await fs.appendFile(file, "");
+    await fs.utimes(file, new Date(0), new Date(0));
+    assert.equal(go, await outcome(), String(depth));
+    assert.equal((await requests()).length, 1);
+    assert.deepEqual(reasons, []);
+  }
+});
+
 test("不合格的结果整份作废，由 TypeScript 计算", limit, async context => {
   const position = facts.lastTurnStatus!;
   const bad: Record<string, Record<string, unknown>> = {
