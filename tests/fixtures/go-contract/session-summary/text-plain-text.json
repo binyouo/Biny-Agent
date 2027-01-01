@@ -1,0 +1,23 @@
+{
+  "name": "text-plain-text",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "plain answer",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"plain answer\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"line one\\nline two\\n\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"line one\nline two\n","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"no trailing newline\\nlast\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"no trailing newline\nlast","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"\\n\\nleading blank lines\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"\n\nleading blank lines","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"trailing spaces are kept  \\n\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"trailing spaces are kept  \n","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

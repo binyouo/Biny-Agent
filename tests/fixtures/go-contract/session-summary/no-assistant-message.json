@@ -1,0 +1,17 @@
+{
+  "name": "no-assistant-message",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

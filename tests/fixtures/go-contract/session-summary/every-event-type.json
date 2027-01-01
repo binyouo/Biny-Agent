@@ -1,0 +1,22 @@
+{
+  "name": "every-event-type",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"\"}\n{\"type\":\"assistant_message\",\"content\":\"\"}\n{\"type\":\"tool_call\",\"tool\":\"\"}\n{\"type\":\"tool_execution\",\"tool\":\"\",\"toolCallId\":\"\",\"sequence\":0,\"operationId\":\"\",\"state\":\"not_started\"}\n{\"type\":\"tool_result\",\"tool\":\"\"}\n{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[]}}\n{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"type\":\"context_checkpoint\",\"reason\":\"threshold\"}\n{\"type\":\"model_request\",\"metrics\":{\"requestId\":\"\",\"provider\":\"\",\"modelId\":\"\",\"startedAt\":\"\",\"durationMs\":0,\"attempts\":[],\"eventCount\":0}}\n{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\"}\n{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{}}\n{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0}\n{\"type\":\"error\",\"message\":\"\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": {
+      "line": 12,
+      "offset": 807,
+      "length": 69
+    },
+    "eventCount": 13,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0}"
+}

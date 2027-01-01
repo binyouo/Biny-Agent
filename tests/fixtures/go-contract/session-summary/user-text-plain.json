@@ -1,0 +1,30 @@
+{
+  "name": "user-text-plain",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "plain",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"plain\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"  kept spaces  \"}","expected":{"hasUserMessage":true,"firstUserMessage":"  kept spaces  ","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<think>kept</think> x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<think>kept</think> x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"a<biny_notification>kept</biny_notification>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a<biny_notification>kept</biny_notification>","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"</skill>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"</skill>","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\" \\t\\r\\n\\u000b\\f\"}","expected":{"hasUserMessage":true,"firstUserMessage":" \t\r\n\u000b\f","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\" ﻿       　\"}","expected":{"hasUserMessage":true,"firstUserMessage":" ﻿       　","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\"}","expected":{"hasUserMessage":true,"firstUserMessage":"","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"​\"}","expected":{"hasUserMessage":true,"firstUserMessage":"​","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"᠎\"}","expected":{"hasUserMessage":true,"firstUserMessage":"᠎","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\\u0000\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\u0000","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\\u001f\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\u001f","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

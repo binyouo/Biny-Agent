@@ -1,0 +1,13 @@
+{
+  "name": "file-sessions-directory-is-symlink",
+  "file": {
+    "kind": "sessions-symlink"
+  },
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"answer\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n"
+    }
+  ],
+  "goError": "unsupported_file_binding",
+  "error": "Project session storage must be a real directory, not a symbolic link."
+}

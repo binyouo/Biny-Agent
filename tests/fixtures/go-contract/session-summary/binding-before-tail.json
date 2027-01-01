@@ -1,0 +1,21 @@
+{
+  "name": "binding-before-tail",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}"
+    }
+  ],
+  "params": {
+    "directories.workspace.ino": "1"
+  },
+  "goError": "unsupported_file_binding",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

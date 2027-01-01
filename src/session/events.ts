@@ -127,7 +127,8 @@ const sessionImportSourceSchema = z.object({
   messageId: z.string().min(1).optional(),
   parentMessageId: z.string().min(1).optional()
 });
-const sessionEventSchema = z.discriminatedUnion("type", [
+/** 导出只为核对契约清单，见 tests/fixtures/go-contract/session-summary/README.txt。校验事件用 parseSessionEvents。 */
+export const sessionEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("user_message"),
     metadata: z.record(z.string(), z.unknown()).optional(),

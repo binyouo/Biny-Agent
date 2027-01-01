@@ -1,0 +1,18 @@
+{
+  "name": "lone-surrogate-in-ignored-field",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"detail\":[\"\\udc00\"]}\n"
+    }
+  ],
+  "goError": "unsupported_lone_surrogate",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

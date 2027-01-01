@@ -1,0 +1,17 @@
+{
+  "name": "duplicate-type-last-wins",
+  "content": [
+    {
+      "text": "{\"type\":\"error\",\"message\":\"m\",\"content\":\"now a user\",\"type\":\"user_message\"}\n{\"type\":\"user_message\",\"content\":\"x\",\"message\":\"m\",\"type\":\"error\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "now a user",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

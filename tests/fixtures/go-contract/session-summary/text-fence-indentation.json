@@ -1,0 +1,23 @@
+{
+  "name": "text-fence-indentation",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": " ```\n<think>kept</think>\n   ```\nout",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\" ```\\n<think>kept</think>\\n   ```\\n<think>hidden</think>out\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"    ```\\n<think>hidden</think>four spaces is not a fence\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"    ```\nfour spaces is not a fence","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"\\t```\\n<think>hidden</think>a tab is not fence indentation\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"\t```\na tab is not fence indentation","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"``\\n<think>hidden</think>two backticks\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"``\ntwo backticks","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a```\\n<think>hidden</think>not at line start\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"a```\nnot at line start","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

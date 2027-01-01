@@ -1,0 +1,17 @@
+{
+  "name": "surrogate-pairs-and-escaped-backslashes",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"\\ud83d\\ude42 C:\\\\ud800\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "🙂 C:\\ud800",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

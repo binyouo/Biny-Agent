@@ -1,0 +1,22 @@
+{
+  "name": "text-think-multi-line",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "\nvisible\n",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>\\nhidden\\nmore hidden\\n</think>\\nvisible\\n\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<thinking>\\nhidden\\n</thinking>visible on the closing line\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"visible on the closing line","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>one</think>first\\n<think>two\\n</think>second\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"first\nsecond","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>a\\rb</think>carriage return is not a line break\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"carriage return is not a line break","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

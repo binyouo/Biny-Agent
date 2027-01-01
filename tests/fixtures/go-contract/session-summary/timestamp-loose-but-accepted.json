@@ -1,0 +1,18 @@
+{
+  "name": "timestamp-loose-but-accepted",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01\",\"type\":\"context_checkpoint\",\"reason\":\"threshold\"}\n"
+    }
+  ],
+  "goError": "unsupported_timestamp_format",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

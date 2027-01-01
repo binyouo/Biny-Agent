@@ -1,0 +1,25 @@
+{
+  "name": "queued-receipt-near-misses",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "first",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "",
+    "after": "{\"type\":\"user_message\",\"content\":\"second\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"auditOnly\":true}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"auditOnly\":false,\"metadata\":{\"queuedDelivery\":\"steer\"}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"metadata\":{\"queuedDelivery\":\"steer\"}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"Steer\"}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":[\"steer\"]}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"auditOnly\":true,\"metadata\":{\"a\":{\"queuedDelivery\":\"steer\"}}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"first\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":null}}"}
+    ]
+  }
+}

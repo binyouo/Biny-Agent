@@ -1,0 +1,47 @@
+{
+  "name": "fields-message-metadata",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{},\"time\":\"\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"","lastTime":""}},
+      {"line":"{\"messageId\":\"x\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":null,\"messageId\":\"x\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"other\",\"messageId\":\"x\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata \",\"messageId\":\"x\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":1,\"messageId\":\"x\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":[\"message_metadata\"],\"messageId\":\"x\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":null,\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":1,\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":[],\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"\",\"metadata\":{}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\" \\n\",\"metadata\":{}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":null}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":[]}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":\"x\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{\"a\":null,\"constructor\":1,\"1\":[{}]}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{\"k\":null}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{\"k\":1}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{\"k\":\"x\"}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{\"k\":[]}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{\"k\":{\"a\":null}}}"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{},\"time\":null}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{},\"time\":1}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{},\"time\":[]}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{},\"time\":\"x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"x","lastTime":"x"}},
+      {"line":"{\"type\":\"message_metadata\",\"messageId\":\"x\",\"metadata\":{},\"time\":\" \\n\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":" \n","lastTime":" \n"}}
+    ]
+  }
+}

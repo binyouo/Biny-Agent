@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-in-content",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"a"
+    },
+    {
+      "base64": "/+KC"
+    },
+    {
+      "text": "b\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "a��b",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

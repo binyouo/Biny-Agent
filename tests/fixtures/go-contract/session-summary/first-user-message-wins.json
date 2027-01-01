@@ -1,0 +1,17 @@
+{
+  "name": "first-user-message-wins",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"first\"}\n{\"type\":\"user_message\",\"content\":\"second\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "first",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

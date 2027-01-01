@@ -1,0 +1,10 @@
+{
+  "name": "order-across-lines-invalid-first",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"k\":1}\n{\"type\":\"error\",\"message\":\"m\",\"__proto__\":1}\n{\"type\":\"error\",\"message\":\"m\",\"k\":\"\\ud800\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid session event at line 2"
+}

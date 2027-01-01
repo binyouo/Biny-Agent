@@ -1,0 +1,17 @@
+{
+  "name": "time-on-any-event",
+  "content": [
+    {
+      "text": "{\"type\":\"error\",\"message\":\"m\",\"time\":\"first\"}\n{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"turn_interrupted\",\"reason\":\"paused\",\"content\":\"\",\"time\":\"last\"}\n{\"type\":\"assistant_message\",\"content\":\"a\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "a",
+    "lastTurnStatus": null,
+    "eventCount": 4,
+    "firstTime": "first",
+    "lastTime": "last"
+  }
+}

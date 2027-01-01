@@ -1,0 +1,18 @@
+{
+  "name": "lone-surrogate-in-key",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"\\ude42\\ud83d\":1}\n"
+    }
+  ],
+  "goError": "unsupported_lone_surrogate",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

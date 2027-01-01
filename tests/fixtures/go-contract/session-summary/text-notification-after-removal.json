@@ -1,0 +1,22 @@
+{
+  "name": "text-notification-after-removal",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<biny_<biny_notification>x</biny_notification>notification>tail\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"ab<biny_<biny_notification>x</biny_notification>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"ab","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>t</think>a<biny_notification>n</biny_notification>b\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"ab","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<biny_notification><think></biny_notification>kept</think>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"kept</think>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

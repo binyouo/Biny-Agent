@@ -1,0 +1,23 @@
+{
+  "name": "rule-retry-after-failed-at",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"no_savings\",\"failedAt\":1,\"retryAfter\":1}}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"no_savings\",\"failedAt\":1,\"retryAfter\":2}}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"no_savings\",\"failedAt\":2,\"retryAfter\":1}}}","error":"Invalid session event at line 1","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"no_savings\",\"failedAt\":0,\"retryAfter\":-0}}}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"no_savings\",\"failedAt\":1.0,\"retryAfter\":1e0}}}"}
+    ]
+  }
+}

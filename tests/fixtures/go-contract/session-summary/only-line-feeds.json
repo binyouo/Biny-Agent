@@ -1,0 +1,17 @@
+{
+  "name": "only-line-feeds",
+  "content": [
+    {
+      "text": "\n\n\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": false,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 0,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

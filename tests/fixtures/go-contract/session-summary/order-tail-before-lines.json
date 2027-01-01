@@ -1,0 +1,10 @@
+{
+  "name": "order-tail-before-lines",
+  "content": [
+    {
+      "text": "not json\n{\"type\":\"error\",\"message\":\"m\",\"__proto__\":1}\n{\"type\":\"user_message\",\"content\":\"hi\"}"
+    }
+  ],
+  "goError": "unsupported_file_tail",
+  "error": "Invalid JSONL event at line 1"
+}

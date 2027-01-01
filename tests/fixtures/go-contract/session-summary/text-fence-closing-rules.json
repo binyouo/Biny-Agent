@@ -1,0 +1,27 @@
+{
+  "name": "text-fence-closing-rules",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "````\n```\n<think>shorter run does not close</think>\n````\nout",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"````\\n```\\n<think>shorter run does not close</think>\\n````\\n<think>hidden</think>out\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n~~~\\n<think>other marker does not close</think>\\n```\\n<think>hidden</think>out\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n~~~\n<think>other marker does not close</think>\n```\nout","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n``` not closing\\n<think>kept</think>\\n```\\n<think>hidden</think>out\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n``` not closing\n<think>kept</think>\n```\nout","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n`````\\n<think>hidden</think>longer run closes\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n`````\nlonger run closes","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\r\\ncode\\r\\n``` \\t\\r\\n<think>hidden</think>crlf\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\r\ncode\r\n``` \t\r\ncrlf","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n``` \\n<think>kept</think>no-break space does not close\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n``` \n<think>kept</think>no-break space does not close","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n```\\r\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n```\r","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n```\\r\\r\\n<think>kept</think>two carriage returns do not close\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n```\r\r\n<think>kept</think>two carriage returns do not close","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n```\\n```\\n<think>kept</think>reopened\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n```\n```\n<think>kept</think>reopened","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

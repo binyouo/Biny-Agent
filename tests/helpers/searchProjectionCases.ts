@@ -26,8 +26,8 @@ export function expectedGoRefusal(bytes: Buffer): string | undefined {
   return undefined;
 }
 
-/** text 已经是合法的 JSON。按原文判断，被后面的重复键覆盖掉的内容也算。 */
-function lineRefusal(text: string, parsed: unknown): string | undefined {
+/** 按原文判断的四种原因。text 已经是合法的 JSON；被后面的重复键覆盖掉的内容也算。session.summary 用同一套规则。 */
+export function jsonTextRefusal(text: string): string | undefined {
   let depth = 0;
   let maxDepth = 0;
   let lone = false;
@@ -58,7 +58,12 @@ function lineRefusal(text: string, parsed: unknown): string | undefined {
   if (lone) return "unsupported_lone_surrogate";
   if (maxDepth > 9_996) return "unsupported_nesting_depth";
   if (proto) return "unsupported_proto_key";
-  if (notation) return "unsupported_number_notation";
+  return notation ? "unsupported_number_notation" : undefined;
+}
+
+function lineRefusal(text: string, parsed: unknown): string | undefined {
+  const reason = jsonTextRefusal(text);
+  if (reason) return reason;
   if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && Object.hasOwn(parsed, "contextState")) {
     const { type } = parsed as { type?: unknown };
     if ((type === "user_message" || type === "assistant_message") && hasLooseTime(parsed.contextState)) return "unsupported_timestamp_format";

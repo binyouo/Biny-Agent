@@ -1,0 +1,22 @@
+{
+  "name": "last-turn-status-wins",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n{\"type\":\"assistant_message\",\"content\":\"a\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":2,\"summary\":\"最后\"}\n{\"type\":\"assistant_message\",\"content\":\"b\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "b",
+    "lastTurnStatus": {
+      "line": 4,
+      "offset": 156,
+      "length": 92
+    },
+    "eventCount": 5,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":2,\"summary\":\"最后\"}"
+}

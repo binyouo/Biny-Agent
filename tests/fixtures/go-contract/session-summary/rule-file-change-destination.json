@@ -1,0 +1,30 @@
+{
+  "name": "rule-file-change-destination",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"create\",\"path\":\"a\",\"committed\":true,\"diff\":\"\"}}"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"create\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"destinationPath\":\"b\"}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"update\",\"path\":\"a\",\"committed\":true,\"diff\":\"\"}}"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"update\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"destinationPath\":\"b\"}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"delete\",\"path\":\"a\",\"committed\":true,\"diff\":\"\"}}"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"delete\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"destinationPath\":\"b\"}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"move\",\"path\":\"a\",\"committed\":true,\"diff\":\"\"}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"move\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"destinationPath\":\"b\"}}"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"move\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"destinationPath\":\"\"}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"move\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"destinationPath\":null}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"update\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"unknown\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_execution\",\"tool\":\"Edit\",\"toolCallId\":\"c\",\"sequence\":1,\"operationId\":\"o\",\"state\":\"succeeded\",\"change\":{\"operation\":\"update\",\"path\":\"a\",\"committed\":true,\"diff\":\"\",\"constructor\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"}
+    ]
+  }
+}

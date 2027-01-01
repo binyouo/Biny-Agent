@@ -1,0 +1,22 @@
+{
+  "name": "turn-status-key-order-with-import-source",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"z\":1.50,\"10\":1e2,\"2\":0.1,\"type\":\"turn_status\",\"steps\":1.0,\"stopReason\":\"x\",\"status\":\"completed\",\"importSource\":{\"format\":\"codex\",\"record\":1,\"drop\":1}}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": {
+      "line": 2,
+      "offset": 39,
+      "length": 152
+    },
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"2\":0.1,\"10\":100,\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"x\",\"steps\":1,\"z\":1.5,\"importSource\":{\"format\":\"codex\",\"record\":1,\"drop\":1}}"
+}
