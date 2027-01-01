@@ -76,7 +76,7 @@ Go 接受的每一个输入，TypeScript 拼出的整页必须与 `src/session/i
 4. `unsupported_open_tool_call`：有调用没有结果（第五节第 5 条）。TypeScript 会合成一个结果，它没有来源行。
 5. `unsupported_page_size`：这一页所有 `sources` 合计超过 50000 个。
 
-`cancelled` 和 `deadline_exceeded` 可以在任何一步出现；逐行处理和后面的计算途中都要检查。新增的原因码只有 `unsupported_invalid_history` 和 `unsupported_open_tool_call`，与其他 `unsupported_*` 一样是正常的回复，不算进程失败。错误文字里不能有会话内容。
+`cancelled` 和 `deadline_exceeded` 可以在任何一步出现；逐行处理和后面的计算途中都要检查。结果放不进一帧（16 MiB）时返回 `frame_too_large`，同样带请求 id，不关闭连接，不返回部分结果。新增的原因码只有 `unsupported_invalid_history` 和 `unsupported_open_tool_call`，与其他 `unsupported_*` 一样是正常的回复，不算进程失败。错误文字里不能有会话内容。
 
 ## 五、历史的检查
 
