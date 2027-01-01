@@ -54,7 +54,7 @@ const program = [
     .find(node => ts.isIdentifier(node.name) && node.name.text === "maxResourceTextBytes")!.getText(mcpFile)};`,
   declaration(mcpFile, "normalizeMcpResult"),
   declaration(coordinatorFile, "readStringField"), declaration(coordinatorFile, "failedToolResultMessage"),
-  declaration(replayFile, "stringifyResult"), declaration(replayFile, "completeCanonicalStepResults"),
+  declaration(replayFile, "stringifyResult"), declaration(replayFile, "toolResultMessage"), declaration(replayFile, "completeCanonicalStepResults"),
   declaration(utilsFile, "stringify"),
   `function projectFlat(event) {
     const messages = [];

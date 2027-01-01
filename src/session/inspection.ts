@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { listSessionCatalog, querySessionCatalogItems, type SessionCatalogQuery } from "./catalog.js";
 import { readBoundSessionBytes, readSessionEvents } from "./events.js";
+import type { SessionMessageSlice } from "./locatedMessages.js";
 import { replaySessionEvents } from "./replay.js";
 import { listAllSessionFiles, resolveSessionFile } from "./store.js";
 import { openGlobalUsageProjection, usageFingerprintKey, type UsageProjection } from "./usageProjection.js";
@@ -20,19 +21,32 @@ function messageText(message: AgentMessage): string {
   return typeof message.content === "string" ? message.content : message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
 }
 
-export async function readSessionMessages(workspaceRoot: string, session: string, options: { offset: number; limit: number; full?: boolean; fromEnd?: boolean }) {
+export interface SessionMessagesOptions { offset: number; limit: number; full?: boolean; fromEnd?: boolean }
+
+export async function readSessionMessages(workspaceRoot: string, session: string, options: SessionMessagesOptions) {
   const events = await readSessionEvents(await resolveSessionFile(workspaceRoot, session));
   const replay = replaySessionEvents(events, { includeCompactedMessages: true });
-  const start = options.fromEnd ? Math.max(0, replay.messages.length - options.limit) : options.offset;
-  const messages = replay.messages.slice(start, start + options.limit).map((message, offset) => ({
-    id: replay.messageReferences[start + offset]!.id,
+  const start = pageStart(replay.messages.length, options);
+  return sessionMessagesPage(session, options, { total: replay.messages.length,
+    messages: replay.messages.slice(start, start + options.limit).map((message, offset) => ({ id: replay.messageReferences[start + offset]!.id, message })) });
+}
+
+export function pageStart(total: number, options: Pick<SessionMessagesOptions, "offset" | "limit" | "fromEnd">): number {
+  return options.fromEnd ? Math.max(0, total - options.limit) : options.offset;
+}
+
+/** 由页内的消息得到输出：取文字、脱敏、截断。 */
+export function sessionMessagesPage(session: string, options: SessionMessagesOptions, { total, messages: paged }: SessionMessageSlice) {
+  const start = pageStart(total, options);
+  const messages = paged.map(({ id, message }, offset) => ({
+    id,
     index: start + offset,
     role: message.role,
     content: options.full ? redactSecrets(messageText(message)) : redactSecrets(messageText(message)).slice(0, 80),
     parts: options.full ? message.content : undefined
   }));
-  const page = { sessionId: session, total: replay.messages.length, offset: start, messages,
-    nextOffset: start + messages.length < replay.messages.length ? start + messages.length : null };
+  const page = { sessionId: session, total, offset: start, messages,
+    nextOffset: start + messages.length < total ? start + messages.length : null };
   return redactSensitiveValue(page) as typeof page;
 }
 
