@@ -7,6 +7,7 @@
 // revisions：握手返回的修订号，缺省与客户端一致，null 表示不返回这个字段。
 // test.reply：按 params.as 回应。none 不回应；held 先扣住；refusal 以 unsupported_lone_surrogate 拒绝；deadline 立即回 deadline_exceeded；缺省成功。
 // test.release：把扣住的请求都以 deadline_exceeded 回掉，再回自己的成功。这些回复一定先于它自己的回复到达。
+// helloDelayMs：握手成功的回复推迟这么久才发出。
 // markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | emptyId | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
 import { appendFileSync, statSync } from "node:fs";
@@ -56,7 +57,8 @@ function hello(id, params) {
   }
   if (params.protocolVersion !== 1 || typeof params.clientVersion !== "string") return fail(id, "protocol_version_mismatch", "unsupported", () => process.exit(1));
   handshaked = true;
-  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1, "search.project": 2, "read.page": 1, "session.summary": 1 } });
+  const reply = () => succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1, "search.project": 2, "read.page": 1, "session.summary": 1 } });
+  if (options.helloDelayMs) setTimeout(reply, options.helloDelayMs); else reply();
 }
 
 function finish(id, reply) {

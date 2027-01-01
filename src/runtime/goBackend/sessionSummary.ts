@@ -22,9 +22,9 @@ const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\
 
 /**
  * Go 只接受 128 MiB 以内的文件，TypeScript 读满这个大小实测 0.1 至 0.8 秒。超时的文件由 TypeScript 重新计算，结果不变，
- * 代价是多等一个超时。更新会话设置时在目录记录的锁里读摘要，别的写入最多等这把锁 5 秒（catalogLockTimeoutMs），
- * 所以一次超时加上重新计算要在 5 秒之内。连续等不到回复时的处理见 GoBackend。
- * 首次调用启动进程的时间由 GoBackendClient 的握手超时负责，不计入这里。
+ * 代价是多等一个超时。一次读取最多问一次 Go，见 readSessionSummarySnapshot。连续等不到回复时的处理见 GoBackend。
+ * 这里只限制一次请求，不含启动进程和握手：那一段另有 GoBackendClient 的握手超时（默认 5 秒），首次调用最多可能等两者之和。
+ * 所以持有目录记录的锁时不问 Go，见 updateSessionCatalogMetadata。
  */
 export const sessionSummaryTimeoutMs = 2_000;
 

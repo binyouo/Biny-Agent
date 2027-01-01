@@ -322,7 +322,7 @@ test("连续拒绝不进入冷却，也不重启进程；列表与 TypeScript �
   assert.deepEqual(reasons, Array.from({ length: 10 }, () => "unsupported_invalid_event"));
 });
 
-test("目录、索引刷新和新建目录记录都经过传进来的实现", limit, async context => {
+test("目录和索引刷新经过传进来的实现；新建目录记录时持有锁，不问 Go", limit, async context => {
   const created = "2026-03-01T00:00:00.000Z";
   const server = { sessionSummary: { result: { ...facts, firstUserMessage: "from go", firstTime: created } } };
   const catalog = await fixture(context, server);
@@ -330,10 +330,12 @@ test("目录、索引刷新和新建目录记录都经过传进来的实现", li
   const persisted = await fixture(context, server);
   assert.equal((await listSessionCatalog(persisted.root, true, persisted.summarize))[0]?.summary.firstUserMessage, "from go");
   const record = await fixture(context, server);
-  assert.equal((await updateSessionCatalogMetadata(record.root, "one", { title: "t" }, undefined, { indexRefresh: "wait", summarizeFile: record.summarize })).createdAt, created);
+  // 记录里的时间来自 TypeScript；锁里读过的摘要留在缓存里，随后的索引刷新直接用它。
+  assert.equal((await updateSessionCatalogMetadata(record.root, "one", { title: "t" }, undefined, { indexRefresh: "wait", summarizeFile: record.summarize })).createdAt, facts.firstTime);
+  assert.equal(await record.starts(), 0);
   // 记录已经在，这次只有索引刷新需要摘要。
   await fs.writeFile(path.join(record.sessions, "two.jsonl"), text);
   await updateSessionCatalogMetadata(record.root, "one", { title: "u" }, undefined, { indexRefresh: "wait", summarizeFile: record.summarize });
-  assert.deepEqual((await record.requests()).map(({ params }) => path.basename(params.path as string)), ["one.jsonl", "two.jsonl"]);
+  assert.deepEqual((await record.requests()).map(({ params }) => path.basename(params.path as string)), ["two.jsonl"]);
   assert.deepEqual([...catalog.reasons, ...persisted.reasons, ...record.reasons], []);
 });

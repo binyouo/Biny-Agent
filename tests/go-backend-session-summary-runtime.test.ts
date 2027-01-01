@@ -83,7 +83,7 @@ for (const [name, enabled, sessionSummary] of [["总开关关着", false, true],
   });
 }
 
-test("AgentSession 的列表、父会话说明、会话设置和标题都把摘要交给传进来的实现", { timeout: 30_000 }, async context => {
+test("AgentSession 的列表、父会话说明和标题把摘要交给传进来的实现，会话设置持有锁时不交", { timeout: 30_000 }, async context => {
   const { root, sessions } = await workspace(context);
   const seen: string[] = [];
   const summarizeSessionFile: SessionFileSummarizer = async ({ filePath }) => { seen.push(path.basename(filePath)); return undefined; };
@@ -115,7 +115,8 @@ test("AgentSession 的列表、父会话说明、会话设置和标题都把摘�
 
   const settings = await open("settings");
   await settings.updateChatPersonalization({ useMemories: false }, "missing");
-  assert.deepEqual(taken(), ["settings.jsonl"]);
+  // 新建目录记录时持有锁，不交出去；只改执行策略也不刷新索引。
+  assert.deepEqual(taken(), []);
 
   // 标题那一步刚解析过自己的会话，摘要直接取自解析缓存；索引刷新时别的会话才需要重新读。
   const titled = await open("titled");

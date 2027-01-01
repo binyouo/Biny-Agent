@@ -223,7 +223,7 @@ export interface AgentSessionOptions {
   releaseSessionResources?: () => Promise<void>;
   /** 会话搜索索引的每批行交给它计算，见 SessionSearchBatchProjector；没有时由索引自己计算。 */
   projectSearchBatch?: import("../session/searchProjection.js").SessionSearchBatchProjector;
-  /** 会话列表、标题和会话设置需要摘要时交给它，见 SessionFileSummarizer；没有时在本进程内逐行解析。 */
+  /** 会话列表、父会话说明和索引刷新需要摘要时交给它，见 SessionFileSummarizer；没有时在本进程内逐行解析。 */
   summarizeSessionFile?: import("../session/events.js").SessionFileSummarizer;
   /** 每个回合按编辑模式重建 Read 时交给它，见 ToolContext.readPage；没有时 Read 在本进程内读。 */
   readPage?: import("../tools/types.js").ReadPageProvider;

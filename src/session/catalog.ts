@@ -205,7 +205,7 @@ export async function updateSessionCatalogMetadata(
   sessionId: string,
   patch: SessionCatalogMetadataPatch,
   expectedRevision?: string,
-  /** draft 表示会话还没有内容，先写下创建时选好的设置。 */
+  /** draft 表示会话还没有内容，先写下创建时选好的设置。summarizeFile 只用于写完之后的索引刷新。 */
   options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void; draft?: boolean; summarizeFile?: SessionFileSummarizer } = {}
 ): Promise<SessionCatalogRecord> {
   assertSessionId(sessionId);
@@ -216,8 +216,10 @@ export async function updateSessionCatalogMetadata(
     return await withCatalogRecordLock(directory, sessionId, async () => {
       const existing = await readCatalogFile(target);
       assertExpectedRevision(sessionId, existing, expectedRevision);
+      // 持锁期间只有这里读摘要，最多一份。不交给 summarizeFile：它可能要启动进程、等握手和请求超时，
+      // 而别的写入最多等这把锁 catalogLockTimeoutMs。索引刷新不在锁里等，照常使用。
       const summary = existing === undefined
-        ? await readSessionSummary(workspaceRoot, sessionId, options.summarizeFile).catch((error: unknown) => {
+        ? await readSessionSummary(workspaceRoot, sessionId).catch((error: unknown) => {
             if (isNotFound(error)) return undefined;
             throw error;
           })
