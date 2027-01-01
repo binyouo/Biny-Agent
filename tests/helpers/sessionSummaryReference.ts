@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
-import { parseSessionEvents, readSessionSummary, type SessionSummary } from "../../src/session/events.js";
+import { parseSessionEvents, readSessionSummary, type SessionEvent, type SessionSummary } from "../../src/session/events.js";
 import { publicAssistantMessage, publicUserMessage } from "../../src/session/publicMessage.js";
 import { isQueuedMessageReceipt } from "../../src/session/queuedMessages.js";
 import type { SummaryExpected, SummaryFacts, SummaryText } from "./sessionSummaryCases.js";
@@ -18,10 +18,11 @@ export const shortFacts = (facts: SummaryFacts<string>): SummaryFacts => ({ ...f
 /**
  * 一份会话文件的各项结果：逐行用产品的 parseSessionEvents 解析，再按 readSessionSummarySnapshot 的规则取值。
  * 只用于 TypeScript 不报错的文件，调用方要再与 readSessionSummary 核对。
+ * turnStatus 在取用时才序列化：嵌套近万层的事件在 Node 22 上会让 JSON.stringify 栈溢出，只看 facts 的测试不受影响。
  */
-export function summaryFacts(bytes: Buffer): { facts: SummaryFacts<string>; turnStatus?: string } {
+export function summaryFacts(bytes: Buffer): { facts: SummaryFacts<string>; readonly turnStatus?: string } {
   const facts: SummaryFacts<string> = { hasUserMessage: false, firstUserMessage: "", lastAssistantMessage: "", lastTurnStatus: null, eventCount: 0, firstTime: null, lastTime: null };
-  let turnStatus: string | undefined;
+  let turnStatus: SessionEvent | undefined;
   for (let offset = 0, line = 1; offset < bytes.length; line += 1) {
     const newline = bytes.indexOf(0x0a, offset);
     const end = newline === -1 ? bytes.length : newline;
@@ -37,12 +38,12 @@ export function summaryFacts(bytes: Buffer): { facts: SummaryFacts<string>; turn
       if (event.type === "assistant_message" && event.content) facts.lastAssistantMessage = publicAssistantMessage(event.content);
       if (event.type === "turn_status") {
         facts.lastTurnStatus = { line, offset, length: end - offset };
-        turnStatus = JSON.stringify(event);
+        turnStatus = event;
       }
     }
     offset = end + 1;
   }
-  return { facts, turnStatus };
+  return { facts, get turnStatus() { return JSON.stringify(turnStatus) as string | undefined; } };
 }
 
 /** 由各项结果拼出摘要，与 TypeScript 的摘要比较。时间的兜底取自文件。 */
