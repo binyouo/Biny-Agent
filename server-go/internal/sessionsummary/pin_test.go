@@ -518,7 +518,7 @@ func TestEventSchemaPin(t *testing.T) {
 		got  string
 		want string
 	}{
-		{"events schema region", eventSchemasHash, "d04c0475560690ab38eead41c4ad6477f95ef77f73f7bade917675cf84392105"},
+		{"events schema region", eventSchemasHash, "0198a939f37a27530032abf7ed57eb6814f90364961017566fd2ecb190f680e5"},
 		{"committedFileChangeSchema", fileChangeHash, "60fc0e17d33cc7d2473c0154019986a8113edf8e4477c97fa61f1637a978c77e"},
 		{"toolOptimizationSchema", toolOptHash, "43546dac943020de58bc51ea3c95d87e3726a5b166bc1292ab3f9e41c6f4f8cb"},
 		{"contextSchema.ts", contextHash, "2532b0a8a85eeeeb02562899c45c6bb76490a1d01e3f8e4fb5f80d721d62e768"},

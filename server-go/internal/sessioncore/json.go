@@ -38,10 +38,16 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 	needValue := true
 	analysis := JSONAnalysis{}
 
-	skipSpace := func() {
+	skipSpace := func() error {
 		for i < n && isJSONSpace(text[i]) {
+			if i&0xFFF == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
 			i++
 		}
+		return nil
 	}
 
 	for {
@@ -49,7 +55,9 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 			return JSONAnalysis{}, err
 		}
 		if needValue {
-			skipSpace()
+			if err := skipSpace(); err != nil {
+				return JSONAnalysis{}, err
+			}
 			if i >= n {
 				return analysis, nil
 			}
@@ -60,7 +68,9 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 				if len(stack) > analysis.MaxDepth {
 					analysis.MaxDepth = len(stack)
 				}
-				skipSpace()
+				if err := skipSpace(); err != nil {
+					return JSONAnalysis{}, err
+				}
 				if i < n && text[i] == '}' {
 					i++
 					stack = stack[:len(stack)-1]
@@ -74,12 +84,18 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 				if !ok {
 					return analysis, nil
 				}
-				if jsonKeyIsProto(text, i, next) {
+				proto, err := jsonKeyIsProtoContext(ctx, text, i, next)
+				if err != nil {
+					return JSONAnalysis{}, err
+				}
+				if proto {
 					analysis.ProtoKey = true
 				}
 				i = next
 				analysis.LoneSurrogate = analysis.LoneSurrogate || lone
-				skipSpace()
+				if err := skipSpace(); err != nil {
+					return JSONAnalysis{}, err
+				}
 				if i >= n || text[i] != ':' {
 					return analysis, nil
 				}
@@ -91,7 +107,9 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 				if len(stack) > analysis.MaxDepth {
 					analysis.MaxDepth = len(stack)
 				}
-				skipSpace()
+				if err := skipSpace(); err != nil {
+					return JSONAnalysis{}, err
+				}
 				if i < n && text[i] == ']' {
 					i++
 					stack = stack[:len(stack)-1]
@@ -132,7 +150,10 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 				if text[i] != '-' && (text[i] < '0' || text[i] > '9') {
 					return analysis, nil
 				}
-				next, ok, badNotation := scanJSONNumber(text, i)
+				next, ok, badNotation, err := scanJSONNumberContext(ctx, text, i)
+				if err != nil {
+					return JSONAnalysis{}, err
+				}
 				if !ok {
 					return analysis, nil
 				}
@@ -145,7 +166,9 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 			continue
 		}
 
-		skipSpace()
+		if err := skipSpace(); err != nil {
+			return JSONAnalysis{}, err
+		}
 		if len(stack) == 0 {
 			analysis.Valid = i == n
 			return analysis, nil
@@ -170,7 +193,9 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 		switch text[i] {
 		case ',':
 			i++
-			skipSpace()
+			if err := skipSpace(); err != nil {
+				return JSONAnalysis{}, err
+			}
 			if i >= n {
 				return analysis, nil
 			}
@@ -181,12 +206,18 @@ func AnalyzeJSONContext(ctx context.Context, text string) (JSONAnalysis, error) 
 			if !ok {
 				return analysis, nil
 			}
-			if jsonKeyIsProto(text, i, next) {
+			proto, err := jsonKeyIsProtoContext(ctx, text, i, next)
+			if err != nil {
+				return JSONAnalysis{}, err
+			}
+			if proto {
 				analysis.ProtoKey = true
 			}
 			i = next
 			analysis.LoneSurrogate = analysis.LoneSurrogate || lone
-			skipSpace()
+			if err := skipSpace(); err != nil {
+				return JSONAnalysis{}, err
+			}
 			if i >= n || text[i] != ':' {
 				return analysis, nil
 			}
@@ -285,6 +316,61 @@ func parseHex4(text string, start int) (uint16, bool) {
 	return value, true
 }
 
+func jsonKeyIsProtoContext(ctx context.Context, text string, start, end int) (bool, error) {
+	const target = "__proto__"
+	if end-start < 2 {
+		return false, nil
+	}
+	content := text[start+1 : end-1]
+	if len(content) == len(target) && content == target {
+		return true, nil
+	}
+	decoded := make([]byte, 0, len(target))
+	for i := 0; i < len(content); {
+		if i&0xFFF == 0 {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+		}
+		c := content[i]
+		if c != '\\' {
+			if c >= 0x80 || len(decoded) >= len(target) {
+				return false, nil
+			}
+			decoded = append(decoded, c)
+			i++
+			continue
+		}
+		i++
+		if i >= len(content) {
+			return false, nil
+		}
+		switch content[i] {
+		case '"', '\\', '/':
+			if len(decoded) >= len(target) {
+				return false, nil
+			}
+			decoded = append(decoded, content[i])
+			i++
+		case 'b', 'f', 'n', 'r', 't':
+			return false, nil
+		case 'u':
+			code, ok := parseHex4(content, i+1)
+			if !ok || code > 0x7f {
+				return false, nil
+			}
+			if len(decoded) >= len(target) {
+				return false, nil
+			}
+			decoded = append(decoded, byte(code))
+			i += 5
+		default:
+			return false, nil
+		}
+	}
+	return string(decoded) == target, nil
+}
+
 // jsonKeyIsProto decodes a validated JSON string token and checks whether it
 // equals __proto__. It only handles the ASCII target and stops early otherwise.
 func jsonKeyIsProto(text string, start, end int) bool {
@@ -337,14 +423,20 @@ func jsonKeyIsProto(text string, start, end int) bool {
 	return string(decoded) == target
 }
 
-func scanJSONNumber(text string, start int) (int, bool, bool) {
+func scanJSONNumberContext(ctx context.Context, text string, start int) (int, bool, bool, error) {
 	i := start
 	n := len(text)
+	check := func() error {
+		if i&0xFFF == 0 {
+			return ctx.Err()
+		}
+		return nil
+	}
 	if i < n && text[i] == '-' {
 		i++
 	}
 	if i >= n {
-		return i, false, false
+		return i, false, false, nil
 	}
 	mantissaDigits := 0
 	if text[i] == '0' {
@@ -354,18 +446,24 @@ func scanJSONNumber(text string, start int) (int, bool, bool) {
 		i++
 		mantissaDigits = 1
 		for i < n && text[i] >= '0' && text[i] <= '9' {
+			if err := check(); err != nil {
+				return start, false, false, err
+			}
 			i++
 			mantissaDigits++
 		}
 	} else {
-		return i, false, false
+		return i, false, false, nil
 	}
 	if i < n && text[i] == '.' {
 		i++
 		if i >= n || text[i] < '0' || text[i] > '9' {
-			return i, false, false
+			return i, false, false, nil
 		}
 		for i < n && text[i] >= '0' && text[i] <= '9' {
+			if err := check(); err != nil {
+				return start, false, false, err
+			}
 			i++
 			mantissaDigits++
 		}
@@ -377,11 +475,14 @@ func scanJSONNumber(text string, start int) (int, bool, bool) {
 			i++
 		}
 		if i >= n || text[i] < '0' || text[i] > '9' {
-			return i, false, false
+			return i, false, false, nil
 		}
 		exponentDigits := 0
 		seenNonZero := false
 		for i < n && text[i] >= '0' && text[i] <= '9' {
+			if err := check(); err != nil {
+				return start, false, false, err
+			}
 			if seenNonZero || text[i] != '0' {
 				seenNonZero = true
 				exponentDigits++
@@ -392,7 +493,7 @@ func scanJSONNumber(text string, start int) (int, bool, bool) {
 			badNotation = true
 		}
 	}
-	return i, true, badNotation
+	return i, true, badNotation, nil
 }
 
 // decodeUTF8 matches WHATWG UTF-8 decoding with U+FFFD replacement so an

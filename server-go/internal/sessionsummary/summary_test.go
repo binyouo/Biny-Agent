@@ -47,10 +47,10 @@ func newTestStorage(t *testing.T) testStorage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := filepath.Join(root, "ws")
-	global := filepath.Join(root, "global")
+	workspace := filepath.Join(root, "workspace")
+	global := filepath.Join(root, "agent")
 	globalSessions := filepath.Join(global, "sessions")
-	sessions := filepath.Join(root, "sessions")
+	sessions := filepath.Join(globalSessions, "project")
 	for _, dir := range []string{workspace, global, globalSessions, sessions} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -163,8 +163,8 @@ func TestSummaryFieldsAndLineRanges(t *testing.T) {
 	if summary.LastTurnStatus.Line != 6 || summary.LastTurnStatus.Offset != expectedOffset || summary.LastTurnStatus.Length != expectedLength {
 		t.Fatalf("lastTurnStatus = %+v, want line 6 offset %d length %d", summary.LastTurnStatus, expectedOffset, expectedLength)
 	}
-	if summary.Size != strconvItoa(len(lines)) {
-		t.Fatalf("size = %q", summary.Size)
+	if summary.File.Size != strconvItoa(len(lines)) {
+		t.Fatalf("size = %q", summary.File.Size)
 	}
 }
 
@@ -176,7 +176,7 @@ func TestEmptyFileAndNoTimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if summary.HasUserMessage || summary.FirstUserMessage != "" || summary.LastAssistantMessage != "" ||
-		summary.EventCount != 0 || summary.FirstTime != nil || summary.LastTime != nil || summary.LastTurnStatus != nil || summary.Size != "0" {
+		summary.EventCount != 0 || summary.FirstTime != nil || summary.LastTime != nil || summary.LastTurnStatus != nil || summary.File.Size != "0" {
 		t.Fatalf("empty summary = %+v", summary)
 	}
 
@@ -293,7 +293,7 @@ func TestInvalidInputsAndCodes(t *testing.T) {
 	if _, err := ReadSummary(context.Background(), request); errorCode(err) != CodeUnsupportedFileSize {
 		t.Fatalf("size code = %q", errorCode(err))
 	}
-	// Actual file size over the limit.
+	// A file longer than params.size is read up to size, then rejected as a change.
 	bigPath := filepath.Join(storage.sessions.Path, "big.jsonl")
 	file, err := os.Create(bigPath)
 	if err != nil {
@@ -304,7 +304,7 @@ func TestInvalidInputsAndCodes(t *testing.T) {
 	}
 	_ = file.Close()
 	request = Request{Path: bigPath, Size: 0, Workspace: storage.workspace, Global: storage.global, GlobalSessions: storage.globalSessions, Sessions: storage.sessions}
-	if _, err := ReadSummary(context.Background(), request); errorCode(err) != CodeUnsupportedFileSize {
+	if _, err := ReadSummary(context.Background(), request); errorCode(err) != CodeUnsupportedFileChange {
 		t.Fatalf("actual size code = %q", errorCode(err))
 	}
 }
@@ -349,12 +349,6 @@ func TestFileBindingAndChange(t *testing.T) {
 	if _, err := ReadSummary(context.Background(), bad); errorCode(err) != CodeUnsupportedFileBinding {
 		t.Fatalf("dir identity code = %q", errorCode(err))
 	}
-	// Non-canonical path.
-	bad = request
-	bad.Path = storage.sessions.Path + "/./bound.jsonl"
-	if _, err := ReadSummary(context.Background(), bad); errorCode(err) != CodeUnsupportedPath {
-		t.Fatalf("path code = %q", errorCode(err))
-	}
 	// Request size larger or smaller than the stable file is a change refusal.
 	bad = request
 	bad.Size = int64(len(content)) + 1
@@ -375,29 +369,31 @@ func TestParseParamsAndCancellation(t *testing.T) {
 	dirJSON := func(id DirIdentity) string {
 		return `{"path":` + quoteJSON(id.Path) + `,"dev":"` + strconvUint(id.Dev) + `","ino":"` + strconvUint(id.Ino) + `"}`
 	}
-	baseParams := `{"path":` + quoteJSON(filepath.Join(storage.sessions.Path, "a.jsonl")) +
-		`,"size":0,"workspace":` + dirJSON(storage.workspace) +
+	directoriesJSON := `"directories":{"workspace":` + dirJSON(storage.workspace) +
 		`,"global":` + dirJSON(storage.global) +
 		`,"globalSessions":` + dirJSON(storage.globalSessions) +
 		`,"sessions":` + dirJSON(storage.sessions) + `}`
+	filePath := filepath.Join(storage.sessions.Path, "a.jsonl")
+	baseParams := `{"path":` + quoteJSON(filePath) + `,"size":0,` + directoriesJSON + `}`
 	if _, err := ParseParams(json.RawMessage(baseParams)); err != nil {
 		t.Fatalf("base params: %v", err)
 	}
-	// Numeric dev/ino and unknown fields are accepted.
-	alt := strings.ReplaceAll(baseParams, `"dev":`, `"device":`)
-	alt = strings.ReplaceAll(alt, `"ino":`, `"inode":`)
+	// Unknown fields are ignored.
+	alt := strings.Replace(baseParams, `"size":0,`, `"size":0,"unknown":[1],`, 1)
 	if _, err := ParseParams(json.RawMessage(alt)); err != nil {
-		t.Fatalf("alt params: %v", err)
+		t.Fatalf("unknown field params: %v", err)
 	}
 	for name, raw := range map[string]string{
 		"not-object":     `[]`,
-		"missing-path":   `{"size":0}`,
-		"missing-size":   `{"path":"/a","workspace":` + dirJSON(storage.workspace) + `,"global":` + dirJSON(storage.global) + `,"globalSessions":` + dirJSON(storage.globalSessions) + `,"sessions":` + dirJSON(storage.sessions) + `}`,
+		"missing-path":   `{"size":0,` + directoriesJSON + `}`,
+		"missing-size":   `{"path":` + quoteJSON(filePath) + `,` + directoriesJSON + `}`,
 		"float-size":     strings.Replace(baseParams, `"size":0`, `"size":1.5`, 1),
 		"string-size":    strings.Replace(baseParams, `"size":0`, `"size":"0"`, 1),
-		"relative-path":  strings.Replace(baseParams, quoteJSON(filepath.Join(storage.sessions.Path, "a.jsonl")), `"a.jsonl"`, 1),
+		"relative-path":  strings.Replace(baseParams, quoteJSON(filePath), `"a.jsonl"`, 1),
 		"missing-dir":    strings.Replace(baseParams, `,"sessions":`+dirJSON(storage.sessions), ``, 1),
-		"lone-surrogate": strings.Replace(baseParams, quoteJSON(filepath.Join(storage.sessions.Path, "a.jsonl")), `"/tmp/\ud800.jsonl"`, 1),
+		"number-dev":     strings.Replace(baseParams, `"dev":"`+strconvUint(storage.sessions.Dev)+`"`, `"dev":1`, 1),
+		"leading-zero":   strings.Replace(baseParams, `"ino":"`+strconvUint(storage.sessions.Ino)+`"`, `"ino":"01"`, 1),
+		"lone-surrogate": strings.Replace(baseParams, quoteJSON(filePath), `"`+storage.sessions.Path+`/\ud800.jsonl"`, 1),
 	} {
 		_, err := ParseParams(json.RawMessage(raw))
 		if err == nil {

@@ -43,20 +43,25 @@ type LineRange struct {
 	Length int64 `json:"length"`
 }
 
+// FileIdentity is the initial fstat snapshot returned with the summary.
+type FileIdentity struct {
+	Dev     string `json:"dev"`
+	Ino     string `json:"ino"`
+	Size    string `json:"size"`
+	MtimeNs string `json:"mtimeNs"`
+	CtimeNs string `json:"ctimeNs"`
+}
+
 // Summary is the Go-side result of reading one session file.
 type Summary struct {
-	HasUserMessage       bool       `json:"hasUserMessage"`
-	FirstUserMessage     string     `json:"firstUserMessage"`
-	LastAssistantMessage string     `json:"lastAssistantMessage"`
-	LastTurnStatus       *LineRange `json:"lastTurnStatus"`
-	EventCount           int64      `json:"eventCount"`
-	FirstTime            *string    `json:"firstTime"`
-	LastTime             *string    `json:"lastTime"`
-	Dev                  string     `json:"dev"`
-	Ino                  string     `json:"ino"`
-	Size                 string     `json:"size"`
-	Mtime                string     `json:"mtime"`
-	Ctime                string     `json:"ctime"`
+	HasUserMessage       bool         `json:"hasUserMessage"`
+	FirstUserMessage     string       `json:"firstUserMessage"`
+	LastAssistantMessage string       `json:"lastAssistantMessage"`
+	LastTurnStatus       *LineRange   `json:"lastTurnStatus"`
+	EventCount           int64        `json:"eventCount"`
+	FirstTime            *string      `json:"firstTime"`
+	LastTime             *string      `json:"lastTime"`
+	File                 FileIdentity `json:"file"`
 }
 
 type parsedSummary struct {
@@ -73,10 +78,16 @@ func lineError(code string, lineNumber int64, detail string) error {
 	return protocol.NewError(code, fmt.Sprintf("line %d: %s", lineNumber, detail))
 }
 
+type lineHook func(lineNumber int64) error
+
 // summarizeBytes mirrors readSessionSummarySnapshot's line loop. It expects
 // data to be the bytes read from the start of the file up to the requested
-// size; all lines in a non-empty accepted file are LF-terminated.
+// size; all lines in an accepted file are LF-terminated.
 func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
+	return summarizeBytesWithHook(ctx, data, nil)
+}
+
+func summarizeBytesWithHook(ctx context.Context, data []byte, hook lineHook) (parsedSummary, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -89,8 +100,6 @@ func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
 		}
 		newlineOffset := bytes.IndexByte(data[start:], '\n')
 		if newlineOffset < 0 {
-			// The caller checked the trailing LF request rule before this
-			// loop; an unterminated tail cannot be a complete line.
 			return parsedSummary{}, protocol.NewError(CodeUnsupportedFileTail, "file does not end with LF")
 		}
 		newline := start + newlineOffset
@@ -99,6 +108,11 @@ func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
 		lineStart := int64(start)
 		start = newline + 1
 		if len(lineBytes) == 0 {
+			if hook != nil {
+				if err := hook(lineNumber); err != nil {
+					return parsedSummary{}, err
+				}
+			}
 			continue
 		}
 		if len(lineBytes) > MaxEventLineBytes {
@@ -114,13 +128,18 @@ func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
 		if len(text) > MaxEventLineBytes {
 			return parsedSummary{}, lineError(CodeUnsupportedLineLength, lineNumber, "decoded line exceeds the maximum size")
 		}
-		utf8Valid := utf8.Valid(lineBytes)
+		if !utf8.Valid(lineBytes) {
+			return parsedSummary{}, lineError(CodeUnsupportedInvalidEvent, lineNumber, "invalid UTF-8")
+		}
 		if err := ctx.Err(); err != nil {
 			return parsedSummary{}, contextError(err)
 		}
 		analysis, err := sessioncore.AnalyzeJSONContext(ctx, text)
 		if err != nil {
 			return parsedSummary{}, contextError(err)
+		}
+		if !analysis.Valid {
+			return parsedSummary{}, lineError(CodeUnsupportedInvalidEvent, lineNumber, "invalid JSON")
 		}
 		if analysis.LoneSurrogate {
 			return parsedSummary{}, lineError(CodeUnsupportedLoneSurrogate, lineNumber, "unpaired surrogate escape")
@@ -137,9 +156,6 @@ func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
 		if err := ctx.Err(); err != nil {
 			return parsedSummary{}, contextError(err)
 		}
-		if !analysis.Valid {
-			return parsedSummary{}, lineError(CodeUnsupportedInvalidEvent, lineNumber, "invalid JSON")
-		}
 		value, ok := sessioncore.ParseJSONValue(text)
 		if !ok {
 			return parsedSummary{}, lineError(CodeUnsupportedInvalidEvent, lineNumber, "invalid JSON")
@@ -147,9 +163,6 @@ func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
 		event, ok := value.(map[string]any)
 		if ok && hasUnsupportedEventTimestamp(event) {
 			return parsedSummary{}, lineError(CodeUnsupportedTimestampFormat, lineNumber, "timestamp outside the supported format")
-		}
-		if !utf8Valid {
-			return parsedSummary{}, lineError(CodeUnsupportedInvalidEvent, lineNumber, "invalid UTF-8")
 		}
 		if !ok || !validateEventRecord(event) {
 			return parsedSummary{}, lineError(CodeUnsupportedInvalidEvent, lineNumber, "invalid session event")
@@ -187,6 +200,11 @@ func summarizeBytes(ctx context.Context, data []byte) (parsedSummary, error) {
 				Line:   lineNumber,
 				Offset: lineStart,
 				Length: int64(len(lineBytes)),
+			}
+		}
+		if hook != nil {
+			if err := hook(lineNumber); err != nil {
+				return parsedSummary{}, err
 			}
 		}
 	}

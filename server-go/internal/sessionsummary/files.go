@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	pathpkg "path"
 	"strconv"
 	"strings"
 
@@ -43,35 +44,39 @@ func ParseParams(raw json.RawMessage) (Request, error) {
 	if err := json.Unmarshal(trimmed, &fields); err != nil || fields == nil {
 		return Request{}, protocol.InvalidRequest("params must be an object")
 	}
-	rawPath, ok := fields["path"]
-	if !ok {
-		return Request{}, protocol.InvalidRequest("params.path is required")
-	}
-	rawPath = bytes.TrimSpace(rawPath)
-	if len(rawPath) < 2 || rawPath[0] != '"' || rawPath[len(rawPath)-1] != '"' {
-		return Request{}, protocol.InvalidRequest("params.path must be a string")
-	}
-	var path string
-	if err := json.Unmarshal(rawPath, &path); err != nil {
-		return Request{}, protocol.InvalidRequest("params.path must be a string")
+	rawPath, path, err := parseStringField(fields, "path", "params.path")
+	if err != nil {
+		return Request{}, err
 	}
 	size, err := parseDecimalParam(fields, "size", 0, 9007199254740991)
 	if err != nil {
 		return Request{}, err
 	}
-	workspace, err := parseDirIdentity(fields, "workspace")
+	rawDirectories, ok := fields["directories"]
+	if !ok {
+		return Request{}, protocol.InvalidRequest("params.directories is required")
+	}
+	rawDirectories = bytes.TrimSpace(rawDirectories)
+	if len(rawDirectories) == 0 || rawDirectories[0] != '{' {
+		return Request{}, protocol.InvalidRequest("params.directories must be an object")
+	}
+	var directories map[string]json.RawMessage
+	if err := json.Unmarshal(rawDirectories, &directories); err != nil || directories == nil {
+		return Request{}, protocol.InvalidRequest("params.directories must be an object")
+	}
+	workspace, rawWorkspace, err := parseDirIdentity(directories, "workspace", "params.directories.workspace")
 	if err != nil {
 		return Request{}, err
 	}
-	global, err := parseDirIdentity(fields, "global")
+	global, rawGlobal, err := parseDirIdentity(directories, "global", "params.directories.global")
 	if err != nil {
 		return Request{}, err
 	}
-	globalSessions, err := parseDirIdentity(fields, "globalSessions")
+	globalSessions, rawGlobalSessions, err := parseDirIdentity(directories, "globalSessions", "params.directories.globalSessions")
 	if err != nil {
 		return Request{}, err
 	}
-	sessions, err := parseDirIdentity(fields, "sessions")
+	sessions, rawSessions, err := parseDirIdentity(directories, "sessions", "params.directories.sessions")
 	if err != nil {
 		return Request{}, err
 	}
@@ -79,17 +84,41 @@ func ParseParams(raw json.RawMessage) (Request, error) {
 	if !filebind.PlatformSupported {
 		return Request{}, protocol.NewError(CodeUnsupportedPlatform, "session.summary is not supported on this platform")
 	}
-	if hasLoneSurrogate(rawPath) {
-		return Request{}, protocol.NewError(CodeUnsupportedLoneSurrogate, "params.path contains a lone surrogate")
+	for _, token := range [][]byte{rawPath, rawWorkspace, rawGlobal, rawGlobalSessions, rawSessions} {
+		if hasLoneSurrogate(token) {
+			return Request{}, protocol.NewError(CodeUnsupportedLoneSurrogate, "a path contains a lone surrogate")
+		}
 	}
-	if !validCanonicalPath(path) {
-		return Request{}, protocol.NewError(CodeUnsupportedPath, "params.path is not a canonical absolute path")
+	paths := []string{path, workspace.Path, global.Path, globalSessions.Path, sessions.Path}
+	for _, value := range paths {
+		if !validCanonicalPath(value) {
+			return Request{}, protocol.NewError(CodeUnsupportedPath, "a path is not a canonical absolute path")
+		}
+	}
+	if !validSessionPathRelation(path, global.Path, globalSessions.Path, sessions.Path) {
+		return Request{}, protocol.NewError(CodeUnsupportedPath, "session storage paths are not related as required")
 	}
 	return Request{
 		Path: path, Size: size,
 		Workspace: workspace, Global: global,
 		GlobalSessions: globalSessions, Sessions: sessions,
 	}, nil
+}
+
+func parseStringField(fields map[string]json.RawMessage, name, label string) ([]byte, string, error) {
+	raw, ok := fields[name]
+	if !ok {
+		return nil, "", protocol.InvalidRequest(label + " is required")
+	}
+	raw = bytes.TrimSpace(raw)
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return nil, "", protocol.InvalidRequest(label + " must be a string")
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, "", protocol.InvalidRequest(label + " must be a string")
+	}
+	return raw, value, nil
 }
 
 func parseDecimalParam(fields map[string]json.RawMessage, name string, minimum, maximum int64) (int64, error) {
@@ -113,81 +142,74 @@ func parseDecimalParam(fields map[string]json.RawMessage, name string, minimum, 
 	return value, nil
 }
 
-func parseDirIdentity(fields map[string]json.RawMessage, name string) (DirIdentity, error) {
+func parseDirIdentity(fields map[string]json.RawMessage, name, label string) (DirIdentity, []byte, error) {
 	raw, ok := fields[name]
 	if !ok {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + " is required")
+		return DirIdentity{}, nil, protocol.InvalidRequest(label + " is required")
 	}
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || raw[0] != '{' {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + " must be an object")
+		return DirIdentity{}, nil, protocol.InvalidRequest(label + " must be an object")
 	}
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + " must be an object")
+		return DirIdentity{}, nil, protocol.InvalidRequest(label + " must be an object")
 	}
-	rawPath, ok := object["path"]
-	if !ok {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".path is required")
-	}
-	rawPath = bytes.TrimSpace(rawPath)
-	if len(rawPath) < 2 || rawPath[0] != '"' || rawPath[len(rawPath)-1] != '"' {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".path must be a string")
-	}
-	var dirPath string
-	if err := json.Unmarshal(rawPath, &dirPath); err != nil {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".path must be a string")
-	}
-	devRaw, ok := object["dev"]
-	if !ok {
-		devRaw, ok = object["device"]
-	}
-	if !ok {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".dev is required")
-	}
-	inoRaw, ok := object["ino"]
-	if !ok {
-		inoRaw, ok = object["inode"]
-	}
-	if !ok {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".ino is required")
-	}
-	dev, err := parseUintParam(devRaw)
+	rawPath, dirPath, err := parseStringField(object, "path", label+".path")
 	if err != nil {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".dev must be a decimal unsigned integer")
+		return DirIdentity{}, nil, err
 	}
-	ino, err := parseUintParam(inoRaw)
+	dev, err := parseUintStringField(object, "dev", label+".dev")
 	if err != nil {
-		return DirIdentity{}, protocol.InvalidRequest("params." + name + ".ino must be a decimal unsigned integer")
+		return DirIdentity{}, nil, err
 	}
-	if !validCanonicalPath(dirPath) {
-		return DirIdentity{}, protocol.NewError(CodeUnsupportedPath, "params."+name+".path is not a canonical absolute path")
+	ino, err := parseUintStringField(object, "ino", label+".ino")
+	if err != nil {
+		return DirIdentity{}, nil, err
 	}
-	return DirIdentity{Path: dirPath, Dev: dev, Ino: ino}, nil
+	return DirIdentity{Path: dirPath, Dev: dev, Ino: ino}, rawPath, nil
 }
 
-func parseUintParam(raw json.RawMessage) (uint64, error) {
+func parseUintStringField(fields map[string]json.RawMessage, name, label string) (uint64, error) {
+	raw, ok := fields[name]
+	if !ok {
+		return 0, protocol.InvalidRequest(label + " is required")
+	}
 	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 {
-		return 0, fmt.Errorf("empty")
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return 0, protocol.InvalidRequest(label + " must be a decimal unsigned integer string")
 	}
-	text := string(raw)
-	if raw[0] == '"' {
-		var value string
-		if err := json.Unmarshal(raw, &value); err != nil {
-			return 0, err
-		}
-		text = value
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return 0, protocol.InvalidRequest(label + " must be a decimal unsigned integer string")
 	}
-	if text == "" {
-		return 0, fmt.Errorf("empty")
+	if text == "" || (len(text) > 1 && text[0] == '0') {
+		return 0, protocol.InvalidRequest(label + " must be a decimal unsigned integer string")
 	}
 	for _, b := range text {
 		if b < '0' || b > '9' {
-			return 0, fmt.Errorf("not decimal")
+			return 0, protocol.InvalidRequest(label + " must be a decimal unsigned integer string")
 		}
 	}
-	return strconv.ParseUint(text, 10, 64)
+	value, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
+		return 0, protocol.InvalidRequest(label + " is out of range")
+	}
+	return value, nil
+}
+
+func validSessionPathRelation(path, global, globalSessions, sessions string) bool {
+	if globalSessions != pathpkg.Join(global, "sessions") {
+		return false
+	}
+	if pathpkg.Dir(sessions) != globalSessions || sessions == globalSessions {
+		return false
+	}
+	if pathpkg.Dir(path) != sessions {
+		return false
+	}
+	name := pathpkg.Base(path)
+	return len(name) > len(".jsonl") && strings.HasSuffix(name, ".jsonl") && !strings.Contains(name, "\\")
 }
 
 func hasLoneSurrogate(raw []byte) bool {
@@ -298,14 +320,21 @@ func ctxError(ctx context.Context) error {
 }
 
 func ReadSummary(ctx context.Context, request Request) (Summary, error) {
+	return readSummaryWithHook(ctx, request, nil)
+}
+
+func readSummaryWithHook(ctx context.Context, request Request, hook lineHook) (Summary, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if !filebind.PlatformSupported {
 		return Summary{}, protocol.NewError(CodeUnsupportedPlatform, "session.summary is not supported on this platform")
 	}
-	if !validCanonicalPath(request.Path) {
-		return Summary{}, protocol.NewError(CodeUnsupportedPath, "params.path is not a canonical absolute path")
+	if err := ctxError(ctx); err != nil {
+		return Summary{}, err
+	}
+	if err := assertDirectories(ctx, request); err != nil {
+		return Summary{}, err
 	}
 	if err := ctxError(ctx); err != nil {
 		return Summary{}, err
@@ -315,12 +344,14 @@ func ReadSummary(ctx context.Context, request Request) (Summary, error) {
 		return Summary{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("open failed: %v", err))
 	}
 	defer handle.Close()
-
-	initial, err := assertSessionBinding(ctx, request, handle)
+	if err := ctxError(ctx); err != nil {
+		return Summary{}, err
+	}
+	initial, err := assertFileBinding(ctx, request.Path, handle)
 	if err != nil {
 		return Summary{}, err
 	}
-	if request.Size > MaxFileBytes || initial.Size > MaxFileBytes {
+	if request.Size > MaxFileBytes {
 		return Summary{}, protocol.NewError(CodeUnsupportedFileSize, fmt.Sprintf("file exceeds %d bytes", MaxFileBytes))
 	}
 
@@ -347,49 +378,91 @@ func ReadSummary(ctx context.Context, request Request) (Summary, error) {
 			break
 		}
 	}
-	sizeMismatch := int64(len(data)) != request.Size || initial.Size != request.Size
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		return Summary{}, protocol.NewError(CodeUnsupportedFileTail, "file does not end with LF")
+	shortRead := int64(len(data)) < request.Size
+	var parsed parsedSummary
+	if !shortRead {
+		if request.Size > 0 && data[len(data)-1] != '\n' {
+			return Summary{}, protocol.NewError(CodeUnsupportedFileTail, "file does not end with LF")
+		}
+		if err := ctxError(ctx); err != nil {
+			return Summary{}, err
+		}
+		parsed, err = summarizeBytesWithHook(ctx, data, hook)
+		if err != nil {
+			return Summary{}, err
+		}
 	}
 	if err := ctxError(ctx); err != nil {
 		return Summary{}, err
 	}
-
-	parsed, err := summarizeBytes(ctx, data)
+	if err := assertDirectories(ctx, request); err != nil {
+		return Summary{}, err
+	}
+	if err := ctxError(ctx); err != nil {
+		return Summary{}, err
+	}
+	final, err := assertFileBinding(ctx, request.Path, handle)
 	if err != nil {
 		return Summary{}, err
 	}
 	if err := ctxError(ctx); err != nil {
 		return Summary{}, err
 	}
-	final, err := assertSessionBinding(ctx, request, handle)
-	if err != nil {
-		return Summary{}, err
-	}
-	if err := ctxError(ctx); err != nil {
-		return Summary{}, err
-	}
-	if !filebind.SameSnapshot(initial, final) || sizeMismatch {
+	if shortRead || !filebind.SameSnapshot(initial, final) || final.Size != request.Size {
 		return Summary{}, protocol.NewError(CodeUnsupportedFileChange, "file changed while it was being read")
 	}
-	summary := Summary{
+	return Summary{
 		HasUserMessage:       parsed.hasUserMessage,
 		FirstUserMessage:     parsed.firstUserMessage,
-		LastAssistantMessage: sessioncore.PublicAssistantMessage(parsed.lastAssistantContent),
+		LastAssistantMessage: sessioncorePublicAssistant(parsed.lastAssistantContent),
 		LastTurnStatus:       parsed.lastTurnStatus,
 		EventCount:           parsed.eventCount,
 		FirstTime:            parsed.firstTime,
 		LastTime:             parsed.lastTime,
-		Dev:                  strconv.FormatUint(final.Dev, 10),
-		Ino:                  strconv.FormatUint(final.Ino, 10),
-		Size:                 strconv.FormatInt(final.Size, 10),
-		Mtime:                strconv.FormatInt(final.ModifiedAt, 10),
-		Ctime:                strconv.FormatInt(final.ChangedAt, 10),
-	}
-	return summary, nil
+		File: FileIdentity{
+			Dev:     strconv.FormatUint(initial.Dev, 10),
+			Ino:     strconv.FormatUint(initial.Ino, 10),
+			Size:    strconv.FormatInt(initial.Size, 10),
+			MtimeNs: strconv.FormatInt(initial.ModifiedAt, 10),
+			CtimeNs: strconv.FormatInt(initial.ChangedAt, 10),
+		},
+	}, nil
 }
 
-func assertSessionBinding(ctx context.Context, request Request, handle *os.File) (filebind.Snapshot, error) {
+func assertDirectories(ctx context.Context, request Request) error {
+	for _, identity := range []DirIdentity{request.Workspace, request.Global, request.GlobalSessions, request.Sessions} {
+		if err := ctxError(ctx); err != nil {
+			return err
+		}
+		info, err := os.Lstat(identity.Path)
+		if err != nil {
+			return protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat directory failed: %v", err))
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return protocol.NewError(CodeUnsupportedFileBinding, "session storage path is not a real directory")
+		}
+		snapshot, err := filebind.SnapshotFromInfo(info)
+		if err != nil {
+			return protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat directory snapshot failed: %v", err))
+		}
+		if snapshot.Dev != identity.Dev || snapshot.Ino != identity.Ino {
+			return protocol.NewError(CodeUnsupportedFileBinding, "session storage directory identity changed")
+		}
+	}
+	if err := ctxError(ctx); err != nil {
+		return err
+	}
+	canonical, err := filebind.CanonicalPathForDir(request.Sessions.Path)
+	if err != nil {
+		return protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("realpath directory failed: %v", err))
+	}
+	if canonical != request.Sessions.Path {
+		return protocol.NewError(CodeUnsupportedFileBinding, "session storage directory is not canonical")
+	}
+	return nil
+}
+
+func assertFileBinding(ctx context.Context, filePath string, handle *os.File) (filebind.Snapshot, error) {
 	if err := ctxError(ctx); err != nil {
 		return filebind.Snapshot{}, err
 	}
@@ -397,72 +470,27 @@ func assertSessionBinding(ctx context.Context, request Request, handle *os.File)
 	if err != nil {
 		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("fstat failed: %v", err))
 	}
-	descriptor, err := filebind.SnapshotFromInfo(descriptorInfo)
-	if err != nil {
-		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("fstat snapshot failed: %v", err))
-	}
-	if !descriptorInfo.Mode().IsRegular() || descriptor.Links != 1 {
-		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "session file is not a single-link regular file")
-	}
-	for _, identity := range []DirIdentity{request.Workspace, request.Global, request.GlobalSessions, request.Sessions} {
-		if err := assertDirectoryIdentity(ctx, identity); err != nil {
-			return filebind.Snapshot{}, err
-		}
-	}
-	if err := ctxError(ctx); err != nil {
-		return filebind.Snapshot{}, err
-	}
-	pathInfo, err := os.Lstat(request.Path)
+	pathInfo, err := os.Lstat(filePath)
 	if err != nil {
 		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat failed: %v", err))
 	}
-	if pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.Mode().IsRegular() {
-		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "path is not a regular file")
+	if !descriptorInfo.Mode().IsRegular() || pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.Mode().IsRegular() {
+		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "session file is not a regular file")
+	}
+	descriptor, err := filebind.SnapshotFromInfo(descriptorInfo)
+	if err != nil {
+		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("fstat snapshot failed: %v", err))
 	}
 	pathSnapshot, err := filebind.SnapshotFromInfo(pathInfo)
 	if err != nil {
 		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat snapshot failed: %v", err))
 	}
-	if pathSnapshot.Links != 1 || pathSnapshot.Dev != descriptor.Dev || pathSnapshot.Ino != descriptor.Ino {
+	if descriptor.Links != 1 || pathSnapshot.Links != 1 || descriptor.Dev != pathSnapshot.Dev || descriptor.Ino != pathSnapshot.Ino {
 		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "descriptor and path identity differ")
-	}
-	if err := ctxError(ctx); err != nil {
-		return filebind.Snapshot{}, err
-	}
-	canonical, err := filebind.CanonicalPathForFile(request.Path, handle)
-	if err != nil {
-		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("realpath failed: %v", err))
-	}
-	if canonical != request.Path {
-		return filebind.Snapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "path is not its canonical path")
 	}
 	return descriptor, nil
 }
 
-func assertDirectoryIdentity(ctx context.Context, identity DirIdentity) error {
-	if err := ctxError(ctx); err != nil {
-		return err
-	}
-	info, err := os.Lstat(identity.Path)
-	if err != nil {
-		return protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat directory failed: %v", err))
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return protocol.NewError(CodeUnsupportedFileBinding, "session storage path is not a real directory")
-	}
-	snapshot, err := filebind.SnapshotFromInfo(info)
-	if err != nil {
-		return protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat directory snapshot failed: %v", err))
-	}
-	if snapshot.Dev != identity.Dev || snapshot.Ino != identity.Ino {
-		return protocol.NewError(CodeUnsupportedFileBinding, "session storage directory identity changed")
-	}
-	canonical, err := filebind.CanonicalPathForDir(identity.Path)
-	if err != nil {
-		return protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("realpath directory failed: %v", err))
-	}
-	if canonical != identity.Path {
-		return protocol.NewError(CodeUnsupportedFileBinding, "session storage directory is not canonical")
-	}
-	return nil
+func sessioncorePublicAssistant(content string) string {
+	return sessioncore.PublicAssistantMessage(content)
 }
