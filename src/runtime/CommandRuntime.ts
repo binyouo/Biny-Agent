@@ -802,7 +802,6 @@ async function initializeCommandRuntime(
     try {
       session = new AgentSession({
         projectSearchBatch,
-        summarizeSessionFile,
         readPage: sessionReadPage,
         workspaceRoot,
         persistenceRoot,

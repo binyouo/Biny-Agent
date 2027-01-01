@@ -8,7 +8,7 @@ import { projectSessionsDir } from "../src/config/paths.js";
 import { GoBackend } from "../src/runtime/goBackend/backend.js";
 import { createGoSessionSummarizer, sessionSummaryTimeoutMs } from "../src/runtime/goBackend/sessionSummary.js";
 import { listSessionCatalog, updateSessionCatalogMetadata } from "../src/session/catalog.js";
-import { listSessionSummaries, readSessionSummary, type SessionFileSummarizer } from "../src/session/events.js";
+import { listSessionSummaries, readSessionSummary, readTurnStatusLine, type SessionFileSummarizer } from "../src/session/events.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { deviceText } from "./helpers/sessionSummaryCases.js";
 import { summaryFacts, summaryFromFacts } from "./helpers/sessionSummaryReference.js";
@@ -208,7 +208,49 @@ test("发请求之前就能判断的情形不起进程", limit, async context =>
       assert.equal(await summarize({ ...request, ...changed }), undefined);
       assert.equal(reasons.pop(), reason);
     }
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try { assert.equal(await summarize(request), undefined); } finally { Object.defineProperty(process, "platform", platform); }
+    assert.equal(reasons.pop(), "unsupported_platform");
     assert.equal(await starts(), 0);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("Go 报告的大小要同时等于请求的大小和 TypeScript 句柄现在的大小", limit, async context => {
+  const { root, file, sessions, summarize, reasons } = await fixture(context, { sessionSummary: { result: facts as unknown as Record<string, unknown> } });
+  const place = (directory: string) => ({ path: directory, device: 1, inode: 2 });
+  const storage = { workspace: place(root), global: place(path.dirname(path.dirname(sessions))), globalSessions: place(path.dirname(sessions)), sessions: place(sessions) };
+  const handle = await fs.open(file);
+  try {
+    const size = Buffer.byteLength(text);
+    assert.equal((await summarize({ handle, filePath: file, size, storage }))?.eventCount, facts.eventCount);
+    assert.deepEqual(reasons, []);
+    // 请求发出之前文件已经变长：Go 和句柄看到的都是新的大小。
+    assert.equal(await summarize({ handle, filePath: file, size: size - 1, storage }), undefined);
+    assert.deepEqual(reasons.splice(0), ["invalid_result"]);
+    // 只有句柄的大小不同，时间都相同。
+    const grown = new Proxy(handle, { get: (target, key) => key === "stat"
+      ? async () => Object.assign(await target.stat({ bigint: true }), { size: BigInt(size + 1) })
+      : (Reflect.get(target, key) as (...values: unknown[]) => unknown).bind(target) });
+    assert.equal(await summarize({ handle: grown, filePath: file, size, storage }), undefined);
+    assert.deepEqual(reasons, ["invalid_result"]);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("turn_status 的位置必须是请求大小之内的一整行，少一个开头的空格也不行", limit, async context => {
+  const line = ' {"type":"turn_status","status":"completed","stopReason":"s","steps":1}';
+  const { file } = await fixture(context, {}, { content: `${lines[0]!}\n${line}\n` });
+  const offset = Buffer.byteLength(lines[0]!) + 1;
+  const size = offset + line.length + 1;
+  const handle = await fs.open(file);
+  try {
+    assert.equal((await readTurnStatusLine(handle, size, { line: 2, offset, length: line.length })).steps, 1);
+    await assert.rejects(readTurnStatusLine(handle, size, { line: 2, offset: offset + 1, length: line.length - 1 }), /not a whole line/u);
+    await assert.rejects(readTurnStatusLine(handle, size - 1, { line: 2, offset, length: line.length }), /out of range/u);
   } finally {
     await handle.close();
   }

@@ -76,6 +76,14 @@ test("规则函数的内容变了而报错文字没变、外层加了规则、�
   assert.deepEqual(changed(events, "  const fast = fastValidateSessionEvent(value);", "  // 注释\n    const fast =   fastValidateSessionEvent(value);").hashes, original.hashes);
 });
 
+// 样例的 size 写在请求里，文件本身放不下，所以判定函数自己的上限在这里核对。
+test("判定函数的文件大小上限是 128 MiB，并且先于最后一行的判断", () => {
+  const limit = 128 * 1024 * 1024;
+  const bytes = Buffer.alloc(limit + 1, "x");
+  assert.equal(expectedSummaryRefusal(bytes), "unsupported_file_size");
+  assert.equal(expectedSummaryRefusal(bytes.subarray(0, limit)), "unsupported_file_tail");
+});
+
 test("session-summary 样例：TypeScript 的结果与 expected 一致，goError 与拒绝规则一致", { skip, timeout: 120_000 }, async context => {
   assert.ok(cases.length > 0);
   await withSummaryStorage(async storage => {
