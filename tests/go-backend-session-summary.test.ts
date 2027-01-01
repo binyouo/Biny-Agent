@@ -159,6 +159,60 @@ test("Go 读的途中文件被追加时丢掉结果，摘要是追加之后的",
   assert.deepEqual(actual, expected);
 });
 
+const later = '{"type":"error","message":"later"}\n';
+
+for (const [name, server, timeoutMs] of [
+  ["拒绝", { error: "unsupported_file_change" }, undefined], ["不回应", { hang: true }, 100], ["接受", { result: { ...facts, firstUserMessage: "from go" } }, undefined]
+] as const) {
+  test(`问 Go 的期间文件总在变长，Go ${name}：只问一次，之后与没有 Go 时相同，会话也不从列表里消失`, limit, async context => {
+    for (const read of [
+      async (root: string, summarizer: SessionFileSummarizer) => await readSessionSummary(root, "one", summarizer),
+      async (root: string, summarizer: SessionFileSummarizer) => (await listSessionCatalog(root, true, summarizer))[0]?.summary
+    ]) {
+      const { root, file, summarize, typescript, requests, reasons } = await fixture(context, { sessionSummary: server as ServerOptions["sessionSummary"] }, { timeoutMs });
+      const actual = await read(root, async request => {
+        const computed = await summarize(request);
+        await fs.appendFile(file, later);
+        return computed;
+      });
+      assert.deepEqual(actual, await typescript());
+      assert.equal(actual?.eventCount, facts.eventCount + 1);
+      assert.equal((await requests()).length, 1);
+      assert.equal(reasons.length, name === "接受" ? 0 : 1);
+    }
+  });
+}
+
+test("Go 没用上之后，TypeScript 仍有完整的三次机会：前两次读时文件变了也能成功，三次都变了才报错", limit, async context => {
+  for (const disturbed of [2, 3]) {
+    const outcomes: string[] = [];
+    for (const withGo of [false, true]) {
+      const { root, file, summarize, requests } = await fixture(context, { sessionSummary: { error: "unsupported_file_change" } });
+      const probe = await fs.open(file);
+      const prototype = Object.getPrototypeOf(probe) as typeof probe;
+      await probe.close();
+      const original = prototype.read as (...values: unknown[]) => Promise<unknown>;
+      let reads = 0;
+      // 文件不到一块，每次尝试恰好读一次。
+      const mocked = context.mock.method(prototype, "read", async function (this: unknown, ...values: unknown[]) {
+        const result = await original.apply(this, values);
+        reads += 1;
+        if (reads <= disturbed) await fs.appendFile(file, later);
+        return result;
+      } as never);
+      try {
+        outcomes.push(await readSessionSummary(root, "one", withGo ? summarize : undefined).then(summary => JSON.stringify(summary), (error: unknown) => (error as Error).message));
+      } finally {
+        mocked.mock.restore();
+      }
+      assert.equal(reads, 3);
+      assert.equal((await requests()).length, withGo ? 1 : 0);
+    }
+    assert.equal(outcomes[1], outcomes[0]);
+    assert.match(outcomes[0]!, disturbed === 3 ? /changed repeatedly/u : /"eventCount":5/u);
+  }
+});
+
 test("turn_status 嵌套极深时，用 Go 的结果和逐行解析的结局相同", limit, async context => {
   for (const depth of [1_000, 9_990]) {
     const line = `{"type":"turn_status","status":"completed","stopReason":"s","steps":1,"deep":${"[".repeat(depth)}${"]".repeat(depth)}}`;

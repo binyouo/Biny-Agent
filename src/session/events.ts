@@ -535,7 +535,7 @@ async function readSessionSummarySnapshot(
   session: string | undefined,
   summarizeFile?: SessionFileSummarizer
 ): Promise<{ summary: SessionSummary | undefined; fingerprint: SessionFileFingerprint }> {
-  const result = await readSessionFileOrCached(workspaceRoot, session, (filePath, stat) => {
+  const lookup = (filePath: string, stat: Stats): { summary: SessionSummary | undefined } | undefined => {
     const entry = summaryCache.get(filePath);
     const fingerprint = sessionFileFingerprint(stat);
     if (entry && sameSessionFingerprint(entry.fingerprint, fingerprint)) {
@@ -545,34 +545,15 @@ async function readSessionSummarySnapshot(
     if (!previous || !sameSessionFingerprint(previous.fingerprint, fingerprint)) return undefined;
     const events = lookupSessionEvents(filePath, fingerprint);
     return events === undefined ? undefined : { summary: structuredClone(summarizeSessionEvents(path.basename(filePath), events, stat)) };
-  }, async (handle, filePath, stat, storage) => {
-    const computed = await summarizeFile?.({ handle, filePath, size: stat.size, storage });
-    if (computed) {
-      const { hasUserMessage, firstUserMessage, lastAssistantMessage, lastTurnStatus, eventCount } = computed;
-      return { summary: hasUserMessage ? {
-        fileName: path.basename(filePath), firstUserMessage, lastAssistantMessage, lastTurnStatus, eventCount,
-        createdAt: computed.firstTime ?? stat.birthtime.toISOString(), updatedAt: computed.lastTime ?? stat.mtime.toISOString()
-      } : undefined };
-    }
-    let firstUser: SessionEvent | undefined;
-    let lastAssistant: SessionEvent | undefined;
-    let lastTurnStatus: SessionTurnStatusEvent | undefined;
-    let firstTime: string | undefined;
-    let lastTime: string | undefined;
-    let eventCount = 0;
-    for await (const event of validatedHistoryEvents(handle, stat.size)) {
-      eventCount++;
-      firstTime ??= event.time;
-      lastTime = event.time ?? lastTime;
-      if (!firstUser && event.type === "user_message"
-        && !(event.auditOnly && (event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue"))) firstUser = event;
-      if (event.type === "assistant_message" && event.content) lastAssistant = event;
-      if (event.type === "turn_status") lastTurnStatus = event;
-    }
-    const summaryEvents = [firstUser, lastAssistant, lastTurnStatus].filter((event): event is SessionEvent => event !== undefined);
-    const summary = summarizeSessionEvents(path.basename(filePath), summaryEvents, stat);
-    return { summary: summary ? { ...summary, eventCount, createdAt: firstTime ?? stat.birthtime.toISOString(), updatedAt: lastTime ?? stat.mtime.toISOString() } : undefined };
-  });
+  };
+  // 一次读取最多问一次 summarizeFile，不占逐行解析的重试次数。没有结果、出错或者期间文件变了，都重新打开文件从头逐行解析：
+  // 文件正在被追加时，成功的机会和报错都与没有 summarizeFile 时相同。
+  const computed = summarizeFile && await readSessionFileOrCached(workspaceRoot, session, lookup, async (handle, filePath, stat, storage) => {
+    const facts = await summarizeFile({ handle, filePath, size: stat.size, storage });
+    return facts && { summary: summaryFromFile(filePath, facts, stat) };
+  }, 1).catch(() => undefined);
+  const result = computed?.value ? { ...computed, value: computed.value }
+    : await readSessionFileOrCached(workspaceRoot, session, lookup, async (handle, filePath, stat) => ({ summary: await summarizeSessionLines(handle, filePath, stat) }));
   const summary = result.value.summary;
   const fingerprint = sessionFileFingerprint(result.stat);
   const weight = Buffer.byteLength(JSON.stringify(summary) ?? "") + 256;
@@ -589,6 +570,36 @@ async function readSessionSummarySnapshot(
     summaryCache.delete(oldest.value);
   }
   return { summary, fingerprint };
+}
+
+function summaryFromFile(filePath: string, facts: SessionFileSummary, stat: Stats): SessionSummary | undefined {
+  const { hasUserMessage, firstUserMessage, lastAssistantMessage, lastTurnStatus, eventCount, firstTime, lastTime } = facts;
+  return hasUserMessage ? {
+    fileName: path.basename(filePath), firstUserMessage, lastAssistantMessage, lastTurnStatus, eventCount,
+    createdAt: firstTime ?? stat.birthtime.toISOString(), updatedAt: lastTime ?? stat.mtime.toISOString()
+  } : undefined;
+}
+
+/** 逐行解析整个文件得到摘要，只留下摘要要用的事件。 */
+async function summarizeSessionLines(handle: FileHandle, filePath: string, stat: Stats): Promise<SessionSummary | undefined> {
+  let firstUser: SessionEvent | undefined;
+  let lastAssistant: SessionEvent | undefined;
+  let lastTurnStatus: SessionTurnStatusEvent | undefined;
+  let firstTime: string | undefined;
+  let lastTime: string | undefined;
+  let eventCount = 0;
+  for await (const event of validatedHistoryEvents(handle, stat.size)) {
+    eventCount++;
+    firstTime ??= event.time;
+    lastTime = event.time ?? lastTime;
+    if (!firstUser && event.type === "user_message"
+      && !(event.auditOnly && (event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue"))) firstUser = event;
+    if (event.type === "assistant_message" && event.content) lastAssistant = event;
+    if (event.type === "turn_status") lastTurnStatus = event;
+  }
+  const summaryEvents = [firstUser, lastAssistant, lastTurnStatus].filter((event): event is SessionEvent => event !== undefined);
+  const summary = summarizeSessionEvents(path.basename(filePath), summaryEvents, stat);
+  return summary ? { ...summary, eventCount, createdAt: firstTime ?? stat.birthtime.toISOString(), updatedAt: lastTime ?? stat.mtime.toISOString() } : undefined;
 }
 
 const summaryCache = new Map<string, { fingerprint: SessionFileFingerprint; summary: SessionSummary | undefined; weight: number }>();

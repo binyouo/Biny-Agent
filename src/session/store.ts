@@ -166,13 +166,14 @@ export async function readSessionFileOrCached<T>(
   workspaceRoot: string,
   session: string | undefined,
   lookup: (filePath: string, stat: Stats) => T | undefined,
-  load: (handle: FileHandle, filePath: string, stat: Stats, location: SessionStorageLocation) => Promise<T>
+  load: (handle: FileHandle, filePath: string, stat: Stats, location: SessionStorageLocation) => Promise<T>,
+  attempts = 3
 ): Promise<{ filePath: string; stat: Stats; value: T }> {
   const location = await resolveSessionStorage(workspaceRoot);
   const filePath = await resolveSessionFileAt(location, session);
   const handle = await openSessionHandle(location, filePath);
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       const before = await assertSessionBinding(location, filePath, handle);
       const cached = lookup(filePath, before);
       const value = cached ?? await load(handle, filePath, before, location);
