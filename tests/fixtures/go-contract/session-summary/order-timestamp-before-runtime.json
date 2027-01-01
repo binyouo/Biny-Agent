@@ -1,0 +1,10 @@
+{
+  "name": "order-timestamp-before-runtime",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"user_message\",\"content\":\"x\",\"contextState\":{\"lastCompactedAt\":\"1\"},\"runtime\":null}\n"
+    }
+  ],
+  "goError": "unsupported_timestamp_format",
+  "error": "Invalid session event at line 2"
+}

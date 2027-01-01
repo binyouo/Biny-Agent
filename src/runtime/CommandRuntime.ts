@@ -340,12 +340,13 @@ async function initializeCommandRuntime(
   const commandScopes = new Map<string, { context: import("../tools/types.js").ToolExecutionContext; goal: ReturnType<AgentSession["currentSessionGoalRequest"]>; controller: AbortController; supervision: boolean; actions: Set<string> }>();
   // 整个运行时共用一个 Go 后端和一个子进程，首次用到时才启动进程。开关关闭时不加载相关代码。
   const goModules = config.goBackend.enabled ? config.goBackend.modules : undefined;
-  if (goModules?.workspaceScan || goModules?.searchProjection || goModules?.readPage) {
+  if (goModules?.workspaceScan || goModules?.searchProjection || goModules?.readPage || goModules?.sessionSummary) {
     const { openRuntimeGoBackend } = await import("./goBackend/runtimeBackend.js");
     goBackend = openRuntimeGoBackend(config.goBackend, path.join(agentDir(persistenceRoot), "logs"));
   }
   const scanWorkspace = goModules?.workspaceScan ? goBackend?.scanWorkspace : undefined;
   const readPage = goModules?.readPage ? goBackend?.readPage : undefined;
+  const summarizeSessionFile = goModules?.sessionSummary ? goBackend?.summarizeSessionFile : undefined;
   // 在这个线程里执行：索引 worker 被强制终止时，它起的子进程会留成僵尸进程。
   const projectSearchBatch = goModules?.searchProjection ? goBackend?.projectSearchBatch : undefined;
   const managementTools = new ToolRegistry();
@@ -719,6 +720,7 @@ async function initializeCommandRuntime(
   agent = new AgentSession({
     releaseSessionResources,
     projectSearchBatch,
+    summarizeSessionFile,
     readPage: sessionReadPage,
     workspaceRoot,
     persistenceRoot,

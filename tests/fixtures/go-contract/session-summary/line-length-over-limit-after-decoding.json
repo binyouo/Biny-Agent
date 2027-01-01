@@ -1,0 +1,19 @@
+{
+  "name": "line-length-over-limit-after-decoding",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\""
+    },
+    {
+      "repeat": {
+        "base64": "/w=="
+      },
+      "count": 6291456
+    },
+    {
+      "text": "\"}\n"
+    }
+  ],
+  "goError": "unsupported_line_length",
+  "error": "Session event line 1"
+}

@@ -1,0 +1,44 @@
+{
+  "name": "fields-turn-interrupted",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\"}"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\",\"time\":\"\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"","lastTime":""}},
+      {"line":"{\"reason\":\"interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":null,\"reason\":\"interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"other\",\"reason\":\"interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted \",\"reason\":\"interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":1,\"reason\":\"interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":[\"turn_interrupted\"],\"reason\":\"interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":null,\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":1,\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"paused\",\"content\":\"\"}"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"INTERRUPTED\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted \",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"\",\"content\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":null}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":1}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":[]}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"x\"}"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\" \\n\"}"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\",\"time\":null}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\",\"time\":1}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\",\"time\":[]}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\",\"time\":\"x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"x","lastTime":"x"}},
+      {"line":"{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"\",\"time\":\" \\n\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":" \n","lastTime":" \n"}}
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "name": "user-text-skill",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "Skill: review\n\ndo it",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"review\\\">body</skill>\\n\\ndo it\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"review\\\">body</skill>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: review","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"review\\\">body</skill> \\n\\t\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: review","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"review\\\">no end\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: review","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skill name=\"\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\" path=\\\"b\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill path=\\\"b\\\" name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill path=\\\"b\\\"name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill data-name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill xname=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skill xname=\"a\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill éname=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill _name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skill _name=\"a\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\" name=\\\"b\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: b\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a>b\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a>b\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill n=\\\">\\\" name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skill n=\">\" name=\"a\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill\\nname=\\\"multi\\nline\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: multi\nline\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skillname=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skillname=\"a\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skills name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skills name=\"a\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill-x name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skillé name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\" <skill name=\\\"a\\\">body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":" <skill name=\"a\">body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<Skill name=\\\"a\\\">body</Skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<Skill name=\"a\">body</Skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name='a'>body</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skill name='a'>body</skill>x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"技能 🙂\\\">body</skill>\\n继续\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: 技能 🙂\n\n继续","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">one</skill>two</skill>three\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\ntwo</skill>three","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\"></skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill>x\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx\n\nThis is a verifier-driven task.","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\"\"}","expected":{"hasUserMessage":true,"firstUserMessage":"<skill name=\"a\"","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\" x=\\\"</skill>\\\">b</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill> \\t\\r\\n\\u000b\\fx \\t\\r\\n\\u000b\\f\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill> ﻿       　x ﻿       　\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill>x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\nx","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill>​x​\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\n​x​","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill>᠎x᠎\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\n᠎x᠎","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill>\\u0000x\\u0000\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\n\u0000x\u0000","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"<skill name=\\\"a\\\">b</skill>\\u001fx\\u001f\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Skill: a\n\n\u001fx\u001f","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

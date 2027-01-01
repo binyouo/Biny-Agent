@@ -1,0 +1,22 @@
+{
+  "name": "no-user-message",
+  "content": [
+    {
+      "text": "{\"type\":\"assistant_message\",\"content\":\"answer\",\"time\":\"2026-01-01T00:00:01.000Z\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"time\":\"2026-01-01T00:00:02.000Z\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": false,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": {
+      "line": 2,
+      "offset": 82,
+      "length": 107
+    },
+    "eventCount": 2,
+    "firstTime": "2026-01-01T00:00:01.000Z",
+    "lastTime": "2026-01-01T00:00:02.000Z"
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"time\":\"2026-01-01T00:00:02.000Z\"}"
+}

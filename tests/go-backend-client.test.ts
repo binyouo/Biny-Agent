@@ -76,7 +76,7 @@ test("项目设置不能打开 Go 后端或指定要执行的程序", async cont
   await mkdir(path.join(root, ".biny"));
   await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { enabled: true, binaryPath: "./evil" } }));
   await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
-  for (const modules of [{ workspaceScan: true }, { searchProjection: true }]) {
+  for (const modules of [{ workspaceScan: true }, { searchProjection: true }, { sessionSummary: true }]) {
     await writeFile(path.join(root, ".biny/settings.json"), JSON.stringify({ format: "biny-project-settings", configVersion: 2, goBackend: { modules } }));
     await assert.rejects(loadConfig(root, { globalDir: path.join(root, "global") }), /Invalid project .*goBackend/su);
   }
@@ -93,6 +93,7 @@ test("goBackend 为默认值时不写入配置文件，其他值照常写入并�
     { enabled: true, modules: { usageScan: false, workspaceScan: false, searchProjection: false } }, { enabled: false, modules: { usageScan: true, workspaceScan: false, searchProjection: false } },
     { enabled: false, modules: { usageScan: false, workspaceScan: true, searchProjection: false } },
     { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: true } },
+    { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: false, sessionSummary: true } },
     { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: false }, binaryPath: "/opt/biny-server" }
   ]) {
     await saveConfigFile(root, { ...defaultConfig, goBackend });

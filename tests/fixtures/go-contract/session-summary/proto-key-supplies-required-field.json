@@ -1,0 +1,10 @@
+{
+  "name": "proto-key-supplies-required-field",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"__proto__\":{\"content\":\"x\"}}\n"
+    }
+  ],
+  "goError": "unsupported_proto_key",
+  "error": "Invalid session event at line 1"
+}

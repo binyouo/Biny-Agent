@@ -1,0 +1,17 @@
+{
+  "name": "number-notation-at-limit",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"a\":1e999,\"b\":1E-999,\"c\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,\"d\":0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,\"e\":1e+0000999}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "turn-status-offset-after-multibyte-and-blank-lines",
+  "content": [
+    {
+      "text": "\n{\"type\":\"user_message\",\"content\":\"多字节 🙂\"}\r\n\n"
+    },
+    {
+      "text": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\r\n\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "多字节 🙂",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": {
+      "line": 4,
+      "offset": 54,
+      "length": 74
+    },
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}"
+}

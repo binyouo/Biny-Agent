@@ -1,0 +1,23 @@
+{
+  "name": "text-think-leading-whitespace",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "visible",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"  \\t<think>hidden</think>visible\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\" 　﻿ <think>hidden</think>unicode whitespace\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"unicode whitespace","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>kept</think>next line is not whitespace\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<think>kept</think>next line is not whitespace","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"​<think>kept</think>zero width space\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"​<think>kept</think>zero width space","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"\\r<think>hidden</think>carriage return\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"carriage return","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

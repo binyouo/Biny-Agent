@@ -1,0 +1,17 @@
+{
+  "name": "replacement-character-is-valid",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"a�b\"}\n{\"type\":\"assistant_message\",\"content\":\"�\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "a�b",
+    "lastAssistantMessage": "�",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

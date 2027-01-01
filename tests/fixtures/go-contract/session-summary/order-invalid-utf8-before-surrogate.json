@@ -1,0 +1,24 @@
+{
+  "name": "order-invalid-utf8-before-surrogate",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\""
+    },
+    {
+      "base64": "/w=="
+    },
+    {
+      "text": "\\ud800\",\"__proto__\":1e1000}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

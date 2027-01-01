@@ -1,0 +1,10 @@
+{
+  "name": "line-with-only-carriage-return",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"2026-01-01T00:00:01.000Z\"}\n\r\n{\"type\":\"assistant_message\",\"content\":\"answer\",\"time\":\"2026-01-01T00:00:02.000Z\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

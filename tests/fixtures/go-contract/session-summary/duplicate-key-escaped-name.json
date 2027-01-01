@@ -1,0 +1,17 @@
+{
+  "name": "duplicate-key-escaped-name",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"first\",\"c\\u006fntent\":\"last\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "last",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "size-smaller-hides-nothing-after-it",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\nnot json\n"
+    }
+  ],
+  "params": {
+    "size": 39
+  },
+  "goError": "unsupported_file_change",
+  "error": "Invalid JSONL event at line 2"
+}

@@ -1,0 +1,23 @@
+{
+  "name": "text-think-same-line",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "visible",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>hidden</think>visible\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<thinking>hidden</thinking>visible\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>hidden</thinking>mixed tags close\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"mixed tags close","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think></think>empty\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"empty","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>a</think><think>second stays</think>b\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<think>second stays</think>b","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

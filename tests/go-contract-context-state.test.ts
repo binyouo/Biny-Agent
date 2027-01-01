@@ -32,12 +32,12 @@ test("清单的写法能反映 schema 的每一种改动，看不懂的规则会
   const original = described(z.object(base));
   for (const changed of [
     z.object({ ...base, c: z.string().optional() }), z.object({ a: base.a }), z.object({ ...base, a: base.a.optional() }), z.object({ ...base, b: z.enum(["x", "y", "z"]).optional() }), z.object({ ...base, b: z.enum(["x"]).optional() }),
-    z.object({ ...base, a: z.string().regex(/a/u) }), z.object({ ...base, a: z.string().refine(() => true, "rule") }), z.object({ ...base, a: z.array(z.string()) }), z.object(base).refine(() => true, "rule")
+    z.object({ ...base, a: z.string().regex(/a/u) }), z.object({ ...base, a: z.string().refine(() => true, "rule") }), z.object({ ...base, a: z.array(z.string()) }), z.object(base).refine(() => true, "rule"), z.strictObject(base)
   ]) assert.notDeepEqual(described(changed), original);
   for (const [left, right] of [[z.number().max(1), z.number().max(2)], [z.number().min(0), z.number().positive()], [z.number().int(), z.number()], [z.literal(1), z.literal(2)], [z.array(z.string()).min(1), z.array(z.string())]] as const) {
     assert.notDeepEqual(described(left), described(right));
   }
-  for (const unknown of [z.strictObject(base), z.object(base).catchall(z.string()), z.string().nullable(), z.union([z.string(), z.number()]), z.string().max(3), z.string().trim(), z.coerce.number().multipleOf(2)]) assert.throws(() => described(unknown), /is not described|unknown keys/u);
+  for (const unknown of [z.object(base).catchall(z.string()), z.string().nullable(), z.union([z.string(), z.number()]), z.string().max(3), z.string().trim(), z.coerce.number().multipleOf(2)]) assert.throws(() => described(unknown), /is not described|unknown keys/u);
 });
 
 test("每个字段的写法归类与 TypeScript 的校验一致", () => {

@@ -1,0 +1,13 @@
+{
+  "name": "file-symlink",
+  "file": {
+    "kind": "symlink"
+  },
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"answer\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n"
+    }
+  ],
+  "goError": "unsupported_file_access",
+  "error": "Session must be a single-link regular .jsonl file, not a symbolic link, hardlink, or directory: {session}.jsonl"
+}

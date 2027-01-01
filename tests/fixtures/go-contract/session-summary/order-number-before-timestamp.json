@@ -1,0 +1,10 @@
+{
+  "name": "order-number-before-timestamp",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"user_message\",\"content\":\"x\",\"content\":1,\"contextState\":{\"lastCompactedAt\":\"1\"},\"n\":1e1000}\n"
+    }
+  ],
+  "goError": "unsupported_number_notation",
+  "error": "Invalid session event at line 2"
+}

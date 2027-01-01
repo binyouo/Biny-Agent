@@ -1,0 +1,26 @@
+{
+  "name": "line-length-at-limit",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"k\":\""
+    },
+    {
+      "repeat": {
+        "text": "x"
+      },
+      "count": 16777170
+    },
+    {
+      "text": "\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "key-case-matters",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"Content\":\"x\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid session event at line 1"
+}
