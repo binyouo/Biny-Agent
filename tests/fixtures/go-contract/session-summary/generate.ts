@@ -8,9 +8,9 @@ import { isDeepStrictEqual } from "node:util";
 import { sessionEventSchema } from "../../../../src/session/events.js";
 import { describeSchema } from "../../../helpers/contextStateSchema.js";
 import { eventRuleHashes, summarySourceHashes } from "../../../helpers/eventRuleSources.js";
-import { expectedSummaryRefusal, expectedSummaryRequestRefusal } from "../../../helpers/sessionSummaryRefusal.js";
+import { expectedSummaryBindingRefusal, expectedSummaryRefusal, expectedSummaryRequestRefusal } from "../../../helpers/sessionSummaryRefusal.js";
 import { typescriptSummary } from "../../../helpers/sessionSummaryReference.js";
-import { summaryFiles, withSummaryStorage, type SummaryCase, type SummaryCaseInput, type SummaryExpected, type SummaryVariant } from "../../../helpers/sessionSummaryCases.js";
+import { summaryFiles, withSummaryStorage, type SummaryCase, type SummaryCaseInput, type SummaryExpected, type SummaryParams, type SummaryVariant } from "../../../helpers/sessionSummaryCases.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 // forms.ts 读这份清单来生成写法，所以先写清单，再加载样例输入。
@@ -45,9 +45,11 @@ void (async () => {
       for (const { bytes, variant } of summaryFiles(input)) {
         await storage.withFile(input, bytes, async ({ session, file, params }) => {
           const typescript = await typescriptSummary(storage.workspace, session, file, bytes);
-          const byRule = expectedSummaryRequestRefusal(params) ?? expectedSummaryRefusal(bytes);
-          // 打开、绑定、大小不符和途中的改动取决于文件系统，规则函数看不到，goError 只有手写的。
-          const handwritten = /^(?:file|change|size|directory|binding)-/u.test(name) && input.goError !== byRule;
+          const byRequest = expectedSummaryRequestRefusal(params);
+          const binding = byRequest === undefined && input.change === undefined ? expectedSummaryBindingRefusal(params as SummaryParams) : undefined;
+          const byRule = byRequest ?? binding ?? expectedSummaryRefusal(bytes);
+          // 大小与文件不符和途中的改动取决于文件系统，规则函数看不到，goError 只有手写的。
+          const handwritten = /^(?:change|size)-/u.test(name) && input.goError !== byRule;
           if (variant === undefined && !handwritten && input.goError !== byRule) throw new Error(`${name}: goError is ${String(input.goError)}, the refusal rules give ${String(byRule)}`);
           const goError = variant === undefined ? input.goError : byRule;
           if (typescript.error !== undefined && goError === undefined) throw new Error(`${name}: TypeScript fails with ${typescript.error} but Go is expected to accept`);

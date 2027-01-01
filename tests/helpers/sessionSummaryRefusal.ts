@@ -1,8 +1,10 @@
 import { isUtf8 } from "node:buffer";
+import { accessSync, constants, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { parseSessionEvents } from "../../src/session/events.js";
 import { hasLooseTime, isStrictTime } from "./contextStateCases.js";
 import { jsonTextRefusal } from "./searchProjectionCases.js";
+import { deviceText, type SummaryParams } from "./sessionSummaryCases.js";
 
 const maxFileBytes = 128 * 1024 * 1024;
 const maxLineBytes = 16 * 1024 * 1024 - 1;
@@ -42,6 +44,29 @@ function lineRefusal(line: Buffer): string | undefined {
   // TypeScript 的快速路径接受 2 的 53 次方以上的整数，带 importSource 时不接受；Go 两种都拒绝。
   if (event.type === "turn_status" && !Number.isSafeInteger(event.steps)) return "unsupported_invalid_event";
   try { return parseSessionEvents(text).length === 1 ? undefined : "unsupported_invalid_event"; } catch { return "unsupported_invalid_event"; }
+}
+
+/**
+ * 核对目录和打开会话文件时的原因，README 第八节第 1 至 3 步：先依次核对四个目录，都符合之后才打开会话文件。
+ * 所以目录的身份不符而文件又不存在时，原因是 unsupported_file_binding。params 已经通过 expectedSummaryRequestRefusal。
+ */
+export function expectedSummaryBindingRefusal(params: SummaryParams): string | undefined {
+  const { workspace, global, globalSessions, sessions } = params.directories;
+  try {
+    for (const directory of [workspace, global, globalSessions, sessions]) {
+      const stat = lstatSync(directory.path, { bigint: true });
+      if (!stat.isDirectory() || deviceText(stat.dev) !== directory.dev || String(stat.ino) !== directory.ino) return "unsupported_file_binding";
+    }
+    if (realpathSync.native(sessions.path) !== sessions.path) return "unsupported_file_binding";
+    const own = lstatSync(params.path, { bigint: true });
+    // O_NOFOLLOW 打开符号链接失败；不阻塞地打开管道和目录都成功，之后才发现不是普通文件。
+    if (own.isSymbolicLink()) return "unsupported_file_access";
+    if (!own.isFile() || own.nlink !== 1n) return "unsupported_file_binding";
+    accessSync(params.path, constants.R_OK);
+    return undefined;
+  } catch {
+    return "unsupported_file_access";
+  }
 }
 
 /** 只看请求就能判断的原因，README 第七节第 1 至 4 条；不判断平台。 */

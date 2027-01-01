@@ -10,8 +10,8 @@ import { GoBackendError, goBackendMethodRevisions } from "../src/runtime/goBacke
 import { sessionEventSchema } from "../src/session/events.js";
 import { describeSchema } from "./helpers/contextStateSchema.js";
 import { eventRuleHashes, ruleSource, summarySourceHashes, type RuleSourceFile, type SummarySourceFile } from "./helpers/eventRuleSources.js";
-import { deviceText, expectedOf, summaryFiles, withSummaryStorage, type SummaryCase, type SummaryFacts } from "./helpers/sessionSummaryCases.js";
-import { expectedSummaryRefusal, expectedSummaryRequestRefusal } from "./helpers/sessionSummaryRefusal.js";
+import { deviceText, expectedOf, summaryFiles, withSummaryStorage, type SummaryCase, type SummaryFacts, type SummaryParams } from "./helpers/sessionSummaryCases.js";
+import { expectedSummaryBindingRefusal, expectedSummaryRefusal, expectedSummaryRequestRefusal } from "./helpers/sessionSummaryRefusal.js";
 import { shortFacts, typescriptSummary } from "./helpers/sessionSummaryReference.js";
 
 const directory = new URL("./fixtures/go-contract/session-summary/", import.meta.url);
@@ -139,9 +139,11 @@ test("session-summary 样例：TypeScript 的结果与 expected 一致，goError
             assert.deepEqual({ expected: actual.expected, turnStatus: actual.turnStatus, error: actual.error }, { expected, turnStatus, error }, where);
             // TypeScript 报错的文件 Go 都必须拒绝。
             if (error !== undefined) assert.notEqual(goError, undefined, where);
-            const byRule = expectedSummaryRequestRefusal(params) ?? expectedSummaryRefusal(bytes);
-            // 打开、绑定、大小不符和途中的改动取决于文件系统，规则函数看不到。
-            if (/^(?:file|change|size|directory|binding)-/u.test(contract.name) && byRule !== goError) assert.match(goError!, /^unsupported_file_(?:access|binding|change|size|tail)$/u);
+            const byRequest = expectedSummaryRequestRefusal(params);
+            const binding = byRequest === undefined && contract.change === undefined ? expectedSummaryBindingRefusal(params as SummaryParams) : undefined;
+            // 超过上限的 size 在请求里，文件本身没有那么大。size 与文件不符和途中的改动取决于文件系统，规则函数看不到。
+            const byRule = byRequest ?? binding ?? expectedSummaryRefusal(bytes);
+            if (/^(?:change|size)-/u.test(contract.name) && byRule !== goError) assert.match(goError!, /^unsupported_file_(?:access|binding|change|size|tail)$/u);
             else assert.equal(byRule, goError, where);
           });
         }

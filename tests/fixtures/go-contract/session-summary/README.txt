@@ -92,8 +92,9 @@
   "queue"。取第一条，content 为空字符串也算。
   助手消息：取最后一条 content 不是空字符串的 assistant_message，不看 auditOnly。清理之后是空的也算，不再往前找。
   time 是任何字符串，原样返回，空字符串也算有。取值按行的先后，不按时间的先后。
-  turn_status 的未知键嵌套接近 9996 层时，TypeScript 能解析，但把摘要写进内存缓存时 structuredClone 会栈溢出并报错（层数取决于当时的栈）。
-  这一步在得到各项结果之后，用不用 Go 的结果都会经过，报错相同，所以 Go 照常接受，不必为它拒绝。
+  turn_status 的未知键嵌套很深时，TypeScript 能解析，但把摘要写进内存缓存时 structuredClone 会栈溢出并报错。开始报错的层数随 Node 的版本
+  和当时的调用栈变化，实测数组约 3302 层（Node 26.12.1）和 2787 层（Node 22.23.2），对象约 2285 层和 1890 层，相差几层都正常。
+  这一步在得到各项结果之后，用不用 Go 的结果都会经过，开始报错的层数和报错都相同，所以 Go 照常接受到 9996 层，不必为它拒绝。
 
   用户消息的清理（src/session/publicMessage.ts 的 publicUserMessage），依次：
     1. 开头匹配 /^<skill\b[^>]*\bname="([^"]+)"[^>]*>/u（\b 只认 ASCII 的 0-9 A-Z a-z _；[^>]* 贪婪，取最后一个能匹配的 name）：
@@ -114,8 +115,10 @@
   4. unsupported_path            任何一个 path 不是规范化的绝对路径（定义同 read-page 第八节第 4 条）；或者五个路径的关系不对：
                                  globalSessions 是 global + "/sessions"；sessions 的上一级是 globalSessions；path 的上一级是 sessions，
                                  它的最后一段长于 ".jsonl"、以 ".jsonl" 结尾、不含反斜杠。
-  5. unsupported_file_access     打开前后的系统调用失败（第八节），包括文件不存在、没有权限、最后一段是符号链接（ELOOP）。
-  6. unsupported_file_binding    第八节的调用都成功，但要求不成立。
+  5. 打开和核对（第八节第 1 至 3 步）按第八节的顺序进行，第一个不符合的一步决定原因，两种原因没有固定的先后：
+     unsupported_file_access     系统调用失败，包括目录或文件不存在、没有权限、最后一段是符号链接（ELOOP）。
+     unsupported_file_binding    调用都成功，但要求不成立。
+  6. 四个目录先于会话文件：目录的身份不符而文件又不存在时是 unsupported_file_binding，目录不存在时是 unsupported_file_access。
   7. unsupported_file_size       params.size 大于 134217728（128 MiB）。TypeScript 的摘要没有这个上限。
   8. unsupported_file_tail       size 不为 0，第 size 个字节不是 0x0A。TypeScript 对没有换行的最后一行有三种结果：合法的计入，
                                  不是 JSON 的忽略，是 JSON 但不合法的报错。正在写入的文件可能停在任何位置，Go 不区分。

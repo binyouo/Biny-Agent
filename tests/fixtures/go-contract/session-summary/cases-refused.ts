@@ -128,6 +128,9 @@ export const requestCases: Record<string, SummaryCaseInput> = {
   "directory-sessions-other-device": requested(binding, { "directories.sessions.dev": "18446744073709551615" }),
   "directory-workspace-missing": requested(access, { "directories.workspace.path": "{base}/gone" }),
   "directory-workspace-is-a-file": requested(binding, { "directories.workspace.path": "{file}" }),
+  // 先核对目录，再打开文件。
+  "directory-sessions-other-inode-and-file-missing": { file: { kind: "missing" }, params: { "directories.sessions.ino": "18446744073709551615" }, goError: binding },
+  "directory-workspace-missing-and-file-missing": { file: { kind: "missing" }, params: { "directories.workspace.path": "{base}/gone" }, goError: access },
   "binding-before-tail": { content: [text(hi)], params: { "directories.workspace.ino": "1" }, goError: binding }
 };
 
