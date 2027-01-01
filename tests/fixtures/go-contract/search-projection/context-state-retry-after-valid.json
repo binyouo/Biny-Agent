@@ -1,0 +1,52 @@
+{
+  "name": "context-state-retry-after-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"failedAt 5 retryAfter 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":5,\"retryAfter\":5}}}\n{\"type\":\"user_message\",\"content\":\"failedAt 5 retryAfter 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":5,\"retryAfter\":6}}}\n{\"type\":\"assistant_message\",\"content\":\"failedAt 0 retryAfter -0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":0,\"retryAfter\":-0}}}\n{\"type\":\"user_message\",\"content\":\"failedAt -0 retryAfter 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":-0,\"retryAfter\":0}}}\n{\"type\":\"assistant_message\",\"content\":\"failedAt 1.0 retryAfter 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":1.0,\"retryAfter\":1}}}\n{\"type\":\"user_message\",\"content\":\"failedAt 9007199254740991 retryAfter 9007199254740990.6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":9007199254740991,\"retryAfter\":9007199254740990.6}}}\n{\"type\":\"assistant_message\",\"content\":\"failedAt 0 retryAfter 9007199254740991\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"compactionFailure\":{\"inputFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"no_savings\",\"failedAt\":0,\"retryAfter\":9007199254740991}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "failedAt 5 retryAfter 5",
+        "tokens": "failedat retryafter"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "failedAt 5 retryAfter 6",
+        "tokens": "failedat retryafter"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "failedAt 0 retryAfter -0",
+        "tokens": "failedat retryafter -0"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "failedAt -0 retryAfter 0",
+        "tokens": "failedat -0 retryafter"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "failedAt 1.0 retryAfter 1",
+        "tokens": "failedat 1.0 retryafter"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "failedAt 9007199254740991 retryAfter 9007199254740990.6",
+        "tokens": "failedat 9007199254740991 retryafter 9007199254740990.6"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "failedAt 0 retryAfter 9007199254740991",
+        "tokens": "failedat retryafter 9007199254740991"
+      }
+    ]
+  }
+}

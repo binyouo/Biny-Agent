@@ -1,0 +1,23 @@
+{
+  "name": "file-size-at-limit-start-after-end",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "0123456789abcde\n"
+        },
+        "count": 4194304
+      }
+    ]
+  },
+  "params": {
+    "startLine": 4194305,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  }
+}

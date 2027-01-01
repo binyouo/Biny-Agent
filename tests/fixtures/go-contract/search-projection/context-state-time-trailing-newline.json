@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-trailing-newline",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"trailing-newline\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-01-01T00:00:00.000Z\\n\"},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

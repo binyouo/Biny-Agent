@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-epoch-digits",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"epoch-digits\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"1767225600000\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

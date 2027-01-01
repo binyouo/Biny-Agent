@@ -1,0 +1,26 @@
+{
+  "name": "line-at-limit-skipped-when-start-is-after-end",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048576
+      }
+    ]
+  },
+  "params": {
+    "startLine": 5,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  }
+}

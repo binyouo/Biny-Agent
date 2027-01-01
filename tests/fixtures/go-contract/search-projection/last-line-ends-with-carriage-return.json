@@ -1,0 +1,16 @@
+{
+  "name": "last-line-ends-with-carriage-return",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"complete\"}\n{\"type\":\"user_message\",\"content\":\"carriage return only\"}\r"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "complete",
+        "tokens": "complete"
+      }
+    ]
+  }
+}

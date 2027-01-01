@@ -1,0 +1,26 @@
+{
+  "name": "path-other-case",
+  "file": {
+    "kind": "regular",
+    "name": "Case.txt",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "case.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "requires": [
+    "caseInsensitive"
+  ],
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_file_binding"
+}

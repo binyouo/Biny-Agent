@@ -1,0 +1,17 @@
+{
+  "name": "lone-surrogate-after-escaped-backslash",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"C:\\\\\\ud800\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "C:\\\ud800",
+        "tokens": ""
+      }
+    ]
+  },
+  "goError": "unsupported_lone_surrogate"
+}

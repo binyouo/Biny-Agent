@@ -1,0 +1,29 @@
+{
+  "name": "long-line-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048577
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "a\nb",
+    "lines": 2,
+    "hasMore": true
+  }
+}

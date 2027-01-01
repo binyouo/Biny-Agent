@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-expanded-year",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"expanded-year\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"promptEpochCreatedAt\":\"+002026-01-01T00:00:00.000Z\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "expanded-year",
+        "tokens": "expanded-year"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

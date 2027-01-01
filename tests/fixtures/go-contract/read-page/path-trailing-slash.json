@@ -1,0 +1,23 @@
+{
+  "name": "path-trailing-slash",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "file.txt/",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOTDIR",
+      "message": "ENOTDIR: not a directory, open '{base}/file.txt/'"
+    }
+  },
+  "goError": "unsupported_path"
+}

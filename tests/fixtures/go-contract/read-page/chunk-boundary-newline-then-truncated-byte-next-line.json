@@ -1,0 +1,30 @@
+{
+  "name": "chunk-boundary-newline-then-truncated-byte-next-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "base64": "5A=="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "�",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

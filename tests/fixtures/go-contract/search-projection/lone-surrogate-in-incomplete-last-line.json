@@ -1,0 +1,16 @@
+{
+  "name": "lone-surrogate-in-incomplete-last-line",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"complete\"}\n{\"type\":\"user_message\",\"content\":\"a\\ud800b\"}"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "complete",
+        "tokens": "complete"
+      }
+    ]
+  }
+}

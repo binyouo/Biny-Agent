@@ -1,0 +1,17 @@
+{
+  "name": "path-base-with-trailing-slash",
+  "file": {
+    "kind": "missing"
+  },
+  "path": "",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_path"
+}

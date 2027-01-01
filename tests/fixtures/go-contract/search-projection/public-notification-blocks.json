@@ -1,0 +1,58 @@
+{
+  "name": "public-notification-blocks",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>hidden</biny_notification>after\"}\n{\"type\":\"assistant_message\",\"content\":\"a<biny_notification>1</biny_notification>b<biny_notification>2</biny_notification>c\"}\n{\"type\":\"assistant_message\",\"content\":\"a<biny_notification>\\nmulti\\nline\\n</biny_notification>\\nb\"}\n{\"type\":\"assistant_message\",\"content\":\"<biny_notification>a<biny_notification>b</biny_notification>c\"}\n{\"type\":\"assistant_message\",\"content\":\"a</biny_notification>b\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n<biny_notification>removed in a fence too</biny_notification>\\n```\"}\n{\"type\":\"assistant_message\",\"content\":\"<Biny_Notification>kept</Biny_Notification>\"}\n{\"type\":\"assistant_message\",\"content\":\"a<biny_notification></biny_notification>b\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "beforeafter",
+        "tokens": "beforeafter"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "abc",
+        "tokens": "abc"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "a\nb",
+        "tokens": ""
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "c",
+        "tokens": ""
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "a</biny_notification>b",
+        "tokens": "/biny_notification"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "```\n\n```",
+        "tokens": ""
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "<Biny_Notification>kept</Biny_Notification>",
+        "tokens": "biny_notification kept /biny_notification"
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "content": "ab",
+        "tokens": "ab"
+      }
+    ]
+  }
+}

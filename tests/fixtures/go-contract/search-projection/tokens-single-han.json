@@ -1,0 +1,34 @@
+{
+  "name": "tokens-single-han",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"中\"}\n{\"type\":\"user_message\",\"content\":\"中 文\"}\n{\"type\":\"user_message\",\"content\":\"a中b\"}\n{\"type\":\"user_message\",\"content\":\"中,文\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "中",
+        "tokens": "中"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "中 文",
+        "tokens": "中 文"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "a中b",
+        "tokens": "中"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "中,文",
+        "tokens": "中 文"
+      }
+    ]
+  }
+}

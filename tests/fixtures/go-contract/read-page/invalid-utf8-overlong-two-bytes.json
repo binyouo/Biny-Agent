@@ -1,0 +1,27 @@
+{
+  "name": "invalid-utf8-overlong-two-bytes",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a"
+      },
+      {
+        "base64": "wIA="
+      },
+      {
+        "text": "b\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "a��b",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

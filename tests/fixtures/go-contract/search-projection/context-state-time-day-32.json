@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-day-32",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"day-32\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"promptEpochCreatedAt\":\"2026-01-32T00:00:00.000Z\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-by-last-key",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"last time is loose\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00.000Z\",\"lastCompactedAt\":\"1\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "last time is loose",
+        "tokens": "last time is loose"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

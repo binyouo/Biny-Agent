@@ -1,0 +1,22 @@
+{
+  "name": "path-surrogate-pair-is-not-lone",
+  "file": {
+    "kind": "regular",
+    "name": "😀.txt",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "😀.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\nb\nc",
+    "lines": 3,
+    "hasMore": false
+  }
+}

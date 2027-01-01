@@ -1,0 +1,46 @@
+{
+  "name": "attachments-valid",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a.txt\",\"mimeType\":\"text/plain\",\"path\":\"attachments/a.txt\"}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a.txt\",\"mimeType\":\"text/plain\",\"path\":\"attachments/a.txt\",\"size\":0},{\"name\":\"a.txt\",\"mimeType\":\"text/plain\",\"path\":\"attachments/a.txt\",\"size\":12,\"extra\":true}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"\",\"mimeType\":\"\",\"path\":\"\"}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a.txt\",\"mimeType\":\"text/plain\",\"path\":\"attachments/a.txt\",\"size\":9007199254740991}]}\n{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":1,\"name\":\"last name wins\",\"mimeType\":\"m\",\"path\":\"p\"}]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  }
+}

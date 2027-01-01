@@ -1,0 +1,30 @@
+{
+  "name": "chunk-boundary-splits-valid-sequence-after-first-byte",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "base64": "5Lit"
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65538,
+    "contentSha256": "879e4ec4ca1e434337e0debfdf314c416e286cdec0001e1bc97de85c500c5524",
+    "lines": 1,
+    "hasMore": false
+  }
+}

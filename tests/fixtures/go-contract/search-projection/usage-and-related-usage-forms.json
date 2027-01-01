@@ -1,0 +1,40 @@
+{
+  "name": "usage-and-related-usage-forms",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":{}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":{\"inputTokens\":\"12\",\"nested\":{\"a\":[1,null]}}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":[]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":null}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":1}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":\"x\"}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":[]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":[{},{\"a\":1}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":[[]]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":[null]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":[\"x\"]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":{}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"relatedUsage\":null}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":{},\"relatedUsage\":[{}],\"reasoningBlocks\":[{\"text\":\"t\"}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":[],\"relatedUsage\":[]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 14,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

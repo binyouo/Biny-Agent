@@ -1,0 +1,20 @@
+{
+  "name": "whitespace-is-kept",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "  a  \n\t\n "
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 3
+  },
+  "expected": {
+    "content": "  a  \n\t\n ",
+    "lines": 3,
+    "hasMore": false
+  }
+}

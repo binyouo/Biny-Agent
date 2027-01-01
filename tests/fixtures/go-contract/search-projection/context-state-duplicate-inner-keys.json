@@ -1,0 +1,28 @@
+{
+  "name": "context-state-duplicate-inner-keys",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"last count is valid\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0,\"compactedMessages\":-1,\"compactedMessages\":2}}\n{\"type\":\"assistant_message\",\"content\":\"last count is invalid\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0,\"compactedMessages\":-1}}\n{\"type\":\"assistant_message\",\"content\":\"budget is replaced, not merged\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0,\"budget\":{\"maxTokens\":1}}}\n{\"type\":\"assistant_message\",\"content\":\"last time is strict\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\",\"lastCompactedAt\":\"2026-01-01T00:00:00.000Z\"}}\n{\"type\":\"assistant_message\",\"content\":\"last time is a number\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\",\"lastCompactedAt\":1}}\n{\"type\":\"assistant_message\",\"content\":\"overwritten anchor\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"1\"},\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "last count is valid",
+        "tokens": "last count is valid"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "last time is strict",
+        "tokens": "last time is strict"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "overwritten anchor",
+        "tokens": "overwritten anchor"
+      }
+    ]
+  }
+}

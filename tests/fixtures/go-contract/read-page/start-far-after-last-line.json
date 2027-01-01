@@ -1,0 +1,20 @@
+{
+  "name": "start-far-after-last-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 400,
+    "lineCount": 2000
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  }
+}

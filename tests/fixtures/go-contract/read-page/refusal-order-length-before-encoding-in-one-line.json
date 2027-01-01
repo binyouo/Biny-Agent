@@ -1,0 +1,30 @@
+{
+  "name": "refusal-order-length-before-encoding-in-one-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048576
+      },
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "error": {
+      "message": "File contains a line exceeding the 1048576-byte streamed line limit."
+    }
+  },
+  "goError": "unsupported_line_length"
+}

@@ -1,0 +1,40 @@
+{
+  "name": "public-think-same-line",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"<think>hidden</think>visible\"}\n{\"type\":\"assistant_message\",\"content\":\"<thinking>hidden</thinking>visible\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>hidden</thinking>mixed tags close\"}\n{\"type\":\"assistant_message\",\"content\":\"<think></think>empty\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>a</think><think>second stays</think>b\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "visible",
+        "tokens": "visible"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "visible",
+        "tokens": "visible"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "mixed tags close",
+        "tokens": "mixed tags close"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "empty",
+        "tokens": "empty"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "<think>second stays</think>b",
+        "tokens": "think second stays /think"
+      }
+    ]
+  }
+}

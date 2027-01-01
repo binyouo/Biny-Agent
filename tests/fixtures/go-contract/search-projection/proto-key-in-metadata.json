@@ -1,0 +1,17 @@
+{
+  "name": "proto-key-in-metadata",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"auditOnly\":true,\"metadata\":{\"__proto__\":{\"queuedDelivery\":\"steer\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  },
+  "goError": "unsupported_proto_key"
+}

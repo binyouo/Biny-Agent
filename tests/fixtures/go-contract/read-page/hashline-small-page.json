@@ -1,0 +1,25 @@
+{
+  "name": "hashline-small-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "a\nb",
+    "lines": 2,
+    "hasMore": false
+  },
+  "hashline": {
+    "content": "1#03A95B5F:a\n2#C19F6335:b",
+    "lines": 2,
+    "hasMore": false
+  }
+}
