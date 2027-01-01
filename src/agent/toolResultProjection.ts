@@ -10,7 +10,8 @@ import type {
 import { isToolResultArchiveReference, serializeToolResult } from "../session/toolResultArchive.js";
 import { redactSecrets } from "../utils/secrets.js";
 import { classifyDiffLines } from "../utils/diffLines.js";
-import { projectShellStreams, shellOutputExcerpt } from "./shellOutputProjection.js";
+import { summarizeEdit } from "./editSummary.js";
+import { collapseRedraws, projectShellStreams, shellOutputExcerpt } from "./shellOutputProjection.js";
 
 const defaultProjectionThresholdBytes = 8 * 1024;
 const defaultKeepRecentResults = 2;
@@ -422,16 +423,19 @@ function projectValue(
   }
 
   if (tool === "write" || tool === "edit" || Object.keys(asRecord(asRecord(entry.value).change)).length > 0) {
-    return { value: projectFileChange(entry), archive: large };
+    const value = projectFileChange(entry);
+    const edit = tool === "edit" && value.operation === "update"
+      ? summarizeEdit(redactSecrets(stringField(asRecord(asRecord(entry.value).change), "diff"))) : undefined;
+    return { value: edit ? { ...value, ...edit } : value, archive: large };
   }
   if (tool === "bash") {
     if (asRecord(entry.value).background === true) return undefined;
     const value = projectRunCommand(entry);
-    return { value, archive: large || value.stdoutProjectionTruncated === true || value.stderrProjectionTruncated === true };
+    return { value, archive: large || value.stdoutProjectionTruncated === true || value.stderrProjectionTruncated === true || value.progressRedrawsOmitted !== undefined };
   }
   if (tool === "processstatus") {
     const value = projectProcessStatus(entry);
-    if (!large && asRecord(value.output).contentTruncated !== true) return undefined;
+    if (!large && asRecord(value.output).contentTruncated !== true && asRecord(value.output).progressRedrawsOmitted === undefined) return undefined;
     return { value, archive: true };
   }
   if (tool === "read") {
@@ -479,7 +483,10 @@ function projectRunCommand(entry: ToolResultEntry): Record<string, unknown> {
   const command = stringField(args, "command");
   const rawStdout = stripCommandEcho(redactSecrets(stringField(record, "stdout")), command);
   const rawStderr = stripCommandEcho(redactSecrets(stringField(record, "stderr")), command);
-  const streams = projectShellStreams(rawStdout, rawStderr);
+  const stdout = collapseRedraws(rawStdout);
+  const stderr = collapseRedraws(rawStderr);
+  const streams = projectShellStreams(stdout.text, stderr.text);
+  const redrawsOmitted = stdout.omitted + stderr.omitted;
   const captureTruncated = record.stdoutTruncated === true || record.stderrTruncated === true;
   const projected = streams.stdout.omittedBytes > 0 || streams.stderr.omittedBytes > 0;
   return removeUndefined({
@@ -490,6 +497,7 @@ function projectRunCommand(entry: ToolResultEntry): Record<string, unknown> {
     modelProjection: "shell_excerpt",
     ...commandStreamFields("stdout", record, streams.stdout),
     ...commandStreamFields("stderr", record, streams.stderr),
+    progressRedrawsOmitted: redrawsOmitted || undefined,
     summary: projected || captureTruncated ? commandSummary(record, projected, captureTruncated) : undefined
   });
 }
@@ -538,7 +546,8 @@ function projectProcessStatus(entry: ToolResultEntry): Record<string, unknown> {
   const record = asRecord(entry.value);
   const output = asRecord(record.output);
   const content = redactSecrets(stringField(output, "content"));
-  const excerpt = shellOutputExcerpt(content);
+  const redraws = collapseRedraws(content);
+  const excerpt = shellOutputExcerpt(redraws.text);
   const displayed = excerpt.text;
   const truncated = excerpt.omittedBytes > 0;
   return removeUndefined({
@@ -553,7 +562,8 @@ function projectProcessStatus(entry: ToolResultEntry): Record<string, unknown> {
           contentOriginalBytes: truncated ? Buffer.byteLength(content, "utf8") : undefined,
           contentRetainedBytes: truncated ? Buffer.byteLength(displayed, "utf8") : undefined,
           contentTruncationDirection: truncated ? "head_and_tail" : undefined,
-          contentOmittedBytes: truncated ? excerpt.omittedBytes : undefined
+          contentOmittedBytes: truncated ? excerpt.omittedBytes : undefined,
+          progressRedrawsOmitted: redraws.omitted || undefined
         })
       : undefined,
     summary: truncated ? "Only the head and tail of this output page are shown; the complete captured page can be read when an archivePath is present." : undefined

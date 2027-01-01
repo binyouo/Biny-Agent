@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { summarizeEdit } from "../src/agent/editSummary.js";
 import { isToolResultArchiveReference } from "../src/session/toolResultArchive.js";
 
 const root = new URL("../", import.meta.url);
@@ -13,7 +14,7 @@ const selections: Record<string, Selection> = {
   redaction: { path: "src/utils/redaction.ts", functions: ["redactSecrets"] },
   secrets: { path: "src/utils/secrets.ts", functions: ["redactSensitiveValue", "redactSensitiveValueInternal", "isSensitiveFieldName"] },
   serializer: { path: "src/session/toolResultArchive.ts", functions: ["serializeToolResult", "jsonReplacer"] },
-  shell: { path: "src/agent/shellOutputProjection.ts", functions: ["projectShellStreams", "shellOutputExcerpt", "omissionMarker", "isContinuation"], constants: ["shellOutputBudgetBytes"] },
+  shell: { path: "src/agent/shellOutputProjection.ts", functions: ["projectShellStreams", "shellOutputExcerpt", "omissionMarker", "isContinuation", "collapseRedraws"], constants: ["shellOutputBudgetBytes", "maxShownRedraws"] },
   fields: { path: "src/agent/commandStreamFields.ts", functions: ["commandStreamFields", "stringField", "numberField"] },
   projection: {
     path: "src/agent/toolResultProjection.ts",
@@ -30,16 +31,17 @@ const selections: Record<string, Selection> = {
 };
 const directCalls = new Set([
   ...Object.values(selections).flatMap(selection => selection.functions),
-  "String", "Number", "createHash", "projectShellStreams", "shellOutputExcerpt", "commandStreamFields", "isToolResultArchiveReference"
+  "String", "Number", "createHash", "projectShellStreams", "shellOutputExcerpt", "collapseRedraws", "summarizeEdit", "commandStreamFields", "isToolResultArchiveReference"
 ]);
 const literalExecPatterns = new Set([
-  "/^@@(?:\\s+-(\\d+)(?:,(\\d+))?\\s+\\+(\\d+)(?:,(\\d+))?\\s+@@.*)?$/u"
+  "/^@@(?:\\s+-(\\d+)(?:,(\\d+))?\\s+\\+(\\d+)(?:,(\\d+))?\\s+@@.*)?$/u",
+  "/\\r+$/u"
 ]);
 const methodCalls = new Set([
   "replace", "map", "has", "add", "delete", "entries", "fromEntries", "toLowerCase", "endsWith",
   "stringify", "isArray", "byteLength", "floor", "max", "min", "from", "subarray", "toString",
   "isFinite", "includes", "test", "archiveResult", "keys", "join", "parse", "shift", "pop", "update",
-  "digest", "match", "startsWith", "split", "trim", "charCodeAt", "slice", "search", "filter", "sort", "push"
+  "digest", "match", "startsWith", "split", "trim", "charCodeAt", "slice", "search", "filter", "sort", "push", "at"
 ]);
 function checkCalls(node: ts.Node): void {
   if (ts.isCallExpression(node)) {
@@ -101,7 +103,7 @@ const secrets = evaluate<{ redactSensitiveValue(value: unknown, options?: { cont
 const serializer = evaluate<{ serializeToolResult: Serialize }>(
   compile(selections.serializer!, ["serializeToolResult"]), { ...redaction, ...secrets, Error });
 const shell = evaluate<Record<string, unknown>>(
-  compile(selections.shell!, ["projectShellStreams", "shellOutputExcerpt"]), { Buffer });
+  compile(selections.shell!, ["projectShellStreams", "shellOutputExcerpt", "collapseRedraws"]), { Buffer });
 const fields = evaluate<Record<string, unknown>>(
   compile(selections.fields!, ["commandStreamFields"]), { Buffer });
 const diff = evaluate<Record<string, unknown>>(
@@ -127,7 +129,7 @@ const archivePath = ".biny/tool-results/tool-result-" + "a".repeat(64) + ".json"
 function harness(original: unknown) {
   const calls: unknown[] = [];
   const api = evaluate<Api>(projectionSource, {
-    ...redaction, ...shell, ...fields, ...diff, Buffer, createHash, Error, isToolResultArchiveReference,
+    ...redaction, ...shell, ...fields, ...diff, Buffer, createHash, Error, isToolResultArchiveReference, summarizeEdit,
     serializeToolResult: (value: unknown, options?: { context?: "mcp-result" }): string => {
       calls.push(value);
       return serializer.serializeToolResult(value, options);

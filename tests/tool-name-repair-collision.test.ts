@@ -48,7 +48,7 @@ const naming = runInNewContext(stripTypeScriptTypes(namingSource, { mode: "strip
 const repairSource = sourceFile("src/agent/core/toolCallRepair.ts");
 const pureRepairSource = [
   extract(sourceFile("src/agent/core/vercelAgentUtils.ts"), ["isRecord"]),
-  extract(repairSource, ["normalizeName", "repairToolName", "repairToolArguments", "recoverObjectInput", "schemaTypes", "matchesType", "coerceValue", "fixEnumCase", "parseJsonSilently"], ["parameterAliases", "numericString", "toolCallRepair"]),
+  extract(repairSource, ["normalizeName", "repairToolName", "repairToolArguments", "recoverObjectInput", "schemaTypes", "matchesType", "coerceValue", "fixEnumCase", "parseJsonSilently", "timeoutMilliseconds"], ["parameterAliases", "timeoutAliases", "numericString", "toolCallRepair"]),
   "({ repairToolName, toolCallRepair });"
 ].join("\n");
 const missingToolError = Object.freeze({ kind: "inert-missing-tool" });

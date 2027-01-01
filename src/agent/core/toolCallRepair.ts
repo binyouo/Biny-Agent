@@ -34,10 +34,23 @@ const parameterAliases: Record<string, readonly string[]> = {
   newstring: ["new_string"],
   replacement: ["new_string"],
   replacewith: ["new_string"],
+  oldstr: ["old_string"],
+  newstr: ["new_string"],
   replaceall: ["replace_all"],
   maxcount: ["maxResults", "lineCount"],
   headlimit: ["maxResults", "lineCount"]
 };
+
+/** 其他 Agent 常用的超时参数名；单位不同，改名时一并换算成 timeoutMs。 */
+const timeoutAliases = new Set(["timeout", "timeoutseconds", "timeoutsecs", "timeoutsec"]);
+
+/** 裸 timeout 有的按秒、有的按毫秒。工具上限是 600 秒，不超过 600 的值按秒理解。 */
+function timeoutMilliseconds(key: string, value: unknown, schema: unknown): unknown {
+  const amount = typeof value === "string" && numericString.test(value.trim()) ? Number(value) : value;
+  if (typeof amount !== "number" || !Number.isFinite(amount)) return value;
+  const milliseconds = Math.round(key !== "timeout" || amount <= 600 ? amount * 1000 : amount);
+  return isRecord(schema) && typeof schema.maximum === "number" ? Math.min(milliseconds, schema.maximum) : milliseconds;
+}
 
 interface RepairedArguments {
   input: Record<string, unknown>;
@@ -80,8 +93,10 @@ function repairToolArguments(schema: unknown, rawInput: unknown): RepairedArgume
   const recovered = recoverObjectInput(rawInput);
   if (recovered === null) return null;
   const { value: input, recovered: inputRecovered } = recovered;
+  // 顶层属性封闭的 anyOf（如 Edit）已列出全部参数名，可以改名；各分支类型可能不同，所以不转换值。结果仍由 SDK 按完整 schema 复核。
+  const closedChoice = isRecord(schema) && isRecord(schema.properties) && schema.additionalProperties === false;
   if (isRecord(schema) && [
-    "patternProperties", "allOf", "anyOf", "oneOf", "if", "then", "else",
+    "patternProperties", "allOf", ...(closedChoice ? [] : ["anyOf"]), "oneOf", "if", "then", "else",
     "dependentSchemas", "dependencies", "unevaluatedProperties", "$ref", "$dynamicRef", "$recursiveRef"
   ].some((key) => Object.hasOwn(schema, key))) return { input, changed: inputRecovered };
   const properties = isRecord(schema) && isRecord(schema.properties)
@@ -101,15 +116,18 @@ function repairToolArguments(schema: unknown, rawInput: unknown): RepairedArgume
       repaired[key] = value;
       continue;
     }
-    const candidates = canonicalByKey.get(normalizeName(key))
-      ?? (parameterAliases[normalizeName(key)] ?? [])
+    const normalizedKey = normalizeName(key);
+    const isTimeout = timeoutAliases.has(normalizedKey) && Object.hasOwn(properties, "timeoutMs");
+    const candidates = canonicalByKey.get(normalizedKey)
+      ?? (isTimeout ? ["timeoutMs"] : parameterAliases[normalizedKey] ?? [])
         .flatMap((candidate) => canonicalByKey.get(normalizeName(candidate)) ?? []);
     if (candidates.length > 1) return null;
     const canonical = candidates[0];
     if (canonical === undefined || Object.hasOwn(input, canonical) || Object.hasOwn(repaired, canonical)) return null;
-    repaired[canonical] = value;
+    repaired[canonical] = isTimeout && canonical === "timeoutMs" ? timeoutMilliseconds(normalizedKey, value, properties[canonical]) : value;
     changed = true;
   }
+  if (isRecord(schema) && Object.hasOwn(schema, "anyOf")) return { input: repaired, changed };
   for (const key of Object.keys(repaired)) {
     const coerced = coerceValue(repaired[key], properties[key]);
     if (coerced !== repaired[key]) {

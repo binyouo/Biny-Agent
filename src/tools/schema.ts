@@ -114,6 +114,26 @@ export function validateJsonSchema(schema: JsonSchema, value: unknown, path = "a
   return { ok: errors.length === 0, errors };
 }
 
+/** 参数错误说明：除了指出哪里不对，也给出可用的参数名，让模型下一次就能改对。 */
+export function toolArgumentsError(toolName: string, schema: JsonSchema, value: unknown, errors: readonly string[]): string {
+  const message = `Invalid tool arguments for ${toolName}: ${errors.join("; ")}`;
+  const hints: string[] = [];
+  const branches = "anyOf" in schema ? schema.anyOf ?? [] : [];
+  if (branches.length) {
+    const closest = branches.map(branch => validateJsonSchema(branch, value).errors)
+      .reduce((best, candidate) => candidate.length < best.length ? candidate : best);
+    if (closest.length) hints.push(`Closest accepted form: ${closest.join("; ")}.`);
+  }
+  const names = "type" in schema && schema.type === "object" ? Object.keys(schema.properties ?? {}) : [];
+  if (names.length && errors.some(error => error.endsWith(" is not allowed") || error.endsWith(" is required"))) {
+    const shown = names.slice(0, maxListedParameters);
+    hints.push(`Accepted parameters: ${shown.join(", ")}${names.length > shown.length ? ", ..." : ""}.`);
+  }
+  return hints.length ? `${message}. ${hints.join(" ")}` : message;
+}
+
+const maxListedParameters = 30;
+
 function validateValue(schema: JsonSchema, value: unknown, path: string, errors: string[]): void {
   if ("anyOf" in schema && schema.anyOf !== undefined) {
     const matched = schema.anyOf.some(branch => {
