@@ -529,7 +529,9 @@ const goBackendSchema = z.object({
      */
     readPage: z.boolean().optional(),
     /** 单个会话文件的摘要由 Go 计算。摘要写进目录的持久缓存，关闭开关后仍会被读到。写成可选的原因与 readPage 相同。 */
-    sessionSummary: z.boolean().optional()
+    sessionSummary: z.boolean().optional(),
+    /** biny session messages 的一页由 Go 找出来源行。写成可选的原因与 readPage 相同。 */
+    sessionMessages: z.boolean().optional()
   }).default({ usageScan: false, workspaceScan: false, searchProjection: false }),
   /** 相对路径以 Biny 安装根目录为准；未设置时使用其中的 out/native/biny-server。 */
   binaryPath: z.string().trim().min(1).optional()
