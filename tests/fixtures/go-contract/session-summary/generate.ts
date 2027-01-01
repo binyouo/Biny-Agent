@@ -1,13 +1,13 @@
 // 用现有 TypeScript 实现生成 session-summary 契约样例。在仓库根目录以普通用户运行：
 //   node --import tsx tests/fixtures/go-contract/session-summary/generate.ts
-// 会重写本目录的全部 *.json、schema/fields.json 和 schema/rules.json。样例说明见 README.txt，输入和 goError 写在 cases-*.ts 里。
+// 会重写本目录的全部 *.json、schema/fields.json、schema/rules.json 和 schema/summary.json。样例说明见 README.txt，输入和 goError 写在 cases-*.ts 里。
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { sessionEventSchema } from "../../../../src/session/events.js";
 import { describeSchema } from "../../../helpers/contextStateSchema.js";
-import { eventRuleHashes } from "../../../helpers/eventRuleSources.js";
+import { eventRuleHashes, summarySourceHashes } from "../../../helpers/eventRuleSources.js";
 import { expectedSummaryRefusal, expectedSummaryRequestRefusal } from "../../../helpers/sessionSummaryRefusal.js";
 import { typescriptSummary } from "../../../helpers/sessionSummaryReference.js";
 import { summaryFiles, withSummaryStorage, type SummaryCase, type SummaryCaseInput, type SummaryExpected, type SummaryVariant } from "../../../helpers/sessionSummaryCases.js";
@@ -20,6 +20,7 @@ let stored = "";
 try { stored = readFileSync(manifest, "utf8"); } catch { /* 第一次生成 */ }
 if (stored !== described) writeFileSync(manifest, described);
 writeFileSync(path.join(directory, "schema/rules.json"), `${JSON.stringify(eventRuleHashes().hashes, null, 2)}\n`);
+writeFileSync(path.join(directory, "schema/summary.json"), `${JSON.stringify(summarySourceHashes(), null, 2)}\n`);
 
 void (async () => {
   const { lineCases } = await import("./cases-lines.js");

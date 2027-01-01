@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { GoBackendError, goBackendMethodRevisions } from "../src/runtime/goBackend/protocol.js";
 import { sessionEventSchema } from "../src/session/events.js";
 import { describeSchema } from "./helpers/contextStateSchema.js";
-import { eventRuleHashes, ruleSource, type RuleSourceFile } from "./helpers/eventRuleSources.js";
+import { eventRuleHashes, ruleSource, summarySourceHashes, type RuleSourceFile, type SummarySourceFile } from "./helpers/eventRuleSources.js";
 import { deviceText, expectedOf, summaryFiles, withSummaryStorage, type SummaryCase, type SummaryFacts } from "./helpers/sessionSummaryCases.js";
 import { expectedSummaryRefusal, expectedSummaryRequestRefusal } from "./helpers/sessionSummaryRefusal.js";
 import { shortFacts, typescriptSummary } from "./helpers/sessionSummaryReference.js";
@@ -51,6 +52,46 @@ test("字段清单或校验函数改动时必须提高修订号", () => {
   assert.equal(digest(
     only(fields, key => /^event(?:$|\/1$|\/2|\/1<(?:user|assistant)_message>)/u.test(key)), only(rules, key => !/^src\/(?:tools\/|session\/toolOptimization)/u.test(key))
   ), search[goBackendMethodRevisions["search.project"]!], "两种消息的校验变了而 search.project 的修订号没有变");
+});
+
+test("逐行解析、汇总和消息清理的源码与登记的哈希一致", () => {
+  assert.deepEqual(summarySourceHashes(), JSON.parse(readFileSync(new URL("schema/summary.json", directory), "utf8")),
+    "TS 这里变了，Go 的 session.summary 要同步核对：有差异的函数是 Go 照着实现的。行为有变化时同步 Go、样例和 README.txt，并提高 session.summary（涉及助手消息的清理时还有 search.project）的修订号；然后运行 generate.ts");
+});
+
+test("逐行解析里加规则、汇总和两种消息的清理改动都能看出来；注释和空白不算", () => {
+  const original = summarySourceHashes();
+  const changed = (file: SummarySourceFile, ...edits: [from: string, to: string][]) => summarySourceHashes(target => {
+    let text = ruleSource(target);
+    if (target !== file) return text;
+    for (const [from, to] of edits) {
+      assert.ok(text.includes(from), from);
+      text = text.replaceAll(from, () => to);
+    }
+    return text;
+  });
+  const events = "src/session/events.ts";
+  const messages = "src/session/publicMessage.ts";
+  const parsed = "    const event = validateSessionEvent(parsed, lineNumber);\n";
+  const skipped = 'event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue"';
+  for (const [name, file, ...edits] of [
+    ["解析里的新规则", events, [parsed, `${parsed}    if (event.time === "") throw new Error("empty time");\n`]],
+    ["新的用户包裹", messages, ["  const firstAttemptMarker =", '  if (content.startsWith("<wrapped>")) return content.slice(9);\n  const firstAttemptMarker =']],
+    ["新的助手标签", messages, ["  content = stripReasoningEnvelope(content);", '  content = stripReasoningEnvelope(content).replaceAll("<biny_note>", "");']],
+    ["汇总里的排队回执", events, [`    && !(event.auditOnly && (${skipped})));`, "    && !event.auditOnly);"]],
+    ["两处的排队回执", events, [skipped, 'event.metadata?.queuedDelivery === "steer"']],
+    ["行长的上限", "src/session/limits.ts", ["maxSessionEventLineBytes = 16 * 1024 * 1024 - 1", "maxSessionEventLineBytes = 16 * 1024 * 1024"]]
+  ] as [string, SummarySourceFile, ...[string, string][]][]) assert.notDeepEqual(changed(file, ...edits), original, name);
+  assert.deepEqual(changed("src/session/limits.ts", ["sessionReadChunkBytes = 64 * 1024", "sessionReadChunkBytes = 32 * 1024"]), original);
+  assert.deepEqual(changed(events, [parsed, `    // 注释\n  ${parsed}`]), original);
+});
+
+// Go 的校验是照着这个版本的 zod 的行为写的，例如整数、严格对象和可选字段怎样判断。
+test("zod 的版本没有变", () => {
+  const { version } = createRequire(import.meta.url)("zod/package.json") as { version: string };
+  const { dependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { dependencies: Record<string, string> };
+  assert.deepEqual([version, dependencies.zod], ["4.6.7", "4.6.7"],
+    "zod 的版本变了。Go 的 session.summary 和 search.project 照着 zod 4.6.7 的行为校验，升级后要重新核对 Go 一侧的规则：重新生成样例看有没有差异，带真实的 biny-server 跑 go-contract，再改这里的版本");
 });
 
 test("规则函数的内容变了而报错文字没变、外层加了规则、快速路径放宽，都能看出来；注释和空白不算", () => {

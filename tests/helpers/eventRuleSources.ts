@@ -11,7 +11,55 @@ const validators: [file: RuleSourceFile, name: string][] = [["src/session/events
 const describedByManifest = new Set(["sessionEventSchema"]);
 const ruleMethods = new Set(["refine", "superRefine", "check"]);
 
-export const ruleSource = (file: RuleSourceFile) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+export const ruleSource = (file: RuleSourceFile | SummarySourceFile) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+
+/** 摘要里校验之外的部分：分行、逐行解析、挑选事件、汇总和两种消息的清理。同一个文件里被引用的函数和常量一起算。 */
+const summaryEntries = {
+  "src/session/events.ts": ["summarizeSessionLines", "summarizeSessionEvents", "parseSessionEventsWithPrefix"],
+  "src/session/limits.ts": ["readSessionEventLines"],
+  "src/session/publicMessage.ts": ["publicUserMessage", "publicAssistantMessage"]
+} as const;
+export type SummarySourceFile = keyof typeof summaryEntries;
+/** 事件的校验另由 eventRuleHashes 和 fields.json 固定；一次读多少字节不影响结果。 */
+const notInSummary = new Set(["validateSessionEvent", "sessionReadChunkBytes"]);
+
+/** 上面那些函数的源码哈希，注释和空白不算。Go 的 session.summary 逐条照着它们实现。 */
+export function summarySourceHashes(read: (file: SummarySourceFile) => string = ruleSource): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const file of Object.keys(summaryEntries) as SummarySourceFile[]) {
+    const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
+    const printer = ts.createPrinter({ removeComments: true });
+    const declarations = topLevelDeclarations(source);
+    const add = (name: string): void => {
+      const key = `${file} ${name}`;
+      const node = declarations.get(name);
+      if (!node) throw new Error(`${file} 里没有 ${name}`);
+      if (Object.hasOwn(hashes, key)) return;
+      hashes[key] = createHash("sha256").update(printer.printNode(ts.EmitHint.Unspecified, node, source)).digest("hex");
+      const visit = (child: ts.Node): void => {
+        if (isReference(child) && declarations.has(child.text) && !notInSummary.has(child.text)) add(child.text);
+        ts.forEachChild(child, visit);
+      };
+      visit(node);
+    };
+    for (const name of summaryEntries[file]) add(name);
+  }
+  return Object.fromEntries(Object.entries(hashes).sort(([left], [right]) => left < right ? -1 : 1));
+}
+
+function topLevelDeclarations(source: ts.SourceFile): Map<string, ts.Node> {
+  const declarations = new Map<string, ts.Node>();
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) declarations.set(statement.name.text, statement);
+    if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) if (ts.isIdentifier(declaration.name)) declarations.set(declaration.name.text, declaration);
+  }
+  return declarations;
+}
+
+/** 属性名不是引用。 */
+function isReference(node: ts.Node): node is ts.Identifier {
+  return ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node);
+}
 
 /**
  * 会话事件的每个规则函数和手写校验的源码哈希，写进契约目录的 schema/rules.json。
@@ -24,11 +72,7 @@ export function eventRuleHashes(read: (file: RuleSourceFile) => string = ruleSou
   for (const file of files) {
     const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
     const printer = ts.createPrinter({ removeComments: true });
-    const declarations = new Map<string, ts.Node>();
-    for (const statement of source.statements) {
-      if (ts.isFunctionDeclaration(statement) && statement.name) declarations.set(statement.name.text, statement);
-      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) if (ts.isIdentifier(declaration.name)) declarations.set(declaration.name.text, declaration);
-    }
+    const declarations = topLevelDeclarations(source);
     const add = (name: string, node: ts.Node): void => {
       const key = `${file} ${name}`;
       if (Object.hasOwn(hashes, key)) throw new Error(`${key} 重复`);
@@ -36,7 +80,7 @@ export function eventRuleHashes(read: (file: RuleSourceFile) => string = ruleSou
       addReferences(node);
     };
     const addReferences = (node: ts.Node): void => {
-      if (ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) {
+      if (isReference(node)) {
         const target = declarations.get(node.text);
         if (target && !describedByManifest.has(node.text) && !Object.hasOwn(hashes, `${file} ${node.text}`)) add(node.text, target);
       }

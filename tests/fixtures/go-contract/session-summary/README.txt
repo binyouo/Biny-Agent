@@ -182,6 +182,8 @@
   两份文件与修订号绑定，见 tests/go-contract-session-summary.test.ts：那边增减字段、枚举值或限制，或者改了任何一处规则函数时测试失败，
   这时两侧的校验、清单、样例和修订号要一起改。其中与两种消息有关的部分也绑定 search.project 的修订号。
   只改写法、行为不变时，重新生成并更新那个测试里同一个修订号的哈希，不提高修订号。
+  schema/summary.json 是校验之外那一段的源码哈希：分行、逐行解析、挑选事件、汇总和两种消息的清理，用法与 rules.json 相同。这里的函数
+  改了，Go 的 session.summary 要同步核对；行为不变时重新生成就行。zod 的版本也由同一个测试文件固定：升级后重新核对两侧的校验。
   fields-* 样例按这份清单展开：每个字段的缺省、null、类型不对和限制两侧的值，各是一份文件。写法表在 schema/forms.ts。
   assistant_message 的 contextState 与 user_message 用同一个 schema，它的子字段只在 user_message 上展开（fields-context-state）。
 
