@@ -2,7 +2,7 @@
 // app whose first frame never commits; the reader sees the white launch
 // screen) or crashes before it settles leaves its mark behind. After two
 // such launches in a row the next one opens in safe mode: the chat list
-// as home instead of Biny's conversation, and no herdr page restored. It
+// as home instead of Biny's conversation. It
 // stays that way for this build until the reader asks to open normally;
 // a new build tries normally again, since it may carry the fix.
 

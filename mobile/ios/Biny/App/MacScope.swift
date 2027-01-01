@@ -1,9 +1,8 @@
 // What the phone keeps for one paired computer, apart from the others.
-// Thread ids, herdr pane ids and workspace ids are each computer's own, so
+// Thread ids and workspace ids are each computer's own, so
 // a store keyed by them alone mixed computers: an unsent message, a draft
-// or the picked model of one computer turned up after switching to another,
-// and herdr ids ("w1", "p2") collide outright. Each such key gets the
-// pairing's id appended; the values written before that were the active
+// or the picked model of one computer turned up after switching to another.
+// Each such key gets the pairing's id appended; the values written before that were the active
 // computer's, and move into its keys once.
 
 import Foundation
@@ -17,11 +16,6 @@ enum MacScope {
         "chat.seenRepliesSince",
         "composer.model",
         "composer.effort",
-        "agent.composer.drafts",
-        "agents.workspace",
-        "agents.pinned",
-        "launch.lastAgentPage",
-        "launch.shown",
         "threads.collapsedProjects",
     ]
 

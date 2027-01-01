@@ -47,11 +47,6 @@ struct AppSettings: Sendable, Equatable {
     /// set false). Off, the main conversation has no face to pat at its top
     /// (Discord: flydreamu2).
     var companion: Bool
-    /// Settings → General → Use on the computer (general.binyEnabled and
-    /// general.herdrEnabled, each on unless set false; desktop hds_off.go).
-    /// Biny can't be off while herdr is off too.
-    var binyEnabled: Bool
-    var herdrEnabled: Bool
     /// Settings → General → Features to show: the ids unchecked there
     /// (general.hiddenFeatures; Settings/Features.swift).
     var hiddenFeatures: [String]
@@ -78,8 +73,6 @@ struct AppSettings: Sendable, Equatable {
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
         companion = json?["chat"]?["companionEnabled"]?.bool ?? true
-        herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
-        binyEnabled = (json?["general"]?["binyEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
     }
 }
@@ -133,12 +126,12 @@ final class BinyAPI: Sendable {
         return body
     }
 
-    /// Gallery-cache and herdr transcript image files never change under their
+    /// Gallery-cache image files never change under their
     /// name (content SHA-256 hash or write-once message id/index). Any other
     /// path, such as a file on the Mac an agent may write again, is fetched
     /// every time.
     static func isImmutable(_ path: String) -> Bool {
-        (path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/")) && !path.contains("?")
+        path.hasPrefix("/api/gallery/cache/") && !path.contains("?")
     }
 
     func check(_ r: HTTPResponse) throws -> HTTPResponse {

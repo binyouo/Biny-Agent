@@ -12,13 +12,6 @@ enum BodyStats {
     static var chatPage = 0
     static var threadsPage = 0
     static var personalHome = 0
-    static var agentPane = 0
-    static var agentsHome = 0
-    /// herdr's list built live, built off screen, and the times its kept
-    /// copy went stale (PM-393).
-    static var agentsListLive = 0
-    static var agentsListIdle = 0
-    static var agentsListChanged = 0
 }
 
 struct ChatView: View {
@@ -64,13 +57,6 @@ struct ChatView: View {
     @State private var rename = RenameDraft()
     @State private var showWorkspace = false
     @State private var showSubagents = false
-    /// The threads this chat leads, the lead leading it, its handoffs.
-    @State private var lead = LeadModel()
-    @State private var leadShown = false
-    /// The legion operation this chat commands or fights in, and its battle sheet.
-    @State private var legion = LegionModel()
-    @State private var legionShown = false
-    @State private var handOffShown = false
     @State private var scheduleShown = false
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
     /// The floating Mac-screen thumbnail was closed for this turn.
@@ -110,8 +96,6 @@ struct ChatView: View {
     @Environment(\.personalChat) private var personalChat
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.chatHeaderInPage) private var chatHeaderInPage
-    @Environment(\.openOnComputer) private var openOnComputer
-    @Environment(\.herdrComputer) private var herdrComputer
     @Environment(\.citeJumper) private var citeJumper
     @Environment(\.holdSettledActivity) private var holdSettledActivity
     /// Over Biny's home on a phone the chat's header is the page's own, as
@@ -207,15 +191,6 @@ struct ChatView: View {
                 Button { scheduleShown = true } label: { Label("Schedule a Send…", systemImage: "clock") }
                     .disabled(!app.status.isOnline || model.thread == nil)
             }
-            Divider()
-            Toggle(isOn: leadMode) {
-                Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
-            }
-            .disabled(!app.status.isOnline)
-            Button { handOffShown = true } label: {
-                Label(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right")
-            }
-            .disabled(!app.status.isOnline || leadContext == nil)
         }
     }
 
@@ -251,10 +226,6 @@ struct ChatView: View {
                 scheduleShown = true
             })
         }
-        items.append(AttachMenuItem(title: String(localized: "lead.mode", defaultValue: "Lead mode"), image: "point.3.connected.trianglepath.dotted",
-                                    disabled: !online, startsGroup: true, checked: isLead) { leadMode.wrappedValue = !isLead })
-        items.append(AttachMenuItem(title: String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), image: "arrowshape.turn.up.right",
-                                    disabled: !online || leadContext == nil) { handOffShown = true })
         return items
     }
 
@@ -271,27 +242,11 @@ struct ChatView: View {
         })
     }
 
-    /// The chat to the lead endpoints; none for a draft or Biny's own.
-    private var leadContext: LeadContext? { personalChat ? nil : LeadContext.biny(model.threadId) }
-
-    /// A lead chat: Lead mode on, or a new lead not yet sent.
-    /// The server's word once it has answered; till then the draft's.
-    private var isLead: Bool { !personalChat && (lead.links.map { $0.lead?.active == true } ?? model.startsLead) }
     /// Who the speaking capsule names: in a room, every member thinking now
     /// (they think at once); in a bot DM, its bot.
     private var botSpeakers: [BotAuthorMeta] {
         if app.bots.room(for: model.threadId) != nil { return app.bots.thinkingBots(in: model.threadId) }
         return app.bots.speakingBot(for: model.threadId).map { [$0] } ?? []
-    }
-
-    private var leadMode: Binding<Bool> {
-        Binding(get: { isLead }, set: { on in
-            Haptics.selection()
-            model.startsLead = on && leadContext == nil
-            if leadContext != nil {
-                Task { await lead.setLeadMode(on) }
-            }
-        })
     }
 
     /// The header drawn in the page (`headerInPage`): back, the New
@@ -619,8 +574,6 @@ struct ChatView: View {
             model: model,
             lightbox: lightbox,
             personalChat: personalChat,
-            openOnComputer: openOnComputer,
-            herdrComputer: herdrComputer,
             citeJumper: citeJumper,
             holdSettledActivity: holdSettledActivity,
             botIM: botIM,
@@ -843,8 +796,6 @@ struct ChatView: View {
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
-        .leadLinks(lead, context: leadContext, allowsLeadMode: true, sheetShown: $leadShown)
-        .leadHandOff(context: leadContext, isPresented: $handOffShown)
         .sheet(isPresented: $scheduleShown) {
             ScheduledSendSheet(current: model.thread?.scheduledSend, schedule: { text, at in
                 await app.setScheduledSend(model.threadId, text: text, at: at)
@@ -852,21 +803,8 @@ struct ChatView: View {
                 Task { await app.setScheduledSend(model.threadId, text: nil) }
             })
         }
-        .legion(legion, context: personalChat ? nil : LegionContext.biny(model.threadId), sheetShown: $legionShown)
         .bottomBand(page: Theme.Personal.page) {
             VStack(spacing: 8) {
-                // The squad this chat is in, over the composer; it says
-                // more than the threads it leads, so it stands for them.
-                if !personalChat, legion.shows, let v = legion.view {
-                    LegionBar(view: v) { legionShown = true }
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .transition(.floatUp)
-                } else if !personalChat, lead.showsStrip, let links = lead.links {
-                    // The threads this chat leads, over the composer.
-                    LeadStrip(links: links) { leadShown = true }
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .transition(.floatUp)
-                }
                 if !personalChat, let send = model.thread?.scheduledSend {
                     ScheduledSendStrip(send: send, edit: { scheduleShown = true }, sendNow: {
                         Task { await app.setScheduledSend(model.threadId, text: send.text) }
@@ -895,14 +833,12 @@ struct ChatView: View {
                 }
                 // Sunk (a negative gap), the composer rests on a shallower safe
                 // area (below) with nothing under it.
-                ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil,
+                ComposerView(model: model, bottomGap: max(0, composerBottomGap),
                              more: personalChat ? nil : { composerMoreItems() })
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
             }
-            .animation(Lead.enter, value: lead.showsStrip)
-            .animation(Lead.enter, value: legion.shows)
-            .animation(Lead.enter, value: model.thread?.scheduledSend)
-            .animation(Lead.enter, value: personalChat ? app.personalRunApprovals(mainId: model.threadId).map(\.requestId) : [])
+            .animation(Motion.strip, value: model.thread?.scheduledSend)
+            .animation(Motion.strip, value: personalChat ? app.personalRunApprovals(mainId: model.threadId).map(\.requestId) : [])
             .readableColumn()
             // On the band, not the scroll view: there the band's fade
             // is drawn over it and dims its lower half.

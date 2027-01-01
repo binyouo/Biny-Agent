@@ -7,7 +7,6 @@ import SwiftUI
 
 struct MacSwitcherItems: View {
     @AppEnvironment private var app
-    @AppStorage("agents.computer") private var agentsComputer = ""
     let onAdd: () -> Void
 
     var body: some View {
@@ -26,26 +25,10 @@ struct MacSwitcherItems: View {
                 }
             }
         }
-        // Chats are each computer's own, but herdr lists every computer's
-        // agents as one: that list is a pick here too, not a detour through
-        // one computer's herdr page (X: @Orz_C).
-        if app.agentComputers.count > 1 {
-            Button {
-                Haptics.selection()
-                agentsComputer = ""
-                app.requestedThreadId = AgentRoute.home
-            } label: {
-                Label("All Computers", systemImage: "square.stack")
-            }
-        }
         Button(action: onAdd) { Label("Add a Device", systemImage: "plus") }
     }
 
     private func pick(_ id: String) {
-        // Picking one computer narrows herdr's list to it, as its own menu
-        // does: a Mac picked up top that left every Mac's agents listed
-        // read as the filter being broken (Discord: xsw).
-        if app.agentComputers.count > 1, app.agentComputers.contains(where: { $0.id == id }) { agentsComputer = id }
         guard id != app.pairing?.id else { return }
         Haptics.selection()
         app.switchTo(id)

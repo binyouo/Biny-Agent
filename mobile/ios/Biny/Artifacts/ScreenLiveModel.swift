@@ -340,11 +340,7 @@ struct ScreenPrivacyScreen: Equatable {
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
-    /// Another paired computer's screen, beside the one on screen: its
-    /// link, and its pairing's id. Nil: the computer on screen.
-    @ObservationIgnored private let otherBackend: (any Backend)?
-    @ObservationIgnored private let otherPairing: String?
-    private var backend: (any Backend)? { otherBackend ?? app.api?.backend }
+    private var backend: (any Backend)? { app.api?.backend }
 
     /// The last JPEG frame of the display (dropped once video draws).
     private(set) var frame: UIImage?
@@ -851,10 +847,8 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var scrollFlush: Task<Void, Never>?
     @ObservationIgnored private var moveFlush: Task<Void, Never>?
 
-    init(app: AppModel, computer: String? = nil) {
+    init(app: AppModel) {
         self.app = app
-        otherPairing = computer
-        otherBackend = computer.flatMap { app.backend(on: $0) }
         // In the background the picture is not seen: the Mac drops to a
         // few frames a second instead of streaming at full rate.
         let center = NotificationCenter.default
@@ -983,49 +977,6 @@ final class ScreenLiveModel: Identifiable {
         displaySize = choice.width > 0 && choice.height > 0
             ? CGSize(width: choice.width, height: choice.height) : .zero
         reconnect()
-    }
-
-    /// A link the Mac is opening in its browser for this sheet; nil once
-    /// the Mac has answered.
-    private(set) var openingLink: URL?
-
-    enum OpenLinkResult { case opened, unsupported, failed(String) }
-
-    /// The tab of the computer's Chrome the link opened in, when its Chrome
-    /// Relay is connected: the sheet then shows that tab alone, driven like
-    /// a browser of this device's own (the Remote Browser), not the screen.
-    private(set) var chromeTab: Int?
-
-    /// Opens link in the Mac's own browser, where its sign-ins and its
-    /// localhost are, and once the Mac names the window the link landed in,
-    /// the picture is that window alone (the whole desktop when it can't
-    /// tell). `.unsupported`: the Mac's Biny predates it.
-    func openOnComputer(_ link: URL) async -> OpenLinkResult {
-        guard let backend else { return .failed(String(localized: "Not connected to the computer.")) }
-        openingLink = link
-        defer { if openingLink == link { openingLink = nil } }
-        let r: HTTPResponse
-        do {
-            r = try await backend.post("/api/herdr/open-url", json: ["url": .string(link.absoluteString), "chrome": .bool(true)])
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-        guard r.status != 404, let json = r.json, json.object != nil else { return .unsupported }
-        guard r.isOK else { return .failed(json["error"]?["message"]?.string ?? "HTTP \(r.status)") }
-        guard openingLink == link else { return .opened } // the sheet moved on
-        if let tab = json["chrome"]?["tabId"]?.double, tab > 0 {
-            chromeTab = Int(tab)
-            return .opened
-        }
-        if let w = json["window"].flatMap(ScreenWindowInfo.init), w.id > 0 {
-            if w.id != windowTarget {
-                windowTarget = w.id
-                currentWindow = w
-                displaySize = .zero
-                reconnect()
-            }
-        }
-        return .opened
     }
 
     /// Back to a whole display (this one, or the one shown now).
@@ -2064,7 +2015,7 @@ final class ScreenLiveModel: Identifiable {
     /// chose to remember it. It stays on this phone and travels to the Mac
     /// only over the paired, end-to-end encrypted link.
     private var passwordKey: String? {
-        (otherPairing ?? app.pairing?.id).map { "screen-unlock.\($0)" }
+        app.pairing.map { "screen-unlock.\($0.id)" }
     }
 
     var hasRememberedPassword: Bool {

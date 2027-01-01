@@ -25,10 +25,6 @@ struct RootView: View {
                 DevDesignSurface()
             } else if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "threads" {
                 DevThreadsSurface()
-            } else if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "herdr" {
-                DevHerdrSurface()
-            } else if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "board" {
-                DevBoardSurface()
             } else if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "folds" {
                 DevFoldSurface()
             } else if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "files" {
@@ -49,8 +45,6 @@ struct RootView: View {
                 DevAnnotateSurface()
             } else if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "viewer" {
                 DevViewerSurface()
-            } else if app.pairing != nil, let link = ProcessInfo.processInfo.environment["BINY_DEV_OPEN_LINK"].flatMap(URL.init(string:)) {
-                DevOpenLinkSurface(link: link)
             } else if app.pairing != nil, ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "computer" {
                 // The Computer screen against the paired server (BINY_DEV_PAIR).
                 DevComputerSurface()
@@ -83,7 +77,6 @@ struct RootView: View {
                 ReconnectingNote()
                 LocalRouteNote()
                 DesktopUpdateNote()
-                HerdrClosedNote()
             }
         }
         // An iPhone Duo folding or opening moves the window between a
@@ -229,35 +222,6 @@ private struct DevQuickScrollProbe: View {
     }
 }
 
-/// A link from an agent's chat opened on the paired computer
-/// (BINY_DEV_OPEN_LINK=<url>): the sheet the tap brings up.
-private struct DevOpenLinkSurface: View {
-    @AppEnvironment private var app
-    let link: URL
-    @State private var live: ScreenLiveModel?
-    @State private var result = ""
-
-    var body: some View {
-        ZStack {
-            Theme.Surface.background.ignoresSafeArea()
-            if let live { ComputerSheet(live: live, link: link) {} }
-            Text(result).font(.caption2).frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .onAppear {
-            guard live == nil else { return }
-            let l = ScreenLiveModel(app: app)
-            live = l
-            Task { @MainActor in
-                switch await l.openOnComputer(link) {
-                case .opened: result = "opened"
-                case .unsupported: result = "unsupported"
-                case .failed(let m): result = "failed: \(m)"
-                }
-            }
-        }
-    }
-}
-
 /// The Computer page against a stand-in Mac, no pairing
 /// (BINY_DEV_SCREEN_WINDOWS): the window picker without a computer.
 private struct DevComputerSurface: View {
@@ -268,7 +232,7 @@ private struct DevComputerSurface: View {
     /// The page's close was tapped (unpaged).
     @State private var closed = false
     /// BINY_DEV_SCREEN_CHURN=1: the view under the page redraws ten times a
-    /// second, as an agent's pane does while its agent writes.
+    /// second, as a chat does while its reply is written.
     @State private var churn = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// BINY_DEV_SCREEN_SIDE_BAR=<points>: a bar kept on the screen's right
@@ -373,12 +337,10 @@ private struct DevTerminalSurface: View {
     }
 }
 
-/// Both composers' history swipe, no pairing (BINY_DEV_SCREEN=historyswipe):
-/// the agent composer's text view, and a field under the hold-to-talk zone
-/// as the Biny composer has it at rest. History comes from
+/// The composer's history swipe, no pairing (BINY_DEV_SCREEN=historyswipe):
+/// a field under the hold-to-talk zone as the composer has it at rest. History comes from
 /// BINY_DEV_HISTORY (lines, oldest first).
 private struct DevHistorySwipeSurface: View {
-    @State private var agentText = ""
     @State private var binyText = ""
     @State private var taps = 0
     private let history: ComposerHistory = {
@@ -391,14 +353,6 @@ private struct DevHistorySwipeSurface: View {
 
     var body: some View {
         VStack(spacing: 40) {
-            AgentComposerField(text: $agentText, placeholder: "Agent", onPasteImages: { _ in })
-                .padding(14)
-                .background(Theme.Surface.grouped, in: RoundedRectangle(cornerRadius: 12))
-                .background(HistorySwipe { older in
-                    if let s = history.step(box: "agent", older: older, text: agentText) { agentText = s }
-                })
-                .accessibilityIdentifier("dev.agentField")
-            Text(agentText.isEmpty ? "-" : agentText).accessibilityIdentifier("dev.agentText")
             ZStack {
                 TextField("Biny", text: $binyText, axis: .vertical)
                     .padding(14)
@@ -511,7 +465,7 @@ private struct ReconnectingNote: View {
     @State private var awakeDown: Duration = .zero
     @State private var elapsedSeconds: Int = 0
 
-    /// Down: the app's own link, or the agents' socket after it was up.
+    /// Down: the app's own link.
     private var down: Bool {
         #if DEBUG
         // The note for a simulator run: BINY_DEV_RECONNECT_NOTE=1.
@@ -524,7 +478,6 @@ private struct ReconnectingNote: View {
         case .offline, .connecting: return true
         case .online, .unpaired: break
         }
-        if let agents = app.agents, agents.available == true, !agents.connected { return true }
         return false
     }
 
@@ -632,42 +585,6 @@ enum TopChrome {
     static let noteTop: CGFloat = 130
     /// Kept from either side of the safe area.
     static let noteSideMargin: CGFloat = 16
-}
-
-/// A tapped herdr alert whose chat has closed since (AppModel.openAgentAlert):
-/// said where the reader is, instead of opening a page that only says so.
-private struct HerdrClosedNote: View {
-    @AppEnvironment private var app
-    @State private var shown: Date?
-
-    var body: some View {
-        ZStack {
-            if shown != nil {
-                Label("herdr chat closed", systemImage: "rectangle.slash")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .floatingChrome(Capsule(), interactive: false)
-                    .padding(.top, 6)
-                    .onTapGesture { withAnimation(Motion.snappy) { shown = nil } }
-                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
-                    .accessibilityElement(children: .combine)
-            }
-        }
-        .animation(.spring(response: 0.45, dampingFraction: 0.78), value: shown)
-        .onChange(of: app.herdrChatClosedAt) { _, at in
-            guard let at else { return }
-            shown = at
-            Haptics.selection()
-            UIAccessibility.post(notification: .announcement, argument: String(localized: "herdr chat closed"))
-            Task {
-                try? await Task.sleep(for: .seconds(2.4))
-                if shown == at { shown = nil }
-            }
-        }
-    }
 }
 
 /// A short note when the link to the Mac leaves the relay for the local

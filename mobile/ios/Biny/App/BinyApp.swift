@@ -109,7 +109,6 @@ struct BinyApp: App {
             case .active: LaunchGuard.shared.sceneActive()
             case .background:
                 ComposerDrafts.flush()
-                AgentComposerDrafts.flush()
                 AppPresence.wentToBackground()
                 LaunchGuard.shared.sceneLeft(toBackground: true)
             default: LaunchGuard.shared.sceneLeft(toBackground: false)

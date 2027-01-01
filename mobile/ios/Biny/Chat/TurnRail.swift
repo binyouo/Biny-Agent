@@ -1,7 +1,7 @@
 // The rail at a conversation's right edge: a tick for each message the
 // reader sent, the one being read lit. Hold it and a card shows the message
 // under the finger, the ticks nearest it swelling; letting go lands the
-// conversation on that message. Biny's chats and herdr agents both have it.
+// conversation on that message.
 
 import os
 import SwiftUI
@@ -154,7 +154,7 @@ final class TurnRailTracker {
 }
 
 /// Cheap O(1) signature for recomputing `railCurrent` when the rail's mark
-/// list changes (for instance when `/api/herdr/chat/turns` lands).
+/// list changes.
 struct TurnRailMarksKey: Equatable {
     let count: Int
     let first: String?
@@ -520,8 +520,8 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         return false
     }
 
-    /// Inside a view that keeps VoiceOver to itself: a sheet, an alert, a
-    /// menu card (`GlassMenu`'s window), never the page under them.
+    /// Inside a view that keeps VoiceOver to itself: a sheet, an alert,
+    /// never the page under them.
     private static func isModal(_ view: UIView) -> Bool {
         sequence(first: view, next: \.superview).contains { $0.accessibilityViewIsModal }
     }

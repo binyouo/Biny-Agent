@@ -30,7 +30,7 @@ private final class WidgetDocumentCache {
 
 struct WidgetView: View {
     /// The widgetRenderer call, shown as its tool row on a Mac that can't
-    /// render widgets; nil for a page a herdr agent sent (AgentSentWidget).
+    /// render widgets.
     var part: Part? = nil
     let html: String
     /// Takes the page's sendPrompt; nil, the chat's thread does.

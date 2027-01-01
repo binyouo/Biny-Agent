@@ -55,31 +55,6 @@ enum ComposerMarks {
         return last.count >= 2 || (!last.isEmpty && last.allSatisfy(\.isNumber))
     }
 
-    /// The command an agent's message starts with and the names of its mention
-    /// list: only ones the agent has, so a path or a price stays text.
-    static func agentPieces(_ text: String, commands: [AgentCommand], sigil: Character?, mentions: [AgentCommand]) -> [Mark] {
-        var out: [Mark] = []
-        if text.hasPrefix("/") {
-            let end = text.firstIndex(where: \.isWhitespace) ?? text.endIndex
-            let name = text[..<end].dropFirst()
-            if !name.isEmpty, commands.contains(where: { $0.name == name }) { out.append(badge(text.startIndex..<end, in: text)) }
-        }
-        guard let sigil, !mentions.isEmpty else { return out }
-        var from = text.startIndex
-        while let at = text[from...].firstIndex(of: sigil) {
-            let after = text.index(after: at)
-            from = text[after...].firstIndex { !($0.isASCII && ($0.isLetter || $0.isNumber || "_:.-".contains($0))) } ?? text.endIndex
-            guard at == text.startIndex || text[text.index(before: at)].isWhitespace else { continue }
-            // A sentence's own full stop or colon is none of the name's.
-            var end = from
-            while end > after, ".:".contains(text[text.index(before: end)]) { end = text.index(before: end) }
-            if mentions.contains(where: { AgentCommand.mentionText($0.name, sigil: sigil) == text[at..<end] }) {
-                out.append(badge(at..<end, in: text))
-            }
-        }
-        return out
-    }
-
     /// Biny's own composer: the picked `@label` references and `<skill>` tokens.
     static func chatPieces(_ text: String, tokens: [ComposerReferenceToken], skills: Set<String>) -> [Mark] {
         var out: [Mark] = []

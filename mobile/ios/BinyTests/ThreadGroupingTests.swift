@@ -276,10 +276,10 @@ final class ThreadGroupingTests: XCTestCase {
             makeThread("run", day: 6, generating: true),
             makeThread("k1", day: 5, leadParentId: "lead"),
             makeThread("kTodo", day: 4, status: "todo", leadParentId: "lead"),
-            makeThread("lead", day: 3),
+            makeThread("lead", day: 3, generating: true),
             makeThread("idle", day: 1),
         ]
-        let sections = ThreadGrouping.gtdSections(threads: threads, labels: [], activeLeadIds: ["lead"])
+        let sections = ThreadGrouping.gtdSections(threads: threads, labels: [])
         XCTAssertEqual(sections.map(\.id), ["status-inbox", "status-todo", "status-in_progress"])
         XCTAssertEqual(sections[0].threads.map(\.id), ["idle"])
         XCTAssertEqual(sections[1].threads.map(\.id), ["kTodo"])

@@ -138,62 +138,6 @@ struct DesktopUpdateRows: View {
     }
 }
 
-/// Update All, under the list of paired computers: every one of them
-/// updated at once (AppModel.updateAllDevices), then what came of it.
-struct UpdateAllDevicesRow: View {
-    @AppEnvironment private var app
-    @State private var confirming = false
-    @State private var summary: String?
-
-    var body: some View {
-        Button {
-            Haptics.selection()
-            confirming = true
-        } label: {
-            HStack {
-                Label("Update All Devices", systemImage: "arrow.down.circle")
-                Spacer()
-                if let p = app.updatingAll {
-                    ProgressView().controlSize(.small)
-                    Text(verbatim: "\(p.done)/\(p.total)").foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-        }
-        .accessibilityIdentifier("settings.updateAll")
-        .disabled(app.updatingAll != nil)
-        .confirmationDialog("Update Biny on all your devices?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Update All") {
-                Task {
-                    let outcomes = await app.updateAllDevices()
-                    guard !outcomes.isEmpty else { return }
-                    Haptics.notify(.success)
-                    summary = Self.summary(outcomes)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Each one downloads its update and restarts on it. A reply being written there stops.")
-        }
-        .alert("Update All Devices", isPresented: Binding(get: { summary != nil }, set: { if !$0 { summary = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(summary ?? "")
-        }
-    }
-
-    static func summary(_ outcomes: [AppModel.DeviceUpdateOutcome]) -> String {
-        func n(_ o: AppModel.DeviceUpdateOutcome) -> Int { outcomes.filter { $0 == o }.count }
-        var lines: [String] = []
-        if n(.restarting) > 0 { lines.append(String(localized: "\(n(.restarting)) restarting to update")) }
-        if n(.upToDate) > 0 { lines.append(String(localized: "\(n(.upToDate)) already up to date")) }
-        if n(.askedOnComputer) > 0 { lines.append(String(localized: "\(n(.askedOnComputer)) asking on the computer first")) }
-        if n(.unsupported) > 0 { lines.append(String(localized: "\(n(.unsupported)) can't be updated from the phone")) }
-        if n(.unreachable) > 0 { lines.append(String(localized: "\(n(.unreachable)) couldn't be reached")) }
-        if n(.failed) > 0 { lines.append(String(localized: "\(n(.failed)) couldn't update")) }
-        return lines.joined(separator: "\n")
-    }
-}
-
 extension View {
     /// The phone's Restart Now / Cancel before it restarts the computer's
     /// Biny, then what came of it.
@@ -276,7 +220,7 @@ extension View {
 }
 
 /// Drops in under the status bar once per version when an update is ready on
-/// the computer, wherever the phone is (herdr included), and leaves on its
+/// the computer, wherever the phone is, and leaves on its
 /// own. Restart from it, or later from Settings.
 struct DesktopUpdateNote: View {
     @AppEnvironment private var app

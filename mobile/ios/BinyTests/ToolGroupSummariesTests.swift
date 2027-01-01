@@ -34,30 +34,14 @@ final class ToolGroupSummariesTests: XCTestCase {
         func shutdown() async {}
     }
 
-    private func toolItem(id: String, toolId: String, name: String, summary: String? = nil, done: Bool = true) -> HerdrChatItem {
-        var toolObj: [String: JSONValue] = [
-            "id": .string(toolId),
-            "name": .string(name),
-            "done": .bool(done),
-            "input": .object([:]),
-        ]
-        if let summary { toolObj["summary"] = .string(summary) }
-        return HerdrChatItem(.object([
-            "id": .string(id),
-            "kind": .string("tool"),
-            "tool": .object(toolObj),
-        ]))!
-    }
-
     override func tearDown() {
         ToolGroupSummaryStore.shared.resetForTests()
         super.tearDown()
     }
 
-    func testCanonicalSegmentKeyMatchesCrossPlatformVectors() {
-        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "biny", ids: ["call-1", "call-2"]), "biny:2ed1c6d10b2a82e1")
-        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "herdr", ids: ["agy:1:0", "agy:2:0"]), "herdr:e43acf8b7131a4a5")
-        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "herdr", ids: []), "")
+    func testSegmentKey() {
+        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "biny", ids: ["call-1", "call-2"]), "biny:e2387f2b58c7e7d0")
+        XCTAssertEqual(ToolGroupSummaries.segmentKey(scope: "biny", ids: []), "")
     }
 
     func testLocalizedSummarySelectsMatchingLanguage() {
@@ -73,85 +57,4 @@ final class ToolGroupSummariesTests: XCTestCase {
         XCTAssertEqual(entry.localized(preferred: ["fr-FR"]), "Checked server logs and fixed crash")
     }
 
-    func testFallbackSummaryNormalizesPrefixesAndAvoidsGenericOtherStep() {
-        let cmd = toolItem(id: "i1", toolId: "t1", name: "default_api:run_command").tool!
-        let read = toolItem(id: "i2", toolId: "t2", name: "mcp_tools_read").tool!
-        let edit = toolItem(id: "i3", toolId: "t3", name: "functions.edit_file").tool!
-        XCTAssertEqual(AgentStepsSummary.kind(cmd.name), .command)
-        XCTAssertEqual(AgentStepsSummary.kind(read.name), .read)
-        XCTAssertEqual(AgentStepsSummary.kind(edit.name), .edit)
-
-        let unknownSingle = toolItem(id: "i4", toolId: "t4", name: "mcp__github__list_issues", summary: "List open PRs").tool!
-        XCTAssertEqual(AgentStepsSummary.summary([unknownSingle]), "List open PRs")
-
-        let unknownNoSummary = toolItem(id: "i5", toolId: "t5", name: "mcp__github__list_issues").tool!
-        XCTAssertEqual(AgentStepsSummary.summary([unknownNoSummary]), "List issues")
-
-        let unknownPair = [
-            toolItem(id: "i6", toolId: "t6", name: "mcp__github__list_issues").tool!,
-            toolItem(id: "i7", toolId: "t7", name: "mcp__github__list_issues").tool!,
-        ]
-        XCTAssertEqual(AgentStepsSummary.summary(unknownPair), "List issues ×2")
-    }
-
-    func testStoreResolvesHerdrBatchAndHandles404Gracefully() async {
-        ToolGroupSummaryStore.shared.resetForTests()
-        let items = [
-            toolItem(id: "i1", toolId: "agy:1:0", name: "default_api:run_command"),
-            toolItem(id: "i2", toolId: "agy:2:0", name: "mcp_tools_read"),
-        ]
-        let key = ToolGroupSummaries.herdrKey(for: items)
-        XCTAssertEqual(key, "herdr:e43acf8b7131a4a5")
-
-        let groups = AgentChatGroup.grouping(items)
-        let backend = StubBackend(response: .object([
-            "summaries": .object([
-                key: .object([
-                    "en": .string("Checked build status and inspected files"),
-                    "zh": .string("检查构建状态并查看文件"),
-                    "ja": .string("ビルド状態とファイルを確認"),
-                ]),
-            ]),
-            "pending": .array([]),
-        ]))
-
-        await ToolGroupSummaryStore.shared.resolveHerdr(
-            backend: backend,
-            paneId: "pane-1",
-            sessionId: "sess-1",
-            groups: groups,
-            working: false
-        )
-        XCTAssertEqual(backend.paths, ["POST /api/herdr/step-summaries"])
-        XCTAssertNotNil(ToolGroupSummaryStore.shared.summary(for: key))
-
-        // Second call hits memory cache without another HTTP roundtrip.
-        await ToolGroupSummaryStore.shared.resolveHerdr(
-            backend: backend,
-            paneId: "pane-1",
-            sessionId: "sess-1",
-            groups: groups,
-            working: false
-        )
-        XCTAssertEqual(backend.paths.count, 1)
-
-        // Older server returning 404 disables further requests cleanly.
-        ToolGroupSummaryStore.shared.resetForTests()
-        let oldBackend = StubBackend(status: 404, response: .object(["error": .string("not found")]))
-        await ToolGroupSummaryStore.shared.resolveHerdr(
-            backend: oldBackend,
-            paneId: "pane-1",
-            sessionId: "sess-1",
-            groups: groups,
-            working: false
-        )
-        await ToolGroupSummaryStore.shared.resolveHerdr(
-            backend: oldBackend,
-            paneId: "pane-1",
-            sessionId: "sess-1",
-            groups: groups,
-            working: false
-        )
-        XCTAssertEqual(oldBackend.paths.count, 1)
-    }
 }

@@ -14,7 +14,7 @@ final class DirectBackendShutdownTests: XCTestCase {
         let b = backend()
         await b.shutdown()
         do {
-            _ = try await b.request("DELETE", "/api/herdr/live-activity?token=x", headers: [:], body: nil)
+            _ = try await b.request("DELETE", "/api/push/devices?token=x", headers: [:], body: nil)
             XCTFail("a closed backend answered")
         } catch {
             XCTAssertEqual((error as? URLError)?.code, .cancelled)

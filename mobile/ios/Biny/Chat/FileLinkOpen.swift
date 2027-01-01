@@ -129,12 +129,12 @@ private struct FileLinkSheet: View {
 
     private func load() async {
         guard source == nil else { return }
-        guard let backend = app?.backend(on: nil), let route = BinyAPI.backendImagePath(for: path) else {
+        guard let backend = app?.backend, let route = BinyAPI.backendImagePath(for: path) else {
             failure = String(localized: "Not connected to your computer.")
             return
         }
         do {
-            let data = try await HerdrSent.fetch(backend, route: route)
+            let data = try await SentFiles.fetch(backend, route: route)
             let got = SentFileSource(name: name, data: data)
             if ChatFilePart.isVideoName(name), let file = try? got.copy() {
                 close()

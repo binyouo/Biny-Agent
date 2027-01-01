@@ -51,8 +51,7 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             // Beside the back button the bar draws no title of its own. A
             // stand-in item held the middle before: the leading group ran
             // past it with a computer's name, and the bar, short of room,
-            // folded the trailing buttons into a "…" that opened nothing
-            // (Discord: Been, "会把 桌面 和 Herdr 图标给打包起来").
+            // folded the trailing buttons into a "…" that opened nothing.
             .modifier(BarTitleRemoved(removed: onLeading))
             .toolbar {
                 if #available(iOS 26.0, *) {
@@ -238,25 +237,9 @@ struct PageHeaderGroup<Content: View>: View {
     }
 }
 
-/// Back, as a round glass button in a header the page draws itself.
-struct PageHeaderBack: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        Button {
-            Haptics.selection()
-            dismiss()
-        } label: {
-            Image(systemName: "chevron.left").pageHeaderCircle()
-        }
-        .buttonStyle(.pressable)
-        .accessibilityLabel("Back")
-    }
-}
-
 /// The bar hidden and a header drawn in the page instead, so it moves with
 /// the page on a swipe rather than in iOS 26's separate bar layer, half a
-/// beat behind (Discord: Been, "herdr 的介面也不是整塊的"). The edge swipe
+/// beat behind (Discord: Been). The edge swipe
 /// back stays (EdgeSwipeBack).
 struct HeaderInPage<Header: View>: ViewModifier {
     let on: Bool
@@ -468,29 +451,6 @@ struct RouteBadge: ViewModifier {
             }
         }
         .animation(Motion.snappy, value: app.shownRoute)
-    }
-}
-
-/// The title as a screen's heading, for a narrow column whose bar has no
-/// room for it beside its buttons: an iPad's sidebar.
-struct RouteHeading<MenuContent: View>: View {
-    @AppEnvironment private var app
-    let title: String
-    let menuShown: Bool
-    var mark: String?
-    @ViewBuilder let menu: () -> MenuContent
-
-    var body: some View {
-        Group {
-            if menuShown {
-                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark) }
-                    .buttonStyle(.plain)
-            } else {
-                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 

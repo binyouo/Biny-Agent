@@ -1,14 +1,13 @@
 #if DEBUG
 import SwiftUI
 
-/// `BINY_DEV_SCREEN=switches`: a switch in a plain Form, one in a Menu, and
-/// the worktree sheet over them — the screens' graphite tint around each.
+/// `BINY_DEV_SCREEN=switches`: a switch in a plain Form, and one in a Menu,
+/// the screens' graphite tint around each.
 /// Read by SwitchesUITests: every switch is green when on, and the Menu's
 /// toggle is still a checkmark item (Design/Switch.swift).
 struct DevSwitchesSurface: View {
     @State private var plain = true
     @State private var hidden = true
-    @State private var sheet = ProcessInfo.processInfo.environment["BINY_DEV_SWITCHES_SHEET"] == "1"
 
     var body: some View {
         NavigationStack {
@@ -18,7 +17,6 @@ struct DevSwitchesSurface: View {
                         .toggleStyle(.binySwitch)
                         .accessibilityIdentifier("switches.plain")
                 }
-                Button("Worktree") { sheet = true }
             }
             .navigationTitle("Switches")
             .toolbar {
@@ -32,9 +30,6 @@ struct DevSwitchesSurface: View {
             }
         }
         .tint(Theme.accent)
-        .sheet(isPresented: $sheet) {
-            WorktreeSheet(title: "biny", initial: WorktreeSetting(on: true)) { on, base in WorktreeSetting(on: on, base: base) }
-        }
     }
 }
 #endif

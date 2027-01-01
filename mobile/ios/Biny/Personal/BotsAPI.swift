@@ -258,7 +258,6 @@ struct BotGoalTask: Identifiable, Equatable, Sendable {
     var status: String
     var runId: String?
     var runThreadId: String?
-    var herdrPaneId: String?
     var resultSummary: String?
 
     init?(_ j: JSONValue) {
@@ -272,7 +271,6 @@ struct BotGoalTask: Identifiable, Equatable, Sendable {
         status = j["status"]?.string ?? "todo"
         runId = j["runId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         runThreadId = j["runThreadId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-        herdrPaneId = j["herdrPaneId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         resultSummary = j["resultSummary"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 }

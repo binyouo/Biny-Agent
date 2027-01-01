@@ -131,47 +131,6 @@ final class AppStorageTests: XCTestCase {
         }
     }
 
-    /// The pen used to come and go because any write built the whole list
-    /// again. Now the row follows its own chat's draft.
-    func testADraftBuildsItsOwnRowOnce() async throws {
-        let shown = Shown(), mac = "test468", panes = (HerdrScope.scoped("p1", "test468"), HerdrScope.scoped("p2", "test468"))
-        defer {
-            for id in ["t1", "t2"] { ComposerDrafts.save(id, "", mac: mac) }
-            for id in ["p1", "p2"] { AgentComposerDrafts.saveText(id, "", mac: mac) }
-            ComposerDrafts.flush()
-            AgentComposerDrafts.flush()
-            UserDefaults.standard.removeObject(forKey: "composer.drafts.\(mac)")
-            UserDefaults.standard.removeObject(forKey: "agent.composer.drafts.\(mac)")
-        }
-        try await show(VStack {
-            Reader(name: "t1", shown: shown) { "\(ComposerDrafts.hasDraft("t1", mac: mac))" }
-            Reader(name: "t2", shown: shown) { "\(ComposerDrafts.hasDraft("t2", mac: mac))" }
-            Reader(name: "p1", shown: shown) { "\(AgentComposerDrafts.hasDraft(forScopedPane: panes.0))" }
-            Reader(name: "p2", shown: shown) { "\(AgentComposerDrafts.hasDraft(forScopedPane: panes.1))" }
-        })
-        XCTAssertEqual(shown.text, ["t1": "false", "t2": "false", "p1": "false", "p2": "false"])
-        let before = shown.bodies
-
-        ComposerDrafts.save("t1", "h", mac: mac)
-        AgentComposerDrafts.saveText("p1", "h", mac: mac)
-        try await Task.sleep(for: .milliseconds(700))
-        XCTAssertEqual(shown.text, ["t1": "true", "t2": "false", "p1": "true", "p2": "false"])
-        for text in ["he", "hey"] {
-            ComposerDrafts.save("t1", text, mac: mac)
-            AgentComposerDrafts.saveText("p1", text, mac: mac)
-            try await Task.sleep(for: .milliseconds(700))
-        }
-        XCTAssertEqual(shown.bodies["t1"], before["t1"].map { $0 + 1 })
-        XCTAssertEqual(shown.bodies["p1"], before["p1"].map { $0 + 1 })
-
-        ComposerDrafts.save("t1", "", mac: mac)
-        AgentComposerDrafts.saveText("p1", "", mac: mac)
-        try await Task.sleep(for: .milliseconds(700))
-        XCTAssertEqual(shown.text, ["t1": "false", "t2": "false", "p1": "false", "p2": "false"])
-        XCTAssertEqual(shown.bodies["t2"], before["t2"])
-        XCTAssertEqual(shown.bodies["p2"], before["p2"])
-    }
-
     /// The terminal's font and colours are read through statics.
     func testAStaticReadInABodyIsFollowed() async throws {
         let shown = Shown(), was = TerminalFont.current, scheme = TerminalScheme.choice

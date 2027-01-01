@@ -22,16 +22,4 @@ final class TaskSpinnerRowTests: XCTestCase {
         }
     }
 
-    func testWorkingStepsAreNoTallerThanIdleOnes() throws {
-        let plan = AgentPlan(steps: [
-            .init(text: "Audit Magpie vs Claude Artifacts", status: "completed"),
-            .init(text: "Phase 1: CI green & release tag", status: "in_progress"),
-            .init(text: "Phase 2: CI green & release tag", status: "in_progress"),
-            .init(text: "Phase 4: Viewer shell & Library UI", status: "pending"),
-        ])
-        let idle = size(of: AgentPlanCard(plan: plan, working: false).frame(width: 350))
-        let working = size(of: AgentPlanCard(plan: plan, working: true).frame(width: 350))
-        XCTAssertGreaterThan(idle.height, 80)
-        XCTAssertEqual(working.height, idle.height, accuracy: 0.5)
-    }
 }

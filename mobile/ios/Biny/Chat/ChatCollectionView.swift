@@ -36,8 +36,6 @@ struct ChatCellEnvironment {
     let model: ThreadModel
     let lightbox: Lightbox
     let personalChat: Bool
-    let openOnComputer: OpenOnComputer?
-    let herdrComputer: String?
     let citeJumper: CiteJumper?
     let holdSettledActivity: Bool
     /// A bot room or a bot's own chat: its rows are plain messenger bubbles
@@ -50,7 +48,7 @@ struct ChatCellEnvironment {
     @MainActor
     func differs(from other: Self) -> Bool {
         model !== other.model || personalChat != other.personalChat || holdSettledActivity != other.holdSettledActivity
-            || herdrComputer != other.herdrComputer || botIM != other.botIM
+            || botIM != other.botIM
     }
 }
 
@@ -152,8 +150,6 @@ private struct ChatMessageCellHost: View {
         .environment(\.touchRipples, box.touchRipples)
         .environment(\.citeMark, payload.citeMark)
         .environment(\.personalChat, env.personalChat)
-        .environment(\.openOnComputer, env.openOnComputer)
-        .environment(\.herdrComputer, env.herdrComputer)
         .environment(\.citeJumper, env.citeJumper)
         .environment(\.holdSettledActivity, env.holdSettledActivity)
         .environment(\.longReplyRows, payload.longTail)
@@ -1218,8 +1214,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 .environment(\.pageRest, ahead.rest.row(item))
                 .environment(\.rowSlices, slices)
                 .environment(\.personalChat, env.personalChat)
-                .environment(\.openOnComputer, env.openOnComputer)
-                .environment(\.herdrComputer, env.herdrComputer)
                 .environment(env.app)
                 .environment(env.model)
                 .environment(env.model.workspace)

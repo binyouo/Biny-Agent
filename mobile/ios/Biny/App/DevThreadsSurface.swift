@@ -83,10 +83,6 @@ struct DevThreadsSurface: View {
                 ]]
                 app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init))
             }
-            // BINY_DEV_THREADS_HERDR=1: the Mac runs herdr (the bar's Agents button).
-            if ProcessInfo.processInfo.environment["BINY_DEV_THREADS_HERDR"] == "1" {
-                app.devUseAgents(AgentsModel(backend: FakeHerdrBackend(reachable: true)), snapshot: nil)
-            }
             // BINY_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
             let unseen = (ProcessInfo.processInfo.environment["BINY_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
             app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))
@@ -104,18 +100,6 @@ struct DevThreadsSurface: View {
             // BINY_DEV_THREADS_BROWSER_GUIDE: the last turn needed the browser.
             if DevBrowserGuideFixture.enabled {
                 app.useBackendForTesting(FakeBrowserGuideBackend())
-            }
-            // BINY_DEV_LEAD / BINY_DEV_LEGION: lead links and a legion operation from a stand-in server.
-            if DevLeadFixture.enabled || DevLegionFixture.enabled, ProcessInfo.processInfo.environment["BINY_DEV_THREADS_TRASH"] == nil {
-                app.useBackendForTesting(FakeLeadBackend())
-            }
-            if DevLeadFixture.opensNewLead {
-                let id = app.newDraftThread()
-                app.openThreadModel(id)?.startsLead = true
-                Task {
-                    try? await Task.sleep(for: .milliseconds(300))
-                    app.requestedThreadId = id
-                }
             }
             // BINY_DEV_THREADS_OPEN=<id>: that chat open beside the list,
             // a conversation long enough to pass under the composer's band.

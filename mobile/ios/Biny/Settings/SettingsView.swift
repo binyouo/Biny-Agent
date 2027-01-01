@@ -252,10 +252,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Picker("Open at Launch", selection: Binding(
-                        get: { launchPage == .herdr ? .home : launchPage },
-                        set: { launchPage = $0 }
-                    )) {
+                    Picker("Open at Launch", selection: $launchPage) {
                         Text("Biny").tag(LaunchPage.home)
                         Text("Chats").tag(LaunchPage.chats)
                     }
@@ -384,8 +381,6 @@ struct SettingsView: View {
                             }
                             .accessibilityIdentifier("settings.fitPhoneSize")
                         }
-                        // The Mac's own setting (Agents/HerdrSleepSetting.swift).
-                        if let agents = app.agents { AgentSleepRow(agents: agents) }
                         Picker("Connection route", selection: $routePreference) {
                             Text("Automatic").tag(RoutePreference.automatic)
                             Text("Skip Tailscale").tag(RoutePreference.noTailnet)
@@ -444,11 +439,8 @@ struct SettingsView: View {
             if ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] == "addmac" { adding = true }
             #endif
             async let update: Void = app.refreshDesktopUpdate()
-            let agents = app.agents
-            async let sleep: Void? = agents?.loadSleepSetting()
             await app.refreshNotificationStatus()
             await update
-            _ = await sleep
         }
         // Restarts when a device is added, forgotten or switched to.
         .task(id: app.pairings.map(\.id) + [app.pairing?.id ?? ""]) { await watchPresence() }

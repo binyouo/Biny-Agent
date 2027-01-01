@@ -62,7 +62,6 @@ struct ImageLightboxView: View {
     @State private var box: CGSize = .zero
     @Environment(\.displayScale) private var displayScale
     @Environment(AppModel.self) private var app: AppModel?
-    @Environment(\.herdrComputer) private var computer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(item: Lightbox.Item, dismiss: @escaping () -> Void, drafts: Bool = false,
@@ -94,7 +93,7 @@ struct ImageLightboxView: View {
         let box: CGSize
     }
 
-    private var api: BinyAPI? { app?.api(on: computer) }
+    private var api: BinyAPI? { app?.api }
 
     var body: some View {
         ZStack {
@@ -184,7 +183,7 @@ struct ImageLightboxView: View {
     private func load(_ url: String) async {
         guard box.width > 0, pictures.made[url] != box else { return }
         let api = api
-        let scope = api?.scope ?? computer ?? app?.pairing?.id
+        let scope = api?.scope ?? app?.pairing?.id
         let have = url == item.url ? item.image : ImageCache.shared.cached(url, scope: scope)
         if pictures.of(url) == nil, let have { pictures.set(have, for: url) }
         let size = box

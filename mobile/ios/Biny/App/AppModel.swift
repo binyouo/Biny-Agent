@@ -37,16 +37,6 @@ final class AppModel {
     private(set) var socket: ThreadSocket?
     private var questionSocket: HandoffSocket?
     private var approvalSocket: HandoffSocket?
-    /// The coding agents in herdr on this Mac, when its Biny serves them.
-    private(set) var agents: AgentsModel?
-    /// The agents on every other paired computer, kept connected beside the
-    /// one on screen: the agents page lists them all together, and each
-    /// one's actions go to its own computer (X: @Orz_C).
-    private(set) var peerAgents: [String: AgentsModel] = [:]
-    /// Stand-in computers beside the one on screen (BINY_DEV_HERDR_PEERS).
-    @ObservationIgnored var devPeers: [Pairing] = []
-    @ObservationIgnored private var peerBackends: [String: any Backend] = [:]
-    @ObservationIgnored private var peerAPIs: [String: BinyAPI] = [:]
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
@@ -68,7 +58,6 @@ final class AppModel {
             if route == .direct, lastRoute == .relay, LocalRouteNotice.isEnabled { movedToLocal = .now }
             lastRoute = route
             for fn in redialers.values { fn() }
-            agents?.redialNow()
             if let s = socket { Task { await s.redialNow() } }
             if let q = questionSocket { Task { await q.redialNow() } }
             if let ap = approvalSocket { Task { await ap.redialNow() } }
@@ -99,8 +88,6 @@ final class AppModel {
     /// When the tunnel last moved from the relay onto the local network;
     /// the root shows a short note unless muted via LocalRouteNotice.
     var movedToLocal: Date?
-    /// since; the root says so where the reader is.
-    var herdrChatClosedAt: Date?
     /// Bumped each time a backend is stood up. A chat page on screen
     /// re-attaches and reloads on the change, so a page opened across a
     /// re-pair never keeps a spinner or an empty list from the old link.
@@ -115,14 +102,6 @@ final class AppModel {
     @ObservationIgnored private var compactingIds: Set<String> = []
     /// Biny thread IDs with an active background subagent run still streaming.
     private(set) var subagentWorkingIds: Set<String> = []
-    /// Biny thread IDs currently actively leading (Lead mode on or working/needs-you children).
-    private(set) var activeLeadIds: Set<String> = []
-    /// Biny thread IDs that are Leads with at least one actively working child.
-    private(set) var workingLeadIds: Set<String> = []
-    /// Local Herdr pane IDs that are Leads with at least one actively working child.
-    private(set) var workingHerdrLeadPaneIds: Set<String> = []
-    /// Biny thread IDs currently linked as children of any Lead session.
-    private(set) var leadChildIds: Set<String> = []
     /// Connect-time generating_snapshot subagent thread IDs, before individual runs are fetched.
     @ObservationIgnored private var subagentSnapshotIds: Set<String> = []
     /// Live subagent message IDs seen streaming per thread.
@@ -136,8 +115,6 @@ final class AppModel {
     @ObservationIgnored private var generatingSeenAt: [String: Date] = [:]
     /// The personal agent's background runs, for the session chips on screen.
     let personalRuns = PersonalRunStore()
-    /// The Mac's boards (docs/board.md), for the Boards page.
-    let boards = BoardStore()
     private(set) var threadsLoaded = false
     private(set) var workspaces: [Workspace] = []
     /// The GTD layout's labels (GET /api/thread-labels).
@@ -151,11 +128,6 @@ final class AppModel {
     }
     #if DEBUG
     @ObservationIgnored var threadCacheForTesting: ThreadCache?
-    /// Tests: a tap on the side switch over the chat list (pickSide).
-    var devSideRequest: SidebarSide?
-    /// Tests: a phone's tabs and herdr stack, as a tap on the bar or a row
-    /// changes them (PM-393).
-    @ObservationIgnored weak var devPhoneTabs: PhoneTabsNav?
     #endif
 
     /// A pairing link that arrived from outside the app, awaiting confirmation.
@@ -194,9 +166,6 @@ final class AppModel {
     /// A hardware-keyboard command from the menu bar (BinyCommands); the
     /// list carries it out.
     var keyRequest: KeyRequest?
-    /// The agent pane on screen right now (chat or screen), likewise:
-    /// its "finished" and "needs you" pushes stay silent while it is shown.
-    @ObservationIgnored var visibleAgentPane: String?
     /// The chat list is open over Biny's home (ThreadsView keeps this).
     /// Another computer picked from there opens on its list too, not on
     /// its home (Discord: Been).
@@ -236,12 +205,6 @@ final class AppModel {
     private(set) var personalTick = 0
     /// Multi-bot personal agents, collaborative rooms, and speaking-bot state.
     let bots = BotsModel()
-    /// Bumped when a legion operation on the Mac moved (`legion_changed`):
-    /// the open chat's squad bar refetches.
-    private(set) var legionTick = 0
-    /// A tapped legion question: the chat showing that operation opens its
-    /// battle sheet, and consumes this.
-    var requestedLegion: LegionRequest?
     /// The request opens its page over the one showing (Back returns
     /// there), rather than making it the only page.
     var requestedPush = false
@@ -253,10 +216,9 @@ final class AppModel {
     private(set) var landOnAnswerAskedAt: Date?
     private var pushRegistrationTask: Task<Void, Never>?
     /// The `notify` the computers were last given (NotifyPrefs): a change
-    /// to the settings or to the paired cores registers again.
+    /// to the settings registers again.
     @ObservationIgnored private var toldNotify: JSONValue?
     @ObservationIgnored private var notifyResend: Task<Void, Never>?
-    @ObservationIgnored private var mirrorsWatch: Task<Void, Never>?
 
     /// Model the composer uses for new threads, kept per paired computer:
     /// each has its own providers, and one computer's pick was reset
@@ -310,16 +272,6 @@ final class AppModel {
     /// takes a few seconds: the note used to flash on nearly every unlock.
     @ObservationIgnored private var resumedAt: ContinuousClock.Instant?
     static let resumeDropWindow: Duration = .seconds(10)
-    /// A thread Biny opened to look at a herdr chat that stopped. Its result
-    /// goes back to the main conversation, so the server leaves it out of the
-    /// thread list and a live event must not bring it in (X: @khoilv). Older
-    /// ones carry no flag and are told by their title.
-    nonisolated static func isHerdrFollowUp(_ thread: JSONValue) -> Bool {
-        guard let run = thread["metadata"]?["personalRun"] else { return false }
-        if run["herdrFollowUp"]?.bool == true { return true }
-        guard let title = thread["title"]?.string else { return false }
-        return run["kind"]?.string == "dispatch" && (title == "herdr" || title.hasPrefix("herdr · "))
-    }
     /// The server's list as `threads` holds it: newest first, without the
     /// threads that are no conversation (`ChatThread.isHidden`). The copy
     /// the next difference applies to (`ThreadListing`) keeps every row.
@@ -361,7 +313,6 @@ final class AppModel {
         #endif
         loadMacPrefs()
         if pairing != nil { connect() }
-        watchPushMirrors()
     }
 
     // MARK: Pairing
@@ -406,7 +357,7 @@ final class AppModel {
         PairingStore.remove(id)
         MacScope.forget(id)
         pairings = PairingStore.loadAll()
-        guard isActive else { syncPeerAgents(); return }
+        guard isActive else { return }
         if let next = pairings.first {
             switchTo(next.id, force: true)
         } else {
@@ -447,16 +398,11 @@ final class AppModel {
         generatingIds = []
         compactingIds = []
         subagentWorkingIds = []
-        activeLeadIds = []
-        workingLeadIds = []
-        workingHerdrLeadPaneIds = []
-        leadChildIds = []
         subagentSnapshotIds = []
         liveSubagentRuns = [:]
         generatingIdsCurrent = false
         generatingSeenAt = [:]
         personalRuns.reset()
-        boards.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         landOnAnswerAskedAt = nil
@@ -547,155 +493,12 @@ final class AppModel {
                 if self.workspaces.isEmpty { self.workspaces = cached.workspaces }
             }
         }
-        let agents = AgentsModel(backend: b, cache: AgentCache(pairing: pairing.id))
-        agents.activity = AgentsActivity(backend: b, pairing: pairing.id)
-        self.agents = agents
-        agents.start()
-        syncPeerAgents()
         Task { await self.bootstrap() }
     }
 
-    // MARK: Every computer's agents
-
-    /// The agents of the computer a page belongs to: nil for the one on
-    /// screen, else a pairing's id.
-    func agents(on computer: String?) -> AgentsModel? {
-        guard let computer else { return agents }
-        return peerAgents[computer]
-    }
-
-    /// The backend of the computer a page belongs to.
-    func backend(on computer: String?) -> (any Backend)? {
-        guard let computer else { return backend }
-        return peerAgents[computer]?.backend
-    }
-
-    /// Whether the computer a page belongs to has a screen Remote Desktop
-    /// can show: a server said it has none.
-    func hasScreen(on computer: String? = nil) -> Bool {
-        guard let computer else { return pairing?.noDisplay != true }
-        return pairings.first { $0.id == computer }?.noDisplay != true
-    }
-
-    /// The API client of the computer a page belongs to (nil for the active Mac).
-    func api(on computer: String?) -> BinyAPI? {
-        guard let computer else { return api }
-        guard let b = peerAgents[computer]?.backend else { return nil }
-        if let existing = peerAPIs[computer], existing.backend === b { return existing }
-        let created = BinyAPI(backend: b, scope: computer)
-        peerAPIs[computer] = created
-        return created
-    }
-
-    /// The API client of the computer whose boards are shown (BoardStore.computer).
-    var boardsAPI: BinyAPI? { api(on: boards.computer) }
-
-    /// Whether any connected computer has an agent waiting on user input,
-    /// without allocating an `AgentFleet` or merging snapshots.
-    var anyAgentBlocked: Bool {
-        if agents?.snapshot.anyBlocked == true { return true }
-        return peerAgents.values.contains { $0.available != false && $0.snapshot.anyBlocked }
-    }
-
-    /// The computers the agents page lists, the one on screen first: every
-    /// paired one, or only `only`. Nil while nothing is connected.
-    func agentFleet(only: String? = nil) -> AgentFleet? {
-        guard let agents else { return nil }
-        var members: [AgentFleet.Member] = []
-        let here = pairing?.id ?? ""
-        if only == nil || only == "" || only == here {
-            members.append(.init(id: here, title: pairing?.title ?? agents.backend.displayName, model: agents, scope: nil))
-        }
-        for p in peerPairings where only == nil || only == "" || only == p.id {
-            // A computer whose Biny has no herdr isn't listed.
-            guard let m = peerAgents[p.id], m.available != false else { continue }
-            members.append(.init(id: p.id, title: p.title, model: m, scope: p.id))
-        }
-        // A filter naming a computer gone since lists them all.
-        if members.isEmpty { return agentFleet(only: nil) }
-        return AgentFleet(members)
-    }
-
-    /// Every computer whose agents the list can show, the one on screen
-    /// first: for the list's computer filter.
-    var agentComputers: [(id: String, title: String)] {
-        guard let agents else { return [] }
-        var out: [(id: String, title: String)] = [(pairing?.id ?? "", pairing?.title ?? agents.backend.displayName)]
-        for p in peerPairings where peerAgents[p.id].map({ $0.available != false }) == true { out.append((p.id, p.title)) }
-        return out
-    }
-
-    /// The other paired computers, in the order they were paired.
-    var peerPairings: [Pairing] {
-        #if DEBUG
-        if !devPeers.isEmpty { return devPeers }
-        #endif
-        return pairings.filter { $0.id != pairing?.id }
-    }
-
-    private func makeBackend(_ pairing: Pairing) -> any Backend {
-        let pairingId = pairing.id
-        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link), name: UIDevice.current.name) { [weak self] in
-            Task { @MainActor in self?.removedByMac(pairingId) }
-        }
-        return pairing.link.e2e
-            ? RelayBackend(origin: pairing.link.target, code: pairing.link.code, identity: identity)
-            : DirectBackend(base: pairing.link.target, identity: identity)
-    }
-
-    /// One agents link per other paired computer: started for each new
-    /// one, stopped for one forgotten or now on screen (it has the main
-    /// link then).
-    func syncPeerAgents() {
-        #if DEBUG
-        if !devPeers.isEmpty { return }
-        #endif
-        let want = Set(peerPairings.map(\.id))
-        for (id, model) in peerAgents where !want.contains(id) {
-            model.stop()
-            peerAgents[id] = nil
-            peerAPIs[id] = nil
-            let b = peerBackends.removeValue(forKey: id)
-            Task { await b?.shutdown() }
-        }
-        for p in peerPairings where peerAgents[p.id] == nil {
-            let b = makeBackend(p)
-            let model = AgentsModel(backend: b, cache: AgentCache(pairing: p.id))
-            peerBackends[p.id] = b
-            peerAgents[p.id] = model
-            if let relay = b as? RelayBackend {
-                // Back, or moved between the relay and the LAN: dial now.
-                let onRoute: @Sendable (TunnelRoute?, DirectRoad?) -> Void = { [weak model] r, _ in
-                    guard r != nil else { return }
-                    Task { @MainActor in model?.redialNow() }
-                }
-                Task { _ = await relay.tunnel.observeRoute(onRoute) }
-            }
-            model.start()
-            if let token = pushToken {
-                let body = Self.pushDeviceBody(token: token, link: p.link, notify: notifyBody)
-                Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
-            }
-        }
-    }
-
-    /// The pairing a push came from when it isn't the computer on screen.
-    func peerPairing(pushKey mac: String?) -> Pairing? {
-        guard let mac, pairing?.pushKey != mac else { return nil }
-        return pairings.first { $0.pushKey == mac }
-    }
-
-    /// Foreground: each other computer's link is proved, or redialled.
-    private func resumePeers() {
-        for (id, model) in peerAgents {
-            if let relay = peerBackends[id] as? RelayBackend {
-                model.recheckIfUnavailable()
-                Task { await relay.tunnel.checkAlive() }
-            } else {
-                model.kick()
-            }
-        }
-    }
+    /// Whether the computer on screen has a screen Remote Desktop can show:
+    /// a server said it has none.
+    func hasScreen() -> Bool { pairing?.noDisplay != true }
 
     func disconnect() {
         eventTask?.cancel()
@@ -714,9 +517,6 @@ final class AppModel {
             await ap?.stop()
             await b?.shutdown()
         }
-        agents?.stop()
-        agents = nil
-        peerAPIs = [:]
         bootstrapRetry?.cancel()
         bootstrapRetry = nil
         bootstrapRetryDelay = 2
@@ -743,15 +543,6 @@ final class AppModel {
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
         resumedAt = .now
-        resumePeers()
-        if backend is RelayBackend {
-            // `checkAlive` below proves the tunnel or tears it down, and a
-            // teardown ends the agents' socket so it redials on its own.
-            agents?.recheckIfUnavailable()
-            agents?.redialNow()
-        } else {
-            agents?.kick()
-        }
         Task { [weak self, backend, socket, questionSocket, approvalSocket] in
             if let relay = backend as? RelayBackend {
                 // A dead tunnel is torn down here, which finishes its sockets
@@ -800,13 +591,6 @@ final class AppModel {
         resumeGeneration &+= 1
         if backend == nil { connect(); return }
         resumedAt = .now
-        resumePeers()
-        if backend is RelayBackend {
-            agents?.recheckIfUnavailable()
-            agents?.redialNow()
-        } else {
-            agents?.kick()
-        }
         Task { [weak self, backend, socket, questionSocket, approvalSocket] in
             if let relay = backend as? RelayBackend {
                 await relay.tunnel.retryNow()
@@ -840,7 +624,6 @@ final class AppModel {
 
     private func bootstrap() async {
         await listFetches.run(.bootstrap) { [weak self] k in await self?.fetchList(k) }
-        Task { await refreshActiveLeads() }
     }
 
     private func fetchList(_ kind: ListFetch) async {
@@ -1004,96 +787,6 @@ final class AppModel {
         }
     }
 
-    // MARK: Updating every paired computer
-
-    /// What Update All came to on one computer.
-    enum DeviceUpdateOutcome: Equatable, Sendable {
-        case restarting, upToDate, askedOnComputer, unsupported, unreachable, failed
-    }
-
-    struct UpdateAllProgress: Equatable {
-        var done: Int
-        var total: Int
-    }
-
-    /// Update All under way: how many computers are through of how many.
-    private(set) var updatingAll: UpdateAllProgress?
-
-    /// Brings every paired computer to its newest Biny at once, instead of
-    /// one at a time from each one's own Settings (Discord: Been): each
-    /// looks for its update, downloads it and restarts into it, side by
-    /// side. The computer on screen is then followed through its restart as
-    /// from its own row.
-    func updateAllDevices() async -> [DeviceUpdateOutcome] {
-        guard updatingAll == nil else { return [] }
-        var targets: [(id: String, api: BinyAPI)] = []
-        var outcomes: [DeviceUpdateOutcome] = []
-        for p in pairings {
-            if p.id == pairing?.id, let api {
-                targets.append((p.id, api))
-            } else if let b = peerBackends[p.id] {
-                targets.append((p.id, BinyAPI(backend: b, scope: p.id)))
-            } else {
-                outcomes.append(.unreachable)
-            }
-        }
-        updatingAll = UpdateAllProgress(done: outcomes.count, total: outcomes.count + targets.count)
-        // Side by side: every computer starts at once, then each is waited for.
-        var running: [(id: String, task: Task<(DeviceUpdateOutcome, String?), Never>)] = []
-        for target in targets {
-            let api = target.api
-            running.append((target.id, Task { await Self.updateComputer(api) }))
-        }
-        for item in running {
-            let (o, from) = await item.task.value
-            outcomes.append(o)
-            updatingAll?.done += 1
-            if o == .restarting, item.id == pairing?.id {
-                let restart = DesktopRestart(from: from, at: .now)
-                desktopRestarting = restart
-                followDesktopRestart(restart)
-            }
-        }
-        updatingAll = nil
-        if desktopRestarting == nil { await refreshDesktopUpdate() }
-        return outcomes
-    }
-
-    /// One computer through Update All, and the version it ran.
-    private static func updateComputer(_ api: BinyAPI) async -> (DeviceUpdateOutcome, String?) {
-        guard var u = try? await api.desktopUpdate() else { return (.unreachable, nil) }
-        let from = u.current
-        guard u.supported else { return (.unsupported, from) }
-        if !u.ready, !u.available, !u.downloading {
-            guard let r = try? await api.checkDesktopUpdate() else { return (.unreachable, from) }
-            if r.status == "error" { return (.failed, from) }
-            guard let v = try? await api.desktopUpdate() else { return (.unreachable, from) }
-            u = v
-        }
-        // A check may start the download on its own; one it doesn't is
-        // fired here (its answer comes only when it is done) and followed.
-        let deadline = ContinuousClock.now + .seconds(20 * 60)
-        var fetching = false
-        while !u.ready {
-            if u.status == "error" { return (.failed, from) }
-            if u.available, !fetching {
-                fetching = true
-                Task { try? await api.downloadDesktopUpdate() }
-            } else if !u.available, !u.downloading, !u.checking {
-                return (.upToDate, from)
-            }
-            if ContinuousClock.now > deadline { return (.failed, from) }
-            try? await Task.sleep(for: .seconds(2))
-            if let v = try? await api.desktopUpdate() { u = v }
-        }
-        guard let s = try? await api.installDesktopUpdate() else { return (.unreachable, from) }
-        switch s {
-        case "installing": return (.restarting, from)
-        case "not-ready", "error": return (.failed, from)
-        default: return (.askedOnComputer, from)
-        }
-    }
-
     /// Asks the computer every two seconds until it is back from the
     /// restart: nothing else would. Through the relay the phone's own link
     /// may outlive the computer's restart, so no connect or resume comes to
@@ -1181,16 +874,14 @@ final class AppModel {
             PairingStore.remove(id)
         }
         pairings = PairingStore.loadAll()
-        syncPeerAgents()
     }
 
     func refreshThreads() async {
         await listFetches.run(.refresh) { [weak self] k in await self?.fetchList(k) }
-        Task { await refreshActiveLeads() }
     }
 
     func isThreadWorking(_ thread: ChatThread) -> Bool {
-        thread.isGenerating || generatingIds.contains(thread.id) || subagentWorkingIds.contains(thread.id) || workingLeadIds.contains(thread.id)
+        thread.isGenerating || generatingIds.contains(thread.id) || subagentWorkingIds.contains(thread.id)
     }
 
     func hasActiveSubagent(_ id: String) -> Bool {
@@ -1217,36 +908,6 @@ final class AppModel {
             liveSubagentRuns[threadId] = ids
         }
         syncSubagentWorkingIds()
-    }
-
-    func refreshActiveLeads() async {
-        guard let api else { return }
-        guard let summaries = try? await LeadAPI(backend: api.backend).all() else { return }
-        guard self.api === api else { return }
-        var ids: Set<String> = []
-        var workingBiny: Set<String> = []
-        var workingHerdr: Set<String> = []
-        var kids: Set<String> = []
-        for l in summaries {
-            for cid in l.childThreadIds { kids.insert(cid) }
-            let active = l.active || l.working > 0 || l.needsYou > 0
-            if l.ref.hasPrefix("biny:") {
-                let tid = String(l.ref.dropFirst(5))
-                if !tid.isEmpty {
-                    if active { ids.insert(tid) }
-                    if l.working > 0 { workingBiny.insert(tid) }
-                }
-            } else if l.working > 0, case let .herdr(pane, computer)? = LeadRef(l.ref), computer == nil, !pane.isEmpty {
-                workingHerdr.insert(pane)
-            }
-        }
-        if activeLeadIds != ids { activeLeadIds = ids }
-        if workingLeadIds != workingBiny { workingLeadIds = workingBiny }
-        if workingHerdrLeadPaneIds != workingHerdr { workingHerdrLeadPaneIds = workingHerdr }
-        if leadChildIds != kids {
-            leadChildIds = kids
-            pruneSuppressedLeadChildUnseen()
-        }
     }
 
     // Linearizability: monotonic sequences + API-instance identity fences so
@@ -1342,8 +1003,6 @@ final class AppModel {
     }
     /// Settings were read from the Mac on screen (not left from another).
     private var settingsFresh = false
-    /// This launch has read the computer's settings.
-    var settingsKnown: Bool { settingsFresh }
 
     /// The order the list shows projects in: the phone's own once the
     /// reader has arranged them, the Mac's otherwise.
@@ -1461,8 +1120,7 @@ final class AppModel {
     }
 
     func isLeadChildThread(_ id: String) -> Bool {
-        if leadChildIds.contains(id) { return true }
-        return threads.first(where: { $0.id == id })?.leadParentId != nil
+        threads.first(where: { $0.id == id })?.leadParentId != nil
     }
 
     func shouldSuppressLeadChildUnread(_ id: String) -> Bool {
@@ -1472,7 +1130,7 @@ final class AppModel {
     /// As above for a chat in hand: no search of `threads`, so a pass over
     /// every chat stays linear (postmortem/379).
     func shouldSuppressLeadChildUnread(_ t: ChatThread) -> Bool {
-        !showLeadChildrenInUnread && (leadChildIds.contains(t.id) || t.leadParentId != nil)
+        !showLeadChildrenInUnread && t.leadParentId != nil
     }
 
     func waitingKind(for threadId: String) -> ThreadWaitingKind? {
@@ -2045,15 +1703,9 @@ final class AppModel {
         return .object(body)
     }
 
-    /// Every paired computer's Herdr Core id, from its agents list.
-    var pushMirrors: [String] {
-        NotifyPrefs.mirrors(([agents] + peerAgents.values.map(Optional.some)).compactMap { $0?.snapshot })
-    }
-
     /// What the computers hear about how this phone wants notifications.
     var notifyBody: JSONValue {
-        NotifyPrefs.body(NotifyPrefs.current(), mirrors: pushMirrors,
-                         lang: NotifyPrefs.lang(Bundle.main.preferredLocalizations.first))
+        NotifyPrefs.body(NotifyPrefs.current(), lang: NotifyPrefs.lang(Bundle.main.preferredLocalizations.first))
     }
 
     /// Settings changed how this phone is notified: every computer hears,
@@ -2072,43 +1724,10 @@ final class AppModel {
         registerPushDevice()
     }
 
-    /// A computer's core first named (or gone): the others are told, at
-    /// most every few seconds while snapshots stream in.
-    private func watchPushMirrors() {
-        guard mirrorsWatch == nil else { return }
-        mirrorsWatch = Task { [weak self] in
-            while !Task.isCancelled {
-                guard await self?.pushMirrorsChange() != nil else { return }
-                self?.registerPushIfNotifyChanged()
-                try? await Task.sleep(for: .seconds(3))
-            }
-        }
-    }
-
-    /// Returns once something the mirrors are read from has changed.
-    private func pushMirrorsChange() async {
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            withObservationTracking { _ = pushMirrors } onChange: { c.resume() }
-        }
-    }
-
-    /// The other paired computers get the token too: their agents' alerts
-    /// reach the phone whichever computer is on screen.
-    private func registerPushOnPeers() {
-        guard let token = pushToken else { return }
-        let notify = notifyBody
-        for p in peerPairings {
-            guard let b = peerBackends[p.id] else { continue }
-            let body = Self.pushDeviceBody(token: token, link: p.link, notify: notify)
-            Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
-        }
-    }
-
     private func registerPushDevice() {
         guard let token = pushToken else { return }
         let notify = notifyBody
         toldNotify = notify
-        registerPushOnPeers()
         guard let api, let link = pairing?.link else { return }
         pushRegistrationTask?.cancel()
         pushRegistrationTask = Task { [weak self] in
@@ -2138,15 +1757,8 @@ final class AppModel {
     /// `replyFinishedAt`: the tap was on a "reply finished" notification
     /// delivered then.
     func open(threadId: String, mac: String? = nil, push: Bool = false, replyFinishedAt: Date? = nil) {
-        var threadId = threadId
         if let mac, pairing?.pushKey != mac, let other = pairings.first(where: { $0.pushKey == mac }) {
-            if threadId.hasPrefix(AgentRoute.panePrefix), peerAgents[other.id] != nil {
-                // Another computer's agent opens beside this one's, with
-                // no switch: the agents list holds every computer's.
-                threadId = AgentRoute.pane(HerdrScope.scoped(String(threadId.dropFirst(AgentRoute.panePrefix.count)), other.id))
-            } else {
-                switchTo(other.id)
-            }
+            switchTo(other.id)
         }
         let asked = Date()
         landOnAnswerAskedAt = asked
@@ -2159,47 +1771,6 @@ final class AppModel {
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
-    }
-
-    /// A tapped herdr alert: its chat opens, unless herdr has closed it
-    /// since, as when Biny's turn ran `biny herdr close` on the chat it had
-    /// finished, along with the workspace it opened. The page then said
-    /// only "Pane closed" (Discord: Lifesign); a note says so where the
-    /// reader is instead. `mesh` is the terminal's key across the computers
-    /// of an hc mesh (core-ids.ts meshOf): the list shows such a terminal
-    /// once, under the computer it runs on, and the alert may have come from
-    /// another computer of the mesh, by ids of its own the list doesn't hold,
-    /// or from one this phone isn't paired with (X: @Orz_C).
-    func openAgentAlert(paneID: String, threadId: String, mac: String?, mesh: String? = nil, delivered: Date) {
-        if let mesh, !mesh.isEmpty, let fleet = agentFleet()?.snapshot {
-            // Where the list would hold the alert's own id: as is for the
-            // computer on screen, scoped for a paired one beside it.
-            let scope = mac.flatMap { m in m == pairing?.pushKey ? nil : pairings.first(where: { $0.pushKey == m })?.id }
-            let own = HerdrScope.scoped(paneID, scope)
-            if fleet.pane(own) == nil, let listed = fleet.panes.first(where: { $0.meshKey?.key == mesh }) {
-                open(threadId: AgentRoute.pane(listed.id))
-                return
-            }
-        }
-        guard mac == nil || pairing?.pushKey == mac, let agents, agents.snapshot.pane(paneID) == nil else {
-            open(threadId: threadId, mac: mac)
-            return
-        }
-        Task { [weak self] in
-            // A phone woken by the tap redials: herdr's snapshot comes within
-            // a moment, and only one sent after the alert can say it's gone.
-            let deadline = ContinuousClock.now + .milliseconds(1500)
-            while agents.snapshot.pane(paneID) == nil, (agents.snapshotAt ?? .distantPast) < delivered, ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            guard let self else { return }
-            if self.agents === agents, agents.chatClosed(paneID, since: delivered) {
-                Log.app.info("notification tapped → herdr chat \(paneID), closed")
-                self.herdrChatClosedAt = .now
-            } else {
-                self.open(threadId: threadId, mac: mac)
-            }
-        }
     }
 
     /// The Mac pushed "reply finished" for this thread. The socket that
@@ -2370,8 +1941,6 @@ final class AppModel {
             if threadsLoaded { Task { await refreshDesktopUpdate() } }
             // Runs may have moved on while the link was down.
             personalRuns.changed(api: api)
-            // Cards too.
-            boards.changed(boardId: nil, api: api)
             bots.scheduleRefresh(api)
             refreshContextUsage()
         case "sync_disconnected":
@@ -2476,14 +2045,8 @@ final class AppModel {
                 }
                 syncSubagentWorkingIds()
             }
-        case "lead_changed":
-            Task { await refreshActiveLeads() }
         case "thread_created", "thread_updated":
-            if let t = ChatThread(e.data) {
-                // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
-                if Self.isHerdrFollowUp(e.data) { break }
-                upsert(t)
-            }
+            if let t = ChatThread(e.data) { upsert(t) }
         case "context_usage_update":
             if let id = e.data["threadId"]?.string, let u = ContextUsage(e.data) { threadModels[id]?.contextUsage = u }
         case "thread_workspace_set":
@@ -2511,11 +2074,6 @@ final class AppModel {
         case "pats_updated":
             // A pat on her face from another device (PersonalPats).
             if let tid = e.threadId, let ms = e.data["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(tid, ms: ms) }
-        case "legion_changed":
-            legionTick &+= 1
-        case "board_changed":
-            // The payload names the board (none: the list); what's shown is refetched.
-            boards.changed(boardId: e.data["boardId"]?.string, api: api)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }
@@ -2653,7 +2211,7 @@ extension AppModel {
         guard let mac = pairing?.pushKey else { return }
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
             let found: [DeliveredReply] = notes.compactMap { n in
-                guard let info = PushInfo(n.request.content.userInfo), info.kind == "reply", info.paneId == nil, info.mac == nil || info.mac == mac else { return nil }
+                guard let info = PushInfo(n.request.content.userInfo), info.kind == "reply", info.mac == nil || info.mac == mac else { return nil }
                 return DeliveredReply(threadId: info.threadId, at: n.date)
             }
             DispatchQueue.main.async {
@@ -2725,12 +2283,6 @@ extension AppModel {
         pendingQuestions = questions
     }
 
-    func devSeedLeadChildren(_ ids: Set<String>) {
-        leadChildIds = ids
-        pruneSuppressedLeadChildUnseen()
-    }
-
-    /// Design mockups: agents from a stand-in Mac, no pairing.
     /// A fixed chat list with no Mac behind it (DevThreadsSurface).
     func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace], labels: [ThreadLabel] = []) {
         self.threads = threads.filter { !$0.isHidden }
@@ -2747,29 +2299,8 @@ extension AppModel {
         reasoningEffort = effort
     }
 
-    /// BINY_DEV_HERDR_PAIRED=1: the stand-in Mac and its peers as paired
-    /// computers, so the device menu lists them.
-    func devSeedPairings(_ here: Pairing) {
-        pairing = here
-        pairings = [here] + devPeers
-    }
-
-    func devUsePeer(_ pairing: Pairing, _ model: AgentsModel, snapshot: JSONValue?) {
-        devPeers.append(pairing)
-        if let snapshot { model.devShow(snapshot) }
-        peerAgents[pairing.id] = model
-        model.start()
-    }
-
-    func devUseAgents(_ model: AgentsModel, snapshot: JSONValue?) {
-        if let snapshot { model.devShow(snapshot) }
-        agents?.stop()
-        agents = model
-        model.start()
-    }
-
     /// The stand-in Mac's /ws/threads, read the way a paired Mac's is
-    /// (BINY_DEV_SCREEN=board: its `board_changed` events).
+    /// (tests).
     func devListen(_ backend: any Backend) {
         let socket = ThreadSocket(backend: backend)
         self.socket = socket
@@ -2796,7 +2327,7 @@ extension AppModel {
         let now = ContinuousClock.now
         if let t = presenceAskedAt, now - t < minGap { return }
         presenceAskedAt = now
-        // Stand-in computers (BINY_DEV_HERDR_PEERS) have their state set.
+        // Stand-in computers ("dev-" ids) have their state set.
         let others = pairings.filter { $0.id != pairing?.id && !$0.id.hasPrefix("dev-") }
         await withTaskGroup(of: (String, PairingPresence?, MacIdentity?).self) { group in
             for p in others {
@@ -2832,5 +2363,4 @@ extension AppModel {
         }
     }
 
-    func devSetPresence(_ id: String, _ state: PairingPresence) { presence[id] = state }
 }

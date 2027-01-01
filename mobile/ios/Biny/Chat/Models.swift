@@ -40,8 +40,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// The row as the server sent it, without the fields that say nothing
     /// (`JSONValue.saying`): every reader takes a missing one the same way.
     var raw: JSONValue
-    /// A chat Biny started for a background task (a dispatched run, a
-    /// herdr follow-up): `metadata.personalRun` on the server. The list
+    /// A chat Biny started for a background task (a dispatched
+    /// run): `metadata.personalRun` on the server. The list
     /// keeps these off the main page, one row away.
     /// Read once from `raw`: the list asks for every chat on each render.
     private(set) var isBackgroundRun: Bool

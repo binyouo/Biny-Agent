@@ -451,14 +451,12 @@ struct FlowingMarkdown: View {
     @State private var flow = ProseFlow()
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.liveTranslatable) private var translatable
-    @Environment(\.agentFindMark) private var find
 
     private struct Given: Equatable { let text: String; let streaming, native: Bool; let typeSize: DynamicTypeSize }
 
     var body: some View {
-        // A translation is written into the block's own view, and a find
-        // mark drawn on it.
-        let native = find == nil && !(translatable && LiveTranslator.shared.available && LiveTranslator.shared.active)
+        // A translation is written into the block's own view.
+        let native = !(translatable && LiveTranslator.shared.available && LiveTranslator.shared.active)
         let given = Given(text: text, streaming: streaming, native: native, typeSize: typeSize)
         let _ = flow.start(text, streaming: streaming, whole: !fromStart, native: native, typeSize: typeSize)
         let flows = flow.started && !flow.settled

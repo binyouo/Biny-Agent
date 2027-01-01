@@ -9,13 +9,10 @@ import UIKit
 /// the card's width and none of its touches.
 struct ChristmasPile: View {
     var model: ThreadModel?
-    /// A herdr chat's. Read here and not on the page, whose every step would
-    /// make the composer again (PM-433).
-    var chat: AgentChatModel?
     var radius: CGFloat
 
     var body: some View {
-        ChristmasWhile(model: model, greeted: chat?.greeting.said == true) { SnowPile(radius: radius) }
+        ChristmasWhile(model: model) { SnowPile(radius: radius) }
             .frame(height: SnowPileView.size.height)
             .padding(.horizontal, -SnowPileView.size.width)
             .offset(y: -SnowPileView.above)

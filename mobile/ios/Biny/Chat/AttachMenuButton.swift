@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// One row of a composer menu (+, More, the effort level), or of a bar's
-/// (LazyMenuButton).
+/// One row of a composer menu (+, More, the effort level).
 struct AttachMenuItem {
     var title: String
     var image: String?

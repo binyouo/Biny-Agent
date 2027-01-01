@@ -43,16 +43,6 @@ final class PersonalCardHeightTests: XCTestCase {
         return box.height
     }
 
-    func testHerdrCardKeepsItsHeightUnderTheHold() throws {
-        let card = PersonalHerdrCard(made: HerdrChatMade(paneID: "w1:p1", agent: "codex", workspace: "biny", reused: false))
-        let natural = try height(of: card, offered: 0)
-        let held = try height(of: card, offered: 1600)
-        print("CARDH herdr natural=\(natural) held=\(held)")
-        XCTAssertGreaterThan(natural, 40)
-        XCTAssertLessThan(natural, 90)
-        XCTAssertEqual(held, natural, accuracy: 1)
-    }
-
     func testRoutineCardKeepsItsHeightUnderTheHold() throws {
         let card = PersonalRoutineCard(made: RoutineMade(id: "r1", name: "Morning brief", kind: .cron, schedule: "0 8 * * *"))
         let natural = try height(of: card, offered: 0)

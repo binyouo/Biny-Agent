@@ -2,8 +2,7 @@ import Foundation
 import MarkdownUI
 import SwiftUI
 
-// Live translation of agent output, under each finished block of Biny Chat
-// and Herdr replies. The block cutting is a port of
+// Live translation of agent output, under each finished block of a reply. The block cutting is a port of
 // src/lib/liveTranslateChunks.ts and must cut the same text into the same
 // blocks (the Mac caches translations by block text, so a block the desktop
 // already paid for is free here); BinyTests/LiveTranslateTests runs the
@@ -631,9 +630,8 @@ private struct LiveProseTranslated<Original: View>: View {
     let mode: LiveMode
     @ViewBuilder let original: () -> Original
     /// The text as it last stood still for LiveCompose.settle; nil until
-    /// first seen (a reply seen first is settled). A herdr reply grows
-    /// without `live`, so one still changing holds its last block back:
-    /// it may be half a sentence.
+    /// first seen (a reply seen first is settled). One still changing
+    /// holds its last block back: it may be half a sentence.
     @State private var settled: String?
     /// A translation was seen on its way here: it fades in when it lands.
     /// One already cached when the reply is first shown just stands there.

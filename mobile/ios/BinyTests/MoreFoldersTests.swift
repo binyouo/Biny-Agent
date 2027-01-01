@@ -2,7 +2,7 @@ import XCTest
 @testable import Biny
 
 /// A project's more folders come JSON-encoded in a string
-/// (`additionalPaths`); a herdr workspace's as a list (`extra_dirs`).
+/// (`additionalPaths`).
 @MainActor
 final class MoreFoldersTests: XCTestCase {
     func testProjectFoldersFromEncodedString() {
@@ -24,18 +24,6 @@ final class MoreFoldersTests: XCTestCase {
     func testRemoteProject() {
         XCTAssertEqual(Workspace(.object(["id": "p", "remoteHostId": "h1"]))!.remoteHostId, "h1")
         XCTAssertNil(Workspace(.object(["id": "p", "remoteHostId": ""]))!.remoteHostId)
-    }
-
-    func testHerdrWorkspaceExtraDirs() {
-        let snap = HerdrSnapshot(.object([
-            "workspaces": .array([
-                .object(["workspace_id": "w1", "label": "biny", "tab_count": 1, "extra_dirs": .array(["/work/api", "~/docs"])]),
-                .object(["workspace_id": "w2", "label": "magpie", "tab_count": 1]),
-            ]),
-        ]))
-        XCTAssertEqual(snap.workspace("w1")?.extraDirs, ["/work/api", "~/docs"])
-        XCTAssertEqual(snap.workspace("w2")?.extraDirs, [], "an older Mac sends none")
-        XCTAssertEqual(snap.scoped("mac2").workspaces.first?.extraDirs, ["/work/api", "~/docs"], "another computer's keep theirs")
     }
 
     func testAddingKeepsOrderWithoutRepeats() {

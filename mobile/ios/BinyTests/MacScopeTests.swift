@@ -66,7 +66,6 @@ final class MacScopeTests: XCTestCase {
         ComposerDrafts.save("t1", "old draft", mac: nil, defaults: defaults)
         defaults.set("anthropic:claude", forKey: "composer.model")
         defaults.set("high", forKey: "composer.effort")
-        defaults.set("w2", forKey: "agents.workspace")
 
         MacScope.adoptLegacy(into: "a", defaults: defaults)
 
@@ -74,7 +73,6 @@ final class MacScopeTests: XCTestCase {
         XCTAssertEqual(ComposerDrafts.load("t1", mac: "a", defaults: defaults), "old draft")
         XCTAssertEqual(defaults.string(forKey: "composer.model.a"), "anthropic:claude")
         XCTAssertEqual(defaults.string(forKey: "composer.effort.a"), "high")
-        XCTAssertEqual(defaults.string(forKey: "agents.workspace.a"), "w2")
         for base in MacScope.scopedKeys { XCTAssertNil(defaults.object(forKey: base), base) }
 
         // The next computer gets nothing of A's.

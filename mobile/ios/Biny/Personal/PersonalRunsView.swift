@@ -1,86 +1,22 @@
 // What Biny is working on right now: the personal agent's background runs
-// (routines, work dispatched from the chat) and the herdr chats it handed
-// coding work to, opened from the Duo rail. The list is the Mac's
-// /api/personal/runs (`runs` + `herdrChats`); it is reloaded when the Mac
-// says the personal agent's state changed (`personal_state_changed`, sent
-// whenever a run starts, waits or ends, and when a followed chat is taken
-// on, let go or changes state), so nothing here polls. A herdr chat's
-// status between those comes from the phone's own herdr snapshot, live.
+// (routines, work dispatched from the chat), opened from the Duo rail. The
+// list is the Mac's /api/personal/runs; it is reloaded when the Mac says the
+// personal agent's state changed (`personal_state_changed`, sent whenever a
+// run starts, waits or ends), so nothing here polls.
 
 import SwiftUI
-
-/// One row of the running-tasks list: a background run, or a herdr chat
-/// Biny follows. Both read in the run's terms: running, waiting, done, failed.
-enum PersonalTask: Identifiable, Equatable {
-    case run(BackgroundRun)
-    case herdr(FollowedHerdrChat)
-
-    var id: String {
-        switch self {
-        case .run(let r): "run:" + r.id
-        case .herdr(let c): "herdr:" + c.paneId
-        }
-    }
-
-    var status: BackgroundRun.Status {
-        switch self {
-        case .run(let r): r.status
-        case .herdr(let c): Self.status(c)
-        }
-    }
-
-    /// When it last moved: a run's start, a chat's latest stretch of work.
-    var date: Date? {
-        switch self {
-        case .run(let r): r.startedAt
-        case .herdr(let c): c.activeAt ?? c.startedAt
-        }
-    }
-
-    var isActive: Bool { status == .running || status == .waiting }
-
-    /// herdr's states in the run's terms. A chat that stopped is not finished
-    /// (Biny decides that, and lets it go when it is): it sits under Recent.
-    /// One whose agent herdr can't read yet was just started, unless it has
-    /// been like that a while.
-    static func status(_ c: FollowedHerdrChat, now: Date = .now) -> BackgroundRun.Status {
-        switch c.status {
-        case .working: return .running
-        case .blocked: return .waiting
-        case .done, .idle: return .done
-        case .unknown:
-            let since = c.activeAt ?? c.startedAt ?? .distantPast
-            return now.timeIntervalSince(since) < 120 ? .running : .done
-        }
-    }
-}
 
 @MainActor @Observable
 final class PersonalRunsModel {
     var runs: [BackgroundRun] = []
-    /// The herdr chats Biny follows, as the Mac last listed them.
-    var herdrChats: [FollowedHerdrChat] = []
     /// The first answer is in (an empty list then means nothing ran).
     var loaded = false
     /// The Mac's Biny predates the personal agent.
     var needsMacUpdate = false
 
-    /// Runs and followed chats, newest first. A chat the phone's herdr
-    /// snapshot has takes its status and title from it, live; one herdr
-    /// no longer has (while it answers) was closed and is left out.
-    func tasks(live agents: AgentsModel?) -> [PersonalTask] {
-        let snapshot = agents.flatMap { $0.connected && $0.herdrOnline && !$0.snapshot.panes.isEmpty ? $0.snapshot : nil }
-        var out = runs.map(PersonalTask.run)
-        for var c in herdrChats {
-            if let snapshot {
-                guard let pane = snapshot.pane(c.paneId) else { continue }
-                c.status = pane.agentStatus
-                if let t = pane.turnTitle ?? pane.title, !t.isEmpty { c.title = t }
-                c.cwd = pane.cwd ?? c.cwd
-            }
-            out.append(.herdr(c))
-        }
-        return out.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+    /// The runs, newest first.
+    var tasks: [BackgroundRun] {
+        runs.sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }
     }
 
     func load(_ api: BinyAPI?) async {
@@ -88,12 +24,10 @@ final class PersonalRunsModel {
         do {
             let a = try await api.personalActivity(limit: 50)
             runs = a.runs
-            herdrChats = a.herdrChats
             needsMacUpdate = false
             loaded = true
         } catch let e as APIError where e.status == 404 {
             runs = []
-            herdrChats = []
             needsMacUpdate = true
             loaded = true
         } catch {
@@ -111,7 +45,7 @@ enum PersonalRunsGlyph {
     static let symbol = "timelapse"
 
     @MainActor
-    static func image(_ tasks: [PersonalTask], scheme: ColorScheme) -> Image {
+    static func image(_ tasks: [BackgroundRun], scheme: ColorScheme) -> Image {
         let active = tasks.filter(\.isActive)
         guard !active.isEmpty else { return Image(systemName: symbol) }
         let waiting = active.contains { $0.status == .waiting }
@@ -166,11 +100,11 @@ struct PersonalRunsSheet: View {
                         empty("arrow.down.circle", "Update Biny on your Mac",
                               "Background runs show here with Biny v0.4.408 or later on your Mac.")
                     } else {
-                        let tasks = model.tasks(live: app.agents)
+                        let tasks = model.tasks
                         let active = tasks.filter(\.isActive)
                         let recent = tasks.filter { !$0.isActive }
                         if active.isEmpty {
-                            empty("checkmark.circle", "Nothing running", "Routines, work you hand to Biny and its herdr chats show here while they run.")
+                            empty("checkmark.circle", "Nothing running", "Routines and work you hand to Biny show here while they run.")
                         } else {
                             section("In progress", active)
                         }
@@ -203,18 +137,13 @@ struct PersonalRunsSheet: View {
         .padding(.horizontal, 16)
     }
 
-    private func section(_ title: LocalizedStringKey, _ tasks: [PersonalTask]) -> some View {
+    private func section(_ title: LocalizedStringKey, _ tasks: [BackgroundRun]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Personal.mutedOnPage)
                 .padding(.leading, 4)
             VStack(spacing: 0) {
-                ForEach(Array(tasks.enumerated()), id: \.element.id) { i, task in
-                    SwiftUI.Group {
-                        switch task {
-                        case .run(let run): row(run)
-                        case .herdr(let chat): row(chat)
-                        }
-                    }
+                ForEach(Array(tasks.enumerated()), id: \.element.id) { i, run in
+                    row(run)
                     .overlay(alignment: .bottom) {
                         if i < tasks.count - 1 { Rectangle().fill(Theme.Personal.hairline).frame(height: 0.5) }
                     }
@@ -230,22 +159,6 @@ struct PersonalRunsSheet: View {
             guard let id = run.threadId else { return }
             // Over the Biny page, so Back returns to it.
             app.open(threadId: id, push: true)
-        }
-    }
-
-    private func row(_ chat: FollowedHerdrChat) -> some View {
-        let status = PersonalTask.status(chat)
-        let label = switch status {
-        case .running: String(localized: "Working")
-        case .waiting: String(localized: "Needs input")
-        default: String(localized: "Stopped")
-        }
-        let kind = AgentKind(rawValue: chat.agent)
-        let title = chat.title.flatMap { $0.isEmpty ? nil : $0 }
-            ?? (chat.task.isEmpty ? String(localized: "\(kind?.title ?? chat.agent) is on it") : chat.task)
-        return rowButton(status: status, statusLabel: label, title: title, detail: detail(chat, shown: title), opens: true) {
-            // The chat itself, over the Biny page.
-            app.open(threadId: AgentRoute.pane(chat.paneId), push: true)
         }
     }
 
@@ -295,17 +208,6 @@ struct PersonalRunsSheet: View {
         Calendar.current.isDateInToday(d)
             ? d.formatted(date: .omitted, time: .shortened)
             : d.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    /// "Herdr chat · <workspace> · <when> — <what it was asked>", the ask
-    /// left out when it is already the title.
-    private func detail(_ chat: FollowedHerdrChat, shown title: String) -> String {
-        var bits = [String(localized: "Herdr chat")]
-        if !chat.workspace.isEmpty { bits.append(chat.workspace) }
-        if let d = chat.startedAt { bits.append(when(d)) }
-        let head = bits.joined(separator: " · ")
-        if !chat.task.isEmpty, chat.task != title { return head + " — " + chat.task }
-        return head
     }
 
     private func detail(_ run: BackgroundRun) -> String {

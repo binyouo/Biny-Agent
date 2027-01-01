@@ -17,7 +17,7 @@ final class HomeCardLayoutSwitchTests: XCTestCase {
 
     private func withHome(_ body: @MainActor (UIWindow) throws -> Void) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let keys = ["home.personal", "threads.layout", PhoneUse.key, BotsSidebar.key]
+        let keys = ["home.personal", "threads.layout", BotsSidebar.key]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer { for (k, v) in zip(keys, saved) { UserDefaults.standard.set(v, forKey: k) } }
         // Beside a page the card starts with Biny; on a phone, whose home
@@ -25,7 +25,6 @@ final class HomeCardLayoutSwitchTests: XCTestCase {
         let wide = OrientationLock.isDuo || UIDevice.current.userInterfaceIdiom == .pad
         UserDefaults.standard.set(wide, forKey: "home.personal")
         UserDefaults.standard.set("recents", forKey: "threads.layout")
-        UserDefaults.standard.removeObject(forKey: PhoneUse.key)
         UserDefaults.standard.removeObject(forKey: BotsSidebar.key)
         let app = AppModel()
         app.devSeedThreads((0..<30).compactMap { i in

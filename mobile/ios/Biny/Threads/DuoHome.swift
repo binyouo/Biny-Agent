@@ -218,11 +218,11 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         primary.viewControllers.count > 1 && !deep
     }
 
-    /// The tab bar (Biny | herdr | Remote Desktop) is a rail down the
+    /// The tab bar (Biny | Remote Desktop) is a rail down the
     /// right edge held shut and opened out on its side, and stays. Opened
     /// out upright the system lays it across the bottom, floating over the
-    /// page's composer (photo, 2026-12-23 03:33): hidden there, the list's
-    /// own buttons are the way between the sides (ThreadsView.duoTabs).
+    /// page's composer (photo, 2026-12-23 03:33): hidden there, the
+    /// list's bar has the computer's button (ThreadsView.duoTabs).
     private func syncTabBar() {
         guard view.window != nil, let tabs = tabBarController else { return }
         let hide = layout == .tall

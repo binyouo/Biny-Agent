@@ -1,5 +1,5 @@
-// What the Files views browse: a chat's project (WorkspaceModel) or the
-// folder an agent works in (AgentFilesModel). Paths are relative to its root.
+// What the Files views browse: a chat's project (WorkspaceModel). Paths are
+// relative to its root.
 
 import Foundation
 
