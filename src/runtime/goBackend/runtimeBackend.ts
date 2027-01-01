@@ -1,4 +1,5 @@
 import type { GoBackendConfig } from "../../config/schema.js";
+import type { SessionFileSummarizer } from "../../session/events.js";
 import type { SessionSearchBatchProjector } from "../../session/searchProjection.js";
 import type { ReadPageProvider } from "../../tools/types.js";
 import type { WorkspaceScanner } from "../../workspace/workspaceScan.js";
@@ -6,12 +7,14 @@ import { GoBackend, type GoBackendOptions } from "./backend.js";
 import { GoBackendFallbackLog } from "./fallbackLog.js";
 import { createGoPageReader } from "./readPage.js";
 import { createGoSearchProjector } from "./searchProjection.js";
+import { createGoSessionSummarizer } from "./sessionSummary.js";
 import { createGoWorkspaceScanner } from "./workspaceScan.js";
 
 export interface RuntimeGoBackend {
   scanWorkspace: WorkspaceScanner;
   projectSearchBatch: SessionSearchBatchProjector;
   readPage: ReadPageProvider;
+  summarizeSessionFile: SessionFileSummarizer;
   close: () => Promise<void>;
 }
 
@@ -26,6 +29,7 @@ export function openRuntimeGoBackend(settings: GoBackendConfig, logDirectory: st
     scanWorkspace: createGoWorkspaceScanner(backend),
     projectSearchBatch: createGoSearchProjector(backend),
     readPage: createGoPageReader(backend),
+    summarizeSessionFile: createGoSessionSummarizer(backend),
     close: async () => {
       try { await backend.close(); }
       finally { await log.close(); }

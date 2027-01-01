@@ -1,7 +1,7 @@
 import type { AgentModel } from "../agent/core/types.js";
 import { generateNativeText } from "../llm/nativeJson.js";
 import { resolveSessionFile } from "./store.js";
-import { readSessionEvents } from "./events.js";
+import { readSessionEvents, type SessionFileSummarizer } from "./events.js";
 import { activeSessionMessageIds, sessionMessageTree } from "./messageTree.js";
 import {
   readSessionCatalogRecord, sessionCatalogRecordRevision, SESSION_CATALOG_MISSING_REVISION,
@@ -13,7 +13,8 @@ export async function generateSessionTitle(
   workspaceRoot: string,
   sessionId: string,
   model: AgentModel,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  summarizeFile?: SessionFileSummarizer
 ): Promise<string | undefined> {
   if ((await readSessionCatalogRecord(workspaceRoot, sessionId))?.title !== undefined) return undefined;
   const events = await readSessionEvents(await resolveSessionFile(workspaceRoot, sessionId));
@@ -41,7 +42,7 @@ export async function generateSessionTitle(
   try {
     await updateSessionCatalogMetadata(workspaceRoot, sessionId, { title },
       current ? sessionCatalogRecordRevision(current) : SESSION_CATALOG_MISSING_REVISION,
-      { indexRefresh: "wait" });
+      { indexRefresh: "wait", summarizeFile });
     return title;
   } catch (error) {
     if (error instanceof SessionCatalogConflictError) return undefined;
