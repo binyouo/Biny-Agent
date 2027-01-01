@@ -1,0 +1,17 @@
+{
+  "name": "queued-receipt-only",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"receipt\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"queue\"},\"time\":\"2026-01-01T00:00:01.000Z\"}\n{\"type\":\"assistant_message\",\"content\":\"a\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": false,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "a",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": "2026-01-01T00:00:01.000Z",
+    "lastTime": "2026-01-01T00:00:01.000Z"
+  }
+}

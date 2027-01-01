@@ -1,0 +1,18 @@
+{
+  "name": "number-notation-in-overwritten-value",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"a\":1e-1000,\"a\":1}\n"
+    }
+  ],
+  "goError": "unsupported_number_notation",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

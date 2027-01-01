@@ -1,0 +1,20 @@
+{
+  "name": "text-fence-tildes",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "~~~\n<think>kept in fence</think>\n~~~\nafter",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"~~~\\n<think>kept in fence</think>\\n~~~\\n<think>hidden</think>after\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"~~~~ info\\n</think>\\n~~~~\\n</think>\\ndropped\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"~~~~ info\n</think>\n~~~~\n","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

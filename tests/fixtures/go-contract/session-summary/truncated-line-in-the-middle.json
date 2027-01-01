@@ -1,0 +1,10 @@
+{
+  "name": "truncated-line-in-the-middle",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"2026-01-01T00:00:01.000Z\"}\n{\"type\":\"assistant_m\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"time\":\"2026-01-01T00:00:03.000Z\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

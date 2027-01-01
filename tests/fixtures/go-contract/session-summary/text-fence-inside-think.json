@@ -1,0 +1,20 @@
+{
+  "name": "text-fence-inside-think",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "\nvisible\n```\n<think>kept, the fence opened here</think>",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>\\n```\\n</think>\\nvisible\\n```\\n<think>kept, the fence opened here</think>\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>```</think>\\n```\\n<think>kept</think>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"\n```\n<think>kept</think>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

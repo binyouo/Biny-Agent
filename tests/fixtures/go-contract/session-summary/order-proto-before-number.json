@@ -1,0 +1,10 @@
+{
+  "name": "order-proto-before-number",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"user_message\",\"content\":\"x\",\"content\":1,\"contextState\":{\"lastCompactedAt\":\"1\"},\"n\":1e1000,\"__proto__\":1}\n"
+    }
+  ],
+  "goError": "unsupported_proto_key",
+  "error": "Invalid session event at line 2"
+}

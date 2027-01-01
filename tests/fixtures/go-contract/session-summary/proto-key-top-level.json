@@ -1,0 +1,18 @@
+{
+  "name": "proto-key-top-level",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"__proto__\":{}}\n"
+    }
+  ],
+  "goError": "unsupported_proto_key",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

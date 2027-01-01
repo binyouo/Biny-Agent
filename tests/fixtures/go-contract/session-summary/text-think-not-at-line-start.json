@@ -1,0 +1,21 @@
+{
+  "name": "text-think-not-at-line-start",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "text <think>kept</think> more",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"text <think>kept</think> more\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a<thinking>kept</thinking>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"a<thinking>kept</thinking>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"- <think>kept</think>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"- <think>kept</think>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

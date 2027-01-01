@@ -1,0 +1,10 @@
+{
+  "name": "root-number",
+  "content": [
+    {
+      "text": "1\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid session event at line 1"
+}

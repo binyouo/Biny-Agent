@@ -1,0 +1,27 @@
+{
+  "name": "rule-optimization-difference",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":10,\"afterTokens\":4,\"savedTokens\":6,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":10,\"afterTokens\":4,\"savedTokens\":5,\"toolCalls\":0}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":4,\"afterTokens\":10,\"savedTokens\":-6,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":0,\"afterTokens\":0,\"savedTokens\":-0,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":0,\"afterTokens\":0,\"savedTokens\":0,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":10,\"afterTokens\":4,\"savedTokens\":6.0,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":9007199254740991,\"afterTokens\":0,\"savedTokens\":9007199254740991,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":0,\"afterTokens\":9007199254740991,\"savedTokens\":-9007199254740991,\"toolCalls\":0}}"},
+      {"line":"{\"type\":\"tool_result\",\"tool\":\"t\",\"optimization\":{\"id\":\"i\",\"kind\":\"rtk\",\"estimator\":\"utf8/3\",\"beforeTokens\":9007199254740991,\"afterTokens\":9007199254740991,\"savedTokens\":0,\"toolCalls\":0}}"}
+    ]
+  }
+}

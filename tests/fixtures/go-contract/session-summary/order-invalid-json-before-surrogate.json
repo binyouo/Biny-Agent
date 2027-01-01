@@ -1,0 +1,10 @@
+{
+  "name": "order-invalid-json-before-surrogate",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"detail\":\"\\ud800\"},\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

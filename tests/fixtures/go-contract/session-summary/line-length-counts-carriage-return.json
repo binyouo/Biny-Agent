@@ -1,0 +1,19 @@
+{
+  "name": "line-length-counts-carriage-return",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"k\":\""
+    },
+    {
+      "repeat": {
+        "text": "x"
+      },
+      "count": 16777170
+    },
+    {
+      "text": "\"}\r\n"
+    }
+  ],
+  "goError": "unsupported_line_length",
+  "error": "Session event line 1"
+}

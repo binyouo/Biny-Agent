@@ -14,7 +14,7 @@ import {
   readSessionEventLines
 } from "./limits.js";
 import { cachedSessionEvents, lookupSessionEvents, previousSessionParse, sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
-import { isHeartbeatSessionId, listSessionFileSnapshots, readSessionFileOrCached, sessionIdFromFile } from "./store.js";
+import { isHeartbeatSessionId, listSessionFileSnapshots, readSessionFileOrCached, sessionIdFromFile, type SessionStorageLocation } from "./store.js";
 import type { SessionEvent, SessionTurnStatusEvent } from "./recorder.js";
 export type { SessionEvent } from "./recorder.js";
 import { publicAssistantMessage, publicUserMessage } from "./publicMessage.js";
@@ -127,7 +127,8 @@ const sessionImportSourceSchema = z.object({
   messageId: z.string().min(1).optional(),
   parentMessageId: z.string().min(1).optional()
 });
-const sessionEventSchema = z.discriminatedUnion("type", [
+/** 导出只为核对契约清单，见 tests/fixtures/go-contract/session-summary/README.txt。校验事件用 parseSessionEvents。 */
+export const sessionEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("user_message"),
     metadata: z.record(z.string(), z.unknown()).optional(),
@@ -476,16 +477,63 @@ async function* validatedHistoryEvents(handle: FileHandle, size: number): AsyncG
   }
 }
 
+/** 摘要里取自文件内容的各项。没有 time 时的兜底取自文件的时间，由 readSessionSummarySnapshot 补。 */
+export interface SessionFileSummary {
+  hasUserMessage: boolean;
+  firstUserMessage: string;
+  lastAssistantMessage: string;
+  lastTurnStatus?: SessionTurnStatusEvent;
+  eventCount: number;
+  firstTime?: string;
+  lastTime?: string;
+}
+
+/**
+ * 代替逐行解析算出摘要。handle 是已经核对过的句柄，调用方在前后各核对一次指纹，变了就丢掉结果。
+ * 结果会写进持久缓存，必须与逐行解析完全相同；算不了时返回 undefined，由原有实现计算并报错。
+ */
+export type SessionFileSummarizer = (request: {
+  handle: FileHandle;
+  filePath: string;
+  size: number;
+  storage: SessionStorageLocation;
+}) => Promise<SessionFileSummary | undefined>;
+
+/** 读出一条 turn_status，解析和校验与逐行读取时相同。位置来自另一个进程：不是恰好一整行，或者不是 turn_status，都抛出。 */
+export async function readTurnStatusLine(
+  handle: FileHandle,
+  size: number,
+  { line, offset, length }: { line: number; offset: number; length: number }
+): Promise<SessionTurnStatusEvent> {
+  // 连同前后的换行一起读，确认两端都在行的边界上。
+  const start = Math.max(0, offset - 1);
+  const end = offset + length + 1;
+  if (length < 1 || length > maxSessionEventLineBytes || end > size) throw new Error("The turn status position is out of range.");
+  const bytes = Buffer.alloc(end - start);
+  for (let read = 0; read < bytes.length;) {
+    const { bytesRead } = await handle.read(bytes, read, bytes.length - read, start + read);
+    if (bytesRead === 0) throw new Error("Session changed while reading history.");
+    read += bytesRead;
+  }
+  const content = bytes.subarray(offset - start);
+  if (offset > 0 && bytes[0] !== 0x0a || content.indexOf(0x0a) !== length) throw new Error("The turn status position is not a whole line.");
+  const event = parseSessionEventsWithPrefix(content.toString("utf8"), {}, [], line - 1).events[0];
+  if (event?.type !== "turn_status") throw new Error("The turn status position holds another event.");
+  return event;
+}
+
 export async function readSessionSummary(
   workspaceRoot: string,
-  session: string | undefined
+  session: string | undefined,
+  summarizeFile?: SessionFileSummarizer
 ): Promise<SessionSummary | undefined> {
-  return (await readSessionSummarySnapshot(workspaceRoot, session)).summary;
+  return (await readSessionSummarySnapshot(workspaceRoot, session, summarizeFile)).summary;
 }
 
 async function readSessionSummarySnapshot(
   workspaceRoot: string,
-  session: string | undefined
+  session: string | undefined,
+  summarizeFile?: SessionFileSummarizer
 ): Promise<{ summary: SessionSummary | undefined; fingerprint: SessionFileFingerprint }> {
   const result = await readSessionFileOrCached(workspaceRoot, session, (filePath, stat) => {
     const entry = summaryCache.get(filePath);
@@ -497,7 +545,15 @@ async function readSessionSummarySnapshot(
     if (!previous || !sameSessionFingerprint(previous.fingerprint, fingerprint)) return undefined;
     const events = lookupSessionEvents(filePath, fingerprint);
     return events === undefined ? undefined : { summary: structuredClone(summarizeSessionEvents(path.basename(filePath), events, stat)) };
-  }, async (handle, filePath, stat) => {
+  }, async (handle, filePath, stat, storage) => {
+    const computed = await summarizeFile?.({ handle, filePath, size: stat.size, storage });
+    if (computed) {
+      const { hasUserMessage, firstUserMessage, lastAssistantMessage, lastTurnStatus, eventCount } = computed;
+      return { summary: hasUserMessage ? {
+        fileName: path.basename(filePath), firstUserMessage, lastAssistantMessage, lastTurnStatus, eventCount,
+        createdAt: computed.firstTime ?? stat.birthtime.toISOString(), updatedAt: computed.lastTime ?? stat.mtime.toISOString()
+      } : undefined };
+    }
     let firstUser: SessionEvent | undefined;
     let lastAssistant: SessionEvent | undefined;
     let lastTurnStatus: SessionTurnStatusEvent | undefined;
@@ -647,7 +703,7 @@ function parseSessionEventsWithPrefix(
 }
 
 export async function listSessionSummaries(workspaceRoot: string, includeHeartbeat = true,
-  projection?: SessionSummaryProjection): Promise<SessionSummary[]> {
+  projection?: SessionSummaryProjection, summarizeFile?: SessionFileSummarizer): Promise<SessionSummary[]> {
   const files = (await listSessionFileSnapshots(workspaceRoot))
     .filter(({ fileName }) => includeHeartbeat || !isHeartbeatSessionId(sessionIdFromFile(fileName)));
   const summaries: Array<SessionSummary | undefined> = new Array(files.length);
@@ -667,7 +723,7 @@ export async function listSessionSummaries(workspaceRoot: string, includeHeartbe
           projection?.put(fileName, cached);
           continue;
         }
-        const current = await readSessionSummarySnapshot(workspaceRoot, fileName);
+        const current = await readSessionSummarySnapshot(workspaceRoot, fileName, summarizeFile);
         summaries[index] = current.summary;
         projection?.put(fileName, current);
       } catch {}

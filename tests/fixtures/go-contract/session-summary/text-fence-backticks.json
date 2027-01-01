@@ -1,0 +1,22 @@
+{
+  "name": "text-fence-backticks",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "```\n<think>kept in fence</think>\n```\nafter",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n<think>kept in fence</think>\\n```\\n<think>hidden</think>after\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```ts\\n</think>\\n```\\nafter\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```ts\n</think>\n```\nafter","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"text\\n```\\n<thi\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"text\n```\n<thi","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n<think>unclosed fence keeps everything</think>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n<think>unclosed fence keeps everything</think>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

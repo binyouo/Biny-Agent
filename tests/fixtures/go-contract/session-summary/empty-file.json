@@ -1,0 +1,13 @@
+{
+  "name": "empty-file",
+  "content": [],
+  "expected": {
+    "hasUserMessage": false,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 0,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

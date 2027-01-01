@@ -1,0 +1,19 @@
+{
+  "name": "order-across-lines-before-line-length",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\nnot json\n{\"k\":\""
+    },
+    {
+      "repeat": {
+        "text": "x"
+      },
+      "count": 16777215
+    },
+    {
+      "text": "\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

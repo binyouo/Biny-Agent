@@ -1,0 +1,22 @@
+{
+  "name": "json-whitespace-around-and-inside",
+  "content": [
+    {
+      "text": " \t{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"2026-01-01T00:00:01.000Z\"} \t\n  { \"type\" : \"assistant_message\" ,\t\"content\" :\r\"spaced\" }  \n {\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\t\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "spaced",
+    "lastTurnStatus": {
+      "line": 3,
+      "offset": 137,
+      "length": 75
+    },
+    "eventCount": 3,
+    "firstTime": "2026-01-01T00:00:01.000Z",
+    "lastTime": "2026-01-01T00:00:01.000Z"
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}"
+}

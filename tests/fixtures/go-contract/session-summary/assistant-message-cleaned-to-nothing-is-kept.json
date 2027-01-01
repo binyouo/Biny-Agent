@@ -1,0 +1,17 @@
+{
+  "name": "assistant-message-cleaned-to-nothing-is-kept",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"not this one\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>only</think>\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  }
+}
