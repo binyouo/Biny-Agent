@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-empty",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"empty\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"\"}}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

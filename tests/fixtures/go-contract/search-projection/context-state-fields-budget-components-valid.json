@@ -1,0 +1,190 @@
+{
+  "name": "context-state-fields-budget-components-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"budget.components[].id valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].id valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"x\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].id valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\" 文字\\n\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].requestedTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].requestedTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":-0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].requestedTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0.0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].requestedTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":1,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].requestedTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":1.0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].requestedTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":1e0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].requestedTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":1e-400,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].requestedTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":-1e-400,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].requestedTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0.5,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].requestedTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":4.9e-324,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].requestedTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":9007199254740992,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].requestedTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":1.7976931348623157e308,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].usedTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].usedTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":-0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].usedTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0.0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].usedTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":1,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].usedTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":1.0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].usedTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":1e0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].usedTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":1e-400,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].usedTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":-1e-400,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].usedTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0.5,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].usedTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":4.9e-324,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].usedTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":9007199254740992,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].usedTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":1.7976931348623157e308,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].disposition valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[].disposition valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"trimmed\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[].disposition valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"omitted\"}]},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "budget.components[].id valid 0",
+        "tokens": "budget.components .id valid"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "budget.components[].id valid 1",
+        "tokens": "budget.components .id valid"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "budget.components[].id valid 2",
+        "tokens": "budget.components .id valid"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "budget.components[].requestedTokens valid 0",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "budget.components[].requestedTokens valid 1",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "budget.components[].requestedTokens valid 2",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "budget.components[].requestedTokens valid 3",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "content": "budget.components[].requestedTokens valid 4",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 9,
+        "role": "user",
+        "content": "budget.components[].requestedTokens valid 5",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 10,
+        "role": "assistant",
+        "content": "budget.components[].requestedTokens valid 6",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 11,
+        "role": "user",
+        "content": "budget.components[].requestedTokens valid 7",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 12,
+        "role": "assistant",
+        "content": "budget.components[].requestedTokens valid 8",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 13,
+        "role": "user",
+        "content": "budget.components[].requestedTokens valid 9",
+        "tokens": "budget.components .requestedtokens valid"
+      },
+      {
+        "line": 14,
+        "role": "assistant",
+        "content": "budget.components[].requestedTokens valid 10",
+        "tokens": "budget.components .requestedtokens valid 10"
+      },
+      {
+        "line": 15,
+        "role": "user",
+        "content": "budget.components[].requestedTokens valid 11",
+        "tokens": "budget.components .requestedtokens valid 11"
+      },
+      {
+        "line": 16,
+        "role": "assistant",
+        "content": "budget.components[].usedTokens valid 0",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 17,
+        "role": "user",
+        "content": "budget.components[].usedTokens valid 1",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 18,
+        "role": "assistant",
+        "content": "budget.components[].usedTokens valid 2",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 19,
+        "role": "user",
+        "content": "budget.components[].usedTokens valid 3",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 20,
+        "role": "assistant",
+        "content": "budget.components[].usedTokens valid 4",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 21,
+        "role": "user",
+        "content": "budget.components[].usedTokens valid 5",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 22,
+        "role": "assistant",
+        "content": "budget.components[].usedTokens valid 6",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 23,
+        "role": "user",
+        "content": "budget.components[].usedTokens valid 7",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 24,
+        "role": "assistant",
+        "content": "budget.components[].usedTokens valid 8",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 25,
+        "role": "user",
+        "content": "budget.components[].usedTokens valid 9",
+        "tokens": "budget.components .usedtokens valid"
+      },
+      {
+        "line": 26,
+        "role": "assistant",
+        "content": "budget.components[].usedTokens valid 10",
+        "tokens": "budget.components .usedtokens valid 10"
+      },
+      {
+        "line": 27,
+        "role": "user",
+        "content": "budget.components[].usedTokens valid 11",
+        "tokens": "budget.components .usedtokens valid 11"
+      },
+      {
+        "line": 28,
+        "role": "assistant",
+        "content": "budget.components[].disposition valid 0",
+        "tokens": "budget.components .disposition valid"
+      },
+      {
+        "line": 29,
+        "role": "user",
+        "content": "budget.components[].disposition valid 1",
+        "tokens": "budget.components .disposition valid"
+      },
+      {
+        "line": 30,
+        "role": "assistant",
+        "content": "budget.components[].disposition valid 2",
+        "tokens": "budget.components .disposition valid"
+      }
+    ]
+  }
+}

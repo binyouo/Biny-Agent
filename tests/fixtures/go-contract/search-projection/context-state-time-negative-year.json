@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-negative-year",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"negative-year\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"-000001-01-01T00:00:00.000Z\"},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "negative-year",
+        "tokens": "negative-year"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

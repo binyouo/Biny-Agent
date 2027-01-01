@@ -9,7 +9,7 @@ const headerBytes = 4;
  * 业务方法的修订号，与服务端握手返回的 revisions 逐项核对。方法的行为改变时两端一起加一，
  * 用来认出方法名相同、行为已经不同的旧二进制。内置方法和测试方法不在这里，不核对。
  */
-export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1, "search.project": 1, "read.page": 1 };
+export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1, "search.project": 2, "read.page": 1 };
 
 /** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
 const serverErrorCodes = [
@@ -19,7 +19,7 @@ const serverErrorCodes = [
   "unsupported_lone_surrogate", "unsupported_nesting_depth",
   "unsupported_glob", "unsupported_filename_encoding",
   // search.project：见 tests/fixtures/go-contract/search-projection/README.txt。
-  "unsupported_proto_key", "unsupported_number_notation", "unsupported_message_field",
+  "unsupported_proto_key", "unsupported_number_notation", "unsupported_timestamp_format",
   // read.page：见 tests/fixtures/go-contract/read-page/README.txt 第八节。
   "unsupported_platform", "unsupported_path", "unsupported_file_access", "unsupported_file_binding", "unsupported_file_size",
   "unsupported_line_length", "unsupported_text_encoding", "unsupported_page_size", "unsupported_file_change"

@@ -1,3 +1,4 @@
+import { hasLooseTime, randomContextState } from "./contextStateCases.js";
 import type { Random } from "./globCases.js";
 
 const pick = <T>(random: Random, values: readonly T[]): T => values[random(values.length)]!;
@@ -60,7 +61,7 @@ function lineRefusal(text: string, parsed: unknown): string | undefined {
   if (notation) return "unsupported_number_notation";
   if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && Object.hasOwn(parsed, "contextState")) {
     const { type } = parsed as { type?: unknown };
-    if (type === "user_message" || type === "assistant_message") return "unsupported_message_field";
+    if ((type === "user_message" || type === "assistant_message") && hasLooseTime(parsed.contextState)) return "unsupported_timestamp_format";
   }
   return undefined;
 }
@@ -212,9 +213,23 @@ function writeObject(random: Random, entries: [string, string][]): string {
   return `{${entries.map(([key, value]) => `${jsonString(random, key)}${colon}${value}`).join(comma)}}`;
 }
 
+/** contextState 的 JSON 原文。少数在开头或末尾再写一个键：在开头的会被后面同名的键覆盖，在末尾的覆盖前面的。 */
+function contextState(random: Random): string {
+  // 一个 contextState 有几十个数字，超出 Go 接受范围的写法要少得多，否则多数批都因为数字被拒绝，走不到校验。
+  const whole = () => chance(random, 3) ? sameValue(random, pick(random, integers), !chance(random, 500)) : pick(random, size);
+  const badWhole = () => chance(random, 3) ? sameValue(random, pick(random, tooLarge), !chance(random, 20)) : pick(random, notSize);
+  const { text } = randomContextState(random, whole, badWhole);
+  if (!text.startsWith('{"') || !chance(random, 12)) return text;
+  const extra = pick(random, [
+    '"lastCompactedAt":"1"', '"lastCompactedAt":1', '"lastCompactedAt":"2026-01-01T00:00:00.000Z"', '"compactedMessages":-1', '"compactedMessages":2', '"budget":{"measuredAt":"1"}', '"usageAnchor":[{"measuredAt":"1"}]',
+    '"LastCompactedAt":"1"', '"x":{"__proto__":1}', '"summary":"\\ud800"', '"summary":null,"summary":"last"', '"last\\u0043ompactedAt":"2026-02-29T00:00:00.000Z"'
+  ]);
+  return chance(random, 2) ? `{${extra},${text.slice(1)}` : `${text.slice(0, -1)},${extra}}`;
+}
+
 /** Go 必须拒绝的内容，随机加到任何一种对象上。contextState 加在其他事件上时不该拒绝。 */
 function addRefusals(random: Random, entries: [string, string][]): void {
-  if (chance(random, 30)) entries.push(["contextState", pick(random, ["null", "{}", "1", '{"budget":{}}'])]);
+  if (chance(random, 30)) entries.push(["contextState", chance(random, 2) ? contextState(random) : pick(random, ["null", "{}", "1", '{"budget":{}}', '{"lastCompactedAt":"1"}'])]);
   if (chance(random, 60)) entries.push(pick(random, [["__proto__", "1"], ["x", '{"a":[{"__proto__":null}]}'], ["__proto", "1"], ["x", '"__proto__"']] as [string, string][]));
   if (chance(random, 60)) entries.push(pick(random, [["k", '"a\\ud800b"'], ["k\udc00", "1"], ["k", '["\\ude42\\ud83d"]'], ["k", '"C:\\\\ud800"'], ["k", '"\\ud83d\\ude42"']] as [string, string][]));
   if (chance(random, 400)) entries.push(["deep", nested(9_994 + random(4))]);
@@ -240,10 +255,12 @@ function randomMessage(random: Random): string {
     const number = chance(random, 40) ? pick(random, exponentTraps)() : chance(random, 2) ? nearTie(random, chance(random, 2)) : sameValue(random, pick(random, chance(random, 2) ? integers : tooLarge), chance(random, 2));
     entries.push(pick(random, [["runtime", `{"eventId":"e","eventSeq":${number}}`], ["importSource", `{"format":"codex","record":${number}}`], ["attachments", `[{${file},"size":${number}}]`]] as [string, string][]));
   }
+  if (chance(random, 3)) entries.push(["contextState", contextState(random)]);
   addRefusals(random, entries);
   // 重复的键，同一个键可以重复好几次：后面的值可能合法也可能不合法。
   for (let repeats = chance(random, 8) ? pick(random, [1, 1, 1, 2, 3, 6]) : 0; repeats > 0; repeats -= 1) {
     const [key] = pick(random, entries);
+    if (key === "contextState") { entries.push([key, contextState(random)]); continue; }
     const [valid, invalid] = Object.hasOwn(forms, key) ? forms[key]! : [[jsonString(random, type), '"tool_result"', jsonString(random, "second")], ["1"]];
     entries.push([key, chance(random, 3) ? pick(random, invalid) : pick(random, valid)]);
   }

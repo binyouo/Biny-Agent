@@ -1,0 +1,382 @@
+{
+  "name": "context-state-fields-checkpoint-state-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.goal valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.goal[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.goal[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[\"\"],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.goal[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[\"x\"],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.goal[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[\" 文字\\n\"],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.constraints valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.constraints[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.constraints[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[\"\"],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.constraints[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[\"x\"],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.constraints[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[\" 文字\\n\"],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.done valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.done[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.done[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[\"\"],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.done[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[\"x\"],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.done[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[\" 文字\\n\"],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.inProgress valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.inProgress[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.inProgress[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[\"\"],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.inProgress[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[\"x\"],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.inProgress[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[\" 文字\\n\"],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.blocked valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.blocked[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.blocked[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[\"\"],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.blocked[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[\"x\"],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.blocked[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[\" 文字\\n\"],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.decisions valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.decisions[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.decisions[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[\"\"],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.decisions[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[\"x\"],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.decisions[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[\" 文字\\n\"],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.errorsAndFixes valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.errorsAndFixes[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.errorsAndFixes[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[\"\"],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.errorsAndFixes[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[\"x\"],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.errorsAndFixes[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[\" 文字\\n\"],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.userMessages valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.userMessages[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.userMessages[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[\"\"],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.userMessages[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[\"x\"],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.userMessages[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[\" 文字\\n\"],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.nextSteps valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.nextSteps[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.nextSteps[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[\"\"],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.nextSteps[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[\"x\"],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.nextSteps[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[\" 文字\\n\"],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.criticalContext valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.criticalContext[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.criticalContext[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[\"\"]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.criticalContext[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[\"x\"]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.criticalContext[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[\" 文字\\n\"]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.promises valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.promises valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"promises\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.promises[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"promises\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.promises[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"promises\":[\"\"]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.promises[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"promises\":[\"x\"]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.promises[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"promises\":[\" 文字\\n\"]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.waitingOn valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.waitingOn valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"waitingOn\":[]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.waitingOn[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"waitingOn\":[]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.waitingOn[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"waitingOn\":[\"\"]}}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.state.waitingOn[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"waitingOn\":[\"x\"]}}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.state.waitingOn[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"state\":{\"goal\":[],\"constraints\":[],\"done\":[],\"inProgress\":[],\"blocked\":[],\"decisions\":[],\"errorsAndFixes\":[],\"userMessages\":[],\"nextSteps\":[],\"criticalContext\":[],\"waitingOn\":[\" 文字\\n\"]}}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "checkpoint.state.goal valid 0",
+        "tokens": "checkpoint.state.goal valid"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "checkpoint.state.goal[] valid 0",
+        "tokens": "checkpoint.state.goal valid"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "checkpoint.state.goal[] valid 1",
+        "tokens": "checkpoint.state.goal valid"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "checkpoint.state.goal[] valid 2",
+        "tokens": "checkpoint.state.goal valid"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "checkpoint.state.goal[] valid 3",
+        "tokens": "checkpoint.state.goal valid"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "checkpoint.state.constraints valid 0",
+        "tokens": "checkpoint.state.constraints valid"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "checkpoint.state.constraints[] valid 0",
+        "tokens": "checkpoint.state.constraints valid"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "checkpoint.state.constraints[] valid 1",
+        "tokens": "checkpoint.state.constraints valid"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "checkpoint.state.constraints[] valid 2",
+        "tokens": "checkpoint.state.constraints valid"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "checkpoint.state.constraints[] valid 3",
+        "tokens": "checkpoint.state.constraints valid"
+      },
+      {
+        "line": 11,
+        "role": "assistant",
+        "content": "checkpoint.state.done valid 0",
+        "tokens": "checkpoint.state.done valid"
+      },
+      {
+        "line": 12,
+        "role": "assistant",
+        "content": "checkpoint.state.done[] valid 0",
+        "tokens": "checkpoint.state.done valid"
+      },
+      {
+        "line": 13,
+        "role": "user",
+        "content": "checkpoint.state.done[] valid 1",
+        "tokens": "checkpoint.state.done valid"
+      },
+      {
+        "line": 14,
+        "role": "assistant",
+        "content": "checkpoint.state.done[] valid 2",
+        "tokens": "checkpoint.state.done valid"
+      },
+      {
+        "line": 15,
+        "role": "user",
+        "content": "checkpoint.state.done[] valid 3",
+        "tokens": "checkpoint.state.done valid"
+      },
+      {
+        "line": 16,
+        "role": "assistant",
+        "content": "checkpoint.state.inProgress valid 0",
+        "tokens": "checkpoint.state.inprogress valid"
+      },
+      {
+        "line": 17,
+        "role": "assistant",
+        "content": "checkpoint.state.inProgress[] valid 0",
+        "tokens": "checkpoint.state.inprogress valid"
+      },
+      {
+        "line": 18,
+        "role": "user",
+        "content": "checkpoint.state.inProgress[] valid 1",
+        "tokens": "checkpoint.state.inprogress valid"
+      },
+      {
+        "line": 19,
+        "role": "assistant",
+        "content": "checkpoint.state.inProgress[] valid 2",
+        "tokens": "checkpoint.state.inprogress valid"
+      },
+      {
+        "line": 20,
+        "role": "user",
+        "content": "checkpoint.state.inProgress[] valid 3",
+        "tokens": "checkpoint.state.inprogress valid"
+      },
+      {
+        "line": 21,
+        "role": "assistant",
+        "content": "checkpoint.state.blocked valid 0",
+        "tokens": "checkpoint.state.blocked valid"
+      },
+      {
+        "line": 22,
+        "role": "assistant",
+        "content": "checkpoint.state.blocked[] valid 0",
+        "tokens": "checkpoint.state.blocked valid"
+      },
+      {
+        "line": 23,
+        "role": "user",
+        "content": "checkpoint.state.blocked[] valid 1",
+        "tokens": "checkpoint.state.blocked valid"
+      },
+      {
+        "line": 24,
+        "role": "assistant",
+        "content": "checkpoint.state.blocked[] valid 2",
+        "tokens": "checkpoint.state.blocked valid"
+      },
+      {
+        "line": 25,
+        "role": "user",
+        "content": "checkpoint.state.blocked[] valid 3",
+        "tokens": "checkpoint.state.blocked valid"
+      },
+      {
+        "line": 26,
+        "role": "assistant",
+        "content": "checkpoint.state.decisions valid 0",
+        "tokens": "checkpoint.state.decisions valid"
+      },
+      {
+        "line": 27,
+        "role": "assistant",
+        "content": "checkpoint.state.decisions[] valid 0",
+        "tokens": "checkpoint.state.decisions valid"
+      },
+      {
+        "line": 28,
+        "role": "user",
+        "content": "checkpoint.state.decisions[] valid 1",
+        "tokens": "checkpoint.state.decisions valid"
+      },
+      {
+        "line": 29,
+        "role": "assistant",
+        "content": "checkpoint.state.decisions[] valid 2",
+        "tokens": "checkpoint.state.decisions valid"
+      },
+      {
+        "line": 30,
+        "role": "user",
+        "content": "checkpoint.state.decisions[] valid 3",
+        "tokens": "checkpoint.state.decisions valid"
+      },
+      {
+        "line": 31,
+        "role": "assistant",
+        "content": "checkpoint.state.errorsAndFixes valid 0",
+        "tokens": "checkpoint.state.errorsandfixes valid"
+      },
+      {
+        "line": 32,
+        "role": "assistant",
+        "content": "checkpoint.state.errorsAndFixes[] valid 0",
+        "tokens": "checkpoint.state.errorsandfixes valid"
+      },
+      {
+        "line": 33,
+        "role": "user",
+        "content": "checkpoint.state.errorsAndFixes[] valid 1",
+        "tokens": "checkpoint.state.errorsandfixes valid"
+      },
+      {
+        "line": 34,
+        "role": "assistant",
+        "content": "checkpoint.state.errorsAndFixes[] valid 2",
+        "tokens": "checkpoint.state.errorsandfixes valid"
+      },
+      {
+        "line": 35,
+        "role": "user",
+        "content": "checkpoint.state.errorsAndFixes[] valid 3",
+        "tokens": "checkpoint.state.errorsandfixes valid"
+      },
+      {
+        "line": 36,
+        "role": "assistant",
+        "content": "checkpoint.state.userMessages valid 0",
+        "tokens": "checkpoint.state.usermessages valid"
+      },
+      {
+        "line": 37,
+        "role": "assistant",
+        "content": "checkpoint.state.userMessages[] valid 0",
+        "tokens": "checkpoint.state.usermessages valid"
+      },
+      {
+        "line": 38,
+        "role": "user",
+        "content": "checkpoint.state.userMessages[] valid 1",
+        "tokens": "checkpoint.state.usermessages valid"
+      },
+      {
+        "line": 39,
+        "role": "assistant",
+        "content": "checkpoint.state.userMessages[] valid 2",
+        "tokens": "checkpoint.state.usermessages valid"
+      },
+      {
+        "line": 40,
+        "role": "user",
+        "content": "checkpoint.state.userMessages[] valid 3",
+        "tokens": "checkpoint.state.usermessages valid"
+      },
+      {
+        "line": 41,
+        "role": "assistant",
+        "content": "checkpoint.state.nextSteps valid 0",
+        "tokens": "checkpoint.state.nextsteps valid"
+      },
+      {
+        "line": 42,
+        "role": "assistant",
+        "content": "checkpoint.state.nextSteps[] valid 0",
+        "tokens": "checkpoint.state.nextsteps valid"
+      },
+      {
+        "line": 43,
+        "role": "user",
+        "content": "checkpoint.state.nextSteps[] valid 1",
+        "tokens": "checkpoint.state.nextsteps valid"
+      },
+      {
+        "line": 44,
+        "role": "assistant",
+        "content": "checkpoint.state.nextSteps[] valid 2",
+        "tokens": "checkpoint.state.nextsteps valid"
+      },
+      {
+        "line": 45,
+        "role": "user",
+        "content": "checkpoint.state.nextSteps[] valid 3",
+        "tokens": "checkpoint.state.nextsteps valid"
+      },
+      {
+        "line": 46,
+        "role": "assistant",
+        "content": "checkpoint.state.criticalContext valid 0",
+        "tokens": "checkpoint.state.criticalcontext valid"
+      },
+      {
+        "line": 47,
+        "role": "assistant",
+        "content": "checkpoint.state.criticalContext[] valid 0",
+        "tokens": "checkpoint.state.criticalcontext valid"
+      },
+      {
+        "line": 48,
+        "role": "user",
+        "content": "checkpoint.state.criticalContext[] valid 1",
+        "tokens": "checkpoint.state.criticalcontext valid"
+      },
+      {
+        "line": 49,
+        "role": "assistant",
+        "content": "checkpoint.state.criticalContext[] valid 2",
+        "tokens": "checkpoint.state.criticalcontext valid"
+      },
+      {
+        "line": 50,
+        "role": "user",
+        "content": "checkpoint.state.criticalContext[] valid 3",
+        "tokens": "checkpoint.state.criticalcontext valid"
+      },
+      {
+        "line": 51,
+        "role": "assistant",
+        "content": "checkpoint.state.promises valid 0",
+        "tokens": "checkpoint.state.promises valid"
+      },
+      {
+        "line": 52,
+        "role": "user",
+        "content": "checkpoint.state.promises valid 1",
+        "tokens": "checkpoint.state.promises valid"
+      },
+      {
+        "line": 53,
+        "role": "assistant",
+        "content": "checkpoint.state.promises[] valid 0",
+        "tokens": "checkpoint.state.promises valid"
+      },
+      {
+        "line": 54,
+        "role": "user",
+        "content": "checkpoint.state.promises[] valid 1",
+        "tokens": "checkpoint.state.promises valid"
+      },
+      {
+        "line": 55,
+        "role": "assistant",
+        "content": "checkpoint.state.promises[] valid 2",
+        "tokens": "checkpoint.state.promises valid"
+      },
+      {
+        "line": 56,
+        "role": "user",
+        "content": "checkpoint.state.promises[] valid 3",
+        "tokens": "checkpoint.state.promises valid"
+      },
+      {
+        "line": 57,
+        "role": "assistant",
+        "content": "checkpoint.state.waitingOn valid 0",
+        "tokens": "checkpoint.state.waitingon valid"
+      },
+      {
+        "line": 58,
+        "role": "user",
+        "content": "checkpoint.state.waitingOn valid 1",
+        "tokens": "checkpoint.state.waitingon valid"
+      },
+      {
+        "line": 59,
+        "role": "assistant",
+        "content": "checkpoint.state.waitingOn[] valid 0",
+        "tokens": "checkpoint.state.waitingon valid"
+      },
+      {
+        "line": 60,
+        "role": "user",
+        "content": "checkpoint.state.waitingOn[] valid 1",
+        "tokens": "checkpoint.state.waitingon valid"
+      },
+      {
+        "line": 61,
+        "role": "assistant",
+        "content": "checkpoint.state.waitingOn[] valid 2",
+        "tokens": "checkpoint.state.waitingon valid"
+      },
+      {
+        "line": 62,
+        "role": "user",
+        "content": "checkpoint.state.waitingOn[] valid 3",
+        "tokens": "checkpoint.state.waitingon valid"
+      }
+    ]
+  }
+}

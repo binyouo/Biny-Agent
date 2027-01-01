@@ -151,9 +151,10 @@ for (const [name, result] of [
 }
 
 for (const [name, server, reason, sent] of [
-  ["Go 拒绝这一批", { searchProject: { error: "unsupported_message_field" } }, "unsupported_message_field", 1],
+  ["Go 拒绝这一批", { searchProject: { error: "unsupported_timestamp_format" } }, "unsupported_timestamp_format", 1],
   ["Go 内部出错", { searchProject: { error: "internal" } }, "internal", 1],
-  ["修订号不同", { revisions: { "search.project": 2 } }, "method_revision_mismatch", 0],
+  ["二进制是旧的（修订号 1）", { revisions: { "search.project": 1 } }, "method_revision_mismatch", 0],
+  ["二进制比客户端新（修订号 3）", { revisions: { "search.project": 3 } }, "method_revision_mismatch", 0],
   ["服务端没有报告修订号", { revisions: null }, "method_revision_mismatch", 0]
 ] as const) {
   test(`${name}时改由 TypeScript 计算，记录里只有原因`, limit, async context => {
@@ -164,6 +165,19 @@ for (const [name, server, reason, sent] of [
     assert.doesNotMatch(await fs.readFile(path.join(base, "logs/go-backend.jsonl"), "utf8"), /marker|session text|visible/u);
   });
 }
+
+test("带 contextState 的一批照常发给 Go；旧二进制不会收到它，由 TypeScript 计算", limit, async context => {
+  const contextState = { budget: { maxTokens: 1, usedTokens: 0, omitted: [], autoCompacted: false }, compactedMessages: 0 };
+  const text = event({ type: "assistant_message", content: "final answer", contextState }) + event({ type: "assistant_message", content: "invalid state", contextState: {} });
+  const current = await fixture(context, { searchProject: { result: { rows: [row] } } });
+  assert.deepEqual(await current.indexed(text, current.project), [{ message_id: null, role: "user", time: null, body: hex("from go"), tokens: hex("from go") }]);
+  assert.deepEqual((await current.requests()).map(({ bytes }) => bytes), [Buffer.byteLength(text)]);
+  assert.deepEqual(await current.records(), []);
+  const old = await fixture(context, { searchProject: { result: { rows: [row] } }, revisions: { "search.project": 1 } });
+  assert.deepEqual(await old.indexed(text, old.project), [{ message_id: null, role: "assistant", time: null, body: hex("final answer"), tokens: hex("final answer") }]);
+  assert.deepEqual(await old.requests(), []);
+  assert.deepEqual((await old.records()).map(({ reason, count }) => ({ reason, count })), [{ reason: "method_revision_mismatch", count: 1 }]);
+});
 
 test("超过 4 MiB 的一批不发给 Go，也不起进程，原因单独记录；同一个文件里之后的批照常交给 Go", limit, async context => {
   const { indexed, project, requests, pids, records } = await fixture(context, { searchProject: { result: { rows: [row] } } });

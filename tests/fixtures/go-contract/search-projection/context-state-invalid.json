@@ -5,6 +5,5 @@
   },
   "expected": {
     "rows": []
-  },
-  "goError": "unsupported_message_field"
+  }
 }

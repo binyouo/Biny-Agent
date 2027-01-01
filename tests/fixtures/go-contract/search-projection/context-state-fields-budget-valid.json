@@ -1,0 +1,1606 @@
+{
+  "name": "context-state-fields-budget-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"budget.maxTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":-0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0.0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":1,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":1.0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":1e0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":1e-400,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":-1e-400,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0.5,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":4.9e-324,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":9007199254740992,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":1.7976931348623157e308,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.usedTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.usedTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":-0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.usedTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0.0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.usedTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":1,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.usedTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":1.0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.usedTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":1e0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.usedTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":1e-400,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.usedTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":-1e-400,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.usedTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0.5,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.usedTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":4.9e-324,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.usedTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":9007199254740992,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.usedTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":1.7976931348623157e308,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.omitted valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.omitted[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.omitted[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.omitted[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"x\"],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.omitted[] valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\" 文字\\n\"],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompacted valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":true},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompacted valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.source valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.source valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"source\":\"estimated\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.source valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"source\":\"provider\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.measuredAt valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.measuredAt valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.measuredAt valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-12-31T23:59:59.999Z\"},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.measuredAt valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"0000-01-01T00:00:00.000Z\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.measuredAt valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"9999-12-31T23:59:59.999Z\"},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.measuredAt valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2024-02-29T12:30:45.678Z\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.measuredAt valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2000-02-29T00:00:00.001Z\"},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.measuredAt valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"0000-02-29T00:00:00.000Z\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.measuredAt valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-02-28T09:08:07.060Z\"},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.measuredAt valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-04-30T10:20:30.400Z\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.modelAlias valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.modelAlias valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"modelAlias\":\"\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.modelAlias valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"modelAlias\":\"x\"},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.modelAlias valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"modelAlias\":\" 文字\\n\"},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindowIsFallback valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindowIsFallback valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindowIsFallback\":true},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindowIsFallback valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindowIsFallback\":false},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.cacheHitRate valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.cacheHitRate valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.cacheHitRate valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.cacheHitRate valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.cacheHitRate valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.cacheHitRate valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.cacheHitRate valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.cacheHitRate valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.cacheHitRate valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.cacheHitRate valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.cacheHitRate valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.cacheHitRate valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"cacheHitRate\":1.0000000000000001},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0,\"unknown\":[null,{\"measuredAt\":\"1\"}],\"constructor\":1}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[]},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.components[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\"}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.components[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"components\":[{\"id\":\"\",\"requestedTokens\":0,\"usedTokens\":0,\"disposition\":\"included\",\"unknown\":[null,{\"measuredAt\":\"1\"}],\"constructor\":1}]},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindow valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindow valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindow valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindow valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindow valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextWindow valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextWindow valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextWindow\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindow valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindow valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindow valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindow valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindow valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindow valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindow valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindow\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindowPercent valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindowPercent valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindowPercent valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindowPercent valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindowPercent valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.effectiveContextWindowPercent valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.effectiveContextWindowPercent valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"effectiveContextWindowPercent\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextReserveTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextReserveTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextReserveTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextReserveTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextReserveTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.contextReserveTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.contextReserveTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"contextReserveTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompactTokenLimit valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompactTokenLimit valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompactTokenLimit valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompactTokenLimit valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompactTokenLimit valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.autoCompactTokenLimit valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.autoCompactTokenLimit valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"autoCompactTokenLimit\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxOutputTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxOutputTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxOutputTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxOutputTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxOutputTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.maxOutputTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.maxOutputTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"maxOutputTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.requestedTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.requestedTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.requestedTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.requestedTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.requestedTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.requestedTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.requestedTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"requestedTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.estimatedTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.estimatedTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.estimatedTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.estimatedTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.estimatedTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.estimatedTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.estimatedTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"estimatedTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.providerInputTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.providerInputTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.providerInputTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.providerInputTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.providerInputTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.providerInputTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.providerInputTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"providerInputTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reserveTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reserveTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reserveTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reserveTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reserveTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reserveTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reserveTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reserveTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.outputReserveTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.outputReserveTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.outputReserveTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.outputReserveTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.outputReserveTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.outputReserveTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.outputReserveTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"outputReserveTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reasoningReserveTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reasoningReserveTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reasoningReserveTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reasoningReserveTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reasoningReserveTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.reasoningReserveTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.reasoningReserveTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"reasoningReserveTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.toolSchemaReserveTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.toolSchemaReserveTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.toolSchemaReserveTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.toolSchemaReserveTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.toolSchemaReserveTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.toolSchemaReserveTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.toolSchemaReserveTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"toolSchemaReserveTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.systemPromptReserveTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.systemPromptReserveTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.systemPromptReserveTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.systemPromptReserveTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.systemPromptReserveTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.systemPromptReserveTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.systemPromptReserveTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"systemPromptReserveTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":-0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":0.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":1},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":1.0},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":1e0},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":1e-400},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":-1e-400},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":0.5},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":4.9e-324},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":9007199254740992},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.protocolSafetyMarginTokens valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"protocolSafetyMarginTokens\":1.7976931348623157e308},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "budget.maxTokens valid 0",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "budget.maxTokens valid 1",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "budget.maxTokens valid 2",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "budget.maxTokens valid 3",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "budget.maxTokens valid 4",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "budget.maxTokens valid 5",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "budget.maxTokens valid 6",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "budget.maxTokens valid 7",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "budget.maxTokens valid 8",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "budget.maxTokens valid 9",
+        "tokens": "budget.maxtokens valid"
+      },
+      {
+        "line": 11,
+        "role": "assistant",
+        "content": "budget.maxTokens valid 10",
+        "tokens": "budget.maxtokens valid 10"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "budget.maxTokens valid 11",
+        "tokens": "budget.maxtokens valid 11"
+      },
+      {
+        "line": 13,
+        "role": "assistant",
+        "content": "budget.usedTokens valid 0",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 14,
+        "role": "user",
+        "content": "budget.usedTokens valid 1",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 15,
+        "role": "assistant",
+        "content": "budget.usedTokens valid 2",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 16,
+        "role": "user",
+        "content": "budget.usedTokens valid 3",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 17,
+        "role": "assistant",
+        "content": "budget.usedTokens valid 4",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 18,
+        "role": "user",
+        "content": "budget.usedTokens valid 5",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 19,
+        "role": "assistant",
+        "content": "budget.usedTokens valid 6",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 20,
+        "role": "user",
+        "content": "budget.usedTokens valid 7",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 21,
+        "role": "assistant",
+        "content": "budget.usedTokens valid 8",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 22,
+        "role": "user",
+        "content": "budget.usedTokens valid 9",
+        "tokens": "budget.usedtokens valid"
+      },
+      {
+        "line": 23,
+        "role": "assistant",
+        "content": "budget.usedTokens valid 10",
+        "tokens": "budget.usedtokens valid 10"
+      },
+      {
+        "line": 24,
+        "role": "user",
+        "content": "budget.usedTokens valid 11",
+        "tokens": "budget.usedtokens valid 11"
+      },
+      {
+        "line": 25,
+        "role": "assistant",
+        "content": "budget.omitted valid 0",
+        "tokens": "budget.omitted valid"
+      },
+      {
+        "line": 26,
+        "role": "assistant",
+        "content": "budget.omitted[] valid 0",
+        "tokens": "budget.omitted valid"
+      },
+      {
+        "line": 27,
+        "role": "user",
+        "content": "budget.omitted[] valid 1",
+        "tokens": "budget.omitted valid"
+      },
+      {
+        "line": 28,
+        "role": "assistant",
+        "content": "budget.omitted[] valid 2",
+        "tokens": "budget.omitted valid"
+      },
+      {
+        "line": 29,
+        "role": "user",
+        "content": "budget.omitted[] valid 3",
+        "tokens": "budget.omitted valid"
+      },
+      {
+        "line": 30,
+        "role": "assistant",
+        "content": "budget.autoCompacted valid 0",
+        "tokens": "budget.autocompacted valid"
+      },
+      {
+        "line": 31,
+        "role": "user",
+        "content": "budget.autoCompacted valid 1",
+        "tokens": "budget.autocompacted valid"
+      },
+      {
+        "line": 32,
+        "role": "assistant",
+        "content": "budget.source valid 0",
+        "tokens": "budget.source valid"
+      },
+      {
+        "line": 33,
+        "role": "user",
+        "content": "budget.source valid 1",
+        "tokens": "budget.source valid"
+      },
+      {
+        "line": 34,
+        "role": "assistant",
+        "content": "budget.source valid 2",
+        "tokens": "budget.source valid"
+      },
+      {
+        "line": 35,
+        "role": "assistant",
+        "content": "budget.measuredAt valid 0",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 36,
+        "role": "user",
+        "content": "budget.measuredAt valid 1",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 37,
+        "role": "assistant",
+        "content": "budget.measuredAt valid 2",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 38,
+        "role": "user",
+        "content": "budget.measuredAt valid 3",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 39,
+        "role": "assistant",
+        "content": "budget.measuredAt valid 4",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 40,
+        "role": "user",
+        "content": "budget.measuredAt valid 5",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 41,
+        "role": "assistant",
+        "content": "budget.measuredAt valid 6",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 42,
+        "role": "user",
+        "content": "budget.measuredAt valid 7",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 43,
+        "role": "assistant",
+        "content": "budget.measuredAt valid 8",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 44,
+        "role": "user",
+        "content": "budget.measuredAt valid 9",
+        "tokens": "budget.measuredat valid"
+      },
+      {
+        "line": 45,
+        "role": "assistant",
+        "content": "budget.modelAlias valid 0",
+        "tokens": "budget.modelalias valid"
+      },
+      {
+        "line": 46,
+        "role": "user",
+        "content": "budget.modelAlias valid 1",
+        "tokens": "budget.modelalias valid"
+      },
+      {
+        "line": 47,
+        "role": "assistant",
+        "content": "budget.modelAlias valid 2",
+        "tokens": "budget.modelalias valid"
+      },
+      {
+        "line": 48,
+        "role": "user",
+        "content": "budget.modelAlias valid 3",
+        "tokens": "budget.modelalias valid"
+      },
+      {
+        "line": 49,
+        "role": "assistant",
+        "content": "budget.contextWindowIsFallback valid 0",
+        "tokens": "budget.contextwindowisfallback valid"
+      },
+      {
+        "line": 50,
+        "role": "user",
+        "content": "budget.contextWindowIsFallback valid 1",
+        "tokens": "budget.contextwindowisfallback valid"
+      },
+      {
+        "line": 51,
+        "role": "assistant",
+        "content": "budget.contextWindowIsFallback valid 2",
+        "tokens": "budget.contextwindowisfallback valid"
+      },
+      {
+        "line": 52,
+        "role": "assistant",
+        "content": "budget.cacheHitRate valid 0",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 53,
+        "role": "user",
+        "content": "budget.cacheHitRate valid 1",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 54,
+        "role": "assistant",
+        "content": "budget.cacheHitRate valid 2",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 55,
+        "role": "user",
+        "content": "budget.cacheHitRate valid 3",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 56,
+        "role": "assistant",
+        "content": "budget.cacheHitRate valid 4",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 57,
+        "role": "user",
+        "content": "budget.cacheHitRate valid 5",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 58,
+        "role": "assistant",
+        "content": "budget.cacheHitRate valid 6",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 59,
+        "role": "user",
+        "content": "budget.cacheHitRate valid 7",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 60,
+        "role": "assistant",
+        "content": "budget.cacheHitRate valid 8",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 61,
+        "role": "user",
+        "content": "budget.cacheHitRate valid 9",
+        "tokens": "budget.cachehitrate valid"
+      },
+      {
+        "line": 62,
+        "role": "assistant",
+        "content": "budget.cacheHitRate valid 10",
+        "tokens": "budget.cachehitrate valid 10"
+      },
+      {
+        "line": 63,
+        "role": "user",
+        "content": "budget.cacheHitRate valid 11",
+        "tokens": "budget.cachehitrate valid 11"
+      },
+      {
+        "line": 64,
+        "role": "assistant",
+        "content": "budget.breakdown valid 0",
+        "tokens": "budget.breakdown valid"
+      },
+      {
+        "line": 65,
+        "role": "user",
+        "content": "budget.breakdown valid 1",
+        "tokens": "budget.breakdown valid"
+      },
+      {
+        "line": 66,
+        "role": "assistant",
+        "content": "budget.breakdown valid 2",
+        "tokens": "budget.breakdown valid"
+      },
+      {
+        "line": 67,
+        "role": "assistant",
+        "content": "budget.components valid 0",
+        "tokens": "budget.components valid"
+      },
+      {
+        "line": 68,
+        "role": "user",
+        "content": "budget.components valid 1",
+        "tokens": "budget.components valid"
+      },
+      {
+        "line": 69,
+        "role": "assistant",
+        "content": "budget.components[] valid 0",
+        "tokens": "budget.components valid"
+      },
+      {
+        "line": 70,
+        "role": "user",
+        "content": "budget.components[] valid 1",
+        "tokens": "budget.components valid"
+      },
+      {
+        "line": 71,
+        "role": "assistant",
+        "content": "budget.components[] valid 2",
+        "tokens": "budget.components valid"
+      },
+      {
+        "line": 72,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 0",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 73,
+        "role": "user",
+        "content": "budget.contextWindow valid 1",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 74,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 2",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 75,
+        "role": "user",
+        "content": "budget.contextWindow valid 3",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 76,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 4",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 77,
+        "role": "user",
+        "content": "budget.contextWindow valid 5",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 78,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 6",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 79,
+        "role": "user",
+        "content": "budget.contextWindow valid 7",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 80,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 8",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 81,
+        "role": "user",
+        "content": "budget.contextWindow valid 9",
+        "tokens": "budget.contextwindow valid"
+      },
+      {
+        "line": 82,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 10",
+        "tokens": "budget.contextwindow valid 10"
+      },
+      {
+        "line": 83,
+        "role": "user",
+        "content": "budget.contextWindow valid 11",
+        "tokens": "budget.contextwindow valid 11"
+      },
+      {
+        "line": 84,
+        "role": "assistant",
+        "content": "budget.contextWindow valid 12",
+        "tokens": "budget.contextwindow valid 12"
+      },
+      {
+        "line": 85,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 0",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 86,
+        "role": "user",
+        "content": "budget.effectiveContextWindow valid 1",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 87,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 2",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 88,
+        "role": "user",
+        "content": "budget.effectiveContextWindow valid 3",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 89,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 4",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 90,
+        "role": "user",
+        "content": "budget.effectiveContextWindow valid 5",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 91,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 6",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 92,
+        "role": "user",
+        "content": "budget.effectiveContextWindow valid 7",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 93,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 8",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 94,
+        "role": "user",
+        "content": "budget.effectiveContextWindow valid 9",
+        "tokens": "budget.effectivecontextwindow valid"
+      },
+      {
+        "line": 95,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 10",
+        "tokens": "budget.effectivecontextwindow valid 10"
+      },
+      {
+        "line": 96,
+        "role": "user",
+        "content": "budget.effectiveContextWindow valid 11",
+        "tokens": "budget.effectivecontextwindow valid 11"
+      },
+      {
+        "line": 97,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindow valid 12",
+        "tokens": "budget.effectivecontextwindow valid 12"
+      },
+      {
+        "line": 98,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 0",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 99,
+        "role": "user",
+        "content": "budget.effectiveContextWindowPercent valid 1",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 100,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 2",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 101,
+        "role": "user",
+        "content": "budget.effectiveContextWindowPercent valid 3",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 102,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 4",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 103,
+        "role": "user",
+        "content": "budget.effectiveContextWindowPercent valid 5",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 104,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 6",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 105,
+        "role": "user",
+        "content": "budget.effectiveContextWindowPercent valid 7",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 106,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 8",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 107,
+        "role": "user",
+        "content": "budget.effectiveContextWindowPercent valid 9",
+        "tokens": "budget.effectivecontextwindowpercent valid"
+      },
+      {
+        "line": 108,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 10",
+        "tokens": "budget.effectivecontextwindowpercent valid 10"
+      },
+      {
+        "line": 109,
+        "role": "user",
+        "content": "budget.effectiveContextWindowPercent valid 11",
+        "tokens": "budget.effectivecontextwindowpercent valid 11"
+      },
+      {
+        "line": 110,
+        "role": "assistant",
+        "content": "budget.effectiveContextWindowPercent valid 12",
+        "tokens": "budget.effectivecontextwindowpercent valid 12"
+      },
+      {
+        "line": 111,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 0",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 112,
+        "role": "user",
+        "content": "budget.contextReserveTokens valid 1",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 113,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 2",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 114,
+        "role": "user",
+        "content": "budget.contextReserveTokens valid 3",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 115,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 4",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 116,
+        "role": "user",
+        "content": "budget.contextReserveTokens valid 5",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 117,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 6",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 118,
+        "role": "user",
+        "content": "budget.contextReserveTokens valid 7",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 119,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 8",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 120,
+        "role": "user",
+        "content": "budget.contextReserveTokens valid 9",
+        "tokens": "budget.contextreservetokens valid"
+      },
+      {
+        "line": 121,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 10",
+        "tokens": "budget.contextreservetokens valid 10"
+      },
+      {
+        "line": 122,
+        "role": "user",
+        "content": "budget.contextReserveTokens valid 11",
+        "tokens": "budget.contextreservetokens valid 11"
+      },
+      {
+        "line": 123,
+        "role": "assistant",
+        "content": "budget.contextReserveTokens valid 12",
+        "tokens": "budget.contextreservetokens valid 12"
+      },
+      {
+        "line": 124,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 0",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 125,
+        "role": "user",
+        "content": "budget.autoCompactTokenLimit valid 1",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 126,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 2",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 127,
+        "role": "user",
+        "content": "budget.autoCompactTokenLimit valid 3",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 128,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 4",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 129,
+        "role": "user",
+        "content": "budget.autoCompactTokenLimit valid 5",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 130,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 6",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 131,
+        "role": "user",
+        "content": "budget.autoCompactTokenLimit valid 7",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 132,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 8",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 133,
+        "role": "user",
+        "content": "budget.autoCompactTokenLimit valid 9",
+        "tokens": "budget.autocompacttokenlimit valid"
+      },
+      {
+        "line": 134,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 10",
+        "tokens": "budget.autocompacttokenlimit valid 10"
+      },
+      {
+        "line": 135,
+        "role": "user",
+        "content": "budget.autoCompactTokenLimit valid 11",
+        "tokens": "budget.autocompacttokenlimit valid 11"
+      },
+      {
+        "line": 136,
+        "role": "assistant",
+        "content": "budget.autoCompactTokenLimit valid 12",
+        "tokens": "budget.autocompacttokenlimit valid 12"
+      },
+      {
+        "line": 137,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 0",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 138,
+        "role": "user",
+        "content": "budget.maxOutputTokens valid 1",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 139,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 2",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 140,
+        "role": "user",
+        "content": "budget.maxOutputTokens valid 3",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 141,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 4",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 142,
+        "role": "user",
+        "content": "budget.maxOutputTokens valid 5",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 143,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 6",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 144,
+        "role": "user",
+        "content": "budget.maxOutputTokens valid 7",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 145,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 8",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 146,
+        "role": "user",
+        "content": "budget.maxOutputTokens valid 9",
+        "tokens": "budget.maxoutputtokens valid"
+      },
+      {
+        "line": 147,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 10",
+        "tokens": "budget.maxoutputtokens valid 10"
+      },
+      {
+        "line": 148,
+        "role": "user",
+        "content": "budget.maxOutputTokens valid 11",
+        "tokens": "budget.maxoutputtokens valid 11"
+      },
+      {
+        "line": 149,
+        "role": "assistant",
+        "content": "budget.maxOutputTokens valid 12",
+        "tokens": "budget.maxoutputtokens valid 12"
+      },
+      {
+        "line": 150,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 0",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 151,
+        "role": "user",
+        "content": "budget.requestedTokens valid 1",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 152,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 2",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 153,
+        "role": "user",
+        "content": "budget.requestedTokens valid 3",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 154,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 4",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 155,
+        "role": "user",
+        "content": "budget.requestedTokens valid 5",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 156,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 6",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 157,
+        "role": "user",
+        "content": "budget.requestedTokens valid 7",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 158,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 8",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 159,
+        "role": "user",
+        "content": "budget.requestedTokens valid 9",
+        "tokens": "budget.requestedtokens valid"
+      },
+      {
+        "line": 160,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 10",
+        "tokens": "budget.requestedtokens valid 10"
+      },
+      {
+        "line": 161,
+        "role": "user",
+        "content": "budget.requestedTokens valid 11",
+        "tokens": "budget.requestedtokens valid 11"
+      },
+      {
+        "line": 162,
+        "role": "assistant",
+        "content": "budget.requestedTokens valid 12",
+        "tokens": "budget.requestedtokens valid 12"
+      },
+      {
+        "line": 163,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 0",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 164,
+        "role": "user",
+        "content": "budget.estimatedTokens valid 1",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 165,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 2",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 166,
+        "role": "user",
+        "content": "budget.estimatedTokens valid 3",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 167,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 4",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 168,
+        "role": "user",
+        "content": "budget.estimatedTokens valid 5",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 169,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 6",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 170,
+        "role": "user",
+        "content": "budget.estimatedTokens valid 7",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 171,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 8",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 172,
+        "role": "user",
+        "content": "budget.estimatedTokens valid 9",
+        "tokens": "budget.estimatedtokens valid"
+      },
+      {
+        "line": 173,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 10",
+        "tokens": "budget.estimatedtokens valid 10"
+      },
+      {
+        "line": 174,
+        "role": "user",
+        "content": "budget.estimatedTokens valid 11",
+        "tokens": "budget.estimatedtokens valid 11"
+      },
+      {
+        "line": 175,
+        "role": "assistant",
+        "content": "budget.estimatedTokens valid 12",
+        "tokens": "budget.estimatedtokens valid 12"
+      },
+      {
+        "line": 176,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 0",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 177,
+        "role": "user",
+        "content": "budget.providerInputTokens valid 1",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 178,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 2",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 179,
+        "role": "user",
+        "content": "budget.providerInputTokens valid 3",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 180,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 4",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 181,
+        "role": "user",
+        "content": "budget.providerInputTokens valid 5",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 182,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 6",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 183,
+        "role": "user",
+        "content": "budget.providerInputTokens valid 7",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 184,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 8",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 185,
+        "role": "user",
+        "content": "budget.providerInputTokens valid 9",
+        "tokens": "budget.providerinputtokens valid"
+      },
+      {
+        "line": 186,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 10",
+        "tokens": "budget.providerinputtokens valid 10"
+      },
+      {
+        "line": 187,
+        "role": "user",
+        "content": "budget.providerInputTokens valid 11",
+        "tokens": "budget.providerinputtokens valid 11"
+      },
+      {
+        "line": 188,
+        "role": "assistant",
+        "content": "budget.providerInputTokens valid 12",
+        "tokens": "budget.providerinputtokens valid 12"
+      },
+      {
+        "line": 189,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 0",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 190,
+        "role": "user",
+        "content": "budget.reserveTokens valid 1",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 191,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 2",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 192,
+        "role": "user",
+        "content": "budget.reserveTokens valid 3",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 193,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 4",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 194,
+        "role": "user",
+        "content": "budget.reserveTokens valid 5",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 195,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 6",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 196,
+        "role": "user",
+        "content": "budget.reserveTokens valid 7",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 197,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 8",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 198,
+        "role": "user",
+        "content": "budget.reserveTokens valid 9",
+        "tokens": "budget.reservetokens valid"
+      },
+      {
+        "line": 199,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 10",
+        "tokens": "budget.reservetokens valid 10"
+      },
+      {
+        "line": 200,
+        "role": "user",
+        "content": "budget.reserveTokens valid 11",
+        "tokens": "budget.reservetokens valid 11"
+      },
+      {
+        "line": 201,
+        "role": "assistant",
+        "content": "budget.reserveTokens valid 12",
+        "tokens": "budget.reservetokens valid 12"
+      },
+      {
+        "line": 202,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 0",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 203,
+        "role": "user",
+        "content": "budget.outputReserveTokens valid 1",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 204,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 2",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 205,
+        "role": "user",
+        "content": "budget.outputReserveTokens valid 3",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 206,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 4",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 207,
+        "role": "user",
+        "content": "budget.outputReserveTokens valid 5",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 208,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 6",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 209,
+        "role": "user",
+        "content": "budget.outputReserveTokens valid 7",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 210,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 8",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 211,
+        "role": "user",
+        "content": "budget.outputReserveTokens valid 9",
+        "tokens": "budget.outputreservetokens valid"
+      },
+      {
+        "line": 212,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 10",
+        "tokens": "budget.outputreservetokens valid 10"
+      },
+      {
+        "line": 213,
+        "role": "user",
+        "content": "budget.outputReserveTokens valid 11",
+        "tokens": "budget.outputreservetokens valid 11"
+      },
+      {
+        "line": 214,
+        "role": "assistant",
+        "content": "budget.outputReserveTokens valid 12",
+        "tokens": "budget.outputreservetokens valid 12"
+      },
+      {
+        "line": 215,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 0",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 216,
+        "role": "user",
+        "content": "budget.reasoningReserveTokens valid 1",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 217,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 2",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 218,
+        "role": "user",
+        "content": "budget.reasoningReserveTokens valid 3",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 219,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 4",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 220,
+        "role": "user",
+        "content": "budget.reasoningReserveTokens valid 5",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 221,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 6",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 222,
+        "role": "user",
+        "content": "budget.reasoningReserveTokens valid 7",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 223,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 8",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 224,
+        "role": "user",
+        "content": "budget.reasoningReserveTokens valid 9",
+        "tokens": "budget.reasoningreservetokens valid"
+      },
+      {
+        "line": 225,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 10",
+        "tokens": "budget.reasoningreservetokens valid 10"
+      },
+      {
+        "line": 226,
+        "role": "user",
+        "content": "budget.reasoningReserveTokens valid 11",
+        "tokens": "budget.reasoningreservetokens valid 11"
+      },
+      {
+        "line": 227,
+        "role": "assistant",
+        "content": "budget.reasoningReserveTokens valid 12",
+        "tokens": "budget.reasoningreservetokens valid 12"
+      },
+      {
+        "line": 228,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 0",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 229,
+        "role": "user",
+        "content": "budget.toolSchemaReserveTokens valid 1",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 230,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 2",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 231,
+        "role": "user",
+        "content": "budget.toolSchemaReserveTokens valid 3",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 232,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 4",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 233,
+        "role": "user",
+        "content": "budget.toolSchemaReserveTokens valid 5",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 234,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 6",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 235,
+        "role": "user",
+        "content": "budget.toolSchemaReserveTokens valid 7",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 236,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 8",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 237,
+        "role": "user",
+        "content": "budget.toolSchemaReserveTokens valid 9",
+        "tokens": "budget.toolschemareservetokens valid"
+      },
+      {
+        "line": 238,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 10",
+        "tokens": "budget.toolschemareservetokens valid 10"
+      },
+      {
+        "line": 239,
+        "role": "user",
+        "content": "budget.toolSchemaReserveTokens valid 11",
+        "tokens": "budget.toolschemareservetokens valid 11"
+      },
+      {
+        "line": 240,
+        "role": "assistant",
+        "content": "budget.toolSchemaReserveTokens valid 12",
+        "tokens": "budget.toolschemareservetokens valid 12"
+      },
+      {
+        "line": 241,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 0",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 242,
+        "role": "user",
+        "content": "budget.systemPromptReserveTokens valid 1",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 243,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 2",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 244,
+        "role": "user",
+        "content": "budget.systemPromptReserveTokens valid 3",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 245,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 4",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 246,
+        "role": "user",
+        "content": "budget.systemPromptReserveTokens valid 5",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 247,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 6",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 248,
+        "role": "user",
+        "content": "budget.systemPromptReserveTokens valid 7",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 249,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 8",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 250,
+        "role": "user",
+        "content": "budget.systemPromptReserveTokens valid 9",
+        "tokens": "budget.systempromptreservetokens valid"
+      },
+      {
+        "line": 251,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 10",
+        "tokens": "budget.systempromptreservetokens valid 10"
+      },
+      {
+        "line": 252,
+        "role": "user",
+        "content": "budget.systemPromptReserveTokens valid 11",
+        "tokens": "budget.systempromptreservetokens valid 11"
+      },
+      {
+        "line": 253,
+        "role": "assistant",
+        "content": "budget.systemPromptReserveTokens valid 12",
+        "tokens": "budget.systempromptreservetokens valid 12"
+      },
+      {
+        "line": 254,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 0",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 255,
+        "role": "user",
+        "content": "budget.protocolSafetyMarginTokens valid 1",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 256,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 2",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 257,
+        "role": "user",
+        "content": "budget.protocolSafetyMarginTokens valid 3",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 258,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 4",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 259,
+        "role": "user",
+        "content": "budget.protocolSafetyMarginTokens valid 5",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 260,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 6",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 261,
+        "role": "user",
+        "content": "budget.protocolSafetyMarginTokens valid 7",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 262,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 8",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 263,
+        "role": "user",
+        "content": "budget.protocolSafetyMarginTokens valid 9",
+        "tokens": "budget.protocolsafetymargintokens valid"
+      },
+      {
+        "line": 264,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 10",
+        "tokens": "budget.protocolsafetymargintokens valid 10"
+      },
+      {
+        "line": 265,
+        "role": "user",
+        "content": "budget.protocolSafetyMarginTokens valid 11",
+        "tokens": "budget.protocolsafetymargintokens valid 11"
+      },
+      {
+        "line": 266,
+        "role": "assistant",
+        "content": "budget.protocolSafetyMarginTokens valid 12",
+        "tokens": "budget.protocolsafetymargintokens valid 12"
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-fullwidth-last-digit",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"fullwidth-last-digit\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"parentCreatedAt\":\"2026-01-01T00:00:00.00０Z\"}}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

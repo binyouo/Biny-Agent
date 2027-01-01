@@ -1,7 +1,7 @@
 会话搜索索引的纯计算段（search-projection）契约样例
 
 固定 src/session/searchProjection.ts 中 projectSessionSearchBatch 的行为，供 TypeScript 和 Go 两侧核对。
-方法名 search.project，修订号 1，开关 goBackend.modules.searchProjection。
+方法名 search.project，修订号 2，开关 goBackend.modules.searchProjection。
 Go 算出的行由 TypeScript 写进 SQLite 索引，关掉开关之后仍然会被读到。所以 Go 接受的每一个输入，结果必须与
 TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒绝。没有折中，没有对单个样例的特殊处理。
 
@@ -14,7 +14,8 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   goError 是错误码，表示 Go 的纯函数和 search.project 方法都必须以它拒绝，不能返回结果。这时 expected 仍是
   TypeScript 的结果。
   两侧都枚举本目录的 *.json，不要写死清单，不进入子目录。目录不存在或没有样例时应失败，不能跳过。
-  样例输入写在 cases-*.ts 里，unicode/ 是按码点的对照表（第八节）。
+  样例输入写在 cases-*.ts 里，unicode/ 是按码点的对照表（第八节），context-state/fields.json 是 contextState 的字段清单
+  （第十二节）。
 
 二、params
   contentBase64  string，必填。一批行的字节的标准 base64（带填充）。缺少、不是字符串、为 null 或不是合法 base64 时
@@ -67,6 +68,8 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
                      conversationId toolCallId messageId parentMessageId 可省略，非空 string。其他键忽略。
     runtime          可省略，对象：eventId 必填，非空 string；eventSeq 必填，正整数；runId turnId 可省略，非空 string。
                      其他键忽略。
+    contextState     可省略，对象，规则见第十二节。不合法时（包括 null）这一行不产生结果，同一批的其他行不受影响。
+                     里面的时间写法不在第九节第 5 条的范围内时不是“不产生结果”，而是整批拒绝。
   只属于 user_message：
     attachments      可省略，数组，每项是对象：name mimeType path 必填，string（可以为空）；size 可省略，非负整数。
                      其他键忽略。
@@ -167,7 +170,7 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   只检查完整的行（以 LF 结束），并且只检查按第四节是合法 JSON 的行；空行和损坏的行不检查。
   一行里按下面的顺序判断，取第一种；多行都有问题时取行号最小的那一行的原因（refusal-order-*）。
   前四种按这一行的原文判断，不按解析后的值：被后面的重复键整体覆盖掉的值里有这些内容也要拒绝
-  （*-in-overwritten-*）。第 5 种按解析后的根对象判断：type 取最后一个，contextState 出现过就算。
+  （*-in-overwritten-*）。第 5 种按解析后的值判断：每一层的重复键都取最后一个，被覆盖掉的时间不算。
   1. unsupported_lone_surrogate：这一行任何一个字符串（键或值，任何层，根不是对象也算）里有单独的 UTF-16 代理项转义，
      例如 \ud800 后面没有紧跟 \udc00 至 \udfff 的转义。Go 字符串不能保存它，会换成 U+FFFD，正文和 messageId 就不同了。
      按 JSON 转义规则逐个读取，不能搜索字符串：两个反斜杠加 ud800 是普通文字（escaped-keys-and-values）。
@@ -204,17 +207,27 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
          e-799，两端都得 1e21。
      规则的范围远在出错的位置之内，不依赖对原因的解释。按最短写法写出的双精度数最多 17 位有效数字，指数的绝对值
      不超过 324，正常写入的会话文件碰不到这条规则。
-  5. unsupported_message_field：根是对象，最后一个 type 是 "user_message" 或 "assistant_message"，并且根对象有键
-     contextState（键名里的转义先还原）。不论它的值是什么，也不论这条消息是否通过校验、是不是回执、正文是否为空。
-     原因：contextState 里的时间字段用 Date.parse 校验，它接受的写法取决于 JavaScript 引擎（"1"、"x 2026" 都算合法），
-     Go 不能精确复现，而校验不通过时 TypeScript 不索引这条消息。
-     其他位置的 contextState 不算：其他类型的事件、metadata 里面、键名大小写不同（context-state-near-misses）。
-     代价：src/agent/AgentSession.ts 写入每轮最终的 assistant_message 时都带 contextState（检查点没能保存时除外）。
-     user_message 在 ContextMemory.persistedState() 有值时也带，条件是下面任意一条成立：有摘要、有过一次被采信的
-     服务商用量（usageAnchor）、有压缩失败的记录、压缩过消息、有个性化内容、提示词换过代。不只是压缩过上下文之后：
-     按源码，会话里只要有过一次用量，之后的 user_message 就带。所以真实会话里几乎每一批都含有这样的消息，
-     都由 TypeScript 计算。要让 Go 处理它们，需要移植 contextState 的校验并只接受固定格式的时间字符串，
-     那时提高修订号。
+  5. unsupported_timestamp_format：根是对象，最后一个 type 是 "user_message" 或 "assistant_message"，并且根对象的 contextState
+     在下面六个位置的任何一个上是字符串，但不是严格写法：
+       budget.measuredAt、usageAnchor.measuredAt、lastCompactedAt、promptEpochCreatedAt、checkpoint.createdAt、
+       checkpoint.parentCreatedAt
+     严格写法恰好 24 个字符：YYYY-MM-DDTHH:MM:SS.mmmZ。年 0000 至 9999，月 01 至 12，日在当月真实存在（公历闰年规则，
+     0000 和 2000 是闰年，1900 不是），时 00 至 23，分和秒 00 至 59，毫秒恰好 3 位。T 和 Z 大写，数字只能是 ASCII 的
+     0 至 9，前后不能有空白。严格写法 TypeScript 全部接受，所以按合格处理，不再判断别的。
+     与“不产生结果”的界线：
+       - 位置上是字符串、不是严格写法：整批拒绝，不论 TypeScript 是否接受它（24:00:00.000 接受，"not a time" 不接受），
+         也不论这条消息或 contextState 的其余部分是否合法、是不是回执、正文是否为空（context-state-time-*）。
+       - 位置上没有这个键：可省略的四个位置合格；usageAnchor.measuredAt 和 checkpoint.createdAt 必填，缺少就是不合法，
+         这一行不产生结果，不拒绝。
+       - 位置上是数字、null、布尔、数组、对象：不合法，这一行不产生结果，不拒绝。
+       - 上层（contextState、budget、usageAnchor、checkpoint）缺省或者不是对象：这个位置不存在，不拒绝。
+     所以这个判断要在第五节的校验之前做完：先遇到别的不合法就跳过这一行，会漏掉应有的拒绝。
+     不算这六个位置的：evidence 里的 checkpointCreatedAt（任何字符串都合格）、未知的键、键名大小写不同的键、其他类型的
+     事件、metadata 里面的 contextState、事件自己的 time（context-state-time-near-misses、context-state-near-misses）。
+     原因：TypeScript 用 Date.parse 校验这些时间，它接受的写法取决于 JavaScript 引擎（"1"、"x 2026" 都算合法），Go 不能
+     精确复现，而校验不通过时 TypeScript 不索引这条消息。正常写入的时间都来自 toISOString()，就是严格写法；
+     导入的 Biny 会话包里可能有别的写法。
+  修订号 1 的 unsupported_message_field（带 contextState 的批整批拒绝）已经取消，修订号 2 不再返回它。
   invalid_request、cancelled、deadline_exceeded、frame_too_large 沿用协议原有的含义。结果放不进一帧（16 MiB）时
   服务端对这条请求返回 frame_too_large，调用方改用 TypeScript。以上错误都带请求 id，不关闭连接。
   取消和超时要在处理途中生效，不能等整批算完；一行很长时也不能等这一行算完。
@@ -226,8 +239,32 @@ TypeScript 逐字段完全相同；做不到的输入类别 Go 必须整批拒�
   带 goError 的样例只核对错误码。
 
 十一、握手里的修订号
-  hello 的 revisions 增加 "search.project": 1。行为改变时两侧一起加一；客户端在值不相等时回退，
+  hello 的 revisions 里是 "search.project": 2。行为改变时两侧一起加一；客户端在值不相等时回退，
   原因是 method_revision_mismatch。
+  1  带 contextState 的消息使整批被拒绝。
+  2  校验 contextState；只有时间写法不严格时才拒绝整批。
+
+十二、contextState 的校验
+  规则来自 src/session/contextSchema.ts。全部字段在 context-state/fields.json 里，写成“路径: 规则”，路径里的 [] 是数组的
+  每个元素。tests/go-contract-context-state.test.ts 核对这份清单与 TypeScript 的实现一致：那边增减字段、枚举值或限制时，
+  这个测试失败。这时两侧的校验、清单、样例和修订号要一起改。只改 TypeScript 的话，Go 会静默漏行或多行，而且留在索引里。
+  规则的写法：
+    optional         可省略。没有这个词的必填。值为 null 从不算省略，一律不合法（checkpoint.state 的 promises 和 waitingOn
+                     也一样：可以没有，不能是 null）。上层不存在时不看下层。
+    object           JSON 对象，不含数组和 null。没有列出的键一律忽略，不校验。
+    array            JSON 数组，可以为空；length >= 1 的不能为空（只有 evidence[].references）。每个元素都要合格。
+    string           任何字符串，可以为空。toolSchemaHash 和 instructionsHash 也只要求是字符串。
+    boolean          true 或 false。
+    enum a|b         列出的字符串之一，区分大小写，逐字比较。
+    literal 1        值等于 1 的数字，1.0 也算；字符串 "1" 不算。
+    number           数字，求值规则见第五节，必须有限：1e999 不合格。可以是小数，没有列出上界的可以超过安全整数。
+                     “>= 0”“<= 1”按求值之后的双精度数比较，包括相等；-0 和求值为 -0 的 -1e-400 算 0。
+    safeint          求值之后是整数，并且绝对值不超过 9007199254740991。
+    /^[a-f0-9]{64}$/u  恰好 64 个字符，只能是 0-9 和小写 a-f，末尾多一个换行也不合格。
+    refine "Invalid timestamp"              时间，见第九节第 5 条。通过拒绝判断之后，是字符串就合格。
+    refine "retryAfter precedes failedAt"   求值之后 retryAfter 不小于 failedAt，相等合格。
+  按字段成组的样例是 context-state-fields-*：以 -valid 结尾的每一行都产生结果，以 -invalid 结尾的一行都不产生，正文写明是
+  哪个字段的第几种写法。写法表在 context-state/forms.ts。
 
 重新生成
   在仓库根目录运行：node --import tsx tests/fixtures/go-contract/search-projection/generate.ts

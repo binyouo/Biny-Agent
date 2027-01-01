@@ -7,6 +7,8 @@ import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { GoBackendError } from "../src/runtime/goBackend/protocol.js";
 import { projectSessionSearchBatch } from "../src/session/searchProjection.js";
 import { seededRandom } from "./helpers/globCases.js";
+import { contextStateSchema } from "../src/session/contextSchema.js";
+import { hasLooseTime } from "./helpers/contextStateCases.js";
 import { canonicalJson, expectedGoRefusal, longLineBatches, randomSearchBatch } from "./helpers/searchProjectionCases.js";
 
 const seed = 20_261_231;
@@ -96,6 +98,19 @@ test("随机会话行覆盖各类输入", () => {
     count("angstrom or ohm sign", rows.some(row => /[\u212b\u2126]/u.test(row.content)));
     count("titlecase digraph", rows.some(row => row.content.includes("\u01c5")));
     count("cased supplementary letter", rows.some(row => /[\u{10400}-\u{1044f}\u{1e900}-\u{1e943}\u{118a0}-\u{118df}\u{16e40}-\u{16e7f}\u{10c80}-\u{10cb2}]/u.test(row.content)));
+    const messages = text.split("\n").slice(0, -1).flatMap((line, at) => {
+      try {
+        const value = JSON.parse(line) as { type?: unknown; contextState?: unknown } | null;
+        return value?.contextState !== undefined && (value.type === "user_message" || value.type === "assistant_message") ? [{ line: at + 1, type: value.type, valid: contextStateSchema.safeParse(value.contextState).success, loose: hasLooseTime(value.contextState) }] : [];
+      } catch { return []; }
+    });
+    const produced = new Set(rows.map(row => row.line));
+    count("row with a contextState", refusal === undefined && messages.some(({ line }) => produced.has(line)));
+    count("user row with a contextState", refusal === undefined && messages.some(({ line, type }) => type === "user_message" && produced.has(line)));
+    count("invalid contextState in an accepted batch", refusal === undefined && messages.some(({ valid }) => !valid));
+    count("invalid contextState beside a row", refusal === undefined && rows.length > 0 && messages.some(({ valid }) => !valid));
+    count("loose time that TypeScript accepts", messages.some(({ loose, valid }) => loose && valid));
+    count("loose time that TypeScript rejects", messages.some(({ loose, valid }) => loose && !valid));
     count("key repeated three times", /"(type|content|messageId|time|runtime|metadata)":.*"\1":.*"\1":/u.test(text));
     let lineCount = 0;
     for (let at = bytes.indexOf(0x0a); at !== -1 && lineCount < 128; at = bytes.indexOf(0x0a, at + 1)) lineCount += 1;
@@ -110,9 +125,11 @@ test("随机会话行覆盖各类输入", () => {
     "rounding tie with 100 integer digits", "rounding tie with more than 800 integer digits",
     "vertical tab or form feed around a line", "en quad to hair space around a line", "unicode space between tokens", "en quad to hair space in a row", "capital sharp s", "angstrom or ohm sign",
     "titlecase digraph", "cased supplementary letter", "key repeated three times", "128 lines or more", "256 KiB or more",
-    "empty batch", "no rows", "rows", "many rows", "accepted", "accepted with rows", "unsupported_lone_surrogate", "unsupported_nesting_depth", "unsupported_proto_key", "unsupported_message_field",
+    "empty batch", "no rows", "rows", "many rows", "accepted", "accepted with rows", "unsupported_lone_surrogate", "unsupported_nesting_depth", "unsupported_proto_key", "unsupported_timestamp_format",
     "skipped line between rows", "incomplete last line", "crlf", "byte order mark", "invalid utf-8", "user row", "assistant row", "row without messageId", "row with empty messageId", "row with time",
     "row without tokens", "han tokens", "kana tokens", "dotted capital i", "kelvin sign", "final sigma", "supplementary plane", "long content", "duplicate key", "escaped key", "queued receipt",
+    "row with a contextState", "user row with a contextState", "invalid contextState in an accepted batch", "invalid contextState beside a row",
+    "loose time that TypeScript accepts", "loose time that TypeScript rejects",
     "think tag in row", "code fence", "notification tag", "number notation"
   ];
   assert.deepEqual(expected.filter(name => (seen.get(name) ?? 0) < 5), [], JSON.stringify(Object.fromEntries(seen)));
