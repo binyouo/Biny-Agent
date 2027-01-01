@@ -1,11 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
 import { SessionSearchStore, type SessionSearchRefreshOptions } from "./searchIndexStore.js";
 import { acquireSessionSearchWorker, type SessionSearchWorkerLease } from "./searchIndexWorkerClient.js";
+import type { SessionSearchBatchProjector } from "./searchProjection.js";
 
 export * from "./searchIndexStore.js";
 
 export class SessionSearchIndex extends SessionSearchStore {
   private workerLease: SessionSearchWorkerLease | undefined;
+
+  /** project 在创建者的线程里执行；没有时索引 worker 逐行用 TypeScript 计算。 */
+  constructor(agentDir?: string | (() => string), private readonly project?: SessionSearchBatchProjector) {
+    super(agentDir);
+  }
+
   private indexingController = new AbortController();
   private readonly pending = new Set<Promise<unknown>>();
   private closing: Promise<void> | undefined;
@@ -18,7 +25,7 @@ export class SessionSearchIndex extends SessionSearchStore {
     const indexingSignal = this.indexingSignal(signal);
     indexingSignal.throwIfAborted();
     this.workerLease ??= acquireSessionSearchWorker(this.getAgentRoot());
-    return await this.track(this.workerLease.index(sessionId, filePath, indexingSignal));
+    return await this.track(this.workerLease.index(sessionId, filePath, indexingSignal, this.project));
   }
 
   override close(): Promise<void> {

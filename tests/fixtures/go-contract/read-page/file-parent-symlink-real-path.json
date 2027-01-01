@@ -1,0 +1,21 @@
+{
+  "name": "file-parent-symlink-real-path",
+  "file": {
+    "kind": "parent-symlink",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "real/file.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\nb\nc",
+    "lines": 3,
+    "hasMore": false
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "refusal-order-encoding-line-before-long-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048577
+      },
+      {
+        "text": "\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 3,
+    "lineCount": 1
+  },
+  "expected": {
+    "error": {
+      "message": "File contains a line exceeding the 1048576-byte streamed line limit."
+    }
+  },
+  "goError": "unsupported_text_encoding"
+}

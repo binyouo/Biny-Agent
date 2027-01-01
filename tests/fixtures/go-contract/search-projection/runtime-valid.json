@@ -1,0 +1,40 @@
+{
+  "name": "runtime-valid",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"event-1\",\"eventSeq\":1}}\n{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"event-1\",\"eventSeq\":1,\"runId\":\"run\",\"turnId\":\"turn\",\"extra\":null}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"runtime\":{\"eventId\":\" \",\"eventSeq\":9007199254740991}}\n{\"type\":\"user_message\",\"content\":\"user\",\"preparationUsage\":[],\"runtime\":{\"eventId\":\"event-1\",\"eventSeq\":1}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"importSource\":{\"format\":\"claude\",\"record\":1},\"runtime\":{\"eventId\":\"event-1\",\"eventSeq\":1,\"runId\":\"r\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

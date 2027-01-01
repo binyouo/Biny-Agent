@@ -6,11 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { globalAgentDir } from "../config/paths.js";
 import { tokenizeMemoryText } from "../agent/context/memoryFormat.js";
 import { maxSessionEventLineBytes } from "./limits.js";
-import { parseSessionEvents, type SessionEvent } from "./events.js";
 import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
 import { publicAssistantMessage } from "./publicMessage.js";
-import { isQueuedMessageReceipt } from "./queuedMessages.js";
 import { deleteSessionSearchRows, type SessionSearchCleanupScope } from "./searchCleanup.js";
+import { projectSessionSearchLine, sessionSearchDelegatedBatchBytes, type SessionSearchBatchProjector, type SessionSearchProjectedMessage } from "./searchProjection.js";
 import { enableWal } from "../utils/sqlite.js";
 
 export interface SessionTranscriptHit {
@@ -31,8 +30,8 @@ const sqliteBusyTimeoutMs = 5_000;
 const sessionSearchIndexVersion = 2;
 export const sessionSearchDatabaseFileName = "sessions-v2.sqlite";
 const sessionSearchReadChunkBytes = 64 * 1024;
-const sessionSearchBatchBytes = 256 * 1024;
-const sessionSearchBatchEvents = 128;
+export const sessionSearchBatchBytes = 256 * 1024;
+export const sessionSearchBatchEvents = 128;
 export const sessionSearchRefreshMaxAgeMs = 1_000;
 
 export interface SessionSearchRefreshOptions {
@@ -57,7 +56,7 @@ interface IndexStateRow {
 }
 
 interface SessionSearchBatch {
-  events: Array<{ event?: SessionEvent; endOffset: number }>;
+  events: Array<{ message?: SessionSearchProjectedMessage; endOffset: number }>;
   source: Pick<Stats, "dev" | "ino" | "size" | "mtimeMs">;
 }
 
@@ -228,7 +227,8 @@ export class SessionSearchStore {
     }));
   }
 
-  async indexSessionFile(sessionId: string, filePath: string, signal?: AbortSignal): Promise<number> {
+  /** project 把每批行的计算交给别的实现，没有时逐行用 TypeScript 计算；两者写进索引的内容必须相同。 */
+  async indexSessionFile(sessionId: string, filePath: string, signal?: AbortSignal, project?: SessionSearchBatchProjector): Promise<number> {
     signal?.throwIfAborted();
     const sourcePath = await canonicalSessionSearchSource(filePath);
     signal?.throwIfAborted();
@@ -261,7 +261,7 @@ export class SessionSearchStore {
         try { database.exec("ROLLBACK"); } catch {}
         throw error;
       }
-      return await this.indexSessionFile(sessionId, sourcePath, signal);
+      return await this.indexSessionFile(sessionId, sourcePath, signal, project);
     }
     if (file.size === previousOffset) return 0;
 
@@ -272,7 +272,7 @@ export class SessionSearchStore {
       "INSERT INTO session_transcripts (session_id, message_id, role, time, body, tokens) VALUES (?, ?, ?, ?, ?, ?)"
     );
     const insertSource = database.prepare("INSERT INTO transcript_rows (rowid, source_path) VALUES (?, ?)");
-    for await (const batch of readAppendedEventBatches(sourcePath, previousOffset, signal)) {
+    for await (const batch of readAppendedEventBatches(sourcePath, previousOffset, signal, project)) {
       signal?.throwIfAborted();
       database.exec("BEGIN IMMEDIATE");
       try {
@@ -296,20 +296,11 @@ export class SessionSearchStore {
           retry = true;
           break;
         }
-        for (const { event, endOffset } of batch.events) {
+        for (const { message, endOffset } of batch.events) {
           signal?.throwIfAborted();
           offset = endOffset;
-          if (event?.type !== "user_message" && event?.type !== "assistant_message" || isQueuedMessageReceipt(event)) continue;
-          const content = event.type === "assistant_message" ? publicAssistantMessage(event.content) : event.content;
-          if (!content.trim()) continue;
-          const inserted = insert.run(
-            sessionId,
-            event.messageId ?? null,
-            event.type === "user_message" ? "user" : "assistant",
-            event.time ?? null,
-            content,
-            tokenizeMemoryText(content, maxSessionEventLineBytes).join(" ")
-          );
+          if (!message) continue;
+          const inserted = insert.run(sessionId, message.messageId ?? null, message.role, message.time ?? null, message.content, message.tokens);
           insertSource.run(inserted.lastInsertRowid, sourcePath);
           indexed += 1;
         }
@@ -330,7 +321,7 @@ export class SessionSearchStore {
       }
     }
     signal?.throwIfAborted();
-    if (retry) return await this.indexSessionFile(sessionId, sourcePath, signal);
+    if (retry) return await this.indexSessionFile(sessionId, sourcePath, signal, project);
     return indexed;
   }
 
@@ -460,7 +451,8 @@ function transcriptSearchExcerpt(body: string, excerpt: string, query: string, t
 async function* readAppendedEventBatches(
   filePath: string,
   startOffset: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  project?: SessionSearchBatchProjector
 ): AsyncGenerator<SessionSearchBatch> {
   signal?.throwIfAborted();
   const handle = await open(filePath, "r").catch((error: unknown) => {
@@ -485,7 +477,13 @@ async function* readAppendedEventBatches(
     let offset = startOffset;
     let batchBytes = 0;
     let yieldedBatch = false;
-    let batch: Array<{ event?: SessionEvent; endOffset: number }> = [];
+    let batch: SessionSearchBatch["events"] = [];
+    // 只在把批交出去计算时使用：每行的字节，超过单行上限的行没有。
+    let delegated: Array<Buffer | undefined> = [];
+    const finish = async (): Promise<SessionSearchBatch> => {
+      if (project && batch.length) await projectDelegatedBatch(batch, delegated, batchBytes, project, signal);
+      return { events: batch, source };
+    };
     while (offset < size) {
       signal?.throwIfAborted();
       const read = await handle.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
@@ -503,14 +501,18 @@ async function* readAppendedEventBatches(
           ? undefined
           : lineParts.length ? Buffer.concat([...lineParts, segment], completeLineBytes) : segment;
         const endOffset = offset + newline + 1;
-        const appended = parseAppendedEventLine(line, oversized, endOffset);
-        batch.push(appended);
+        if (project) {
+          // 没有拼接过的行指向下一次读取会覆盖的缓冲区，留到整批一起计算时要复制。
+          delegated.push(line && (lineParts.length ? line : Buffer.from(line)));
+          batch.push({ endOffset });
+        } else batch.push({ message: line && projectSessionSearchLine(line), endOffset });
         batchBytes += completeLineBytes + 1;
         if (batch.length >= sessionSearchBatchEvents || batchBytes >= sessionSearchBatchBytes) {
-          yield { events: batch, source };
+          yield await finish();
           signal?.throwIfAborted();
           yieldedBatch = true;
           batch = [];
+          delegated = [];
           batchBytes = 0;
         }
         lineParts.length = 0;
@@ -532,24 +534,27 @@ async function* readAppendedEventBatches(
       offset += read.bytesRead;
     }
     signal?.throwIfAborted();
-    if (batch.length || !yieldedBatch) yield { events: batch, source };
+    if (batch.length || !yieldedBatch) yield await finish();
   } finally {
     await handle.close();
   }
 }
 
-function parseAppendedEventLine(
-  line: Buffer | undefined,
-  oversized: boolean,
-  endOffset: number
-): { event?: SessionEvent; endOffset: number } {
-  if (oversized) return { event: { type: "error", message: "unparsable" } as SessionEvent, endOffset };
-  const trimmed = line?.toString("utf8").trim() ?? "";
-  if (!trimmed) return { endOffset };
-  try {
-    const [event] = parseSessionEvents(trimmed);
-    return event ? { event, endOffset } : { endOffset };
-  } catch {
-    return { event: { type: "error", message: "unparsable" } as SessionEvent, endOffset };
-  }
+const lineFeed = Buffer.from("\n");
+
+/** 整批交出去计算。对方没有给出结果时逐行用 TypeScript 计算，这是安全的重做：这一批还没有写入任何东西。 */
+async function projectDelegatedBatch(
+  events: SessionSearchBatch["events"],
+  lines: Array<Buffer | undefined>,
+  byteLength: number,
+  project: SessionSearchBatchProjector,
+  signal?: AbortSignal
+): Promise<void> {
+  // 超过单行上限的行没有保留字节，它所在的批必然超过交出去的上限。
+  const bytes = byteLength <= sessionSearchDelegatedBatchBytes ? Buffer.concat(lines.flatMap(line => line ? [line, lineFeed] : [])) : undefined;
+  const rows = await project({ byteLength, bytes }, signal);
+  signal?.throwIfAborted();
+  // 行号不在这一批之内的结果不能用，当作没有结果。
+  if (rows?.every(row => events[row.line - 1])) for (const { line, ...message } of rows) events[line - 1]!.message = message;
+  else for (const [index, line] of lines.entries()) events[index]!.message = line && projectSessionSearchLine(line);
 }

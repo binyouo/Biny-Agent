@@ -1,0 +1,17 @@
+{
+  "name": "lone-surrogate-in-non-object",
+  "input": {
+    "text": "\"\\ud800\"\n{\"type\":\"user_message\",\"content\":\"after\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  },
+  "goError": "unsupported_lone_surrogate"
+}

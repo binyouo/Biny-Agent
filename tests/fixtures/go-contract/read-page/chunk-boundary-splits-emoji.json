@@ -1,0 +1,27 @@
+{
+  "name": "chunk-boundary-splits-emoji",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "text": "😀\ntail"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65539,
+    "contentSha256": "b2beca12fec3fcaf4ceb11e62956975a256cedb5dae2be851e9f1790128d5f0d",
+    "lines": 1,
+    "hasMore": true
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "byte-order-mark",
+  "input": {
+    "text": "﻿{\"type\":\"user_message\",\"content\":\"after a byte order mark\"}\n{\"type\":\"user_message\",\"content\":\"second\"}\n﻿﻿{\"type\":\"assistant_message\",\"content\":\"after two\"}﻿\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "after a byte order mark",
+        "tokens": "after byte order mark"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "second",
+        "tokens": "second"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "after two",
+        "tokens": "after two"
+      }
+    ]
+  }
+}

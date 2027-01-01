@@ -9,7 +9,7 @@ const headerBytes = 4;
  * 业务方法的修订号，与服务端握手返回的 revisions 逐项核对。方法的行为改变时两端一起加一，
  * 用来认出方法名相同、行为已经不同的旧二进制。内置方法和测试方法不在这里，不核对。
  */
-export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1 };
+export const goBackendMethodRevisions: Readonly<Record<string, number>> = { "usage.scan": 1, "workspace.scan": 1, "search.project": 1, "read.page": 1 };
 
 /** 服务端会返回的错误码。hello 阶段的错误另行归类，见 GoBackendClient。 */
 const serverErrorCodes = [
@@ -17,7 +17,12 @@ const serverErrorCodes = [
   "frame_too_large", "cancelled", "deadline_exceeded", "internal",
   // Go 不能给出与 TypeScript 相同的结果，因此拒绝这一次输入。连接正常，不算失败。
   "unsupported_lone_surrogate", "unsupported_nesting_depth",
-  "unsupported_glob", "unsupported_filename_encoding"
+  "unsupported_glob", "unsupported_filename_encoding",
+  // search.project：见 tests/fixtures/go-contract/search-projection/README.txt。
+  "unsupported_proto_key", "unsupported_number_notation", "unsupported_message_field",
+  // read.page：见 tests/fixtures/go-contract/read-page/README.txt 第八节。
+  "unsupported_platform", "unsupported_path", "unsupported_file_access", "unsupported_file_binding", "unsupported_file_size",
+  "unsupported_line_length", "unsupported_text_encoding", "unsupported_page_size", "unsupported_file_change"
 ] as const;
 
 export type GoBackendFailureReason =
@@ -31,12 +36,14 @@ export type GoBackendFailureReason =
   /** 方法的修订号与本端编译时的不同，或者服务端没有报告修订号，请求没有发出。 */
   | "method_revision_mismatch"
   | "process_exited"
-  /** 连续多次请求超时，进程被判定为卡死并结束。 */
+  /** 连续多次请求等不到回复，进程被判定为卡死并结束。服务端自己报告的 deadline_exceeded 是回复，不算。 */
   | "process_unresponsive"
   /** 之前的失败还在冷却期内，没有尝试 Go。 */
   | "cooling_down"
   /** 输入放不进一帧，没有尝试 Go。不算失败。 */
   | "input_too_large"
+  /** search.project 的一批行超过 4 MiB，没有尝试 Go。不算失败。 */
+  | "search_batch_too_large"
   /** 服务端发来的内容不符合分帧或响应结构。 */
   | "invalid_response"
   /** 响应结构正确，但调用方无法解析 result。 */

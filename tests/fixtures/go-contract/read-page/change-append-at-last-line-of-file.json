@@ -1,0 +1,25 @@
+{
+  "name": "change-append-at-last-line-of-file",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "change": {
+    "atLine": 3,
+    "action": "append"
+  },
+  "expected": {
+    "error": {
+      "message": "File changed while it was being read."
+    }
+  },
+  "goError": "unsupported_file_change"
+}

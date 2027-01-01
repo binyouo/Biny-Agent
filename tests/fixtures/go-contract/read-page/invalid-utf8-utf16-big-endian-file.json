@@ -1,0 +1,21 @@
+{
+  "name": "invalid-utf8-utf16-big-endian-file",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "/v8AYQAK"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "��\u0000a\u0000",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

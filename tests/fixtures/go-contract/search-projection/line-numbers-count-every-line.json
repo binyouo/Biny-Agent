@@ -1,0 +1,22 @@
+{
+  "name": "line-numbers-count-every-line",
+  "input": {
+    "text": "\n{\"type\":\"tool_result\",\"tool\":\"Bash\",\"result\":\"ok\"}\ndamaged\n{\"type\":\"user_message\",\"content\":\"fourth line\"}\n   \n{\"type\":\"assistant_message\",\"content\":\"sixth line\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 4,
+        "role": "user",
+        "content": "fourth line",
+        "tokens": "fourth line"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "sixth line",
+        "tokens": "sixth line"
+      }
+    ]
+  }
+}

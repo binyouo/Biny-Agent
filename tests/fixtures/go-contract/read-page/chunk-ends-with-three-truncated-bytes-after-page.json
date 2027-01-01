@@ -1,0 +1,30 @@
+{
+  "name": "chunk-ends-with-three-truncated-bytes-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65532
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "base64": "8J+Y"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65532,
+    "contentSha256": "4286766cf29d3465e1901cabc5198dd6b1e962b5d2fcfb68b3c6b5be68b72982",
+    "lines": 1,
+    "hasMore": true
+  }
+}

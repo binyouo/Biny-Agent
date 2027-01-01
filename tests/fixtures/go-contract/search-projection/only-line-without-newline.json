@@ -1,0 +1,9 @@
+{
+  "name": "only-line-without-newline",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"not terminated\"}"
+  },
+  "expected": {
+    "rows": []
+  }
+}

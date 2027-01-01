@@ -1,0 +1,20 @@
+{
+  "name": "count-largest",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2000
+  },
+  "expected": {
+    "content": "a\nb",
+    "lines": 2,
+    "hasMore": false
+  }
+}

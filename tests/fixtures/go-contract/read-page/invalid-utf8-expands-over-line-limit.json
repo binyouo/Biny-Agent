@@ -1,0 +1,27 @@
+{
+  "name": "invalid-utf8-expands-over-line-limit",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "base64": "/w=="
+        },
+        "count": 349526
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "error": {
+      "message": "File contains a line exceeding the 1048576-byte streamed line limit."
+    }
+  },
+  "goError": "unsupported_text_encoding"
+}

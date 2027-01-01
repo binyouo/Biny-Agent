@@ -1,0 +1,23 @@
+{
+  "name": "byte-order-mark",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "77u/"
+      },
+      {
+        "text": "a\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "﻿a",
+    "lines": 1,
+    "hasMore": false
+  }
+}

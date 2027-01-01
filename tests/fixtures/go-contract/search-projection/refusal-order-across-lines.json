@@ -1,0 +1,29 @@
+{
+  "name": "refusal-order-across-lines",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"valid\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":null}\n{\"type\":\"user_message\",\"content\":\"\\ud800\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"__proto__\":1}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "valid",
+        "tokens": "valid"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "\ud800",
+        "tokens": ""
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  },
+  "goError": "unsupported_message_field"
+}

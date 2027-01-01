@@ -1,0 +1,20 @@
+{
+  "name": "control-characters",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "\u0001\b\u001b\n\t\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "\u0001\b\u001b\n\t",
+    "lines": 2,
+    "hasMore": false
+  }
+}

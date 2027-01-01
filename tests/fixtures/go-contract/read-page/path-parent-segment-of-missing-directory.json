@@ -1,0 +1,23 @@
+{
+  "name": "path-parent-segment-of-missing-directory",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "x/../file.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOENT",
+      "message": "ENOENT: no such file or directory, open '{base}/x/../file.txt'"
+    }
+  },
+  "goError": "unsupported_path"
+}
