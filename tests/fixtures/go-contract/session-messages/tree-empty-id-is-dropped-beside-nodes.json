@@ -1,0 +1,17 @@
+{
+  "name": "tree-empty-id-is-dropped-beside-nodes",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"u1\"}",
+    "{\"type\":\"user_message\",\"content\":\"no id\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"id\":\"u1\",\"index\":0,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"},{\"index\":1,\"role\":\"user\",\"content\":\"no id\",\"parts\":\"no id\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":2,"offset":53,"length":54}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":108,"length":41}],"omitted":[]}
+    ]
+  }
+}

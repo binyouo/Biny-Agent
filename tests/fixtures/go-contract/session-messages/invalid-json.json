@@ -1,0 +1,9 @@
+{
+  "name": "invalid-json",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "not json"
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "runtime-duplicate-event-id",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1}}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":2}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Duplicate runtime event id: e1"
+}

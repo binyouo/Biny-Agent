@@ -1,0 +1,9 @@
+{
+  "name": "number-notation",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"error\",\"message\":\"m\",\"n\":1e1000}"
+  ],
+  "goError": "unsupported_number_notation",
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}"
+}

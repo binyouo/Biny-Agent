@@ -1,0 +1,13 @@
+{
+  "name": "request-limit-null",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"answer\"}"
+  ],
+  "params": {
+    "limit": null
+  },
+  "goError": "invalid_request"
+}

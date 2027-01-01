@@ -1,0 +1,15 @@
+{
+  "name": "page-from-end-empty-session",
+  "lines": [
+    "{\"type\":\"error\",\"message\":\"m\"}"
+  ],
+  "params": {
+    "fromEnd": true
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":0,\"offset\":0,\"messages\":[],\"nextOffset\":null}",
+  "expected": {
+    "total": 0,
+    "offset": 0,
+    "messages": []
+  }
+}

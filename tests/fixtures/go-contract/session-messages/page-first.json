@@ -1,0 +1,21 @@
+{
+  "name": "page-first",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"0\"}",
+    "{\"type\":\"user_message\",\"content\":\"1\"}",
+    "{\"type\":\"user_message\",\"content\":\"2\"}",
+    "{\"type\":\"user_message\",\"content\":\"3\"}",
+    "{\"type\":\"user_message\",\"content\":\"4\"}"
+  ],
+  "params": {
+    "limit": 1
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":5,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"0\",\"parts\":\"0\"}],\"nextOffset\":1}",
+  "expected": {
+    "total": 5,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":37}],"omitted":[]}
+    ]
+  }
+}

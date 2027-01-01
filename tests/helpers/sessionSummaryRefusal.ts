@@ -14,19 +14,19 @@ const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\
  * Go 必须拒绝这份会话文件时的原因码，否则 undefined。规则见 fixtures/go-contract/session-summary/README.txt 第七节第 7 至 9 条。
  * 与 Go 的实现无关，差分测试用它判断 Go 的拒绝是否正当：不该拒绝的文件被拒绝也算不一致。
  */
-export function expectedSummaryRefusal(bytes: Buffer): string | undefined {
+export function expectedSummaryRefusal(bytes: Buffer, maxNesting?: number): string | undefined {
   if (bytes.length > maxFileBytes) return "unsupported_file_size";
   if (bytes.length > 0 && bytes.at(-1) !== 0x0a) return "unsupported_file_tail";
   for (let start = 0; start < bytes.length;) {
     const end = bytes.indexOf(0x0a, start);
-    const reason = end === start ? undefined : lineRefusal(bytes.subarray(start, end));
+    const reason = end === start ? undefined : lineRefusal(bytes.subarray(start, end), maxNesting);
     if (reason) return reason;
     start = end + 1;
   }
   return undefined;
 }
 
-function lineRefusal(line: Buffer): string | undefined {
+function lineRefusal(line: Buffer, maxNesting?: number): string | undefined {
   if (line.length > maxLineBytes) return "unsupported_line_length";
   const text = line.toString("utf8");
   // 不合法的字节换成 U+FFFD 之后可能变长。
@@ -34,7 +34,7 @@ function lineRefusal(line: Buffer): string | undefined {
   if (!isUtf8(line)) return "unsupported_invalid_event";
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { return "unsupported_invalid_event"; }
-  const reason = jsonTextRefusal(text);
+  const reason = jsonTextRefusal(text, maxNesting);
   if (reason) return reason;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return "unsupported_invalid_event";
   const event = parsed as Record<string, unknown>;

@@ -1,0 +1,13 @@
+{
+  "name": "change-append-after-invalid-line",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "not json"
+  ],
+  "change": {
+    "afterLine": 1,
+    "action": "append"
+  },
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "flat-assistant-message-ends-calls",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"assistant\",\"content\":\"a\",\"parts\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"index\":3,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":2,"offset":39,"length":71}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":3,"offset":111,"length":42}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":4,"offset":154,"length":73}],"omitted":[]}
+    ]
+  }
+}

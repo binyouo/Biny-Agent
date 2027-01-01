@@ -1,0 +1,19 @@
+{
+  "name": "tree-duplicate-id-with-selection",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"parentMessageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"again\",\"messageId\":\"a\",\"parentMessageId\":\"gone\",\"slotId\":\"x\"}",
+    "{\"type\":\"user_message\",\"content\":\"c\",\"messageId\":\"c\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"b\",\"messageId\":\"b\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"c\",\"messageId\":\"c\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"id\":\"c\",\"index\":0,\"role\":\"user\",\"content\":\"c\",\"parts\":\"c\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":4,"offset":226,"length":53}],"omitted":[]}
+    ]
+  }
+}

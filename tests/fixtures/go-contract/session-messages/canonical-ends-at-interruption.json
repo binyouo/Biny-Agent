@@ -1,0 +1,20 @@
+{
+  "name": "canonical-ends-at-interruption",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}}",
+    "{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"stopped\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"kept\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"a\",\"parts\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"index\":2,\"role\":\"user\",\"content\":\"stopped\",\"parts\":\"stopped\"},{\"index\":3,\"role\":\"assistant\",\"content\":\"kept\",\"parts\":[{\"type\":\"text\",\"text\":\"kept\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":2,"offset":39,"length":94}],"omitted":[]},
+      {"kind":"interrupted","sources":[{"line":3,"offset":134,"length":70}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":4,"offset":205,"length":45}],"omitted":[]}
+    ]
+  }
+}

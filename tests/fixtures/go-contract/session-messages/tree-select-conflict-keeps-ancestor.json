@@ -1,0 +1,25 @@
+{
+  "name": "tree-select-conflict-keeps-ancestor",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"q\",\"messageId\":\"a\"}",
+    "{\"type\":\"agent_message\",\"messageId\":\"b\",\"parentMessageId\":\"a\",\"slotId\":\"s1\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"1\"}]}}",
+    "{\"type\":\"user_message\",\"content\":\"x\",\"messageId\":\"c\",\"parentMessageId\":\"b\",\"slotId\":\"s2\"}",
+    "{\"type\":\"agent_message\",\"messageId\":\"d\",\"parentMessageId\":\"c\",\"slotId\":\"s3\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"2\"}]}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"e\",\"parentMessageId\":\"a\",\"slotId\":\"s1\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"other\"}]}}",
+    "{\"type\":\"user_message\",\"content\":\"y\",\"messageId\":\"f\",\"parentMessageId\":\"e\",\"slotId\":\"s2\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"s1\",\"messageId\":\"b\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"s2\",\"messageId\":\"f\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"s3\",\"messageId\":\"d\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"id\":\"a\",\"index\":0,\"role\":\"user\",\"content\":\"q\",\"parts\":\"q\"},{\"id\":\"b\",\"index\":1,\"role\":\"assistant\",\"content\":\"1\",\"parts\":[{\"type\":\"text\",\"text\":\"1\"}]},{\"id\":\"c\",\"index\":2,\"role\":\"user\",\"content\":\"x\",\"parts\":\"x\"},{\"id\":\"d\",\"index\":3,\"role\":\"assistant\",\"content\":\"2\",\"parts\":[{\"type\":\"text\",\"text\":\"2\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":53}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":2,"offset":54,"length":146}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":201,"length":89}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":4,"offset":291,"length":146}],"omitted":[]}
+    ]
+  }
+}

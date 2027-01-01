@@ -1,0 +1,24 @@
+{
+  "name": "flat-user-message-ends-calls",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"user_message\",\"content\":\"next\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"2\"},\"toolCallId\":\"2\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"2\",\"result\":\"result 2\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":6,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"user\",\"content\":\"next\",\"parts\":\"next\"},{\"index\":3,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}}]},{\"index\":4,\"role\":\"toolResult\",\"content\":\"result 2\",\"parts\":[{\"type\":\"text\",\"text\":\"result 2\"}]},{\"index\":5,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 6,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":2,"offset":39,"length":71}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":111,"length":40}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":4,"offset":152,"length":71}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":5,"offset":224,"length":73}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":6,"offset":298,"length":73}],"omitted":[]}
+    ]
+  }
+}

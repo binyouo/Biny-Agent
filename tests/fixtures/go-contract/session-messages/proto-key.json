@@ -1,0 +1,9 @@
+{
+  "name": "proto-key",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"error\",\"message\":\"m\",\"__proto__\":{}}"
+  ],
+  "goError": "unsupported_proto_key",
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}"
+}

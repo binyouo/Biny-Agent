@@ -1,0 +1,23 @@
+{
+  "name": "recovered-audit-message-is-no-boundary",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\",\"auditOnly\":true}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"auditOnly\":true}",
+    "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}",
+    "{\"type\":\"user_message\",\"content\":\"next\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"recovered\":true}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]},{\"index\":3,\"role\":\"user\",\"content\":\"next\",\"parts\":\"next\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":2,"offset":39,"length":71}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":7,"offset":341,"length":90}],"omitted":[]},
+      {"kind":"user","sources":[{"line":6,"offset":300,"length":40}],"omitted":[]}
+    ]
+  }
+}

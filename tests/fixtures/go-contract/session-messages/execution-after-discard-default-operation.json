@@ -1,0 +1,11 @@
+{
+  "name": "execution-after-discard-default-operation",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":{\"status\":\"skipped\"},\"executionStatus\":\"cancelled\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op_0a8b44ea66e3382d9852810ada4ab0f99c441fd7716c751e93e88c68f05134c5\",\"state\":\"succeeded\"}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}"
+}

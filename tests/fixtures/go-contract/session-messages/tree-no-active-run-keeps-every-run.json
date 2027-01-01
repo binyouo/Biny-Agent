@@ -1,0 +1,17 @@
+{
+  "name": "tree-no-active-run-keeps-every-run",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"u1\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"kept\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"u2\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"assistant\",\"content\":\"kept\",\"parts\":[{\"type\":\"text\",\"text\":\"kept\"}]},{\"id\":\"u2\",\"index\":1,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"assistant","sources":[{"line":2,"offset":55,"length":114}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":170,"length":54}],"omitted":[]}
+    ]
+  }
+}

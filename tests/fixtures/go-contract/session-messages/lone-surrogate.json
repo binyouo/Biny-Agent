@@ -1,0 +1,8 @@
+{
+  "name": "lone-surrogate",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"\\ud800\"}"
+  ],
+  "goError": "unsupported_lone_surrogate",
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"\\ud800\",\"parts\":\"\\ud800\"}],\"nextOffset\":null}"
+}

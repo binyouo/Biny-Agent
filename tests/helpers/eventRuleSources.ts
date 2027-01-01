@@ -11,7 +11,7 @@ const validators: [file: RuleSourceFile, name: string][] = [["src/session/events
 const describedByManifest = new Set(["sessionEventSchema"]);
 const ruleMethods = new Set(["refine", "superRefine", "check"]);
 
-export const ruleSource = (file: RuleSourceFile | SummarySourceFile) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+export const ruleSource = (file: RuleSourceFile | SummarySourceFile | MessageSourceFile) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
 
 /** 摘要里校验之外的部分：分行、逐行解析、挑选事件、汇总和两种消息的清理。同一个文件里被引用的函数和常量一起算。 */
 const summaryEntries = {
@@ -45,6 +45,52 @@ export function summarySourceHashes(read: (file: SummarySourceFile) => string = 
     for (const name of summaryEntries[file]) add(name);
   }
   return Object.fromEntries(Object.entries(hashes).sort(([left], [right]) => left < right ? -1 : 1));
+}
+
+/** 会话消息分页里决定「有哪些消息、各由哪几行构成」的部分：历史检查、消息树、投影、逐行解析和页的起点。 */
+const messageEntries = {
+  "src/session/events.ts": ["parseSessionEventsWithPrefix", "readCompleteSessionEvents"],
+  "src/session/inspection.ts": ["pageStart"],
+  "src/session/limits.ts": ["readSessionEventLines", "maxSessionEvents"],
+  "src/session/messageTree.ts": ["sessionMessageTree", "activeSessionEventsForPath"],
+  "src/session/replay.ts": ["replaySessionEvents"],
+  "src/session/runtimeEvent.ts": ["validateRuntimeEventStream"]
+} as const;
+export type MessageSourceFile = keyof typeof messageEntries;
+/** 事件的校验另由 eventRuleHashes 固定；检查点、上下文状态和用量不影响分页；后三个只在 TypeScript 里由来源行拼消息。 */
+const notInMessages = new Set([
+  "validateSessionEvent", "sessionReadChunkBytes", "contextCheckpointPath", "latestContextCheckpoint", "applyContextCheckpoint", "latestContextState", "sessionUsage", "sessionModelRequests",
+  "userTextMessage", "toolCallsMessage", "toolResultMessage"
+]);
+
+/** 上面那些函数的源码哈希。按记号计算，只改注释、空白或换行时不变。 */
+export function messageSourceHashes(read: (file: MessageSourceFile) => string = ruleSource): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const file of Object.keys(messageEntries) as MessageSourceFile[]) {
+    const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
+    const declarations = topLevelDeclarations(source);
+    const add = (name: string): void => {
+      const key = `${file} ${name}`;
+      const node = declarations.get(name);
+      if (!node) throw new Error(`${file} 里没有 ${name}`);
+      if (Object.hasOwn(hashes, key)) return;
+      hashes[key] = createHash("sha256").update(tokens(node, source).join("\n")).digest("hex");
+      const visit = (child: ts.Node): void => {
+        if (isReference(child) && declarations.has(child.text) && !notInMessages.has(child.text)) add(child.text);
+        ts.forEachChild(child, visit);
+      };
+      visit(node);
+    };
+    for (const name of messageEntries[file]) add(name);
+  }
+  return Object.fromEntries(Object.entries(hashes).sort(([left], [right]) => left < right ? -1 : 1));
+}
+
+/** 语法树的叶子，不含注释和空白。 */
+function tokens(node: ts.Node, source: ts.SourceFile): string[] {
+  if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return [];
+  const children = node.getChildren(source);
+  return children.length ? children.flatMap(child => tokens(child, source)) : [node.getText(source)].filter(Boolean);
 }
 
 function topLevelDeclarations(source: ts.SourceFile): Map<string, ts.Node> {

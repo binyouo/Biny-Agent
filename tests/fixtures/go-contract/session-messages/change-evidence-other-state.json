@@ -1,0 +1,11 @@
+{
+  "name": "change-evidence-other-state",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\",\"change\":{\"operation\":\"update\",\"path\":\"a\",\"committed\":true,\"diff\":\"d\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Invalid file commit evidence."
+}

@@ -27,7 +27,7 @@ export function expectedGoRefusal(bytes: Buffer): string | undefined {
 }
 
 /** 按原文判断的四种原因。text 已经是合法的 JSON；被后面的重复键覆盖掉的内容也算。session.summary 用同一套规则。 */
-export function jsonTextRefusal(text: string): string | undefined {
+export function jsonTextRefusal(text: string, maxNesting = 9_996): string | undefined {
   let depth = 0;
   let maxDepth = 0;
   let lone = false;
@@ -56,7 +56,7 @@ export function jsonTextRefusal(text: string): string | undefined {
     }
   }
   if (lone) return "unsupported_lone_surrogate";
-  if (maxDepth > 9_996) return "unsupported_nesting_depth";
+  if (maxDepth > maxNesting) return "unsupported_nesting_depth";
   if (proto) return "unsupported_proto_key";
   return notation ? "unsupported_number_notation" : undefined;
 }

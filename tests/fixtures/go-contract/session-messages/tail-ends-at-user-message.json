@@ -1,0 +1,26 @@
+{
+  "name": "tail-ends-at-user-message",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]}}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"Read\",\"content\":[{\"type\":\"text\",\"text\":\"canonical 1\"}],\"isError\":false}}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"2\"},\"toolCallId\":\"2\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"2\",\"result\":\"result 2\"}",
+    "{\"type\":\"user_message\",\"content\":\"next\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"2\",\"result\":\"result 2\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":7,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"canonical 1\",\"parts\":[{\"type\":\"text\",\"text\":\"canonical 1\"}]},{\"index\":3,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}}]},{\"index\":4,\"role\":\"toolResult\",\"content\":\"result 2\",\"parts\":[{\"type\":\"text\",\"text\":\"result 2\"}]},{\"index\":5,\"role\":\"user\",\"content\":\"next\",\"parts\":\"next\"},{\"index\":6,\"role\":\"toolResult\",\"content\":\"result 2\",\"parts\":[{\"type\":\"text\",\"text\":\"result 2\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 7,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":2,"offset":39,"length":135}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":3,"offset":175,"length":156}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":4,"offset":332,"length":71}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":5,"offset":404,"length":73}],"omitted":[]},
+      {"kind":"user","sources":[{"line":6,"offset":478,"length":40}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":7,"offset":519,"length":73}],"omitted":[]}
+    ]
+  }
+}
