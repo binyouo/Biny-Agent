@@ -22,6 +22,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/binyouo/Biny-Agent/server-go/internal/filebind"
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
 )
 
@@ -69,6 +70,31 @@ type Result struct {
 	Content string `json:"content"`
 	Lines   int    `json:"lines"`
 	HasMore bool   `json:"hasMore"`
+}
+
+const platformSupported = filebind.PlatformSupported
+
+// fileSnapshot is kept as an alias for the shared snapshot type.
+type fileSnapshot = filebind.Snapshot
+
+func openRegular(filePath string) (*os.File, error) {
+	handle, err := filebind.OpenRegular(filePath)
+	if err != nil {
+		return nil, protocolAccessError(err)
+	}
+	return handle, nil
+}
+
+func snapshotFromInfo(info os.FileInfo) (fileSnapshot, error) {
+	return filebind.SnapshotFromInfo(info)
+}
+
+func canonicalPath(filePath string, handle *os.File) (string, error) {
+	return filebind.CanonicalPathForFile(filePath, handle)
+}
+
+func sameFileSnapshot(left, right fileSnapshot) bool {
+	return filebind.SameSnapshot(left, right)
 }
 
 // lineHook is a test-only hook invoked after a line has been cut out, before
@@ -293,8 +319,8 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 		return Result{}, err
 	}
 	// README.txt section 7/8.7: fstat size greater than 64 MiB refuses.
-	if initial.size > MaxFileBytes {
-		return Result{}, protocol.NewError(CodeUnsupportedFileSize, fmt.Sprintf("file is %d bytes, exceeding %d", initial.size, MaxFileBytes))
+	if initial.Size > MaxFileBytes {
+		return Result{}, protocol.NewError(CodeUnsupportedFileSize, fmt.Sprintf("file is %d bytes, exceeding %d", initial.Size, MaxFileBytes))
 	}
 
 	buffer := make([]byte, chunkSize)
@@ -345,7 +371,7 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 			break
 		}
 		position += int64(n)
-		if position > initial.size {
+		if position > initial.Size {
 			exceededReportedSize = true
 		}
 		chunk := buffer[:n]
@@ -417,7 +443,7 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 	// after the snapshot comparison so file changes keep their reason code.
 	readBeyondReportedSize := false
 	var probeErr error
-	if !reachedEOF && position == initial.size {
+	if !reachedEOF && position == initial.Size {
 		if err := ctxError(ctx); err != nil {
 			return Result{}, err
 		}
@@ -450,15 +476,15 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 	// README.txt section 8.10: a file whose readable content disagrees with
 	// the fstat size (for example /proc and /sys attribute files) is refused
 	// after the file-change check so change-* reason codes stay unchanged.
-	if exceededReportedSize || readBeyondReportedSize || (reachedEOF && position != current.size) {
-		return Result{}, protocol.NewError(CodeUnsupportedFileSize, fmt.Sprintf("file reports %d bytes but readable content does not match", current.size))
+	if exceededReportedSize || readBeyondReportedSize || (reachedEOF && position != current.Size) {
+		return Result{}, protocol.NewError(CodeUnsupportedFileSize, fmt.Sprintf("file reports %d bytes but readable content does not match", current.Size))
 	}
 
 	// README.txt section 5 hasMore: page full and its last line ended with LF,
 	// then at least one byte after that LF; every other case is false.
 	hasMore := false
 	if !completed && stoppedAtNewline {
-		hasMore = stoppedRemaining || position < current.size
+		hasMore = stoppedRemaining || position < current.Size
 	}
 
 	content := ""
@@ -466,27 +492,6 @@ func readPageChunkedWithSizeHook(ctx context.Context, request Request, chunkSize
 		content = string(bytes.Join(pageLines, []byte{'\n'}))
 	}
 	return Result{Content: content, Lines: len(pageLines), HasMore: hasMore}, nil
-}
-
-// fileSnapshot mirrors safeFileIo.ts:686-696.
-type fileSnapshot struct {
-	dev        uint64
-	ino        uint64
-	size       int64
-	mode       uint32
-	links      uint64
-	modifiedAt int64
-	changedAt  int64
-}
-
-func sameFileSnapshot(left, right fileSnapshot) bool {
-	return left.dev == right.dev &&
-		left.ino == right.ino &&
-		left.size == right.size &&
-		left.mode == right.mode &&
-		left.links == right.links &&
-		left.modifiedAt == right.modifiedAt &&
-		left.changedAt == right.changedAt
 }
 
 // assertFileBinding mirrors safeFileIo.ts:605-623 for the read path, with the
@@ -522,13 +527,13 @@ func assertFileBindingWithSizeHook(filePath string, handle *os.File, onSize size
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("fstat snapshot failed: %v", err))
 	}
 	if onSize != nil {
-		descriptor.size = onSize(descriptor.size)
+		descriptor.Size = onSize(descriptor.Size)
 	}
 	pathSnapshot, err := snapshotFromInfo(pathInfo)
 	if err != nil {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat snapshot failed: %v", err))
 	}
-	if descriptor.dev != pathSnapshot.dev || descriptor.ino != pathSnapshot.ino {
+	if descriptor.Dev != pathSnapshot.Dev || descriptor.Ino != pathSnapshot.Ino {
 		return fileSnapshot{}, protocol.NewError(CodeUnsupportedFileBinding, "descriptor and path identity differ")
 	}
 	if canonical != filePath {
@@ -598,7 +603,7 @@ func pathMatchesDirectoryEntry(filePath string, descriptor fileSnapshot) (bool, 
 	if err != nil {
 		return false, protocol.NewError(CodeUnsupportedFileAccess, fmt.Sprintf("lstat snapshot failed: %v", err))
 	}
-	if pathSnapshot.dev != descriptor.dev || pathSnapshot.ino != descriptor.ino {
+	if pathSnapshot.Dev != descriptor.Dev || pathSnapshot.Ino != descriptor.Ino {
 		return false, nil
 	}
 	return true, nil
