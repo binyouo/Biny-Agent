@@ -1,4 +1,4 @@
-package sessionsummary
+package sessionfile
 
 import "github.com/binyouo/Biny-Agent/server-go/internal/sessioncore"
 
