@@ -1,7 +1,7 @@
 {
   "name": "context-state-on-user-message",
   "input": {
-    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":1,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n"
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
   },
   "expected": {
     "rows": [
@@ -18,6 +18,5 @@
         "tokens": "user"
       }
     ]
-  },
-  "goError": "unsupported_message_field"
+  }
 }

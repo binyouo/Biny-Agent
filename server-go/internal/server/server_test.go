@@ -227,8 +227,8 @@ func TestHandshakeSuccessAndShutdown(t *testing.T) {
 	if fmt.Sprint(result.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", result.Methods, wantMethods)
 	}
-	if len(result.Revisions) != 4 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 || result.Revisions["search.project"] != 1 || result.Revisions["read.page"] != 1 {
-		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:1 read.page:1", result.Revisions)
+	if len(result.Revisions) != 4 || result.Revisions["usage.scan"] != 1 || result.Revisions["workspace.scan"] != 1 || result.Revisions["search.project"] != 2 || result.Revisions["read.page"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:2 read.page:1", result.Revisions)
 	}
 	for _, builtinName := range []string{"hello", "ping", "cancel", "shutdown", "debug.sleep"} {
 		if _, listed := result.Revisions[builtinName]; listed {

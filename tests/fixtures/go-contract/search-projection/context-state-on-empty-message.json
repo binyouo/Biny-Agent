@@ -1,10 +1,9 @@
 {
   "name": "context-state-on-empty-message",
   "input": {
-    "text": "{\"type\":\"assistant_message\",\"content\":\"\",\"contextState\":null}\n"
+    "text": "{\"type\":\"assistant_message\",\"content\":\"\",\"contextState\":null}\n{\"type\":\"assistant_message\",\"content\":\" \",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
   },
   "expected": {
     "rows": []
-  },
-  "goError": "unsupported_message_field"
+  }
 }

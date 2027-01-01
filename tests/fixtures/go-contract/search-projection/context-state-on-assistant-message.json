@@ -1,7 +1,7 @@
 {
   "name": "context-state-on-assistant-message",
   "input": {
-    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"budget\":{\"maxTokens\":1,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n"
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
   },
   "expected": {
     "rows": [
@@ -12,6 +12,5 @@
         "tokens": "assistant"
       }
     ]
-  },
-  "goError": "unsupported_message_field"
+  }
 }

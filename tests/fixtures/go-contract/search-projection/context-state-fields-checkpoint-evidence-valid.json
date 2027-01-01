@@ -1,0 +1,172 @@
+{
+  "name": "context-state-fields-checkpoint-evidence-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].field valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].field valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"constraints\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].field valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"done\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].field valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"inProgress\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].field valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"blocked\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].field valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"decisions\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].field valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"errorsAndFixes\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].field valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"userMessages\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].field valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"nextSteps\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].field valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"criticalContext\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].field valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"promises\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].field valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"waitingOn\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":-0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0.0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":1,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":1.0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":1e0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":1e-400,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":-1e-400,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":9007199254740991,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":9007199254740991.4,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0.9999999999999999999,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].itemIndex valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":100e-2,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].references valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"checkpoint.evidence[].references[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\"}]}]}}}\n{\"type\":\"user_message\",\"content\":\"checkpoint.evidence[].references[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\",\"unknown\":[null,{\"measuredAt\":\"1\"}],\"constructor\":1}]}]}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].field valid 0",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "checkpoint.evidence[].field valid 1",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].field valid 2",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "checkpoint.evidence[].field valid 3",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].field valid 4",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "checkpoint.evidence[].field valid 5",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].field valid 6",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "checkpoint.evidence[].field valid 7",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].field valid 8",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "checkpoint.evidence[].field valid 9",
+        "tokens": "checkpoint.evidence .field valid"
+      },
+      {
+        "line": 11,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].field valid 10",
+        "tokens": "checkpoint.evidence .field valid 10"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "checkpoint.evidence[].field valid 11",
+        "tokens": "checkpoint.evidence .field valid 11"
+      },
+      {
+        "line": 13,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].itemIndex valid 0",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 14,
+        "role": "user",
+        "content": "checkpoint.evidence[].itemIndex valid 1",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 15,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].itemIndex valid 2",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 16,
+        "role": "user",
+        "content": "checkpoint.evidence[].itemIndex valid 3",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 17,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].itemIndex valid 4",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 18,
+        "role": "user",
+        "content": "checkpoint.evidence[].itemIndex valid 5",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 19,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].itemIndex valid 6",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 20,
+        "role": "user",
+        "content": "checkpoint.evidence[].itemIndex valid 7",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 21,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].itemIndex valid 8",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 22,
+        "role": "user",
+        "content": "checkpoint.evidence[].itemIndex valid 9",
+        "tokens": "checkpoint.evidence .itemindex valid"
+      },
+      {
+        "line": 23,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].itemIndex valid 10",
+        "tokens": "checkpoint.evidence .itemindex valid 10"
+      },
+      {
+        "line": 24,
+        "role": "user",
+        "content": "checkpoint.evidence[].itemIndex valid 11",
+        "tokens": "checkpoint.evidence .itemindex valid 11"
+      },
+      {
+        "line": 25,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].references valid 0",
+        "tokens": "checkpoint.evidence .references valid"
+      },
+      {
+        "line": 26,
+        "role": "assistant",
+        "content": "checkpoint.evidence[].references[] valid 0",
+        "tokens": "checkpoint.evidence .references valid"
+      },
+      {
+        "line": 27,
+        "role": "user",
+        "content": "checkpoint.evidence[].references[] valid 1",
+        "tokens": "checkpoint.evidence .references valid"
+      }
+    ]
+  }
+}

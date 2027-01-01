@@ -30,7 +30,7 @@ const (
 const (
 	usageScanRevision     = 1
 	workspaceScanRevision = 1
-	searchProjectRevision = 1
+	searchProjectRevision = 2
 	readPageRevision      = 1
 )
 

@@ -1,0 +1,35 @@
+{
+  "name": "context-state-time-near-misses",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"evidence time is any string\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\",\"checkpointCreatedAt\":\"1\"}]}]}}}\n{\"type\":\"assistant_message\",\"content\":\"unknown keys\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0,\"measuredAt\":\"1\",\"createdAt\":\"1\",\"LastCompactedAt\":\"1\",\"extra\":{\"measuredAt\":\"1\"}}}\n{\"type\":\"assistant_message\",\"content\":\"parent is an array\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0,\"usageAnchor\":[{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"1\"}]}}\n{\"type\":\"assistant_message\",\"content\":\"state is an array\",\"contextState\":[{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"}]}\n{\"type\":\"assistant_message\",\"content\":\"state is a string\",\"contextState\":\"2026-01-01\"}\n{\"type\":\"tool_result\",\"tool\":\"t\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"}}\n{\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"}}\n{\"type\":\"user_message\",\"content\":\"user\",\"metadata\":{\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"}}}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"}},\n{\"type\":\"assistant_message\",\"content\":\"event time is not checked\",\"time\":\"1\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "evidence time is any string",
+        "tokens": "evidence time is any string"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "unknown keys",
+        "tokens": "unknown keys"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 10,
+        "role": "assistant",
+        "time": "1",
+        "content": "event time is not checked",
+        "tokens": "event time is not checked"
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "context-state-time-at-budget-measured-at",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"assistant_message\",\"content\":\"budget.measuredAt\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-01-01T00:00:00Z\"},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "budget.measuredAt",
+        "tokens": "budget.measuredat"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

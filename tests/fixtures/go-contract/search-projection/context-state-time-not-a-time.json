@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-not-a-time",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"not-a-time\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"promptEpochCreatedAt\":\"not a time\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

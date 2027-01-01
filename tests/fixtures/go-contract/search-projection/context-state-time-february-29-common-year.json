@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-february-29-common-year",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"february-29-common-year\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-02-29T00:00:00.000Z\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "february-29-common-year",
+        "tokens": "february-29-common-year"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}
