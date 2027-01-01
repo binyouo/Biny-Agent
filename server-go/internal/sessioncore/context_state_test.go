@@ -1,7 +1,6 @@
-package searchproject
+package sessioncore
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,9 +30,9 @@ func TestParseStrictTimestampFixedSamples(t *testing.T) {
 		{"9999-12-31T23:59:59.999Z", 253402300799999},
 	}
 	for _, sample := range valid {
-		got, ok := parseStrictTimestamp(sample.value)
+		got, ok := ParseStrictTimestamp(sample.value)
 		if !ok || got != sample.ms {
-			t.Fatalf("parseStrictTimestamp(%q) = %d, %v; want %d, true", sample.value, got, ok, sample.ms)
+			t.Fatalf("ParseStrictTimestamp(%q) = %d, %v; want %d, true", sample.value, got, ok, sample.ms)
 		}
 	}
 
@@ -58,15 +57,15 @@ func TestParseStrictTimestampFixedSamples(t *testing.T) {
 		"-2025-01-01T00:00:00.000Z", "２０２５-01-01T00:00:00.000Z",
 	}
 	for _, value := range invalid {
-		if ms, ok := parseStrictTimestamp(value); ok {
-			t.Fatalf("parseStrictTimestamp(%q) = %d, true; want rejection", value, ms)
+		if ms, ok := ParseStrictTimestamp(value); ok {
+			t.Fatalf("ParseStrictTimestamp(%q) = %d, true; want rejection", value, ms)
 		}
 	}
 }
 
 func decodeContextState(t *testing.T, text string) any {
 	t.Helper()
-	value, ok := parseJSONValue(text)
+	value, ok := ParseJSONValue(text)
 	if !ok {
 		t.Fatalf("invalid JSON: %s", text)
 	}
@@ -134,14 +133,14 @@ const fullContextState = `{
 }`
 
 func TestValidateContextStateAcceptsFullAndMinimal(t *testing.T) {
-	if !validateContextState(decodeContextState(t, minimalContextState(""))) {
+	if !ValidateContextState(decodeContextState(t, minimalContextState(""))) {
 		t.Fatal("minimal contextState rejected")
 	}
-	if !validateContextState(decodeContextState(t, fullContextState)) {
+	if !ValidateContextState(decodeContextState(t, fullContextState)) {
 		t.Fatal("full contextState rejected")
 	}
 	// Unknown keys are ignored everywhere, including nested objects without passthrough.
-	if !validateContextState(decodeContextState(t, `{
+	if !ValidateContextState(decodeContextState(t, `{
 		"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false,
 			"breakdown":{"messages":0,"mcpTools":0,"systemTools":0,"skills":0,"systemPrompt":0,"other":0,"extra":1},
 			"components":[{"id":"c","requestedTokens":0,"usedTokens":0,"disposition":"included","extra":1}]},
@@ -270,9 +269,9 @@ func TestValidateContextStateFieldRules(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			got := validateContextState(decodeContextState(t, test.value))
+			got := ValidateContextState(decodeContextState(t, test.value))
 			if got != test.valid {
-				t.Fatalf("validateContextState(%s) = %v, want %v", test.value, got, test.valid)
+				t.Fatalf("ValidateContextState(%s) = %v, want %v", test.value, got, test.valid)
 			}
 		})
 	}
@@ -280,47 +279,21 @@ func TestValidateContextStateFieldRules(t *testing.T) {
 	// Every enum value in contextSchema.ts is accepted.
 	for _, role := range evidenceRoleEnum {
 		value := minimalContextState(`"checkpoint":{"summary":"s","firstKeptMessageIndex":0,"tokensBefore":0,"compactedMessages":0,"createdAt":"` + now + `","evidence":[{"field":"goal","itemIndex":0,"references":[{"kind":"message","role":"` + role + `"}]}]}`)
-		if !validateContextState(decodeContextState(t, value)) {
+		if !ValidateContextState(decodeContextState(t, value)) {
 			t.Fatalf("role %q rejected", role)
 		}
 	}
 	for _, kind := range compactionFailureKindEnum {
 		value := minimalContextState(`"compactionFailure":{"inputFingerprint":"` + hash + `","kind":"` + kind + `","failedAt":0,"retryAfter":0}`)
-		if !validateContextState(decodeContextState(t, value)) {
+		if !ValidateContextState(decodeContextState(t, value)) {
 			t.Fatalf("compactionFailure kind %q rejected", kind)
 		}
 	}
 	for _, reason := range promptEpochReasonEnum {
 		value := minimalContextState(`"promptEpochReason":"` + reason + `"`)
-		if !validateContextState(decodeContextState(t, value)) {
+		if !ValidateContextState(decodeContextState(t, value)) {
 			t.Fatalf("promptEpochReason %q rejected", reason)
 		}
-	}
-}
-
-func TestProjectContextStateValidationRows(t *testing.T) {
-	valid := `{"type":"user_message","content":"hello","contextState":` + minimalContextState("") + `}`
-	invalid := []string{
-		`{"type":"user_message","content":"hello","contextState":null}`,
-		`{"type":"user_message","content":"hello","contextState":{}}`,
-		`{"type":"user_message","content":"hello","contextState":1}`,
-		`{"type":"user_message","content":"hello","contextState":[]}`,
-		`{"type":"user_message","content":"hello","contextState":{"budget":{"maxTokens":1,"usedTokens":0,"omitted":[],"autoCompacted":false},"compactedMessages":0,"compactionFailure":{"inputFingerprint":"` + strings.Repeat("a", 64) + `","kind":"no_savings","failedAt":2,"retryAfter":1}}}`,
-	}
-	result, err := Project(context.Background(), lines(valid))
-	if err != nil || len(result.Rows) != 1 {
-		t.Fatalf("valid contextState: rows=%+v err=%v", result.Rows, err)
-	}
-	result, err = Project(context.Background(), lines(invalid...))
-	if err != nil {
-		t.Fatalf("invalid contextState must not be refused: %v", err)
-	}
-	if len(result.Rows) != 0 {
-		t.Fatalf("invalid contextState rows = %+v", result.Rows)
-	}
-	result, err = Project(context.Background(), lines(append(invalid, valid)...))
-	if err != nil || len(result.Rows) != 1 || result.Rows[0].Line != len(invalid)+1 {
-		t.Fatalf("mixed contextState rows=%+v err=%v", result.Rows, err)
 	}
 }
 

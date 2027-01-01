@@ -1,4 +1,4 @@
-package searchproject
+package sessioncore
 
 import (
 	"encoding/json"
@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// parseStrictTimestamp accepts exactly YYYY-MM-DDTHH:MM:SS.mmmZ with ASCII
+// ParseStrictTimestamp accepts exactly YYYY-MM-DDTHH:MM:SS.mmmZ with ASCII
 // digits, a real calendar date, and 00-23/00-59/00-59 time fields. It returns
 // milliseconds since the Unix epoch, matching Date.parse for this subset.
-func parseStrictTimestamp(value string) (int64, bool) {
+func ParseStrictTimestamp(value string) (int64, bool) {
 	if len(value) != 24 {
 		return 0, false
 	}
@@ -309,7 +309,7 @@ var contextSchemaEnums = [][]string{
 	promptEpochReasonEnum,
 }
 
-func parseJSONFloat(value any) (float64, bool) {
+func ParseJSONFloat(value any) (float64, bool) {
 	number, ok := value.(json.Number)
 	if !ok {
 		return 0, false
@@ -324,8 +324,8 @@ func parseJSONFloat(value any) (float64, bool) {
 	return parsed, true
 }
 
-func parseContextCount(value any) (float64, bool) {
-	parsed, ok := parseJSONFloat(value)
+func ParseContextCount(value any) (float64, bool) {
+	parsed, ok := ParseJSONFloat(value)
 	if !ok {
 		return 0, false
 	}
@@ -354,11 +354,11 @@ func validateContextTime(value any) bool {
 	if !ok {
 		return false
 	}
-	_, ok = parseStrictTimestamp(text)
+	_, ok = ParseStrictTimestamp(text)
 	return ok
 }
 
-func validateContextEnum(value any, allowed []string) bool {
+func ValidateContextEnum(value any, allowed []string) bool {
 	text, ok := value.(string)
 	if !ok {
 		return false
@@ -380,17 +380,17 @@ func validateContextValue(value any, field *contextField) bool {
 		_, ok := value.(bool)
 		return ok
 	case contextCount:
-		_, ok := parseContextCount(value)
+		_, ok := ParseContextCount(value)
 		return ok
 	case contextTokens:
-		parsed, ok := parseJSONFloat(value)
+		parsed, ok := ParseJSONFloat(value)
 		return ok && parsed >= 0
 	case contextHash:
 		return validateContextHash(value)
 	case contextTime:
 		return validateContextTime(value)
 	case contextEnum:
-		return validateContextEnum(value, field.enum)
+		return ValidateContextEnum(value, field.enum)
 	case contextStringArray:
 		items, ok := value.([]any)
 		if !ok {
@@ -403,14 +403,14 @@ func validateContextValue(value any, field *contextField) bool {
 		}
 		return true
 	case contextCacheHitRate:
-		parsed, ok := parseJSONFloat(value)
+		parsed, ok := ParseJSONFloat(value)
 		return ok && parsed >= 0 && parsed <= 1
 	case contextNonNegativeInteger:
 		// zod 4 .int() also requires a safe integer.
-		_, ok := parseContextCount(value)
+		_, ok := ParseContextCount(value)
 		return ok
 	case contextLiteralOne:
-		parsed, ok := parseJSONFloat(value)
+		parsed, ok := ParseJSONFloat(value)
 		return ok && parsed == 1
 	case contextObjectValue:
 		return validateContextObject(value, field.object)
@@ -449,8 +449,8 @@ func validateContextObject(value any, schema *contextObject) bool {
 		}
 	}
 	if schema.retryAfterNotBeforeFailedAt {
-		failedAt, okFailed := parseContextCount(object["failedAt"])
-		retryAfter, okRetry := parseContextCount(object["retryAfter"])
+		failedAt, okFailed := ParseContextCount(object["failedAt"])
+		retryAfter, okRetry := ParseContextCount(object["retryAfter"])
 		if !okFailed || !okRetry || retryAfter < failedAt {
 			return false
 		}
@@ -458,14 +458,14 @@ func validateContextObject(value any, schema *contextObject) bool {
 	return true
 }
 
-func validateContextState(value any) bool {
+func ValidateContextState(value any) bool {
 	return validateContextObject(value, &contextStateObject)
 }
 
-// hasUnsupportedContextTimestamp reports whether any of the six timestamp
-// positions in contextState holds a string outside parseStrictTimestamp's
+// HasUnsupportedContextTimestamp reports whether any of the six timestamp
+// positions in contextState holds a string outside ParseStrictTimestamp's
 // format. Non-string values are left to the schema validation (invalid, no row).
-func hasUnsupportedContextTimestamp(contextState any) bool {
+func HasUnsupportedContextTimestamp(contextState any) bool {
 	root, ok := contextState.(map[string]any)
 	if !ok {
 		return false
@@ -479,7 +479,7 @@ func hasUnsupportedContextTimestamp(contextState any) bool {
 		if !isString {
 			return false
 		}
-		_, valid := parseStrictTimestamp(text)
+		_, valid := ParseStrictTimestamp(text)
 		return !valid
 	}
 	if badTime(root, "lastCompactedAt") || badTime(root, "promptEpochCreatedAt") {

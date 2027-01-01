@@ -1,6 +1,6 @@
 // Code generated from JavaScript String.prototype.toLowerCase, \p{Cased}, and \p{Case_Ignorable} (Unicode 17.0); DO NOT EDIT.
 
-package searchproject
+package sessioncore
 
 type runeRange struct{ lo, hi rune }
 

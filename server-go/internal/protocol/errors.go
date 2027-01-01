@@ -24,6 +24,8 @@ const (
 	CodeUnsupportedTimestampFormat  = "unsupported_timestamp_format"
 	CodeUnsupportedGlob             = "unsupported_glob"
 	CodeUnsupportedFilenameEncoding = "unsupported_filename_encoding"
+	CodeUnsupportedInvalidEvent     = "unsupported_invalid_event"
+	CodeUnsupportedFileTail         = "unsupported_file_tail"
 )
 
 // Connection-level errors use an empty response id. The client treats an

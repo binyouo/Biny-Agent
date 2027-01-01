@@ -1,10 +1,11 @@
-package searchproject
+package sessioncore
 
 import (
 	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -19,9 +20,9 @@ func TestUnicodeTableMatchesHelpers(t *testing.T) {
 	if !utf8.Valid(raw) {
 		t.Fatal("unicode table is not valid UTF-8")
 	}
-	analysis := analyzeJSON(string(raw))
-	if !analysis.valid || analysis.loneSurrogate {
-		t.Fatalf("unicode table JSON invalid=%v loneSurrogate=%v", analysis.valid, analysis.loneSurrogate)
+	analysis := AnalyzeJSON(string(raw))
+	if !analysis.Valid || analysis.LoneSurrogate {
+		t.Fatalf("unicode table JSON invalid=%v loneSurrogate=%v", analysis.Valid, analysis.LoneSurrogate)
 	}
 	var table struct {
 		TrimWhitespace            []int               `json:"trimWhitespace"`
@@ -47,11 +48,11 @@ func TestUnicodeTableMatchesHelpers(t *testing.T) {
 		if cp >= 0xD800 && cp <= 0xDFFF {
 			continue
 		}
-		if isJSSpace(cp) != trimSet[cp] {
-			t.Fatalf("trim U+%04X: got %v, want %v", cp, isJSSpace(cp), trimSet[cp])
+		if IsJSSpace(cp) != trimSet[cp] {
+			t.Fatalf("trim U+%04X: got %v, want %v", cp, IsJSSpace(cp), trimSet[cp])
 		}
-		if isJSSpace(cp) != regexSet[cp] {
-			t.Fatalf("regex \\s U+%04X: got %v, want %v", cp, isJSSpace(cp), regexSet[cp])
+		if IsJSSpace(cp) != regexSet[cp] {
+			t.Fatalf("regex \\s U+%04X: got %v, want %v", cp, IsJSSpace(cp), regexSet[cp])
 		}
 	}
 
@@ -79,7 +80,7 @@ func TestUnicodeTableMatchesHelpers(t *testing.T) {
 		if !ok {
 			want = []rune{cp}
 		}
-		got := []rune(toLowerJS(string(cp)))
+		got := []rune(ToLowerJS(string(cp)))
 		if string(got) != string(want) {
 			t.Fatalf("toLowerCase U+%04X: got %U, want %U", cp, got, want)
 		}
@@ -108,7 +109,7 @@ func TestUnicodeTableMatchesHelpers(t *testing.T) {
 			afterRunes[j] = rune(value)
 		}
 		input := string(beforeRunes) + "\u03a3" + string(afterRunes)
-		got := toLowerJS(input)
+		got := ToLowerJS(input)
 		gotRunes := []rune(got)
 		if len(gotRunes) != len(lower) {
 			t.Fatalf("finalSigmaSamples[%d]: got %U, want %v", i, gotRunes, lower)
@@ -148,7 +149,7 @@ func TestUnicodeTableMatchesHelpers(t *testing.T) {
 			rangeIndex++
 		}
 		listed := rangeIndex < len(ranges) && ranges[rangeIndex].lo <= cp && cp <= ranges[rangeIndex].hi
-		lower := toLowerJS(string(cp))
+		lower := ToLowerJS(string(cp))
 		units := utf16.Encode([]rune(lower))
 		got := make([]byte, len(units))
 		for i, unit := range units {
@@ -168,5 +169,25 @@ func TestUnicodeTableMatchesHelpers(t *testing.T) {
 		} else if len(bytes.Trim(got, "-")) != 0 {
 			t.Fatalf("tokenKinds U+%04X: got %q, want all separators", cp, got)
 		}
+	}
+}
+
+func searchProjectionFixtureDir(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Dir(file)
+	for {
+		candidate := filepath.Join(dir, "tests", "fixtures", "go-contract", "search-projection")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("search-projection fixture directory not found walking up from %s", filepath.Dir(file))
+		}
+		dir = parent
 	}
 }

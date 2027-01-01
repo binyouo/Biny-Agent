@@ -1,4 +1,4 @@
-package searchproject
+package sessioncore
 
 import (
 	"reflect"
@@ -25,8 +25,8 @@ func TestToLowerJSCases(t *testing.T) {
 		{"\u0391\u03a3\u200d\u0391", "\u03b1\u03c3\u200d\u03b1"},
 	}
 	for _, tc := range cases {
-		if got := toLowerJS(tc.in); got != tc.want {
-			t.Errorf("toLowerJS(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := ToLowerJS(tc.in); got != tc.want {
+			t.Errorf("ToLowerJS(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
@@ -36,19 +36,19 @@ func TestTrimJSSpaces(t *testing.T) {
 		0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A,
 		0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF}
 	for _, r := range spaces {
-		if !isJSSpace(r) {
-			t.Errorf("isJSSpace(U+%04X) = false", r)
+		if !IsJSSpace(r) {
+			t.Errorf("IsJSSpace(U+%04X) = false", r)
 		}
-		if got := trimJS(string(r) + "x" + string(r)); got != "x" {
-			t.Errorf("trimJS around U+%04X = %q", r, got)
+		if got := TrimJS(string(r) + "x" + string(r)); got != "x" {
+			t.Errorf("TrimJS around U+%04X = %q", r, got)
 		}
 	}
 	for _, r := range []rune{0x0085, 0x180E, 0x200B} {
-		if isJSSpace(r) {
-			t.Errorf("isJSSpace(U+%04X) = true", r)
+		if IsJSSpace(r) {
+			t.Errorf("IsJSSpace(U+%04X) = true", r)
 		}
-		if got := trimJS(string(r) + "x"); got != string(r)+"x" {
-			t.Errorf("trimJS stripped U+%04X: %q", r, got)
+		if got := TrimJS(string(r) + "x"); got != string(r)+"x" {
+			t.Errorf("TrimJS stripped U+%04X: %q", r, got)
 		}
 	}
 }
@@ -71,9 +71,9 @@ func TestTokenizeMemoryText(t *testing.T) {
 		{"ABC abc", 64, []string{"abc"}},
 	}
 	for _, tc := range cases {
-		got := tokenizeMemoryText(tc.in, tc.max)
+		got := TokenizeMemoryText(tc.in, tc.max)
 		if !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("tokenizeMemoryText(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
+			t.Errorf("TokenizeMemoryText(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
 		}
 	}
 }
@@ -98,8 +98,8 @@ func TestPublicAssistantMessage(t *testing.T) {
 		{"indented close stops", "  </thinking> tail", ""},
 	}
 	for _, tc := range cases {
-		if got := publicAssistantMessage(tc.in); got != tc.want {
-			t.Errorf("%s: publicAssistantMessage(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		if got := PublicAssistantMessage(tc.in); got != tc.want {
+			t.Errorf("%s: PublicAssistantMessage(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
 		}
 	}
 }
