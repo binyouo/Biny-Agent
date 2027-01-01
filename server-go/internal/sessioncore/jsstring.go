@@ -1,4 +1,4 @@
-package searchproject
+package sessioncore
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 	"unicode/utf8"
 )
 
-// isJSSpace reports whether r is in the ECMAScript WhiteSpace or LineTerminator
+// IsJSSpace reports whether r is in the ECMAScript WhiteSpace or LineTerminator
 // set, which is what String.prototype.trim and regex \s both use.
-func isJSSpace(r rune) bool {
+func IsJSSpace(r rune) bool {
 	switch {
 	case r >= 0x09 && r <= 0x0D:
 		return true
@@ -23,9 +23,9 @@ func isJSSpace(r rune) bool {
 	}
 }
 
-// trimJS matches String.prototype.trim: it strips U+FEFF but keeps U+0085.
-func trimJS(s string) string {
-	return strings.TrimFunc(s, isJSSpace)
+// TrimJS matches String.prototype.trim: it strips U+FEFF but keeps U+0085.
+func TrimJS(s string) string {
+	return strings.TrimFunc(s, IsJSSpace)
 }
 
 func inRanges(r rune, ranges []runeRange) bool {
@@ -41,15 +41,15 @@ func isJSCaseIgnorable(r rune) bool {
 	return inRanges(r, jsCaseIgnorableRanges)
 }
 
-// toLowerJS matches JavaScript String.prototype.toLowerCase (Unicode default
+// ToLowerJS matches JavaScript String.prototype.toLowerCase (Unicode default
 // case conversion): full single-code-point mappings, U+0130 -> i + U+0307,
 // and the context-sensitive Greek final sigma rule.
-func toLowerJS(s string) string {
-	lowered, _ := toLowerJSContext(context.Background(), s)
+func ToLowerJS(s string) string {
+	lowered, _ := ToLowerJSContext(context.Background(), s)
 	return lowered
 }
 
-func toLowerJSContext(ctx context.Context, s string) (string, error) {
+func ToLowerJSContext(ctx context.Context, s string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -110,20 +110,20 @@ func isFinalSigma(runes []rune, index int) bool {
 	return true
 }
 
-// tokenizeMemoryText mirrors tokenizeMemoryText in memoryFormat.ts for a
+// TokenizeMemoryText mirrors TokenizeMemoryText in memoryFormat.ts for a
 // valid string without lone surrogates. Regex classes match UTF-16 code units,
 // so matching runs over the encoded code units keeps supplementary characters
 // as two non-matching units, like the un-flagged JS regexes.
-func tokenizeMemoryText(value string, maxTokens int) []string {
-	tokens, _ := tokenizeMemoryTextContext(context.Background(), value, maxTokens)
+func TokenizeMemoryText(value string, maxTokens int) []string {
+	tokens, _ := TokenizeMemoryTextContext(context.Background(), value, maxTokens)
 	return tokens
 }
 
-func tokenizeMemoryTextContext(ctx context.Context, value string, maxTokens int) ([]string, error) {
+func TokenizeMemoryTextContext(ctx context.Context, value string, maxTokens int) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	lower, err := toLowerJSContext(ctx, value)
+	lower, err := ToLowerJSContext(ctx, value)
 	if err != nil {
 		return nil, err
 	}
@@ -219,13 +219,13 @@ const (
 	notificationCloseTag = "</biny_notification>"
 )
 
-// publicAssistantMessage mirrors publicAssistantMessage in publicMessage.ts.
-func publicAssistantMessage(content string) string {
-	cleaned, _ := publicAssistantMessageContext(context.Background(), content)
+// PublicAssistantMessage mirrors PublicAssistantMessage in publicMessage.ts.
+func PublicAssistantMessage(content string) string {
+	cleaned, _ := PublicAssistantMessageContext(context.Background(), content)
 	return cleaned
 }
 
-func publicAssistantMessageContext(ctx context.Context, content string) (string, error) {
+func PublicAssistantMessageContext(ctx context.Context, content string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -354,7 +354,7 @@ func stripReasoningEnvelopeContext(ctx context.Context, content string) (string,
 		} else if isStandaloneThinkingClose(line) {
 			break
 		}
-		fragment := trimJS(line)
+		fragment := TrimJS(line)
 		if fragment != "" && !strings.HasSuffix(line, "\n") && isThinkingTagPrefix(fragment) {
 			break
 		}
@@ -426,7 +426,7 @@ func stripLeadingThinkingOpen(line string) (string, bool) {
 	index := 0
 	for index < len(line) {
 		r, size := utf8.DecodeRuneInString(line[index:])
-		if !isJSSpace(r) {
+		if !IsJSSpace(r) {
 			break
 		}
 		index += size
@@ -457,7 +457,7 @@ func isStandaloneThinkingClose(line string) bool {
 	index := 0
 	for index < len(line) {
 		r, size := utf8.DecodeRuneInString(line[index:])
-		if !isJSSpace(r) {
+		if !IsJSSpace(r) {
 			break
 		}
 		index += size
@@ -469,7 +469,7 @@ func isStandaloneThinkingClose(line string) bool {
 				return true
 			}
 			r, _ := utf8.DecodeRuneInString(rest)
-			return isJSSpace(r)
+			return IsJSSpace(r)
 		}
 	}
 	return false
