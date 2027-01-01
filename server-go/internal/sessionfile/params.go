@@ -33,6 +33,13 @@ type Request struct {
 // session.summary and session.messages. method is only used in the platform
 // refusal message.
 func ParseParams(raw json.RawMessage, method string) (Request, error) {
+	return ParseParamsWith(raw, method, nil)
+}
+
+// ParseParamsWith parses the shared fields and then calls parseExtra before the
+// platform, lone-surrogate and path checks so method-specific invalid_request
+// fields are rejected in the same phase as the shared ones.
+func ParseParamsWith(raw json.RawMessage, method string, parseExtra func(map[string]json.RawMessage) error) (Request, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return Request{}, protocol.InvalidRequest("params must be an object")
@@ -45,7 +52,7 @@ func ParseParams(raw json.RawMessage, method string) (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
-	size, err := parseDecimalParam(fields, "size", 0, 9007199254740991)
+	size, err := ParseDecimalParam(fields, "size", 0, 9007199254740991)
 	if err != nil {
 		return Request{}, err
 	}
@@ -78,6 +85,11 @@ func ParseParams(raw json.RawMessage, method string) (Request, error) {
 		return Request{}, err
 	}
 
+	if parseExtra != nil {
+		if err := parseExtra(fields); err != nil {
+			return Request{}, err
+		}
+	}
 	if !filebind.PlatformSupported {
 		return Request{}, protocol.NewError(CodeUnsupportedPlatform, method+" is not supported on this platform")
 	}
@@ -118,7 +130,8 @@ func parseStringField(fields map[string]json.RawMessage, name, label string) ([]
 	return raw, value, nil
 }
 
-func parseDecimalParam(fields map[string]json.RawMessage, name string, minimum, maximum int64) (int64, error) {
+// ParseDecimalParam parses one unsigned decimal integer request field.
+func ParseDecimalParam(fields map[string]json.RawMessage, name string, minimum, maximum int64) (int64, error) {
 	raw, ok := fields[name]
 	if !ok {
 		return 0, protocol.InvalidRequest("params." + name + " is required")
