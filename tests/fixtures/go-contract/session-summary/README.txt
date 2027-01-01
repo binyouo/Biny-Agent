@@ -177,8 +177,11 @@
     refine "retryAfter precedes failedAt" 和 refine "Invalid timestamp" 见 search-projection 第十二节。
   runtime 不在清单里，见第五节第 4 条。
   turn_status 的 steps 在清单里是 safeint；TypeScript 的快速路径比它宽，见第五节第 5 条。
-  清单与修订号绑定，见 tests/go-contract-session-summary.test.ts：那边增减字段、枚举值或限制，或者改了任何一处规则函数时测试失败，
-  这时两侧的校验、清单、样例和修订号要一起改。
+  schema/rules.json 是规则函数和手写校验（快速路径、runtime）的源码哈希，只供 TypeScript 一侧核对，Go 不看：清单里只有规则的报错文字，
+  函数的内容变了看不出来。由 tests/helpers/eventRuleSources.ts 从语法树取得，注释和空白不算，被引用的同文件函数和常量一起算。
+  两份文件与修订号绑定，见 tests/go-contract-session-summary.test.ts：那边增减字段、枚举值或限制，或者改了任何一处规则函数时测试失败，
+  这时两侧的校验、清单、样例和修订号要一起改。其中与两种消息有关的部分也绑定 search.project 的修订号。
+  只改写法、行为不变时，重新生成并更新那个测试里同一个修订号的哈希，不提高修订号。
   fields-* 样例按这份清单展开：每个字段的缺省、null、类型不对和限制两侧的值，各是一份文件。写法表在 schema/forms.ts。
   assistant_message 的 contextState 与 user_message 用同一个 schema，它的子字段只在 user_message 上展开（fields-context-state）。
 

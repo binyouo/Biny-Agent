@@ -1,0 +1,18 @@
+{
+  "src/session/contextSchema.ts contextStateSchema.refine": "25a4e7f04fdf4cbd4a6a29bdb462d1c050bd0e0c4c4e78ff9d8d990a3df00c57",
+  "src/session/contextSchema.ts time.refine": "02cfe0bb9590c66091d11668d83931e18ac9778c273188f5e719519832a118ee",
+  "src/session/events.ts fastValidateSessionEvent": "fe4ae2533c301084addcd0158caee2d2331c32a5188d2c3bcc2126f8b794f8a0",
+  "src/session/events.ts isOptionalBoolean": "dee24ca1d9d3da019c62f44fa21925d92aba4b20a3eff0bf196e651abc57feb1",
+  "src/session/events.ts isOptionalFiniteNumber": "dfad651b28e95850df754267c866db406f5a006763f8edec82aa8e5a0d89c556",
+  "src/session/events.ts isOptionalRecord": "3c9e84ec578b169dbb3ab88cfae6614b4535a1687c2c9a7cb8a18a22a99c6240",
+  "src/session/events.ts isOptionalString": "2b3a667998b8a9056b328b281cb7a0be00e10603019eb2ab3a5daeb6d6a90c2b",
+  "src/session/events.ts isOptionalStringArray": "f2d4e079df1301c898a820f7ab94f7e684f7f35cfb5bdcd7e10888021ba51e56",
+  "src/session/events.ts isPlainRecord": "f25e4c5bde92b2d2f1703fdbd6fb380ab494c6790b008da620be69f390b38bd6",
+  "src/session/events.ts validExecutionStatuses": "16feae0f4e2fd31c0dcbea16c0e66c53dbaa80d33414fcb28a855f0f1498cb51",
+  "src/session/events.ts validOutcomeUnknownReasons": "0c122ae8c2a8c52196dfc83459981905872781066e75b5261a6fac2405587732",
+  "src/session/events.ts validTurnStatuses": "879a1cf08ea5836de17daa2cff9bc2acee17d47102ab0b7aab9d8ee5386d7214",
+  "src/session/events.ts validateSessionEvent": "af0af0f02707d84e26e39147e39441bb840cfbf07883886f9b1c417ce7dd8245",
+  "src/session/runtimeEvent.ts validateRuntimeEventRecord": "0bc0b4e0024ea500c015ad349a72bf549fa6b0c6117b22d69fad64cc41cb334d",
+  "src/session/toolOptimization.ts toolOptimizationSchema.refine": "592b1d2e5a0edc1c1f6e909c045dde09e9afea949feabdbda83c87bf475fc183",
+  "src/tools/file/fileChange.ts committedFileChangeSchema.superRefine": "6b5c9c4a1c7367e90dd48d07b0a00c0e0260f040afbaa58ef2a9012ab48fc5a2"
+}
