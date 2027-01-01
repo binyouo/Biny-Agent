@@ -1,0 +1,19 @@
+{
+  "name": "completed-step-last-result-wins",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"old\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"new\",\"executionStatus\":\"failed\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":3,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"new\",\"parts\":[{\"type\":\"text\",\"text\":\"new\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 3,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":2,"offset":39,"length":135}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":4,"offset":244,"length":95}],"omitted":[]}
+    ]
+  }
+}

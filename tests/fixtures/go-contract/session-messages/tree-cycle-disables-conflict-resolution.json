@@ -1,0 +1,20 @@
+{
+  "name": "tree-cycle-disables-conflict-resolution",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\",\"parentMessageId\":\"b\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"parentMessageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"c\",\"messageId\":\"c\"}",
+    "{\"type\":\"user_message\",\"content\":\"d\",\"messageId\":\"d\"}",
+    "{\"type\":\"user_message\",\"content\":\"e\",\"messageId\":\"e\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"c\",\"messageId\":\"c\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"d\",\"messageId\":\"d\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"id\":\"e\",\"index\":0,\"role\":\"user\",\"content\":\"e\",\"parts\":\"e\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":5,"offset":260,"length":53}],"omitted":[]}
+    ]
+  }
+}

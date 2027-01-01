@@ -1,0 +1,16 @@
+{
+  "name": "tree-own-parent",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\",\"parentMessageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"parentMessageId\":\"a\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"id\":\"a\",\"index\":0,\"role\":\"user\",\"content\":\"a\",\"parts\":\"a\"},{\"id\":\"b\",\"index\":1,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":75}],"omitted":[]},
+      {"kind":"user","sources":[{"line":2,"offset":76,"length":75}],"omitted":[]}
+    ]
+  }
+}

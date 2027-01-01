@@ -492,23 +492,32 @@ export interface SessionFileSummary {
  * 代替逐行解析算出摘要。handle 是已经核对过的句柄，调用方在前后各核对一次指纹，变了就丢掉结果。
  * 结果会写进持久缓存，必须与逐行解析完全相同；算不了时返回 undefined，由原有实现计算并报错。
  */
-export type SessionFileSummarizer = (request: {
+export type SessionFileSummarizer = (request: SessionFileRequest) => Promise<SessionFileSummary | undefined>;
+
+/** 已经打开并核对过的一个会话文件。size 是核对时的大小。 */
+export interface SessionFileRequest {
   handle: FileHandle;
   filePath: string;
   size: number;
   storage: SessionStorageLocation;
-}) => Promise<SessionFileSummary | undefined>;
+}
 
-/** 读出一条 turn_status，解析和校验与逐行读取时相同。位置来自另一个进程：不是恰好一整行，或者不是 turn_status，都抛出。 */
-export async function readTurnStatusLine(
-  handle: FileHandle,
-  size: number,
-  { line, offset, length }: { line: number; offset: number; length: number }
-): Promise<SessionTurnStatusEvent> {
+/** 一行在会话文件里的位置。line 从 1 数，length 不含换行。 */
+export interface SessionLinePosition { line: number; offset: number; length: number }
+
+/** 读出一条 turn_status，要求与 readSessionEventLine 相同，不是 turn_status 也抛出。 */
+export async function readTurnStatusLine(handle: FileHandle, size: number, position: SessionLinePosition): Promise<SessionTurnStatusEvent> {
+  const event = await readSessionEventLine(handle, size, position);
+  if (event.type !== "turn_status") throw new Error("The turn status position holds another event.");
+  return event;
+}
+
+/** 读出一行事件，解析和校验与逐行读取时相同。位置来自另一个进程：不是恰好一整行就抛出。 */
+export async function readSessionEventLine(handle: Pick<FileHandle, "read">, size: number, { line, offset, length }: SessionLinePosition): Promise<SessionEvent> {
   // 连同前后的换行一起读，确认两端都在行的边界上。
   const start = Math.max(0, offset - 1);
   const end = offset + length + 1;
-  if (length < 1 || length > maxSessionEventLineBytes || end > size) throw new Error("The turn status position is out of range.");
+  if (length < 1 || length > maxSessionEventLineBytes || end > size) throw new Error("The event position is out of range.");
   const bytes = Buffer.alloc(end - start);
   for (let read = 0; read < bytes.length;) {
     const { bytesRead } = await handle.read(bytes, read, bytes.length - read, start + read);
@@ -516,9 +525,9 @@ export async function readTurnStatusLine(
     read += bytesRead;
   }
   const content = bytes.subarray(offset - start);
-  if (offset > 0 && bytes[0] !== 0x0a || content.indexOf(0x0a) !== length) throw new Error("The turn status position is not a whole line.");
+  if (offset > 0 && bytes[0] !== 0x0a || content.indexOf(0x0a) !== length) throw new Error("The event position is not a whole line.");
   const event = parseSessionEventsWithPrefix(content.toString("utf8"), {}, [], line - 1).events[0];
-  if (event?.type !== "turn_status") throw new Error("The turn status position holds another event.");
+  if (!event) throw new Error("The event position holds no event.");
   return event;
 }
 

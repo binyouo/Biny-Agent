@@ -1,0 +1,19 @@
+{
+  "name": "tree-no-ids-keeps-everything",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"s\",\"messageId\":\"gone\"}",
+    "{\"type\":\"user_message\",\"content\":\"c\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":3,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"a\",\"parts\":\"a\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"b\",\"parts\":[{\"type\":\"text\",\"text\":\"b\"}]},{\"index\":2,\"role\":\"user\",\"content\":\"c\",\"parts\":\"c\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 3,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":37}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":2,"offset":38,"length":94}],"omitted":[]},
+      {"kind":"user","sources":[{"line":4,"offset":201,"length":37}],"omitted":[]}
+    ]
+  }
+}

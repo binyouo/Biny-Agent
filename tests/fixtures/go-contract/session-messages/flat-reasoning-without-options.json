@@ -1,0 +1,15 @@
+{
+  "name": "flat-reasoning-without-options",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"\",\"reasoningBlocks\":[{\"text\":\"why\"},{\"text\":\"\",\"providerOptions\":{\"x\":1}}]}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]}
+    ]
+  }
+}

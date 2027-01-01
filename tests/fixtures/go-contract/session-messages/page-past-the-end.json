@@ -1,0 +1,22 @@
+{
+  "name": "page-past-the-end",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"0\"}",
+    "{\"type\":\"user_message\",\"content\":\"1\"}",
+    "{\"type\":\"user_message\",\"content\":\"2\"}",
+    "{\"type\":\"user_message\",\"content\":\"3\"}",
+    "{\"type\":\"user_message\",\"content\":\"4\"}"
+  ],
+  "params": {
+    "offset": 4,
+    "limit": 10
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":5,\"offset\":4,\"messages\":[{\"index\":4,\"role\":\"user\",\"content\":\"4\",\"parts\":\"4\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 5,
+    "offset": 4,
+    "messages": [
+      {"kind":"user","sources":[{"line":5,"offset":152,"length":37}],"omitted":[]}
+    ]
+  }
+}

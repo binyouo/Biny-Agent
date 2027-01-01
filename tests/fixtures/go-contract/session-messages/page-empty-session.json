@@ -1,0 +1,12 @@
+{
+  "name": "page-empty-session",
+  "lines": [
+    "{\"type\":\"error\",\"message\":\"m\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":0,\"offset\":0,\"messages\":[],\"nextOffset\":null}",
+  "expected": {
+    "total": 0,
+    "offset": 0,
+    "messages": []
+  }
+}

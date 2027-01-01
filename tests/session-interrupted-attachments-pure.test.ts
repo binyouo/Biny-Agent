@@ -21,6 +21,7 @@ const extract = (file: ts.SourceFile, names: string[]) => names.map(name => {
 const treeFunctions = extract(tree, ["sessionMessageMetadataForIds", "mergeMessageMetadata", "sessionMessageTree",
   "activeSessionMessageIds", "compatibleSessionSelections", "activeSessionEventsForPath"]);
 const replayFunctions = extract(replaySource, ["uncoveredCanonicalToolCalls", "projectSessionConversation", "completeCanonicalStepResults",
+  "userTextMessage", "agentAssistantMessage", "flatAssistantMessage", "toolCallsMessage", "toolResultMessage",
   "replayReasoningParts", "normalizeToolArguments", "stringifyResult", "applyContextCheckpoint"]);
 const script = `${treeFunctions}\n${replayFunctions}\n${extract(runtimeSource, ["isRuntimeContext"])}\nclass Hydrator { ${hydrateMethod.getText(source).replace(/^private /u, "")} }
 ({ Hydrator, activeSessionEventsForPath, prepare(events, start) {

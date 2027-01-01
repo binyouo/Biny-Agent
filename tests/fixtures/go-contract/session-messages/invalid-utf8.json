@@ -1,0 +1,16 @@
+{
+  "name": "invalid-utf8",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\""
+    },
+    {
+      "base64": "/w=="
+    },
+    {
+      "text": "\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"�\",\"parts\":\"�\"}],\"nextOffset\":null}"
+}

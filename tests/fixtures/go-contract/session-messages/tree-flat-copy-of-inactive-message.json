@@ -1,0 +1,19 @@
+{
+  "name": "tree-flat-copy-of-inactive-message",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"q\",\"messageId\":\"u1\",\"slotId\":\"u1\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"copy\",\"messageId\":\"m1\"}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m1\",\"parentMessageId\":\"u1\",\"slotId\":\"answer\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"first\"}]}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m2\",\"parentMessageId\":\"u1\",\"slotId\":\"answer\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"second\"}]}}",
+    "{\"type\":\"assistant_message\",\"content\":\"own id\",\"messageId\":\"z\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"id\":\"u1\",\"index\":0,\"role\":\"user\",\"content\":\"q\",\"parts\":\"q\"},{\"id\":\"m2\",\"index\":1,\"role\":\"assistant\",\"content\":\"second\",\"parts\":[{\"type\":\"text\",\"text\":\"second\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":68}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":4,"offset":289,"length":157}],"omitted":[]}
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "open-one-of-two",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"2\"},\"toolCallId\":\"2\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}"
+  ],
+  "goError": "unsupported_open_tool_call",
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}},{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]},{\"index\":3,\"role\":\"toolResult\",\"content\":\"{\\\"error\\\":\\\"Tool call was interrupted; completion status is unknown.\\\",\\\"interrupted\\\":true,\\\"recovered\\\":true,\\\"executionStatus\\\":\\\"unknown\\\",\\\"operationId\\\":\\\"op_c6ac0dad341ceb789e8768ec89e83b68ba37d581a1f943446c0fe46d336a0238\\\"}\",\"parts\":[{\"type\":\"text\",\"text\":\"{\\\"error\\\":\\\"Tool call was interrupted; completion status is unknown.\\\",\\\"interrupted\\\":true,\\\"recovered\\\":true,\\\"executionStatus\\\":\\\"unknown\\\",\\\"operationId\\\":\\\"op_c6ac0dad341ceb789e8768ec89e83b68ba37d581a1f943446c0fe46d336a0238\\\"}\"}]}],\"nextOffset\":null}"
+}

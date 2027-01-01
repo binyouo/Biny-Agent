@@ -1,0 +1,18 @@
+{
+  "name": "audit-only-messages",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"auditOnly\":true}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\",\"auditOnly\":true}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\",\"auditOnly\":true}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"auditOnly\":true}",
+    "{\"type\":\"assistant_message\",\"content\":\"b\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"assistant\",\"content\":\"b\",\"parts\":[{\"type\":\"text\",\"text\":\"b\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"assistant","sources":[{"line":5,"offset":296,"length":42}],"omitted":[]}
+    ]
+  }
+}

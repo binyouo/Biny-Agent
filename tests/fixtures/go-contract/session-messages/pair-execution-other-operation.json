@@ -1,0 +1,12 @@
+{
+  "name": "pair-execution-other-operation",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1,\"runId\":\"r\",\"turnId\":\"t-r\"}}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\",\"runtime\":{\"eventId\":\"e2\",\"eventSeq\":2,\"runId\":\"r\",\"turnId\":\"t-r\"}}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\",\"runtime\":{\"eventId\":\"e3\",\"eventSeq\":3,\"runId\":\"r\",\"turnId\":\"t-r\"}}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"other\",\"state\":\"succeeded\",\"runtime\":{\"eventId\":\"e4\",\"eventSeq\":4,\"runId\":\"r\",\"turnId\":\"t-r\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"runtime\":{\"eventId\":\"e5\",\"eventSeq\":5,\"runId\":\"r\",\"turnId\":\"t-r\"}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Tool call 1 changed operation identity."
+}

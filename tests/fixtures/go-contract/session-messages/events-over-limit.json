@@ -1,0 +1,16 @@
+{
+  "name": "events-over-limit",
+  "content": [
+    {
+      "repeat": {
+        "text": "{\"type\":\"error\",\"message\":\"m\"}\n"
+      },
+      "count": 50000
+    },
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Session cannot contain more than 50000 events."
+}

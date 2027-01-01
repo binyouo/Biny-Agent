@@ -1,0 +1,20 @@
+{
+  "name": "text-from-original-lines",
+  "lines": [
+    "{\"content\":\"api_key=synthetic-example-value\",\"type\":\"user_message\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"args\":{\"b\":1.50,\"2\":1e21,\"1\":-0,\"token\":\"x\",\"b\":2.0}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":{\"z\":1.0,\"10\":[1e-7],\"9\":\"\\u00e9\"}}",
+    "{\"type\":\"agent_message\",\"message\":{\"content\":[{\"extra\":1,\"text\":\"t\",\"type\":\"text\"}],\"role\":\"assistant\"}}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"api_key=[redacted]\",\"parts\":\"api_key=[redacted]\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"1\":0,\"2\":1e+21,\"b\":2,\"token\":\"[redacted]\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"{\\\"9\\\":\\\"é\\\",\\\"10\\\":[1e-7],\\\"z\\\":1}\",\"parts\":[{\"type\":\"text\",\"text\":\"{\\\"9\\\":\\\"é\\\",\\\"10\\\":[1e-7],\\\"z\\\":1}\"}]},{\"index\":3,\"role\":\"assistant\",\"content\":\"t\",\"parts\":[{\"type\":\"text\",\"text\":\"t\",\"extra\":1}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":67}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":2,"offset":68,"length":105}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":3,"offset":174,"length":97}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":4,"offset":272,"length":104}],"omitted":[]}
+    ]
+  }
+}

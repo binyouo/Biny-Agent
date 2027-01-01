@@ -1,0 +1,21 @@
+{
+  "name": "runtime-skips-events-without-it",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\",\"runtime\":{\"eventId\":\"e3\",\"eventSeq\":3}}",
+    "{\"type\":\"error\",\"message\":\"m\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"runtime\":{\"eventId\":\"e4\",\"eventSeq\":4}}",
+    "{\"type\":\"assistant_message\",\"content\":\"c\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"a\",\"parts\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"index\":2,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"},{\"index\":3,\"role\":\"assistant\",\"content\":\"c\",\"parts\":[{\"type\":\"text\",\"text\":\"c\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":2,"offset":39,"length":82}],"omitted":[]},
+      {"kind":"user","sources":[{"line":4,"offset":153,"length":77}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":5,"offset":231,"length":42}],"omitted":[]}
+    ]
+  }
+}

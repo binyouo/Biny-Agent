@@ -1,0 +1,8 @@
+{
+  "name": "file-directory",
+  "file": {
+    "kind": "directory"
+  },
+  "goError": "unsupported_file_binding",
+  "error": "Session must be a single-link regular .jsonl file, not a symbolic link, hardlink, or directory: {session}.jsonl"
+}

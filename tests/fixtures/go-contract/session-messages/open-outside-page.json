@@ -1,0 +1,14 @@
+{
+  "name": "open-outside-page",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\"}"
+  ],
+  "goError": "unsupported_open_tool_call",
+  "params": {
+    "offset": 0,
+    "limit": 1
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":1}"
+}

@@ -1,0 +1,30 @@
+{
+  "name": "tree-runs-follow-the-branch",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"q\",\"messageId\":\"u1\",\"slotId\":\"u1\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m1\",\"parentMessageId\":\"u1\",\"slotId\":\"answer\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},\"runtime\":{\"eventId\":\"e2\",\"eventSeq\":2,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\",\"runtime\":{\"eventId\":\"e3\",\"eventSeq\":3,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"runtime\":{\"eventId\":\"e4\",\"eventSeq\":4,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"assistant_message\",\"content\":\"one\",\"runtime\":{\"eventId\":\"e5\",\"eventSeq\":5,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m2\",\"parentMessageId\":\"u1\",\"slotId\":\"answer\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}}]},\"runtime\":{\"eventId\":\"e6\",\"eventSeq\":6,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"2\"},\"toolCallId\":\"2\",\"runtime\":{\"eventId\":\"e7\",\"eventSeq\":7,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"2\",\"result\":\"result 2\",\"runtime\":{\"eventId\":\"e8\",\"eventSeq\":8,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"assistant_message\",\"content\":\"two\",\"runtime\":{\"eventId\":\"e9\",\"eventSeq\":9,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"stopped\",\"runtime\":{\"eventId\":\"e10\",\"eventSeq\":10,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"answer\",\"messageId\":\"m2\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":7,\"offset\":0,\"messages\":[{\"id\":\"u1\",\"index\":0,\"role\":\"user\",\"content\":\"q\",\"parts\":\"q\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]},{\"index\":3,\"role\":\"assistant\",\"content\":\"one\",\"parts\":[{\"type\":\"text\",\"text\":\"one\"}]},{\"id\":\"m2\",\"index\":4,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}}]},{\"index\":5,\"role\":\"toolResult\",\"content\":\"result 2\",\"parts\":[{\"type\":\"text\",\"text\":\"result 2\"}]},{\"index\":6,\"role\":\"user\",\"content\":\"stopped\",\"parts\":\"stopped\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 7,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":137}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":3,"offset":401,"length":140}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":4,"offset":542,"length":142}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":5,"offset":685,"length":113}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":6,"offset":799,"length":262}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":8,"offset":1203,"length":142}],"omitted":[]},
+      {"kind":"interrupted","sources":[{"line":10,"offset":1460,"length":141}],"omitted":[]}
+    ]
+  }
+}

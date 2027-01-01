@@ -1,0 +1,10 @@
+{
+  "name": "canonical-call-with-empty-id",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"\",\"name\":\"Read\",\"arguments\":{\"path\":\"\"}}]}}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"\",\"toolName\":\"Read\",\"content\":[{\"type\":\"text\",\"text\":\"canonical \"}],\"isError\":false}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Session tool facts require an explicit toolCallId."
+}

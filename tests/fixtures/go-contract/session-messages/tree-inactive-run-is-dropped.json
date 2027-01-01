@@ -1,0 +1,25 @@
+{
+  "name": "tree-inactive-run-is-dropped",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"u1\",\"slotId\":\"s\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\",\"runtime\":{\"eventId\":\"e2\",\"eventSeq\":2,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"runtime\":{\"eventId\":\"e3\",\"eventSeq\":3,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"assistant_message\",\"content\":\"one\",\"runtime\":{\"eventId\":\"e4\",\"eventSeq\":4,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"turn_interrupted\",\"reason\":\"interrupted\",\"content\":\"stopped\",\"runtime\":{\"eventId\":\"e5\",\"eventSeq\":5,\"runId\":\"r1\",\"turnId\":\"t-r1\"}}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"u2\",\"slotId\":\"s\",\"runtime\":{\"eventId\":\"e6\",\"eventSeq\":6,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"2\"},\"toolCallId\":\"2\",\"runtime\":{\"eventId\":\"e7\",\"eventSeq\":7,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"2\",\"result\":\"result 2\",\"runtime\":{\"eventId\":\"e8\",\"eventSeq\":8,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}",
+    "{\"type\":\"assistant_message\",\"content\":\"two\",\"runtime\":{\"eventId\":\"e9\",\"eventSeq\":9,\"runId\":\"r2\",\"turnId\":\"t-r2\"}}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"id\":\"u2\",\"index\":0,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"result 2\",\"parts\":[{\"type\":\"text\",\"text\":\"result 2\"}]},{\"index\":3,\"role\":\"assistant\",\"content\":\"two\",\"parts\":[{\"type\":\"text\",\"text\":\"two\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":6,"offset":675,"length":136}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":7,"offset":812,"length":140}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":8,"offset":953,"length":142}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":9,"offset":1096,"length":113}],"omitted":[]}
+    ]
+  }
+}

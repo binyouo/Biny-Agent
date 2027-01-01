@@ -1,0 +1,16 @@
+{
+  "name": "runtime-sequence-is-rounded",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"runtime\":{\"eventId\":\"a\",\"eventSeq\":9007199254740989.9}}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"runtime\":{\"eventId\":\"b\",\"eventSeq\":9.007199254740991e15}}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"a\",\"parts\":\"a\"},{\"index\":1,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":93}],"omitted":[]},
+      {"kind":"user","sources":[{"line":2,"offset":94,"length":95}],"omitted":[]}
+    ]
+  }
+}

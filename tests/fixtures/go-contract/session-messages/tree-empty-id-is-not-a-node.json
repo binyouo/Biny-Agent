@@ -1,0 +1,16 @@
+{
+  "name": "tree-empty-id-is-not-a-node",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"b\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"id\":\"\",\"index\":0,\"role\":\"user\",\"content\":\"a\",\"parts\":\"a\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"b\",\"parts\":[{\"type\":\"text\",\"text\":\"b\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":52}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":2,"offset":53,"length":42}],"omitted":[]}
+    ]
+  }
+}

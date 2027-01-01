@@ -3,7 +3,7 @@ import path from "node:path";
 import { withMessageSentAt } from "../agent/modelMessages.js";
 import { resolveRetryScope, retryProjectionEvents, type RetryOrigin } from "./retryOrigin.js";
 import { parseFileChange, type CommittedFileChange } from "../tools/file/fileChange.js";
-import type { AgentMessage, AgentReasoningContent, ModelRequestMetrics } from "../agent/core/types.js";
+import type { AgentAssistantMessage, AgentMessage, AgentReasoningContent, AgentToolResultMessage, AgentUserMessage, ModelRequestMetrics } from "../agent/core/types.js";
 import { createToolOperationId, type ToolExecutionState, type ToolOutcomeUnknownReason, type ToolRetrySafety } from "../tools/types.js";
 import { readSessionEvents, readStoredSessionEvents } from "./events.js";
 import { activeSessionEventsForPath, activeSessionMessageIds, sessionMessageTree, type SessionMessageNode, type SessionMessageReference } from "./messageTree.js";
@@ -181,6 +181,7 @@ function validateCanonicalToolPairing(events: readonly SessionEvent[]): void {
 }
 
 type ToolResultEvent = Extract<SessionEvent, { type: "tool_result" }>;
+type ToolCallEvent = Extract<SessionEvent, { type: "tool_call" }>;
 
 function orderRecoveredToolResults(recordedEvents: SessionEvent[], newResults: ToolResultEvent[]): SessionEvent[] {
   const recoveryEvents: ToolResultEvent[] = [];
@@ -860,8 +861,8 @@ function projectSessionConversation(
   events = completeCanonicalStepResults(events);
   const messages: AgentMessage[] = [];
   const references: SessionMessageReference[] = [];
-  const pendingCalls: Array<{ id: string; name: string; args: unknown }> = [];
-  const openCalls = new Map<string, { id: string; name: string; args: unknown }>();
+  const pendingCalls: ToolCallEvent[] = [];
+  const openCalls = new Set<string>();
   // Canonical agent_message 与审计事件会同时记录同一次调用；无论落盘顺序如何都只投影一次。
   const canonicalCallIds = new Set<string>();
   const canonicalResultIds = new Set<string>();
@@ -870,8 +871,6 @@ function projectSessionConversation(
     if (event.message.role === "toolResult") canonicalResultIds.add(event.message.toolCallId);
     else for (const part of event.message.content) if (part.type === "toolCall") canonicalCallIds.add(part.id);
   }
-  let pendingAssistantContent = "";
-  let pendingReasoningBlocks: ReasoningBlock[] | undefined;
   let callsFlushed = false;
   let canonicalTurn = false;
   const projectedTailCallIds = new Set<string>();
@@ -884,27 +883,13 @@ function projectSessionConversation(
 
   const flushPendingCalls = (): void => {
     if (!pendingCalls.length || callsFlushed) return;
-    appendMessage({
-      role: "assistant",
-      content: [
-        ...replayReasoningParts(pendingReasoningBlocks),
-        ...(pendingAssistantContent ? [{ type: "text" as const, text: pendingAssistantContent }] : []),
-        ...pendingCalls.map((call) => ({
-          type: "toolCall" as const,
-          id: call.id,
-          name: call.name,
-          arguments: normalizeToolArguments(call.args)
-        }))
-      ]
-    });
+    appendMessage(toolCallsMessage(pendingCalls));
     callsFlushed = true;
   };
 
   const resetPendingCalls = (): void => {
     pendingCalls.splice(0, pendingCalls.length);
     openCalls.clear();
-    pendingAssistantContent = "";
-    pendingReasoningBlocks = undefined;
     callsFlushed = false;
   };
 
@@ -912,14 +897,7 @@ function projectSessionConversation(
     event: Extract<SessionEvent, { type: "tool_result" }>,
     toolCallId: string
   ): void => {
-    appendMessage({
-      role: "toolResult",
-      toolCallId,
-      toolName: event.tool,
-      content: [{ type: "text", text: stringifyResult(event.result) }],
-      details: event.result,
-      ...(event.executionStatus === undefined ? {} : { isError: event.executionStatus !== "succeeded" })
-    });
+    appendMessage(toolResultMessage(event, toolCallId));
     openCalls.delete(toolCallId);
   };
 
@@ -938,7 +916,7 @@ function projectSessionConversation(
       }
     }
     const pending = [];
-    for (const id of openCalls.keys()) {
+    for (const id of openCalls) {
       const next = recoveryByCall.get(id)?.pop();
       if (next) pending.push(next);
     }
@@ -968,7 +946,7 @@ function projectSessionConversation(
       appendRecoveredResultsForOpenCalls();
       resetPendingCalls();
       const snapshot = event.messageId ? emotionMetadata.get(event.messageId)?.emotionSnapshot : undefined;
-      const userMessage = withMessageSentAt({ role: "user", content: event.content }, event);
+      const userMessage = withMessageSentAt(userTextMessage(event), event);
       appendMessage(typeof snapshot === "string" ? { ...userMessage, emotionSnapshot: snapshot } : userMessage,
         event.messageId, event.parentMessageId, event.slotId);
       canonicalTurn = false;
@@ -980,7 +958,7 @@ function projectSessionConversation(
       flushPendingCalls();
       appendRecoveredResultsForOpenCalls();
       resetPendingCalls();
-      appendMessage({ role: "user", content: event.content });
+      appendMessage(userTextMessage(event));
       canonicalTurn = false;
       projectedTailCallIds.clear();
       continue;
@@ -991,8 +969,8 @@ function projectSessionConversation(
       appendRecoveredResultsForOpenCalls();
       resetPendingCalls();
       if (event.message.role === "assistant") {
-        const content = event.message.content.filter((part) => part.type !== "toolCall" || !options.discardedToolCallIds?.has(part.id));
-        if (content.length) appendMessage({ ...event.message, content }, event.messageId, event.parentMessageId, event.slotId);
+        const message = agentAssistantMessage(event.message, (part) => part.type === "toolCall" && options.discardedToolCallIds?.has(part.id) === true);
+        if (message.content.length) appendMessage(message, event.messageId, event.parentMessageId, event.slotId);
       } else {
         appendMessage(event.message, event.messageId, event.parentMessageId, event.slotId);
       }
@@ -1008,16 +986,8 @@ function projectSessionConversation(
       flushPendingCalls();
       appendRecoveredResultsForOpenCalls();
       resetPendingCalls();
-      if (!event.content && !event.reasoningBlocks?.length) continue;
-      const content = [
-        ...replayReasoningParts(event.reasoningBlocks),
-        ...(event.content ? [{ type: "text" as const, text: event.content }] : [])
-      ];
-      if (!content.length) continue;
-      appendMessage({
-        role: "assistant",
-        content
-      }, event.messageId, event.parentMessageId, event.slotId);
+      const message = flatAssistantMessage(event);
+      if (message.content.length) appendMessage(message, event.messageId, event.parentMessageId, event.slotId);
       continue;
     }
 
@@ -1026,20 +996,13 @@ function projectSessionConversation(
       if (event.toolCallId && canonicalCallIds.has(event.toolCallId)) continue;
       if (canonicalTurn && event.importSource === undefined && !uncoveredCalls.has(event)) {
         const id = event.toolCallId!;
-        if (!openCalls.has(id)) openCalls.set(id, { id, name: event.tool, args: event.args });
+        openCalls.add(id);
         continue;
       }
       if (uncoveredCalls.has(event) && event.toolCallId) projectedTailCallIds.add(event.toolCallId);
       if (callsFlushed && openCalls.size === 0) resetPendingCalls();
-      const toolCall = {
-        id: event.toolCallId!,
-        name: event.tool,
-        args: event.args
-      };
-      pendingAssistantContent = event.assistantContent ?? pendingAssistantContent;
-      pendingReasoningBlocks = event.reasoningBlocks ?? pendingReasoningBlocks;
-      pendingCalls.push(toolCall);
-      openCalls.set(toolCall.id, toolCall);
+      pendingCalls.push(event);
+      openCalls.add(event.toolCallId!);
       callsFlushed = false;
       continue;
     }
@@ -1087,13 +1050,57 @@ function completeCanonicalStepResults(events: SessionEvent[]): SessionEvent[] {
       if (!result || result.tool !== part.name) continue;
       canonicalResults.add(part.id);
       completed.push({ type: "agent_message", message: {
-        role: "toolResult", toolCallId: part.id, toolName: part.name,
-        content: [{ type: "text", text: stringifyResult(result.result) }], details: result.result,
+        ...toolResultMessage(result, part.id),
         isError: result.executionStatus !== undefined && result.executionStatus !== "succeeded"
       } });
     }
   }
   return completed;
+}
+
+// 下面五个函数由一行或几行事件得到一条消息。会话消息分页按来源行拼装时也用它们，两条路径的结果才会相同。
+
+export function userTextMessage(event: { content: string }): AgentUserMessage {
+  return { role: "user", content: event.content };
+}
+
+/** omit 为真的部分不进消息。可能一个部分都不剩，由调用方决定要不要这条消息。 */
+export function agentAssistantMessage(message: AgentAssistantMessage, omit: (part: AgentAssistantMessage["content"][number], index: number) => boolean): AgentAssistantMessage {
+  return { ...message, content: message.content.filter((part, index) => !omit(part, index)) };
+}
+
+/** 没有文字、也没有可以回放的思考时，content 是空的。 */
+export function flatAssistantMessage(event: Extract<SessionEvent, { type: "assistant_message" }>): AgentAssistantMessage {
+  return { role: "assistant", content: [...replayReasoningParts(event.reasoningBlocks), ...(event.content ? [{ type: "text" as const, text: event.content }] : [])] };
+}
+
+/** 连续的几次调用合成一条消息，文字和思考各取最后一个写了的。 */
+export function toolCallsMessage(calls: readonly ToolCallEvent[]): AgentAssistantMessage {
+  let assistantContent = "";
+  let reasoningBlocks: ReasoningBlock[] | undefined;
+  for (const call of calls) {
+    assistantContent = call.assistantContent ?? assistantContent;
+    reasoningBlocks = call.reasoningBlocks ?? reasoningBlocks;
+  }
+  return {
+    role: "assistant",
+    content: [
+      ...replayReasoningParts(reasoningBlocks),
+      ...(assistantContent ? [{ type: "text" as const, text: assistantContent }] : []),
+      ...calls.map((call) => ({ type: "toolCall" as const, id: call.toolCallId!, name: call.tool, arguments: normalizeToolArguments(call.args) }))
+    ]
+  };
+}
+
+export function toolResultMessage(event: ToolResultEvent, toolCallId: string): AgentToolResultMessage {
+  return {
+    role: "toolResult",
+    toolCallId,
+    toolName: event.tool,
+    content: [{ type: "text", text: stringifyResult(event.result) }],
+    details: event.result,
+    ...(event.executionStatus === undefined ? {} : { isError: event.executionStatus !== "succeeded" })
+  };
 }
 
 function replayReasoningParts(blocks: ReasoningBlock[] | undefined): AgentReasoningContent[] {

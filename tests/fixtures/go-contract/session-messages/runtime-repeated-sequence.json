@@ -1,0 +1,9 @@
+{
+  "name": "runtime-repeated-sequence",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1}}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\",\"runtime\":{\"eventId\":\"other\",\"eventSeq\":1}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Runtime event sequence is not increasing at 1."
+}

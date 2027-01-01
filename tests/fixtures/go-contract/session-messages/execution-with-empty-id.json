@@ -1,0 +1,9 @@
+{
+  "name": "execution-with-empty-id",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"\",\"sequence\":0,\"operationId\":\"op-\",\"state\":\"succeeded\"}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Session tool facts require an explicit toolCallId."
+}

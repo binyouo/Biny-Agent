@@ -1,0 +1,19 @@
+{
+  "name": "page-offset-is-total",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"0\"}",
+    "{\"type\":\"user_message\",\"content\":\"1\"}",
+    "{\"type\":\"user_message\",\"content\":\"2\"}",
+    "{\"type\":\"user_message\",\"content\":\"3\"}",
+    "{\"type\":\"user_message\",\"content\":\"4\"}"
+  ],
+  "params": {
+    "offset": 5
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":5,\"offset\":5,\"messages\":[],\"nextOffset\":null}",
+  "expected": {
+    "total": 5,
+    "offset": 5,
+    "messages": []
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "change-append-before-history",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{}}"
+  ],
+  "change": {
+    "afterLine": 1,
+    "action": "append"
+  },
+  "goError": "unsupported_file_change",
+  "error": "Session tool facts require an explicit toolCallId."
+}

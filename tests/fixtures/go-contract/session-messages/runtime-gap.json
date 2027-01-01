@@ -1,0 +1,9 @@
+{
+  "name": "runtime-gap",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1}}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\",\"runtime\":{\"eventId\":\"e3\",\"eventSeq\":3}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Runtime event sequence is not continuous at 3."
+}
