@@ -1,6 +1,7 @@
 import { executeSessionCommand } from "./sessionManagement.js";
 import { readConversationDay, searchConversationHistory } from "../../session/searchHistory.js";
 import { hasReflectionDate, readReflectionDiary } from "../../agent/context/reflectionDates.js";
+import { worktreeProjectRoot } from "../../runtime/host/worktree.js";
 import { connectOrSpawnRuntimeHost, connectRuntimeHost, type RuntimeHostClient } from "../../runtime/RuntimeHost.js";
 import { archiveConversationMarkdown } from "../../session/markdownArchive.js";
 import { SessionSearchIndex } from "../../session/searchIndex.js";
@@ -248,7 +249,8 @@ export async function todoClearCommand(workspaceRoot: string, sessionInput: stri
   printResult({ todos: asRecord(result).todos }, options.json, () => "当前 session Todo 已清空。");
 }
 
-async function readTodoSnapshot(workspaceRoot: string, sessionInput: string | undefined): Promise<{ sessionId: string; todos: TodoItem[] }> {
+async function readTodoSnapshot(directory: string, sessionInput: string | undefined): Promise<{ sessionId: string; todos: TodoItem[] }> {
+  const workspaceRoot = worktreeProjectRoot(directory);
   const file = await resolveSessionFile(workspaceRoot, sessionInput ?? "latest");
   const sessionId = sessionIdFromFile(file);
   const store = new TodoStore(workspaceRoot, sessionId);
@@ -256,7 +258,8 @@ async function readTodoSnapshot(workspaceRoot: string, sessionInput: string | un
   return { sessionId, todos: store.list() };
 }
 
-async function withHost<T>(workspaceRoot: string, options: LocalCapabilityOutputOptions, action: (client: RuntimeHostClient) => Promise<T>): Promise<void> {
+async function withHost<T>(directory: string, options: LocalCapabilityOutputOptions, action: (client: RuntimeHostClient) => Promise<T>): Promise<void> {
+  const workspaceRoot = worktreeProjectRoot(directory);
   const client = options.noSpawn
     ? await connectRuntimeHost(workspaceRoot, { surface: "cli", clientId: `cli-${process.pid}` })
     : await connectOrSpawnRuntimeHost(workspaceRoot, {

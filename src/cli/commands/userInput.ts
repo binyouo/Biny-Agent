@@ -32,7 +32,8 @@ export function registerUserInputCommands(program: Command, wrap: (action: () =>
     .action((options: { session?: string; json?: boolean }) => wrap(async () => {
       const sessionId = inputSessionId(options.session);
       const { connectRuntimeHost } = await import("../../runtime/RuntimeHost.js");
-      const client = await connectRuntimeHost(process.cwd(), { surface: "cli", clientId: `input-${process.pid}` });
+      const { worktreeProjectRoot } = await import("../../runtime/host/worktree.js");
+      const client = await connectRuntimeHost(worktreeProjectRoot(process.cwd()), { surface: "cli", clientId: `input-${process.pid}` });
       if (!client) throw new Error("Runtime Host is not running.");
       try {
         await client.waitForReady();
@@ -52,14 +53,15 @@ export function registerUserInputCommands(program: Command, wrap: (action: () =>
     .action((toolCallId: string, options: { session?: string; run: string; answers?: string; question?: string; text?: string; skip?: boolean; json?: boolean }) => wrap(async () => {
       if ([options.skip, options.answers !== undefined, options.text !== undefined].filter(Boolean).length !== 1
         || Boolean(options.question) !== (options.text !== undefined)) throw new Error("Provide --answers, --question with --text, or --skip.");
-      const [{ userInputResponseSchema }, { connectRuntimeHost }] = await Promise.all([
+      const [{ userInputResponseSchema }, { connectRuntimeHost }, { worktreeProjectRoot }] = await Promise.all([
         import("../../runtime/userInput.js"),
-        import("../../runtime/RuntimeHost.js")
+        import("../../runtime/RuntimeHost.js"),
+        import("../../runtime/host/worktree.js")
       ]);
       const response = userInputResponseSchema.parse(options.skip ? { status: "skipped" } : { status: "answered", answers: options.text !== undefined
         ? [{ id: options.question, selected: [], text: options.text }] : JSON.parse(options.answers!) as unknown });
       const sessionId = inputSessionId(options.session);
-      const client = await connectRuntimeHost(process.cwd(), { surface: "cli", clientId: `input-${process.pid}` });
+      const client = await connectRuntimeHost(worktreeProjectRoot(process.cwd()), { surface: "cli", clientId: `input-${process.pid}` });
       if (!client) throw new Error("Runtime Host is not running.");
       try {
         const result = await client.answerUserInput(sessionId, options.run, toolCallId, response);

@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { WorktreeManager } from "../src/runtime/host/worktree.js";
+import { WorktreeManager, worktreeProjectRoot } from "../src/runtime/host/worktree.js";
 
 const run = promisify(execFile);
 const modes = ["clean", "dir", "common", "index", "linked", "task-source"] as const;
@@ -184,3 +184,25 @@ for (const emptyAuthorName of [false, true]) {
     }
   });
 }
+
+test("commands run inside a session worktree connect to the project's Host", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-worktree-owner-"));
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = path.join(root, "state");
+  t.after(async () => {
+    if (previous === undefined) delete process.env.BINY_AGENT_DIR;
+    else process.env.BINY_AGENT_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const project = path.join(root, "project");
+  await mkdir(project);
+  const git = async (...args: string[]) => await run("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: project });
+  await git("init", "-q");
+  await git("commit", "-q", "--allow-empty", "-m", "start");
+  const lookalike = path.join(project, ".biny", "worktrees", "wt-unregistered");
+  assert.equal(worktreeProjectRoot(lookalike), lookalike);
+  const { worktreePath } = await new WorktreeManager(project, project).ensure("12345678-session");
+  assert.equal(worktreeProjectRoot(worktreePath), project);
+  assert.equal(worktreeProjectRoot(project), project);
+  assert.equal(worktreeProjectRoot(path.join(worktreePath, "src")), path.join(worktreePath, "src"));
+});

@@ -1,11 +1,18 @@
 import type { Command } from "commander";
 import type { RuntimeHostClient } from "../../runtime/RuntimeHost.js";
 
+async function connectProjectHost(directory: string): Promise<RuntimeHostClient | undefined> {
+  const [{ connectRuntimeHost }, { worktreeProjectRoot }] = await Promise.all([
+    import("../../runtime/RuntimeHost.js"),
+    import("../../runtime/host/worktree.js")
+  ]);
+  return await connectRuntimeHost(worktreeProjectRoot(directory), { surface: "cli", clientId: `cli-${process.pid}` });
+}
+
 export function registerSessionInspectionCommands(program: Command, session: Command, workspaceRoot: string, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
   session.command("create").description("Create a new empty session in the current workspace Host").option("--json", "print JSON")
     .action((options: { json?: boolean }) => wrap(async () => {
-      const { connectRuntimeHost } = await import("../../runtime/RuntimeHost.js");
-      const client = await connectRuntimeHost(workspaceRoot, { surface: "cli", clientId: `cli-${process.pid}` });
+      const client = await connectProjectHost(workspaceRoot);
       if (!client) throw new Error("The workspace Runtime Host is not running.");
       try {
         console.log(JSON.stringify(await client.ensureSession({ writeIntent: true }), null, options.json ? undefined : 2));
@@ -19,8 +26,7 @@ export function registerSessionInspectionCommands(program: Command, session: Com
       if (!sessionId) throw new Error("Specify --session or BINY_AGENT_SESSION_ID.");
       let input: unknown;
       try { input = JSON.parse(args); } catch { throw new Error("Tool arguments must contain valid JSON."); }
-      const { connectRuntimeHost } = await import("../../runtime/RuntimeHost.js");
-      const client = await connectRuntimeHost(workspaceRoot, { surface: "cli", clientId: `cli-${process.pid}` });
+      const client = await connectProjectHost(workspaceRoot);
       if (!client) throw new Error("The workspace Runtime Host is not running.");
       try {
         await focusExistingSession(client, sessionId);
@@ -35,8 +41,7 @@ export function registerSessionInspectionCommands(program: Command, session: Com
     command.action((options: { session?: string; hint?: string; json?: boolean }) => wrap(async () => {
       const sessionId = options.session ?? process.env.BINY_AGENT_SESSION_ID;
       if (!sessionId) throw new Error("Specify --session or BINY_AGENT_SESSION_ID.");
-      const { connectRuntimeHost } = await import("../../runtime/RuntimeHost.js");
-      const client = await connectRuntimeHost(workspaceRoot, { surface: "cli", clientId: `cli-${process.pid}` });
+      const client = await connectProjectHost(workspaceRoot);
       if (!client) throw new Error("The workspace Runtime Host is not running.");
       try {
         await focusExistingSession(client, sessionId);
