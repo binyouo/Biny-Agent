@@ -21,7 +21,8 @@ const resultSchema = z.strictObject({
 });
 
 /**
- * 只限制一次请求，不含启动进程和握手：那一段另有 GoBackendClient 的握手超时（默认 5 秒），最多可能等两者之和。
+ * 只限制一次请求，不含启动进程和握手：那一段另有 GoBackendClient 的握手超时（默认 5 秒）。命令结束前还要等进程退出，
+ * 它不理会关闭时约 3 秒后强制结束，所以最坏约 10 秒。
  * 超时后由 TypeScript 从头计算，结果不变。
  */
 export const sessionMessagesTimeoutMs = 2_000;
