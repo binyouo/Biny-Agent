@@ -109,7 +109,7 @@ MyGo 里每个项目只有一个固定对话。你在里面直接说要做什么
 - **图片和文件**：跟着一句话发的附件，会和这句话派出的事、补充的要求一起交过去；说清楚要用哪张或用之前发的那张，就只带那些。排队或重启后仍然带着，卡片的「你说的」里写着交过去了哪些。
 - **接力**：说「先查清楚，查完再改」，先做前面的，「再改」记在卡片的「做完以后」里；做完后项目对话自己带着结论接着派下一件，对话里标着「上一步做完了，接着安排」。要等几件都做完的，会等齐。没做完的先等你处理，你让停的不再往下做。要在同一处改动上接着改的几步，算一件事，不拆开。同一句话最多派出二十件。
 - **接回原处**：说「刚才那个改一下」会回到原来那件事的会话接着做，做完、失败或中断过的也一样，对话里写明交给了哪件。点开卡片后，输入框上方会写「交给「…」」，这时说的话直接交给它，点 × 回到由 Biny 安排。
-- **进展**：只更新卡片，不往对话里发消息；同一句话派出的几件全部做完时，总结一句，只有一件的不总结。没了结的事列在侧栏的项目下面，等你的在前，最多列六件；点一件就在项目对话里展开它，做完的自动消失。项目右边的箭头可以收起它们，收起后项目行写最该知道的一句和几件等你。
+- **进展**：只更新卡片，不往对话里发消息；同一句话派出的几件全部做完时，总结一句，只有一件的不总结。侧栏最上面先列所有项目里「等你处理」和「在做」的事，写明是哪个项目，正在看的那件不列，都没有时不显示。项目平时只占一行，有事等你时行尾有一个点，在做时有转圈；点左边的箭头展开，列出没了结的事，先列五件，其余在「显示全部」里。展开和收起都会记住，不会自己弹开。点一件就在项目对话里展开它，做完的自动消失。
 - **概况和右侧一栏**：输入框上方有一条概况，每件事一个点，写着几件在做、几件等你。点开在右侧列出每件事的状态、PR、时间和最近一句，做完的收在最下面；点一件在原处换成经过和结果，Esc 先回列表，再收起。
 - **等你处理**：要你同意、要你选、没做完和等你看的事，直接出现在输入框上方，一次一件，处理完自动换下一件。输入框空着时可以按数字键：选项按顺序对应 1、2、3，授权是 1 允许一次、2 拒绝；高风险或要输入 yes 的授权只能点按钮。「稍后」先放着，之后从概况打开右侧一栏处理。只有你能定的，做事的会话会停下来提问；不选现成的，展开那件事直接说一句也行。
 - **提醒**：窗口不在前台时，有事停下来等你会发一条系统通知，同一次只发一回，同时来的几件合成一条，点开直接看到那件事。
@@ -121,7 +121,7 @@ MyGo 里每个项目只有一个固定对话。你在里面直接说要做什么
 - **重启**：没开始的继续排队；做到一半的标成「中断了」，点「接着做」从原会话继续。
 - **以前的会话**：原来的会话都在侧栏「以前的会话」里，按项目分组，默认收起，照常打开、搜索和继续，打开时顶上有一行可以回到项目对话。项目菜单的「开始新的对话」换一个空的项目对话，旧的也收进这里，派出去的事不受影响，但旧对话里记着的「做完以后」不再自动接着派。
 
-做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去，顶上写着「由「项目」统筹」，点它回到项目对话。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts)、[`projectPreferences.ts`](../src/runtime/projectPreferences.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，概况、侧栏和右侧一栏见 [`project_lead.go`](../native/mygo-desktop/internal/app/project_lead.go) 和 [`sidebar_work.go`](../native/mygo-desktop/internal/app/sidebar_work.go)（结构和尺寸参考 Alma 的 Lead），回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。终端没有项目对话，照旧一个会话一件事。
+做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去，顶上写着「由「项目」统筹」，点它回到项目对话。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts)、[`projectPreferences.ts`](../src/runtime/projectPreferences.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，概况、侧栏和右侧一栏见 [`project_lead.go`](../native/mygo-desktop/internal/app/project_lead.go) 和 [`sidebar_work.go`](../native/mygo-desktop/internal/app/sidebar_work.go)（结构和尺寸参考 Alma 的项目侧栏和 Lead），回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。终端没有项目对话，照旧一个会话一件事。
 
 ## 终端对话（TUI 与 CLI Chat）
 

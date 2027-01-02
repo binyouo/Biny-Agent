@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,6 +20,10 @@ const (
 	// reflowWindow 内的列表变化播放位移动画，其余刷新直接到位。
 	reflowWindow   = 1500 * time.Millisecond
 	sortPreference = "biny:sidebar:project-sort"
+	// openWorkPreference 记住展开了哪些项目。
+	openWorkPreference = "biny:sidebar:open-work"
+	// foldedStatusPreference 记住「等你处理」和「在做」收起了哪一段。
+	foldedStatusPreference = "biny:sidebar:folded-status"
 	// listSettleTime 略长于 kit.Collapse 的展开动画。列表高度稳定后再滚动，否则只能滚到旧的底部。
 	listSettleTime = 260 * time.Millisecond
 )
@@ -45,13 +50,14 @@ type sidebar struct {
 	s      *Store
 	layout sidebarLayout
 
-	sort             *ui.Signal[string]
-	pinned, projects *ui.Signal[bool]
+	sort   *ui.Signal[string]
+	pinned *ui.Signal[bool]
 	// history 是「以前的会话」，平时收起；openProjects 是其中展开的项目。
 	history      *ui.Signal[bool]
 	openProjects *ui.Set[string]
-	// foldedWork 是收起了下面那些事的项目。
-	foldedWork   *ui.Set[string]
+	// openWorks 是手动展开了的项目，下面列着没了结的事；平时收着，展开后记住。
+	openWorks    *ui.Set[string]
+	foldedStatus *ui.Set[string]
 	openSessions *ui.Set[desk.SessionRef]
 	showAll      *ui.Set[string]
 	selecting    *ui.Signal[bool]
@@ -76,8 +82,8 @@ func newSidebar(s *Store) *sidebar {
 	}
 	return &sidebar{
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
-		pinned: ui.NewSignal(true), projects: ui.NewSignal(true), history: ui.NewSignal(false),
-		openProjects: ui.NewSet[string](), foldedWork: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
+		pinned: ui.NewSignal(true), history: ui.NewSignal(false),
+		openProjects: ui.NewSet[string](), openWorks: ui.NewSet(strings.Fields(s.prefs.Get(openWorkPreference))...), foldedStatus: ui.NewSet(strings.Fields(s.prefs.Get(foldedStatusPreference))...), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
 		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),
@@ -221,7 +227,7 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 		}
 		root = parent
 	}
-	section := d.projects
+	var section *ui.Signal[bool] // 所在的分组；没有置顶的项目不在分组里
 	if project.Pinned {
 		section = d.pinned
 	}
@@ -237,10 +243,10 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 			d.showAll.Add(id)
 		}
 	}
-	if !section.Peek() {
+	if section != nil && !section.Peek() {
 		wait = listSettleTime
+		section.Set(true)
 	}
-	section.Set(true)
 	stop(&d.unreveal)
 	d.revealed.Set(desk.SessionRef{})
 	d.unreveal = d.layout.after(wait, func() {

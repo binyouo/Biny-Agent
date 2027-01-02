@@ -189,16 +189,20 @@ func (w *projectWork) back() {
 }
 
 func (w *projectWork) list() {
-	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Padding(4, 12, 8, 18)).Children(func() {
+	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6.5), st.Padding(4, 10, 8, 16)).Children(func() {
 		kit.Icon("network", 14).Style(st.TextColor(kit.Secondary))
-		ui.Text("项目里的事").Role(ui.RoleHeading).Style(kit.Grow, st.SingleLine(true), kit.Font(13.5), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+		ui.Text("项目里的事").Role(ui.RoleHeading).Style(kit.Grow, st.SingleLine(true), kit.Font(13), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
 		kit.IconButton("file-text", 26, 14, "项目说明", func() {
 			w.s.dialogs.preferences.Set(projectTarget{ID: w.scope, Name: w.s.workspace.Peek().Project.Name})
 		}).Tooltip("项目说明：每件事都照着做")
 		kit.IconButton("close", 26, 14, "关闭项目里的事", w.closePanel)
 	})
-	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(0, 8, 16, 8)).Children(func() {
+	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(0, 10, 19.5, 10)).Children(func() {
 		open, closed := func() []string { return workIDs(w.openItems()) }, func() []string { return workIDs(w.closedItems()) }
+		ui.Box().AccessHidden(true).Style(st.Height(1), st.NoShrink(true), st.Margin(0, 6.5, 6.5, 6.5), st.Background(kit.BorderSubtle))
+		ui.Show(func() bool { return len(open()) > 0 }, func() {
+			ui.Text(func() string { return strconv.Itoa(len(open())) + " 件没了结" }).Style(st.NoShrink(true), st.Height(24), st.Padding(3, 6.5), kit.Font(11), st.FontWeight(st.Medium), st.LineHeight(1.43), st.TextColor(kit.Tertiary))
+		})
 		ui.For(open, workKey, func(id string) { w.row(id, false) })
 		ui.Show(func() bool { return len(open()) == 0 }, func() {
 			ui.Text("没有在做的，也没有等你的。").Style(st.Padding(6, 10), kit.Font(13), st.TextColor(kit.Tertiary))
@@ -257,7 +261,8 @@ func workBadge(item func() workItem) {
 	color := func() st.Color { return item().color() }
 	text := func() string { return item().state() }
 	ui.Show(func() bool { return item().lively() }, func() {
-		ui.Row().Style(st.NoShrink(true), st.Height(17), st.Padding(0, 5.5), st.Radius(4.5), st.Align(st.Center), st.BorderWidth(1), st.BorderColor(func() st.Color { return kit.Fade(color(), 0.42) }), st.Background(kit.Fade(kit.Text, 0.045))).Children(func() {
+		ui.Row().Style(st.NoShrink(true), st.Height(17), st.Padding(0, 5.5), st.Radius(4.5), st.Align(st.Center), st.Gap(4), st.BorderWidth(1), st.BorderColor(func() st.Color { return kit.Fade(color(), 0.42) }), st.Background(kit.Fade(kit.Text, 0.045))).Children(func() {
+			ui.Box().AccessHidden(true).Style(st.Size(5), st.Radius(2.5), st.NoShrink(true), st.Background(color))
 			ui.Text(text).Style(st.NoWrap(true), kit.Font(10.5), st.LineHeight(1.2), st.FontWeight(st.Medium), st.TextColor(color))
 		})
 	}, func() {
@@ -279,18 +284,19 @@ func (w *projectWork) live(id string) func() workItem {
 func (w *projectWork) detail() {
 	id := w.selected.Peek()
 	item := w.live(id)
-	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(6), st.Padding(4, 12, 10, 10)).Children(func() {
-		kit.IconButton("arrow-left", 26, 14, "回到项目里的事", w.back)
-		ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
-			w.s.markTitle(ui.Text(func() string { return item().Title }).Role(ui.RoleHeading).Style(kit.Font(15), st.FontWeight(st.Semibold), st.LineHeight(1.4), st.MaxLines(2)))
-			ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinWidth(0)).Children(func() {
-				workBadge(item)
-				ui.Text(func() string { w.s.clock.Get(); return personalWhen(item().UpdatedAt, time.Now()) }).Style(kit.Font(12), st.TextColor(kit.Tertiary), st.NoWrap(true))
-			})
+	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6.5), st.Padding(4, 10, 8, 10)).Children(func() {
+		kit.IconButton("chevron-left", 26, 15, "回到项目里的事", w.back)
+		w.s.markTitle(ui.Text(func() string { return item().Title }).Role(ui.RoleHeading).Style(kit.Grow, st.SingleLine(true), st.MinWidth(0), kit.Font(13), st.FontWeight(st.Semibold), st.LineHeight(1.4)).TooltipTruncated())
+		ui.Show(func() bool { return item().SessionID != "" }, func() {
+			kit.IconButton("external", 26, 13, "打开完整对话", func() { w.open(ui.Untrack(item)) })
 		})
 		kit.IconButton("close", 26, 14, "收起这件事", w.closePanel)
 	})
-	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(4, 18, 18, 18)).Children(func() {
+	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(3, 16, 19.5, 16)).Children(func() {
+		ui.Row().Style(st.NoShrink(true), st.Height(18), st.Align(st.Center), st.Gap(5), kit.Font(11), st.TextColor(kit.Tertiary)).Children(func() {
+			workBadge(item)
+			ui.Text(func() string { w.s.clock.Get(); return "· " + personalWhen(item().UpdatedAt, time.Now()) }).Style(st.NoWrap(true))
+		})
 		heading := func(label string) {
 			ui.Text(label).Role(ui.RoleHeading).Style(st.Margin(12, 0, 6, 0), kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))
 		}
@@ -384,15 +390,15 @@ func (w *projectWork) openPR(item workItem) {
 
 // workShape 决定一件事现在有哪些按钮。
 type workShape struct {
-	status                 string
-	branch, opened, asking bool
+	status         string
+	branch, asking bool
 	// pr 是 PR 的状态，没有时为空；note 表示 PR 上有等你定的。
 	pr   string
 	note bool
 }
 
 func (w workItem) shape() workShape {
-	shape := workShape{status: w.Status, branch: w.Branch != "", opened: w.SessionID != "", asking: w.asking(), note: w.note() != ""}
+	shape := workShape{status: w.Status, branch: w.Branch != "", asking: w.asking(), note: w.note() != ""}
 	if w.PR != nil {
 		shape.pr = w.PR.State
 	}
@@ -448,20 +454,19 @@ func (w *projectWork) choices(now workShape) []workChoice {
 	return nil
 }
 
-// actions 只放这时用得上的按钮，第一个是最可能要点的。
+// actions 只放这时用得上的按钮，第一个是最可能要点的；没有可做的就不占地方。
 func (w *projectWork) actions(item func() workItem) {
-	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8), st.Padding(10, 18, 14, 18), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
-		ui.Show(func() bool { return w.failure.Get() != "" }, func() {
-			ui.Text(w.failure).Role(ui.RoleAlert).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Red))
-		})
-		ui.DynamicOn(func() workShape { return item().shape() }, func(now workShape) {
-			ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Gap(8), st.Align(st.Center)).Children(func() {
-				for i, choice := range w.choices(now) {
-					kit.KeyButton(choice.label, 0, i == 0 && now.primary(), func() { choice.run(ui.Untrack(item)) }).Disabled(w.acting)
-				}
-				if now.opened && now.status != "waiting" {
-					kit.GhostButton("打开完整对话", func() { w.open(ui.Untrack(item)) })
-				}
+	ui.Show(func() bool { return w.failure.Get() != "" || len(w.choices(item().shape())) > 0 }, func() {
+		ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8), st.Padding(10, 16, 14, 16), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
+			ui.Show(func() bool { return w.failure.Get() != "" }, func() {
+				ui.Text(w.failure).Role(ui.RoleAlert).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Red))
+			})
+			ui.DynamicOn(func() workShape { return item().shape() }, func(now workShape) {
+				ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Gap(8), st.Align(st.Center)).Children(func() {
+					for i, choice := range w.choices(now) {
+						kit.KeyButton(choice.label, 0, i == 0 && now.primary(), func() { choice.run(ui.Untrack(item)) }).Disabled(w.acting)
+					}
+				})
 			})
 		})
 	})
