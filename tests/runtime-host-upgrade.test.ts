@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { connectOrSpawnRuntimeHost } from "../src/runtime/host/connection.js";
+import { connectOrSpawnRuntimeHost, connectRuntimeHost } from "../src/runtime/host/connection.js";
 import { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { isProcessAlive, runtimeHostPaths } from "../src/runtime/host/lifecycle.js";
+import { SessionRecorder } from "../src/session/recorder.js";
 import { installedVersion, isOlderVersion } from "../src/utils/installation.js";
 
 test("versions written before they were recorded count as older", () => {
@@ -58,14 +59,21 @@ test("a window replaces an idle Runtime Host left over from an older version, th
     assert.equal(second.appVersion, installedVersion());
     assert.equal(isProcessAlive(first.pid), false);
 
-    // 有后台进程在跑就先连着用。
+    // 有活在跑就先连着用。
     await writeFile(registrationPath, JSON.stringify({ ...second, appVersion: "0.0.1" }), { mode: 0o600 });
-    const { processList } = RuntimeHostClient.prototype;
-    RuntimeHostClient.prototype.processList = async () => [{ processId: "server" }] as unknown as Awaited<ReturnType<typeof processList>>;
+    const ownerRequest = RuntimeHostClient.prototype as unknown as { ownerHasWork(): Promise<boolean> };
+    const { ownerHasWork } = ownerRequest;
+    ownerRequest.ownerHasWork = async () => true;
     let waiting: RuntimeHostClient;
     try { waiting = await connect("desktop"); }
-    finally { RuntimeHostClient.prototype.processList = processList; }
+    finally { ownerRequest.ownerHasWork = ownerHasWork; }
     assert.equal((await registration()).pid, second.pid, "work in progress is not interrupted");
+
+    // 正在看的不是默认会话时，换了 Host 仍停在原来的会话上。
+    const recorder = new SessionRecorder(workspace, "focused-history");
+    recorder.record({ type: "user_message", content: "历史问题" });
+    await recorder.close();
+    await waiting.focusSession(recorder.sessionId);
 
     // 空下来就换，已经连着的窗口跟到新的 Host 上。
     await waiting.keepOwnerCurrent();
@@ -73,6 +81,18 @@ test("a window replaces an idle Runtime Host left over from an older version, th
     assert.notEqual(third.pid, second.pid);
     for (let wait = 0; desktop.hostInfo?.hostEpoch !== waiting.hostInfo?.hostEpoch && wait < 100; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(desktop.hostInfo?.hostEpoch, waiting.hostInfo?.hostEpoch);
+    assert.equal(waiting.getSnapshot().info.sessionId, recorder.sessionId, "the next message stays in the same conversation");
+
+    // 桌面端预热时只连接；真正要用时带上启动参数再换。
+    await writeFile(registrationPath, JSON.stringify({ ...third, appVersion: undefined }), { mode: 0o600 });
+    const prewarmed = await connectRuntimeHost(workspace, { surface: "desktop", clientId: "upgrade-prewarmed" });
+    assert.ok(prewarmed);
+    clients.push(prewarmed);
+    await prewarmed.waitForReady();
+    await prewarmed.keepOwnerCurrent();
+    assert.equal((await registration()).pid, third.pid);
+    await prewarmed.keepOwnerCurrent({ workspaceRoot: workspace, resumeInterrupted: false });
+    assert.notEqual((await registration()).pid, third.pid);
   } finally {
     const last = await registration().catch(() => undefined);
     await Promise.all(clients.map((client) => client.close().catch(() => undefined)));

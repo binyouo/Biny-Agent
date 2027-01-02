@@ -70,6 +70,7 @@ import {
   isNoSuchProcess,
   isProcessAlive,
   readRegistration,
+  runtimeHostLaunchVersion,
   registrationMatchesCurrentEnvironment,
   removeStaleRegistration,
   runtimeHostPaths,
@@ -85,6 +86,7 @@ import type {
   RuntimeHostInfo,
   RuntimeHostStatus,
   RuntimeHostSessionSummary,
+  RuntimeHostSpawnOptions,
   RuntimeIsolation
 } from "./types.js";
 import type { WorktreeMergeResult, WorktreeRecord, WorktreeStatusView } from "./worktree.js";
@@ -172,6 +174,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   private connectionRecoveryAttempt: object | undefined;
   private reconnectInProgress = false;
   private upgradeTimer: ReturnType<typeof setInterval> | undefined;
+  private upgradeSettled = false;
   private ownerRestartPromise: Promise<void> | undefined;
   private browserAutomationConfigured = false;
   private browserAutomationEndpoint: BrowserAutomationEndpoint | undefined;
@@ -1337,8 +1340,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
    * 升级后旧版本的 Host 可能还在跑：空闲就换成当前版本，有活在跑就先连着用，之后空下来再换。
    * 换过一次仍是旧版本（例如登录项指着另一份旧安装）就不再换，免得来回重启。
    */
-  async keepOwnerCurrent(): Promise<void> {
-    if (!isOlderVersion(this.options.registration.appVersion)) return;
+  async keepOwnerCurrent(spawnOptions = this.options.spawnOptions): Promise<void> {
+    if (this.upgradeSettled || !spawnOptions || !this.ownerIsOlder(spawnOptions)) return;
+    // 只连接、不启动的客户端（桌面端预热）到真正要用时才带上启动参数。
+    this.options.spawnOptions = spawnOptions;
     if (await this.replaceOutdatedOwner()) return;
     this.upgradeTimer ??= setInterval(() => {
       void this.replaceOutdatedOwner().then(
@@ -1354,13 +1359,19 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.upgradeTimer = undefined;
   }
 
+  /** 和将要启动的那份程序比，而不是和自己比：命令行可能要借已装的桌面版启动 Host。 */
+  private ownerIsOlder(spawnOptions: RuntimeHostSpawnOptions): boolean {
+    return isOlderVersion(this.options.registration.appVersion, runtimeHostLaunchVersion(spawnOptions));
+  }
+
   /** 返回 true 表示不用再试。 */
   private async replaceOutdatedOwner(): Promise<boolean> {
-    if (this.closed || this.retired || !isOlderVersion(this.options.registration.appVersion)) return true;
+    if (this.closed || this.retired || !this.options.spawnOptions || !this.ownerIsOlder(this.options.spawnOptions)) return true;
     const epoch = this.hostEpoch;
     try {
       if (this.lifecycle !== "ready" || this.reconnectInProgress || this.pending.size || await this.ownerHasWork()) return false;
       await this.restartOwner();
+      this.upgradeSettled = true;
       return true;
     } catch (error) {
       // 旧 Host 没停下来时仍然可用；已经停了而新的没起来，照常走重连。
@@ -1370,6 +1381,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   }
 
   private async ownerHasWork(): Promise<boolean> {
+    if (this.capabilities.includes("host.busy")) {
+      return (await this.request<{ busy: boolean }>("host.busy", {}, this.handshakeTimeoutMs)).busy;
+    }
+    // 更早的 Host 不能直接回答，按看得到的会话、任务和后台进程判断。
     const { sessions } = await this.request<{ sessions: RuntimeHostSessionSummary[] }>("snapshot", {}, this.handshakeTimeoutMs);
     if (sessions.some(({ snapshot }) => runtimeIsBusy(snapshot) || Boolean(snapshot.queuedMessages?.length))) return true;
     for (const status of ["running", "verifying"]) {
@@ -1574,6 +1589,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     if (this.closed || this.retired) return;
     const attempt = {};
     this.connectionRecoveryAttempt = attempt;
+    const focusedSessionId = this.focusedSessionId;
     try {
       let registration = await readRegistration(runtimeHostPaths(this.persistenceRoot));
       if (this.closed || this.retired || this.connectionRecoveryAttempt !== attempt) return;
@@ -1636,6 +1652,11 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       runtimeHostSpawnCircuitFor(this.options.registration.endpoint).recordSuccess();
       this.connectionRecoveryError = undefined;
       this.connectionRecoveryAttempt = undefined;
+      // 换了 Host 之后，正在看的会话可能还没加载；不重新打开，下一句话就会发进新的默认会话。
+      if (focusedSessionId !== undefined && !result.sessions.some((session) => session.sessionId === focusedSessionId)) {
+        // 还没说过话的新会话没有文件，打不开时留在 Host 的默认会话上。
+        await this.focusSession(focusedSessionId).catch(() => undefined);
+      }
       this.settlePreviousSessions();
       await this.recoverCompletions();
     } catch (error) {
@@ -1758,8 +1779,8 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     if (this.options.spawnOptions === undefined) throw new Error("Runtime Host cannot be replaced from this client.");
     const current = await this.request<{ snapshot: InteractiveRuntimeSnapshot; sessions: RuntimeHostSessionSummary[]; sequence: number }>("snapshot", {});
     this.applySessionSummaries(current.sessions, current.sequence);
-    this.focusedSessionId = current.snapshot.info.sessionId;
-    this.applySnapshot(current.snapshot, current.sequence, undefined, true);
+    this.focusedSessionId ??= current.snapshot.info.sessionId;
+    this.applySnapshot(current.snapshot, current.sequence, undefined, this.focusedSessionId === current.snapshot.info.sessionId);
     if (current.snapshot.state.kind !== "idle") throw new Error("Cannot replace the Runtime Host while it is busy.");
 
     const paths = runtimeHostPaths(this.persistenceRoot);

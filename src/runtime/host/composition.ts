@@ -493,6 +493,10 @@ export class RuntimeHostExecution {
       await this.worktrees.remove(sessionId, payload.deleteBranch === true);
       return undefined;
     }
+    if (frame.operation === "host.busy") {
+      // 和空闲退出同一套标准；只排着时间的例行任务换了 Host 会接着等，不算在忙。
+      return { busy: this.businessComposition.hasActiveWork() || await this.hasRetainingWork(false) };
+    }
     if (frame.operation === "privacy.overview" || frame.operation === "privacy.detail" || frame.operation === "privacy.clear") {
       const sessionIds = this.registry.list().map((entry) => entry.runtime.getSnapshot().info.sessionId);
       if (frame.operation === "privacy.overview") return maskingOverview(sessionIds);

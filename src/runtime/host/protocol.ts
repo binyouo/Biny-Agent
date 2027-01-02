@@ -35,6 +35,7 @@ export const runtimeHostCapabilities = [
   "memory",
   "browser.automation.lease",
   "host.idle-retirement",
+  "host.busy",
   "agent.fast-mode",
   "project.handoff"
 ] as const;

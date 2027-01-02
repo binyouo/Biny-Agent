@@ -168,6 +168,7 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "capability.list"
     || operation === "capability.get"
     || operation === "host.info"
+    || operation === "host.busy"
     || operation === "owner-notification.send"
   ) return "query";
   if (operation === "client.keep-alive" || operation === "task.message" || operation === "task.cancel" || operation === "process.stop" || operation === "memory.sleep.cancel" || operation === "memory.embedding.cancel-download" || operation === "memory.embedding.cancel-rebuild"

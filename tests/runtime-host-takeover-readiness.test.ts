@@ -91,6 +91,11 @@ for (const replacementSessionId of ["original-session", "replacement-session"]) 
             capabilities: [], snapshot: original, sessions: summaries(original) })));
         } else {
           assert.equal(frame.operation, "snapshot");
+          // 换 Host 后客户端先试着重新打开原来的会话；它已经不在时留在新的默认会话上。
+          if (replacing && (frame.payload as { sessionId?: string }).sessionId !== replacementSessionId) {
+            queueMicrotask(() => transport.deliver({ kind: "response", requestId: frame.requestId, ok: false, error: "Session not found." }));
+            return;
+          }
           focusedRead.resolve(frame);
         }
       });
