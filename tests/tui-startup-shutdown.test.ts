@@ -14,6 +14,7 @@ import { encodeHostFrame, runtimeHostProtocolVersion, type HostFrame, type HostR
 import type { HostRegistration } from "../src/runtime/host/types.js";
 import { createSessionFile, ensureAgentDirs } from "../src/session/store.js";
 import { BinyTui } from "../src/tui/app.js";
+import { installedVersion } from "../src/utils/installation.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -70,7 +71,7 @@ async function fixture(t: TestContext, pauseOperation: string, resumeBusy = fals
   const paths = runtimeHostPaths(root);
   await ensureRuntimeHostDirectory(path.dirname(paths.endpoint));
   const registration: HostRegistration = { ...paths, ...currentRuntimeHostIdentity({ configDir: globalConfigDir() }),
-    protocolVersion: runtimeHostProtocolVersion, persistenceRoot: root, hostEpoch: "synthetic-epoch",
+    protocolVersion: runtimeHostProtocolVersion, appVersion: installedVersion(), persistenceRoot: root, hostEpoch: "synthetic-epoch",
     token: "synthetic-token", pid: process.pid, createdAt: new Date().toISOString() };
   await writeFile(paths.registrationPath, `${JSON.stringify(registration)}\n`, { mode: 0o600 });
   await ensureAgentDirs(root);

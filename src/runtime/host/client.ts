@@ -1370,10 +1370,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   }
 
   private async ownerHasWork(): Promise<boolean> {
-    const { sessions } = await this.request<{ sessions: RuntimeHostSessionSummary[] }>("snapshot", {});
+    const { sessions } = await this.request<{ sessions: RuntimeHostSessionSummary[] }>("snapshot", {}, this.handshakeTimeoutMs);
     if (sessions.some(({ snapshot }) => runtimeIsBusy(snapshot) || Boolean(snapshot.queuedMessages?.length))) return true;
     for (const status of ["running", "verifying"]) {
-      const { tasks } = await this.taskList({ status, limit: 1 }) as { tasks: unknown[] };
+      const { tasks } = await this.request<{ tasks: unknown[] }>("task.list", { status, limit: 1 }, this.handshakeTimeoutMs);
       if (tasks.length) return true;
     }
     try {
