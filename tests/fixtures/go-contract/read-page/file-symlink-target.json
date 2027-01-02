@@ -1,0 +1,21 @@
+{
+  "name": "file-symlink-target",
+  "file": {
+    "kind": "symlink",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "target.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\nb\nc",
+    "lines": 3,
+    "hasMore": false
+  }
+}

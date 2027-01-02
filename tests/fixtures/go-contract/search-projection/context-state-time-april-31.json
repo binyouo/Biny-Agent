@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-april-31",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"april-31\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-04-31T00:00:00.000Z\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "april-31",
+        "tokens": "april-31"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

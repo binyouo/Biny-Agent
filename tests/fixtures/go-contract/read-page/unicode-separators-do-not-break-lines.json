@@ -1,0 +1,20 @@
+{
+  "name": "unicode-separators-do-not-break-lines",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a b cd\u000be\ff\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a b cd\u000be\ff",
+    "lines": 1,
+    "hasMore": false
+  }
+}

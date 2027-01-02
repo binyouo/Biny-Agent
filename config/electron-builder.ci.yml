@@ -1,4 +1,0 @@
-# PR 和 main 的 push 使用：只核对安装程序能否生成，不制作增量更新所需的分块索引。发布和每日运行使用 electron-builder.yml。
-extends: file:config/electron-builder.yml
-nsis:
-  differentialPackage: false

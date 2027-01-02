@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { FileSnapshot } from "../tools/file/safeFileIo.js";
 import { scanWorkspaceFiles } from "./scanner.js";
 
 /** 一次工作区扫描的全部条件。不含回调，可以原样交给另一个进程执行。 */
@@ -14,6 +15,8 @@ export interface WorkspaceScanRequest {
   glob?: string;
   /** 只返回排在它之后的路径。 */
   cursor?: string;
+  /** 调用方接着要检查每个文件。能一并完成的实现在结果里给出 snapshots，不能的忽略。 */
+  snapshots?: boolean;
 }
 
 export interface WorkspaceScanResult {
@@ -21,6 +24,8 @@ export interface WorkspaceScanResult {
   files: string[];
   /** 读取失败而整个跳过的目录，用 / 分隔，工作区根目录是 "."。 */
   skippedDirectories: string[];
+  /** 键是 files 里的路径。没有列出的文件由调用方自己检查，不代表无法读取。 */
+  snapshots?: ReadonlyMap<string, FileSnapshot>;
 }
 
 export type WorkspaceScanner = (request: WorkspaceScanRequest, signal?: AbortSignal) => Promise<WorkspaceScanResult>;

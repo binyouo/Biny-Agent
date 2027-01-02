@@ -169,10 +169,10 @@ test("external plugin and temporary-owner inputs retain ordinary source dependen
   assert.ok((await createPlan(root, ["src/utils/format.ts"])).standard.includes("plugins.test.ts"));
 });
 
-test("MyGo parity covers native, renderer, bridge and comparison inputs", async t => {
+test("MyGo parity covers native, page, bridge and scene inputs", async t => {
   const root = fixture(t);
-  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "tests/fixtures/mygo-ui/widget.json", "tests/mygo-bridge-execution.test.ts", "native/mygo-desktop/internal/app/script_details.go", "scripts/compare-mygo-ui.mjs", "scripts/check-mygo-tour.mjs",
-    "src/desktop/bridge/itemDetail.ts", "src/desktop/renderer/src/styles/chat.css", "src/desktop/renderer/src/mygoDiagram.ts",
+  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "tests/fixtures/mygo-ui/widget.json", "tests/mygo-bridge-execution.test.ts", "native/mygo-desktop/internal/app/script_details.go", "scripts/check-mygo-scenes.mjs", "scripts/check-mygo-tour.mjs",
+    "src/desktop/bridge/itemDetail.ts", "src/desktop/pages/styles/theme.css", "src/desktop/pages/mygoDiagram.ts",
     "src/desktop/bridge/embeds.ts", "tests/fixtures/mygo-ui/embeds.cjs", "scripts/build-mygo-beta.mjs"]) {
     assert.equal((await createPlan(root, [file])).mygo, true, file);
   }
@@ -197,14 +197,6 @@ test("the Go lane checks formatting, vets, tests and runs the contract against t
   for (const command of ["gofmt -l .", "pnpm test:go", "pnpm build:go", "node scripts/run-tests.mjs go-contract"]) assert.ok(commands.includes(command), command);
   assert.equal(jobs.go.steps.find(step => step.run?.includes("go-contract")).env.BINY_GO_SERVER, "${{ github.workspace }}/out/native/biny-server");
   for (const name of ["test", "test:standard", "test:e2e", "test:runner", "test:models"]) assert.doesNotMatch(scripts[name], /:go\b/u, "pnpm test must not need Go");
-});
-
-test("renderer selection follows fixture dependencies and unknown consumers", async t => {
-  const root = fixture(t, { "tests/fixtures/memory-disclosure/main.tsx": "import '../../../src/desktop/view.js';" });
-  assert.equal((await createPlan(root, ["src/utils/format.ts"])).renderer, true);
-  assert.equal((await createPlan(root, ["src/utils/other.ts"])).renderer, false);
-  writeFileSync(path.join(root, "tests/fixtures/memory-disclosure/main.tsx"), "import('../../helpers/loader.js');");
-  assert.equal((await createPlan(root, ["src/utils/other.ts"])).renderer, true);
 });
 
 test("selected execution catches the same injected runtime and file-input faults as the full fixture", async t => {
@@ -285,11 +277,11 @@ test("documentation keeps the static gate but selects no runtime lanes", async t
   assert.equal(plan.full, false);
   assert.deepEqual(plan.standard, []);
   assert.deepEqual(plan.e2e, []);
-  for (const lane of ["build", "renderer", "mygo", "go", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
+  for (const lane of ["build", "mygo", "go", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
 });
 
 for (const file of ["pnpm-lock.yaml", "package.json", ".github/workflows/ci.yml", "scripts/run-tests.mjs",
-  "config/electron-builder.yml", "tests/helpers/fixture-cleanup.ts",
+  "config/tsconfig.bridge.json", "tests/helpers/fixture-cleanup.ts",
   "src/utils/deleted.ts", "new-toolchain/input.json"]) {
   test(`full fallback includes Windows packaging for ${file}`, async t => {
     const plan = await createPlan(fixture(t), [file]);
@@ -411,7 +403,7 @@ test("PR comparison uses the current base without inheriting main validation deb
     assert.equal(plan.full, false);
     assert.deepEqual(plan.standard, ["view.test.ts"]);
     assert.deepEqual(plan.e2e, []);
-    for (const lane of ["build", "renderer", "mygo", "go", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
+    for (const lane of ["build", "mygo", "go", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
   }
   event.pull_request.head.sha = base;
   await assert.rejects(resolveComparison(root, "pull_request", event, env, async () => []), /merge result/u);
@@ -580,7 +572,7 @@ test("renames retain both old and new paths, forcing coverage of the removed dep
 });
 
 const macLanes = ["mygo", "mygo_compare", "mygo_replay", "mygo_native"];
-const otherJobs = ["plan", "static", "test", "e2e", "build", "renderer", "go", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"];
+const otherJobs = ["plan", "static", "test", "e2e", "build", "go", "mygo_race", "mygo_windows", "mygo_windows_runtime", "windows", "windows_desktop"];
 const jobResults = result => Object.fromEntries(otherJobs.map(job => [job, { result: typeof result === "function" ? result(job) : result }]));
 // Mac 任务跑完时为每条 lane 报告一个结论；没有运行、没分到机器或被取消时没有。
 const macUnused = { result: "skipped", outputs: {} };
@@ -591,7 +583,7 @@ const macRan = { mygo_macos: macPassed, mygo_macos_retry: macUnused };
 const rejection = (plan, needs) => { try { checkResults(plan, needs); return ""; } catch (error) { return error.message; } };
 const everyLane = received => macLanes.map(lane => `${lane}: expected success, received ${received}`).join("\n");
 const macStepIds = ["checkout", "setup", "mygo_build", "compare_chat", "compare_upload", "replay_sessions", "replay_panels", "replay_upload",
-  "parity_protocol", "parity_vet", "parity_timeline", "parity_code_mode", "parity_build", "parity_pages", "parity_upload", "native_race", "native_rest"];
+  "parity_vet", "parity_timeline", "parity_code_mode", "parity_build", "parity_pages", "parity_upload", "native_race", "native_rest"];
 const macSteps = (changes = {}) => Object.fromEntries(macStepIds.map(id => [id, { outcome: changes[id] ?? "success", conclusion: changes[id] ?? "success", outputs: {} }]));
 
 test("Validate accepts only planned skips and rejects failed, cancelled, missing or skipped required lanes", async t => {
@@ -613,7 +605,7 @@ test("Validate rejects static-gated skips and fail-fast cancellations in a full 
     result: lane === "plan" ? "success" : lane === "static" ? "failure" : "skipped"
   }]));
   assert.throws(() => checkResults(plan, blocked), /static/u);
-  for (const [job, lane] of [["test", "test"], ["e2e", "e2e"], ["build", "build"], ["renderer", "renderer"], ["go", "go"], ["mygo_macos", "mygo"], ["mygo_windows", "mygo_windows"], ["windows", "windows"]]) {
+  for (const [job, lane] of [["test", "test"], ["e2e", "e2e"], ["build", "build"], ["go", "go"], ["mygo_macos", "mygo"], ["mygo_windows", "mygo_windows"], ["windows", "windows"]]) {
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
       assert.throws(() => checkResults(plan, { ...needs, [job]: { result } }), new RegExp(`${lane}: expected success`, "u"), `${job} ${result}`);
     }
@@ -690,21 +682,21 @@ test("the lane report sets one job output per lane and fails the job when a lane
   const failed = report({ parity_build: "failure", parity_pages: "skipped" });
   assert.equal(failed.status, 1);
   assert.equal(failed.output, "mygo=failure (parity_build)\nmygo_compare=success\nmygo_replay=success\nmygo_native=success\n");
-  assert.match(failed.summary, /Desktop parity.*failure \(parity_build\)/u);
-  assert.match(failed.stdout, /^::error title=MyGo macOS: Desktop parity::failure \(parity_build\)$/mu);
+  assert.match(failed.summary, /Desktop build.*failure \(parity_build\)/u);
+  assert.match(failed.stdout, /^::error title=MyGo macOS: Desktop build::failure \(parity_build\)$/mu);
 });
 
 test("Validate command fails for a static-blocked run or cancelled test matrix", t => {
   const root = fixture(t);
   const planFile = path.join(root, "plan.json");
-  writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, mygo: true, go: true, windows: true }));
+  writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, mygo: true, go: true, windows: true }));
   const needs = { ...macRan, ...jobResults("success") };
   const validate = results => execFileSync(process.execPath, [fileURLToPath(new URL("./ci-test-plan.mjs", import.meta.url)),
     "--check-results", "--output", planFile], { env: { ...process.env, NEEDS_JSON: JSON.stringify(results) }, stdio: "pipe" });
   assert.match(validate(needs).toString(), /All selected validation lanes passed/u);
   for (const [lane, result] of [["static", "failure"], ["test", "cancelled"]]) {
     const results = { ...needs, [lane]: { result } };
-    if (lane === "static") for (const dependent of ["test", "e2e", "build", "renderer", "mygo_macos", "mygo_windows", "windows"]) results[dependent] = { result: "skipped" };
+    if (lane === "static") for (const dependent of ["test", "e2e", "build", "mygo_macos", "mygo_windows", "windows"]) results[dependent] = { result: "skipped" };
     assert.throws(() => validate(results), error => error.status === 1 && error.stderr.toString().includes(`${lane}: expected success, received ${result}`));
   }
 });
@@ -714,7 +706,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const workflow = parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
   assert.ok("workflow_dispatch" in workflow.on);
   assert.ok(workflow.on.schedule.length);
-  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", go: "go", mygo_macos: "mygo",
+  const outputs = { test: "standard", e2e: "e2e", build: "build", go: "go", mygo_macos: "mygo",
     mygo_race: "mygo", mygo_windows: "mygo", mygo_windows_runtime: "mygo", windows: "windows", windows_desktop: "windows" };
   for (const [lane, output] of Object.entries(outputs)) {
     assert.deepEqual(workflow.jobs[lane].needs, ["plan"]);
@@ -769,15 +761,14 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(step("lanes").run, "node scripts/ci-test-plan.mjs --mac-lanes");
   assert.equal(step("lanes").env.STEPS_JSON, "${{ toJSON(steps) }}");
   // 原来四个任务运行的命令都保留，并留在原来的 lane 里。
-  assert.ok(inLane("mygo", "node scripts/audit-mygo-parity.mjs --check"));
   assert.ok(inLane("mygo", "tests/message-timeline-tool-results.test.ts"));
   assert.ok(inLane("mygo", "go tool mygo vet .\ngo vet ./..."));
   assert.ok(inLane("mygo", "node scripts/run-tests.mjs code-mode-runtime\nnode scripts/run-tests.mjs code-mode-timing"));
   const afterBuild = "${{ !cancelled() && steps.mygo_build.outcome == 'success' }}";
   const runtimeOnly = "node scripts/build-mygo-beta.mjs --runtime-only";
   for (const lane of ["mygo_compare", "mygo_replay"]) assert.equal(inLane(lane, runtimeOnly), "mygo_build", lane);
-  assert.equal(step(inLane("mygo_compare", "node scripts/compare-mygo-ui.mjs")).run, "node scripts/compare-mygo-ui.mjs");
-  assert.ok(at(inLane("mygo", "node scripts/compare-mygo-ui.mjs --pages")) > at(inLane("mygo", "pnpm mygo:build")));
+  assert.equal(step(inLane("mygo_compare", "node scripts/check-mygo-scenes.mjs")).run, "node scripts/check-mygo-scenes.mjs");
+  assert.ok(at(inLane("mygo", "node scripts/check-mygo-scenes.mjs --pages")) > at(inLane("mygo", "pnpm mygo:build")));
   const toured = step(inLane("mygo_replay", "tests/mygo-bridge-*.test.ts"));
   assert.equal(toured.env.BINY_MYGO_TEST_UI, "1");
   assert.equal(toured.env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-tour/tour");
@@ -789,10 +780,10 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(panels.env.BINY_MYGO_TEST_PTY, "1");
   assert.ok(panels.env.BINY_MYGO_TEST_RUNTIME);
   // 完整构建会重建运行时，排在使用运行时的步骤之后。
-  for (const id of [toured.id, panels.id, inLane("mygo_compare", "node scripts/compare-mygo-ui.mjs")]) assert.ok(at(inLane("mygo", "pnpm mygo:build")) > at(id), id);
+  for (const id of [toured.id, panels.id, inLane("mygo_compare", "node scripts/check-mygo-scenes.mjs")]) assert.ok(at(inLane("mygo", "pnpm mygo:build")) > at(id), id);
   // 三条 lane 在同一台机器上各用各的截图目录，上传的名称不变。
   const shotLanes = ["mygo", "mygo_compare", "mygo_replay"];
-  const uploads = ["mygo-parity-pages", "mygo-parity", "mygo-tour"]
+  const uploads = ["mygo-pages", "mygo-scenes", "mygo-tour"]
     .map((artifact, index) => step(macLaneSteps[shotLanes[index]].find(id => step(id).with?.name === artifact)));
   for (const upload of uploads) assert.equal(upload.if, "always()");
   assert.equal(new Set(uploads.map(upload => upload.with.path)).size, 3);
@@ -819,8 +810,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(everyday.if, afterBuild);
   assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);
   const windows = workflow.jobs.windows_desktop.steps;
-  assert.equal(windows.find(step => step.name === "Package Windows application").if, "needs.plan.outputs.windows_package == 'true'");
-  assert.equal(windows.find(step => step.with?.name === "windows-x64").if, "needs.plan.outputs.windows_package == 'true'");
+  assert.equal(setup.steps.find(step => step.with?.name === "windows-mygo-x64").if, "needs.plan.outputs.windows_package == 'true'");
   assert.equal(windows.find(step => step.name === "Validate built Electron Host").if, undefined);
   for (const lane of ["test", "e2e"]) {
     assert.ok(workflow.jobs[lane].steps.some(step => step.run?.includes("--plan=.ci/plan.json")));

@@ -1,0 +1,27 @@
+{
+  "name": "invalid-utf8-in-last-line-of-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc"
+      },
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 3,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "c�",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

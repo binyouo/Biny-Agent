@@ -1,0 +1,20 @@
+{
+  "name": "trailing-empty-line-both",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "one\n\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "one\n",
+    "lines": 2,
+    "hasMore": false
+  }
+}

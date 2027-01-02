@@ -1,5 +1,5 @@
 // 按用户的安装方式核对 Windows 安装包：静默安装到临时目录，加载原生模块，启动界面和后台进程，最后卸载。
-// 用法：node scripts/verify-mygo-setup.mjs <setup.exe>。数据写在临时目录，但安装会登记开始菜单、biny:// 和卸载信息，本机已装有 Beta 时拒绝运行。
+// 用法：node scripts/verify-mygo-setup.mjs <setup.exe>。数据写在临时目录，但安装会登记开始菜单、biny:// 和卸载信息，本机已装有 Biny 时拒绝运行。
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -13,7 +13,7 @@ const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), "
 const { version } = read("../package.json");
 const { identifier } = read("../native/mygo-desktop/mygo.json");
 const setup = path.resolve(process.argv[2] ?? "");
-assert.equal(path.basename(setup), `biny-mygo-beta-setup-${version}-${process.arch === "x64" ? "amd64" : process.arch}.exe`, "安装包名称必须带当前版本和架构");
+assert.equal(path.basename(setup), `Biny-setup-${version}-${process.arch === "x64" ? "amd64" : process.arch}.exe`, "安装包名称必须带当前版本和架构");
 const registered = () => spawnSync("reg", ["query", `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${identifier}`]).status === 0;
 assert.ok(!registered(), "本机已安装 Biny，请先卸载");
 

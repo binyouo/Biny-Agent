@@ -1,4 +1,4 @@
-// Package kit 是原生界面的视觉层：颜色、字号、图标和各页面共用的控件，取值与 renderer/src/styles 一致。
+// Package kit 是原生界面的视觉层：颜色、字号、图标和各页面共用的控件，沙盒页面的取值在 src/desktop/pages/styles/theme.css。
 package kit
 
 import (

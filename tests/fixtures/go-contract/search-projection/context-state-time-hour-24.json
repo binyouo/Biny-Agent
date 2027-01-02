@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-hour-24",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"hour-24\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2026-01-01T24:00:00.000Z\"},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "hour-24",
+        "tokens": "hour-24"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

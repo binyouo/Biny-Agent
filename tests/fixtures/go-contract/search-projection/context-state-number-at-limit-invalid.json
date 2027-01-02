@@ -1,0 +1,9 @@
+{
+  "name": "context-state-number-at-limit-invalid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}\n{\"type\":\"user_message\",\"content\":\"0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001}}\n{\"type\":\"assistant_message\",\"content\":\"1e999\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":1e999}}\n{\"type\":\"user_message\",\"content\":\"-1e-300\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":-1e-300}}\n"
+  },
+  "expected": {
+    "rows": []
+  }
+}

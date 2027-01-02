@@ -1,0 +1,18 @@
+{
+  "name": "path-lone-low-surrogate-missing",
+  "file": {
+    "kind": "missing"
+  },
+  "path": "b\udc00.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOENT",
+      "message": "ENOENT: no such file or directory, open '{base}/b�.txt'"
+    }
+  },
+  "goError": "unsupported_lone_surrogate"
+}

@@ -1,0 +1,34 @@
+{
+  "name": "public-notification-unclosed",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>hidden to the end\"}\n{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>\"}\n{\"type\":\"assistant_message\",\"content\":\"a<biny_notification>1</biny_notification>b<biny_notification>2\"}\n{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>x</biny_notificatio\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "ab",
+        "tokens": "ab"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "before",
+        "tokens": "before"
+      }
+    ]
+  }
+}

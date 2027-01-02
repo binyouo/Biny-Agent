@@ -1,86 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import { createRoot } from "react-dom/client";
-import { flushSync } from "react-dom";
-import { createPatternPlayerDocument } from "../src/desktop/renderer/src/patternPlayer.js";
-import { PatternBlock } from "../src/desktop/renderer/src/components/PatternBlock.js";
+import { createPatternPlayerDocument } from "../src/presentation/patternPlayer.js";
 
 Object.assign(globalThis, { React });
 
-async function flushEffects(): Promise<void> {
-  const environment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
-  const previous = environment.IS_REACT_ACT_ENVIRONMENT;
-  environment.IS_REACT_ACT_ENVIRONMENT = true;
-  try { await React.act(async () => {}); }
-  finally { environment.IS_REACT_ACT_ENVIRONMENT = previous; }
-}
-
-test("音乐块仅将源码发给 opaque iframe，校验消息来源、令牌、状态；切换源码和卸载立即停止", async () => {
-  const dom = new JSDOM("<div id='root'></div>", { url: "https://localhost/" });
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement });
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
-  const hooks = registerHooks({
-    resolve(specifier, context, next) { return specifier.endsWith("?raw") ? { url: `test:${specifier}`, shortCircuit: true } : next(specifier, context); },
-    load(url, context, next) { return url.startsWith("test:") ? { format: "module", shortCircuit: true, source: 'export default "/* player asset */"' } : next(url, context); }
-  });
-  const root = createRoot(document.getElementById("root")!);
-  const code = 'note("c3 e3 g3").s("sine")\n// </script><script>window.parent.biny.read()</script>';
-  try {
-    flushSync(() => root.render(React.createElement(PatternBlock, { code })));
-    await flushEffects();
-    const frame = document.querySelector("iframe")!;
-    assert.ok(frame, "音乐代码必须有独立播放器");
-    assert.equal(frame.getAttribute("sandbox"), "allow-scripts");
-    assert.equal(frame.getAttribute("allow"), "autoplay");
-    assert.doesNotMatch(frame.srcdoc, /window\.parent\.biny|note\("c3/);
-    assert.match(frame.srcdoc, /connect-src 'none'/);
-    const sent: Record<string, unknown>[] = [];
-    frame.contentWindow!.postMessage = data => { sent.push(data); };
-    flushSync(() => frame.dispatchEvent(new dom.window.Event("load")));
-    const control = sent.find(data => data.action === "set-code")!;
-    assert.ok(control);
-    assert.equal(control.code, code);
-    assert.equal(sent.some(data => data.action === "play"), false);
-    assert.equal(typeof control.token, "string");
-    const status = (source: Window | null, token: unknown, state: unknown, extras = {}) => flushSync(() => window.dispatchEvent(new dom.window.MessageEvent("message", { source, data: { kind: "pattern-state", token, state, ...extras } })));
-    status(dom.window as unknown as Window, control.token, "playing");
-    status(frame.contentWindow, "wrong", "playing");
-    status(frame.contentWindow, control.token, "launch-host");
-    status(frame.contentWindow, control.token, "playing", { command: "read-file" });
-    assert.notEqual(document.querySelector(".markdown-pattern")!.getAttribute("data-state"), "playing");
-    status(frame.contentWindow, control.token, "playing");
-    assert.equal(document.querySelector(".markdown-pattern")!.getAttribute("data-state"), "playing");
-    flushSync(() => root.render(React.createElement(PatternBlock, { code: 'note("d3").s("triangle")' })));
-    assert.ok(sent.some(data => data.action === "stop"));
-    assert.equal(sent.at(-1)?.code, 'note("d3").s("triangle")');
-    flushSync(() => root.render(React.createElement(React.Fragment, null,
-      React.createElement(PatternBlock, { key: "first", code: 'note("c3").s("sine")' }),
-      React.createElement(PatternBlock, { key: "second", code: 'note("d3").s("sine")' }))));
-    await flushEffects();
-    const frames = [...document.querySelectorAll("iframe")];
-    const controls = frames.map(() => [] as Record<string, unknown>[]);
-    frames.forEach((element, i) => {
-      element.contentWindow!.postMessage = data => { controls[i]!.push(data); };
-      flushSync(() => element.dispatchEvent(new dom.window.Event("load")));
-    });
-    controls.forEach(values => values.splice(0, values.length - 1));
-    status(frames[0]!.contentWindow, controls[0]![0]!.token, "loading");
-    assert.equal(controls[1]!.at(-1)?.action, "stop", "新播放请求应停止其他播放器");
-    status(frames[1]!.contentWindow, controls[1]![0]!.token, "loading");
-    assert.equal(controls[0]!.at(-1)?.action, "stop");
-    sent.length = 0;
-    flushSync(() => root.unmount());
-    assert.ok(controls.every(values => values.at(-1)?.action === "stop"));
-    assert.equal(document.querySelector("iframe"), null);
-  } finally { flushSync(() => root.unmount()); hooks.deregister(); dom.window.close(); }
-});
-
 test("停止未完成的求值不重放；更新源码后不能并发求值，旧请求完成后才重新开放播放", async () => {
-  const playerSource = readFileSync(new URL("../src/desktop/renderer/src/pattern-player.js", import.meta.url), "utf8");
+  const playerSource = readFileSync(new URL("../src/desktop/pages/pattern-player.js", import.meta.url), "utf8");
   const engineSource = `window.evaluated=[];window.strudel={
     getAudioContext(){return {resume:async()=>{},suspend:async()=>{}}},
     async initStrudel(){return {start(){}}},async initAudio(){},
@@ -115,7 +43,7 @@ test("停止未完成的求值不重放；更新源码后不能并发求值，�
 
 test("播放器不自动初始化或求值；用户点击才使用真实播放 API、音频分析器，停止与错误有可观察结果", async () => {
   let playerSource = "";
-  try { playerSource = readFileSync(new URL("../src/desktop/renderer/src/pattern-player.js", import.meta.url), "utf8"); } catch {}
+  try { playerSource = readFileSync(new URL("../src/desktop/pages/pattern-player.js", import.meta.url), "utf8"); } catch {}
   const fakeEngine = `window.calls=[];window.strudel={
     getAudioContext(){return {resume:async()=>{calls.push('resume')},suspend:async()=>{calls.push('suspend')}}},
     async initStrudel(options){calls.push('init');window.options=options;return {start(){calls.push('start')}}},

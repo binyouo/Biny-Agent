@@ -120,7 +120,6 @@ export const desktopIpc = {
   openSession: "desktop:session:open",
   retryRuntime: "desktop:runtime:retry",
   sessionHandoff: "desktop:session:handoff",
-  referenceOpen: "desktop:references:open",
   listSessionTreePage: "desktop:session:tree-page",
   searchSessions: "desktop:session:search",
   renameSession: "desktop:session:rename",
@@ -258,7 +257,6 @@ export const desktopIpc = {
   completeModelLoginForSettings: "desktop:settings:model-login:complete",
   releaseSettingsCredentials: "desktop:settings:credential:release",
   settingsDraftState: "desktop:settings:draft-state",
-  settingsCloseRequest: "desktop:settings:close-request",
   settingsCloseResponse: "desktop:settings:close-response",
   activitySnapshot: "desktop:activity:snapshot",
   maskingOverview: "desktop:masking:overview",
@@ -299,7 +297,6 @@ export const desktopIpc = {
   rebuildMemoryEmbeddingIndex: "desktop:memory:embedding-rebuild",
   cancelMemoryEmbeddingRebuild: "desktop:memory:embedding-cancel-rebuild",
   saveAttachment: "desktop:attachment:save",
-  resolveDroppedFile: "desktop:attachment:resolve-path",
   listWorkspaceDirectory: "desktop:file:list-directory",
   workspaceFileIndex: "desktop:file:index",
   readWorkspaceFile: "desktop:file:read",
@@ -325,7 +322,6 @@ export const desktopIpc = {
   quickChatGetClickThrough: "desktop:quickchat:get-clickthrough",
   quickChatSetClickThrough: "desktop:quickchat:set-clickthrough",
   quickChatContext: "desktop:quickchat:context",
-  quickChatFocusInput: "desktop:quickchat:focus-input",
   quickChatClickThroughChanged: "desktop:quickchat:clickthrough-changed",
   quickChatSettings: "desktop:quickchat:settings",
   setQuickChatSettings: "desktop:quickchat:set-settings",
@@ -336,8 +332,6 @@ export const desktopIpc = {
   resizeTerminal: "desktop:terminal:resize",
   disposeTerminal: "desktop:terminal:dispose",
   terminalEvent: "desktop:terminal:event",
-  event: "desktop:agent:event",
-  menuAction: "desktop:menu:action",
   activitySummary: "desktop:activity:summary",
   recipeSuggestions: "desktop:recipe:suggestions",
   recipeState: "desktop:recipe:state",
@@ -1189,6 +1183,10 @@ export interface DesktopMemoryEntry {
   archivedReason?: MemoryArchiveReason;
   mergedInto?: string;
   archivedBy?: string;
+  /** 产生这条记忆的会话。 */
+  threadId?: string;
+  /** 不为空表示来自屏幕活动。 */
+  activitySource?: string;
 }
 
 export interface DesktopMemoryOverview {
@@ -1785,6 +1783,11 @@ export interface DesktopBackgroundProcessOutputResult {
   output: DesktopBackgroundProcessOutput;
 }
 
+/**
+ * 桌面请求的唯一定义：方法名与 desktopIpc 相同，参数按顺序传入。
+ * 带 projectId 和可选 sessionId 的请求，用 sessionId 指明独立工作树里的会话。
+ * 处理函数的参数和返回值由类型检查核对，原生界面使用的 Go 定义由 scripts/generate-mygo-protocol.mjs 生成。
+ */
 export interface DesktopApi {
   remoteAccessStatus(): Promise<RemoteAccessStatus>;
   personalMain(): Promise<{ projectId: string; sessionId: string }>;
@@ -1812,7 +1815,6 @@ export interface DesktopApi {
   remoteAccessSetToken(token: string | null): Promise<RemoteAccessStatus>;
   remoteAccessStop(): Promise<RemoteAccessStatus>;
   remoteAccessRegenerate(): Promise<RemoteAccessStatus>;
-  onRemoteAccessChanged(listener: () => void): () => void;
   remoteAccessSetHostName(name: string): Promise<RemoteAccessStatus>;
   remoteAccessRemoveDevice(deviceId: string): Promise<RemoteAccessStatus>;
   remoteAccessSetRemoteControl(deviceId: string, policy: "ask" | "always"): Promise<RemoteAccessStatus>;
@@ -1831,7 +1833,6 @@ export interface DesktopApi {
   toolOptimizationDetail(projectId: string, sessionId: string, toolCallId: string): Promise<{ events: SessionEvent[] }>;
   toolOptimizationStats(days: 1 | 7 | 30 | "all", projectId?: string, sessionId?: string, refresh?: boolean): Promise<DesktopToolOptimizationStats>;
   applicationImports(): Promise<ApplicationImportSnapshot>;
-  onApplicationImportsChanged(listener: (changes: DesktopApplicationImportsChanged) => void): () => void;
   previewApplicationImport(source: ApplicationImportSource): Promise<ApplicationImportPreview | undefined>;
   runApplicationImport(input: { previewId: string; itemIds: string[]; projectId: string }): Promise<ApplicationImportHistory>;
   setApplicationImportSync(enabled: boolean): Promise<ApplicationImportSnapshot>;
@@ -1849,17 +1850,17 @@ export interface DesktopApi {
   renameProject(projectId: string, name: string): Promise<DesktopProject>;
   removeProject(projectId: string): Promise<DesktopBootstrap>;
   refreshProject(projectId: string): Promise<DesktopWorkspaceSnapshot>;
-  projectGitStatus(projectId: string): Promise<DesktopGitStatus>;
+  projectGitStatus(projectId: string, sessionId?: string): Promise<DesktopGitStatus>;
   initializeProjectGit(projectId: string): Promise<DesktopGitStatus>;
-  commitProjectFiles(projectId: string, input: DesktopGitCommitInput): Promise<DesktopGitStatus>;
-  projectGitRemote(projectId: string, action: "pull" | "push"): Promise<DesktopGitStatus>;
+  commitProjectFiles(projectId: string, input: DesktopGitCommitInput, sessionId?: string): Promise<DesktopGitStatus>;
+  projectGitRemote(projectId: string, action: "pull" | "push", sessionId?: string): Promise<DesktopGitStatus>;
   listProjectBranches(projectId: string): Promise<DesktopGitBranch[]>;
   switchProjectBranch(projectId: string, branchName: string): Promise<DesktopWorkspaceSnapshot>;
   createProjectBranch(projectId: string, branchName: string): Promise<DesktopWorkspaceSnapshot>;
   revealProject(projectId: string): Promise<void>;
   openProjectTerminal(projectId: string): Promise<void>;
-  startDraft(projectId: string, isolation?: "shared" | "worktree"): Promise<DesktopWorkspaceSnapshot>;
-  startDraft(projectId: string, isolation: "shared" | undefined, reuseWorkspace: true): Promise<undefined>;
+  /** reuseWorkspace 时沿用已打开的工作区，不返回内容。 */
+  startDraft(projectId: string, isolation?: "shared" | "worktree", reuseWorkspace?: boolean): Promise<DesktopWorkspaceSnapshot | undefined>;
   readEarlierHistory(projectId: string, sessionId: string, before: string): Promise<{ events: SessionEvent[]; earlierCursor?: string }>;
   readSessionTrace(projectId: string, sessionId: string): Promise<SessionEvent[]>;
   openSession(projectId: string, sessionId: string): Promise<DesktopSessionDocument>;
@@ -1873,7 +1874,9 @@ export interface DesktopApi {
   setSessionToolSelection(projectId: string, sessionId: string, selection: SessionToolSelection): Promise<DesktopSessionMetadataReceipt>;
   markSessionRead(projectId: string, sessionId: string, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
   duplicateSession(projectId: string, sessionId: string): Promise<DesktopWorkspaceSnapshot>;
-  deleteSessions(targets: DesktopSessionTarget[], confirm?: boolean, onStarted?: () => void): Promise<DesktopSessionDeleteResult>;
+  /** 先问一次；confirm 为 false 时不弹窗。返回是否继续删除。 */
+  confirmSessionDeletion(targets: DesktopSessionTarget[], confirm?: boolean): Promise<boolean>;
+  deleteSessions(targets: DesktopSessionTarget[]): Promise<DesktopSessionDeleteResult>;
   exportSession(projectId: string, sessionId: string, format: "biny" | "claude"): Promise<void>;
   importSession(projectId: string): Promise<DesktopWorkspaceSnapshot | undefined>;
   preparePrompt(projectId: string): Promise<void>;
@@ -1926,17 +1929,17 @@ export interface DesktopApi {
   automationOverview(): Promise<DesktopAutomationOverview>;
   runtimeEvents(projectId: string, afterSequence?: number, limit?: number): Promise<unknown>;
   openBrowser(url?: string, purpose?: "google" | "xiaohongshu" | "webfetch"): Promise<void>;
-  startProjectPreview(projectId: string, entry?: string): Promise<{ kind: "script"; terminalId: string; replay: string; sequence: number; command: string } | { kind: "static"; url: string }>;
-  projectPreviewAvailability(projectId: string): Promise<{ available: true; command: string } | { available: true; kind: "static"; entry: string; entries: string[] } | { available: false; reason: string }>;
-  projectPreviewStatus(projectId: string): Promise<{ kind: "starting"; terminalId: string; message?: string } | { kind: "script"; terminalId: string; url: string } | { kind: "static"; url: string } | { kind: "failed"; error: string } | { kind: "stopped" }>;
-  stopProjectPreview(projectId: string): Promise<void>;
+  startProjectPreview(projectId: string, entry?: string, sessionId?: string): Promise<{ kind: "script"; terminalId: string; replay: string; sequence: number; command: string } | { kind: "static"; url: string }>;
+  projectPreviewAvailability(projectId: string, sessionId?: string): Promise<{ available: true; command: string } | { available: true; kind: "static"; entry: string; entries: string[] } | { available: false; reason: string }>;
+  projectPreviewStatus(projectId: string, sessionId?: string): Promise<{ kind: "starting"; terminalId: string; message?: string } | { kind: "script"; terminalId: string; url: string } | { kind: "static"; url: string } | { kind: "failed"; error: string } | { kind: "stopped" }>;
+  stopProjectPreview(projectId: string, sessionId?: string): Promise<void>;
   browserSnapshot(projectId: string): Promise<DesktopBrowserSnapshot>;
   browserEnvironments(): Promise<DesktopBrowserEnvironment[]>;
-  createBrowserEnvironment(input: DesktopBrowserEnvironmentInput): Promise<DesktopBrowserEnvironment>;
-  updateBrowserEnvironment(id: string, input: DesktopBrowserEnvironmentInput): Promise<DesktopBrowserEnvironment>;
-  deleteBrowserEnvironment(id: string): Promise<void>;
-  clearBrowserEnvironment(id: string): Promise<void>;
-  importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number; failed: number }>;
+  browserEnvironmentCreate(input: DesktopBrowserEnvironmentInput): Promise<DesktopBrowserEnvironment>;
+  browserEnvironmentUpdate(id: string, input: DesktopBrowserEnvironmentInput): Promise<DesktopBrowserEnvironment>;
+  browserEnvironmentDelete(id: string): Promise<void>;
+  browserEnvironmentClear(id: string): Promise<void>;
+  browserEnvironmentImportCookies(sourceId: string, targetId: string): Promise<{ imported: number; failed: number }>;
   browserInspect(projectId: string, tabId: string, enabled: boolean): Promise<DesktopBrowserSnapshot>;
   browserCapture(projectId: string, tabId: string, selection?: boolean): Promise<LocalReferenceResult>;
   browserRelayStatus(): Promise<{ running: boolean; connected: boolean; browsers: Array<{ browserId: string; browserName: string }>; state?: "ready" | "not_installed" | "away" | "outdated" | "off" }>;
@@ -1946,8 +1949,6 @@ export interface DesktopApi {
   browserRelayDisconnect(): Promise<void>;
   browserAction(projectId: string, action: DesktopBrowserAction): Promise<DesktopBrowserSnapshot>;
   browserBounds(projectId: string, tabId: string, bounds?: DesktopBrowserBounds): Promise<void>;
-  onBrowserOpenRequest(listener: (projectId: string) => void): () => void;
-  onBrowserState(listener: (snapshot: DesktopBrowserSnapshot) => void): () => void;
   cookieJarStatus(): Promise<DesktopCookieJarStatus>;
   exportCookies(): Promise<DesktopCookieJarStatus>;
   importCookies(): Promise<DesktopCookieJarStatus>;
@@ -1985,27 +1986,26 @@ export interface DesktopApi {
   activitySettings(): Promise<DesktopActivitySettingsUpdate>;
   activityApplications(): Promise<DesktopActivityApplication[]>;
   /** projectId 是版本所属的项目，来自 activitySettings 的版本不用传。 */
-  updateActivitySettings(patch: DesktopActivitySettingsPatch, expectedConfigRevision: string, projectId?: string): Promise<DesktopActivitySettingsUpdate>;
-  requestActivityPermission(pane: DesktopSystemSettingsPane): Promise<void>;
-  searchActivity(query: string, limit?: number): Promise<ActivitySearchResult[]>;
+  activityUpdateSettings(patch: DesktopActivitySettingsPatch, expectedConfigRevision: string, projectId?: string): Promise<DesktopActivitySettingsUpdate>;
+  activityRequestPermission(pane: DesktopSystemSettingsPane): Promise<void>;
+  activitySearch(query: string, limit?: number): Promise<ActivitySearchResult[]>;
   activitySessionDetail(sessionId: string): Promise<DesktopActivitySessionDetail | undefined>;
   activitySnapshotPreview(snapshotId: string): Promise<string | undefined>;
   activityReport(date?: string): Promise<DesktopActivityReport>;
   threadBriefRequest(request: DesktopThreadBriefRequest): Promise<DesktopThreadBriefSnapshot>;
-  onThreadBriefChanged(listener: () => void): () => void;
   dailyMemoryNote(date?: string): Promise<DesktopDailyMemoryNote>;
-  clearActivity(): Promise<ActivityRuntimeSnapshot>;
-  reanalyzeActivitySession(sessionId: string): Promise<ActivityRuntimeSnapshot>;
-  retryFailedActivity(): Promise<ActivityRuntimeSnapshot>;
+  activityClear(): Promise<ActivityRuntimeSnapshot>;
+  activityReanalyze(sessionId: string): Promise<ActivityRuntimeSnapshot>;
+  activityRetryFailed(): Promise<ActivityRuntimeSnapshot>;
   stageSettingsCredential(secret: string, scope: DesktopSettingsCredentialScope): Promise<DesktopStagedSettingsCredential>;
   completeModelLoginForSettings(projectId: string, provider: DesktopModelLoginProvider, authRequestId: string, pastedAuthorization?: string): Promise<DesktopStagedModelLoginResult>;
   releaseSettingsCredentials(handles: string[]): Promise<void>;
-  updateSettingsDraftState(state: DesktopSettingsDraftState): Promise<void>;
-  respondSettingsCloseRequest(requestId: string, response: DesktopSettingsCloseResponse): Promise<boolean>;
+  settingsDraftState(state: DesktopSettingsDraftState): Promise<void>;
+  settingsCloseResponse(requestId: string, response: DesktopSettingsCloseResponse): Promise<boolean>;
   searchMemory(projectId: string, query: string): Promise<DesktopMemorySearchMatch[]>;
-  addMemoryEntry(projectId: string, input: DesktopMemoryEntryInput): Promise<DesktopMemoryOverview>;
-  updateMemoryEntry(projectId: string, entryId: string, patch: DesktopMemoryEntryPatch): Promise<DesktopMemoryOverview>;
-  deleteMemoryEntry(projectId: string, entryId: string): Promise<DesktopMemoryOverview>;
+  addMemoryEntry(projectId: string, input: DesktopMemoryEntryInput): Promise<DesktopMemoryStats>;
+  updateMemoryEntry(projectId: string, entryId: string, patch: DesktopMemoryEntryPatch): Promise<DesktopMemoryStats>;
+  deleteMemoryEntry(projectId: string, entryId: string): Promise<DesktopMemoryStats>;
   archiveMemoryEntry(projectId: string, entryId: string, archived: boolean): Promise<DesktopMemoryArchiveMutationResult>;
   archivedMemoryEntries(projectId: string, offset: number, limit: number, includeChains?: boolean): Promise<DesktopMemoryArchivePage>;
   runMemorySleep(projectId: string): Promise<DesktopMemoryStats>;
@@ -2013,21 +2013,21 @@ export interface DesktopApi {
   memorySleepRuns(projectId: string): Promise<MemorySleepRun[]>;
   previewMemorySleep(projectId: string): Promise<DesktopMemorySleepPreview>;
   cancelMemorySleep(projectId: string): Promise<{ cancelled: boolean }>;
-  clearMemory(projectId: string, origin?: MemoryOriginFilter): Promise<DesktopMemoryOverview>;
+  clearMemory(projectId: string, origin?: MemoryOriginFilter): Promise<DesktopMemoryStats>;
   memoryEmbeddingStatus(projectId: string): Promise<DesktopMemoryEmbeddingStatus>;
   downloadMemoryEmbeddingModel(projectId: string, model: LocalEmbeddingModelId): Promise<DesktopMemoryEmbeddingStatus>;
   cancelMemoryEmbeddingDownload(projectId: string, model: LocalEmbeddingModelId): Promise<DesktopMemoryEmbeddingCancellationResult>;
   deleteMemoryEmbeddingModel(projectId: string, model: LocalEmbeddingModelId): Promise<DesktopMemoryEmbeddingDeleteResult>;
   rebuildMemoryEmbeddingIndex(projectId: string): Promise<DesktopMemoryEmbeddingStatus>;
-  cancelMemoryEmbeddingRebuild(projectId: string): Promise<DesktopMemoryEmbeddingCancellationResult>;  saveAttachment(projectId: string, name: string, mimeType: string, bytes: Uint8Array): Promise<DesktopAttachment>;
-  resolveDroppedFile(file: File): string;
-  listWorkspaceDirectory(projectId: string, relativePath: string): Promise<DesktopWorkspaceDirectory>;
-  workspaceFileIndex(projectId: string): Promise<DesktopWorkspaceFileIndex>;
-  readWorkspaceFile(projectId: string, relativePath: string): Promise<DesktopWorkspaceFilePreview>;
-  htmlPreviewUrl(projectId: string, relativePath: string): Promise<{ url: string }>;
-  getWorkspaceMediaUrl(projectId: string, relativePath: string): Promise<{ url: string; mimeType: string }>;
-  readInlineImage(projectId: string, relativePath: string, thumbnail?: boolean): Promise<string | undefined>;
-  openWorkspaceFile(projectId: string, relativePath: string): Promise<void>;
+  cancelMemoryEmbeddingRebuild(projectId: string): Promise<DesktopMemoryEmbeddingCancellationResult>;
+  saveAttachment(projectId: string, name: string, mimeType: string, bytes: Uint8Array): Promise<DesktopAttachment>;
+  listWorkspaceDirectory(projectId: string, relativePath: string, sessionId?: string): Promise<DesktopWorkspaceDirectory>;
+  workspaceFileIndex(projectId: string, sessionId?: string): Promise<DesktopWorkspaceFileIndex>;
+  readWorkspaceFile(projectId: string, relativePath: string, sessionId?: string): Promise<DesktopWorkspaceFilePreview>;
+  htmlPreviewUrl(projectId: string, relativePath: string, sessionId?: string): Promise<{ url: string }>;
+  getWorkspaceMediaUrl(projectId: string, relativePath: string, sessionId?: string): Promise<{ url: string; mimeType: string }>;
+  readInlineImage(projectId: string, relativePath: string, thumbnail?: boolean, sessionId?: string): Promise<string | undefined>;
+  openWorkspaceFile(projectId: string, relativePath: string, sessionId?: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   openSystemSettings(pane: DesktopSystemSettingsPane): Promise<void>;
   setSidebarWidth(width: number): Promise<void>;
@@ -2035,46 +2035,42 @@ export interface DesktopApi {
   setThemePreference(theme: DesktopThemePreference): Promise<DesktopThemePreference>;
   setFontPreference(font: DesktopFontPreference): Promise<DesktopFontPreference>;
   previewAppearance(snapshot: DesktopAppearanceSnapshot | null): Promise<void>;
-  onAppearanceChanged(callback: (snapshot: DesktopAppearanceSnapshot) => void): () => void;
-  toggleQuickChat(): Promise<void>;
-  hideQuickChat(): Promise<void>;
-  closeQuickChat(): Promise<void>;
-  openQuickChatInMain(projectId: string, sessionId?: string): Promise<void>;
+  quickChatToggle(): Promise<void>;
+  quickChatHide(): Promise<void>;
+  quickChatClose(): Promise<void>;
+  quickChatOpenInMain(projectId: string, sessionId?: string): Promise<void>;
   quickChatSettings(): Promise<DesktopQuickChatSettings>;
   setQuickChatSettings(settings: DesktopQuickChatSettings): Promise<DesktopQuickChatSettings>;
   quickChatScreenContext(): Promise<DesktopQuickChatScreenContext>;
-  recaptureQuickChatContext(): Promise<DesktopQuickChatScreenContext>;
-  traverseQuickChatApp(pid: number): Promise<DesktopQuickChatScreenContext>;
-  getQuickChatClickThrough(): Promise<boolean>;
-  setQuickChatClickThrough(enabled: boolean): Promise<boolean>;
-  onQuickChatContext(listener: (context: DesktopQuickChatScreenContext) => void): () => void;
-  onQuickChatFocusInput(listener: () => void): () => void;
-  onQuickChatClickThroughChanged(listener: (enabled: boolean) => void): () => void;
+  quickChatRecaptureContext(): Promise<DesktopQuickChatScreenContext>;
+  quickChatTraverseApp(pid: number): Promise<DesktopQuickChatScreenContext>;
+  quickChatGetClickThrough(): Promise<boolean>;
+  quickChatSetClickThrough(enabled: boolean): Promise<boolean>;
   /** 指定 expectedTerminalId 时只连接该槽位中仍在运行的对应终端。 */
-  createTerminal(projectId: string, cols: number, rows: number, slotId?: string, expectedTerminalId?: string): Promise<DesktopTerminalHandle>;
-  listTerminals(projectId: string): Promise<DesktopTerminalTab[]>;
+  createTerminal(projectId: string, cols: number, rows: number, slotId?: string, expectedTerminalId?: string, sessionId?: string): Promise<DesktopTerminalHandle>;
+  listTerminals(projectId: string, sessionId?: string): Promise<DesktopTerminalTab[]>;
   writeTerminal(terminalId: string, data: string): void;
   resizeTerminal(terminalId: string, cols: number, rows: number): void;
   disposeTerminal(terminalId: string): Promise<void>;
   activitySummary(projectId: string, sessionId: string, anchor: string): Promise<Record<string, string>>;
   recipeSuggestions(projectId: string, sessionId: string): Promise<DesktopRecipeSuggestion[]>;
-  setRecipeState(projectId: string, sessionId: string, recipeId: DesktopRecipeId, state: DesktopRecipeState): Promise<void>;
+  recipeState(projectId: string, sessionId: string, recipeId: DesktopRecipeId, state: DesktopRecipeState): Promise<void>;
   skillCatalog(projectId?: string): Promise<DesktopSkillCatalogSnapshot>;
   skillSettings(projectId: string): Promise<DesktopSkillSettings>;
-  importExistingSkills(skillIds: string[]): Promise<DesktopSkillImportResult[]>;
+  skillImportExisting(skillIds: string[]): Promise<DesktopSkillImportResult[]>;
   skillVersion(skillId: string, projectId?: string): Promise<import("../extensions/skillVersions.js").ManagedSkillVersion | undefined>;
-  updateSkillVersion(skillId: string, expectedVersion: string, projectId?: string): Promise<import("../extensions/skillDiscovery.js").SkillInstallResult>;
-  rollbackSkillVersion(skillId: string, expectedVersion: string, projectId?: string): Promise<import("../extensions/skillVersions.js").ManagedSkillVersion>;
-  readSkillFile(skillId: string, relativePath: string, projectId?: string): Promise<DesktopSkillFilePreview>;
-  openSkillDirectory(skillId: string, projectId?: string): Promise<void>;
+  skillVersionUpdate(skillId: string, expectedVersion: string, projectId?: string): Promise<import("../extensions/skillDiscovery.js").SkillInstallResult>;
+  skillVersionRollback(skillId: string, expectedVersion: string, projectId?: string): Promise<import("../extensions/skillVersions.js").ManagedSkillVersion>;
+  skillFileRead(skillId: string, relativePath: string, projectId?: string): Promise<DesktopSkillFilePreview>;
+  skillOpenDirectory(skillId: string, projectId?: string): Promise<void>;
   pluginCatalog(projectId: string): Promise<DesktopPluginCatalogSnapshot>;
   pluginRegistry(projectId: string): Promise<DesktopPluginRegistrySnapshot>;
-  refreshPluginRegistry(projectId: string): Promise<DesktopPluginRegistrySnapshot>;
-  installPlugin(projectId: string, pluginId: string, scope?: "project" | "global"): Promise<DesktopPluginSummary>;
-  setPluginEnabled(projectId: string, pluginId: string, enabled: boolean, scope?: "project" | "global"): Promise<DesktopPluginSummary>;
-  setPluginSettings(projectId: string, pluginId: string, settings: PluginSettings, scope?: "project" | "global"): Promise<DesktopPluginSummary>;
-  uninstallPlugin(projectId: string, pluginId: string, scope?: "project" | "global"): Promise<void>;
-  openPluginDirectory(projectId: string, scope?: "project" | "global"): Promise<void>;
+  pluginRegistryRefresh(projectId: string): Promise<DesktopPluginRegistrySnapshot>;
+  pluginInstall(projectId: string, pluginId: string, scope?: "project" | "global"): Promise<DesktopPluginSummary>;
+  pluginSetEnabled(projectId: string, pluginId: string, enabled: boolean, scope?: "project" | "global"): Promise<DesktopPluginSummary>;
+  pluginSetSettings(projectId: string, pluginId: string, settings: PluginSettings, scope?: "project" | "global"): Promise<DesktopPluginSummary>;
+  pluginUninstall(projectId: string, pluginId: string, scope?: "project" | "global"): Promise<void>;
+  pluginOpenDirectory(projectId: string, scope?: "project" | "global"): Promise<void>;
   mcpSnapshot(projectId?: string): Promise<DesktopMcpSnapshot>;
   mcpCatalog(): Promise<DesktopMcpCatalogState>;
   mcpRefreshCatalog(): Promise<DesktopMcpCatalogState>;
@@ -2093,11 +2089,35 @@ export interface DesktopApi {
   mcpLoginFinish(projectId: string | undefined, name: string, id: string): Promise<DesktopMcpSnapshot>;
   mcpLoginCancel(id: string): Promise<void>;
   mcpLogout(projectId: string | undefined, name: string): Promise<DesktopMcpSnapshot>;
-  onTerminalEvent(listener: (event: DesktopTerminalEvent) => void): () => void;
-  onAgentEvent(listener: (envelope: DesktopAgentEventEnvelope) => void): () => void;
-  onSessionHandoff(listener: (target: DesktopSessionHandoff) => void): () => void;
-  onReferenceOpen(listener: (target: { uri: string; projectId: string }) => void): () => void;
-  onMenuAction(listener: (action: DesktopMenuAction) => void): () => void;
-  onSettingsCloseRequest(listener: (request: DesktopSettingsCloseRequest) => void): () => void;
-  onActivityEvent(listener: (snapshot: ActivityRuntimeSnapshot) => void): () => void;
 }
+
+/** 桌面推送的唯一定义：事件名与 desktopIpc 相同，值是推送的内容。 */
+export interface DesktopEvents {
+  remoteAccessChanged: undefined;
+  applicationImportsChanged: DesktopApplicationImportsChanged;
+  browserOpenRequest: string;
+  browserState: DesktopBrowserSnapshot;
+  threadBriefChanged: undefined;
+  appearanceChanged: DesktopAppearanceSnapshot;
+  quickChatContext: DesktopQuickChatScreenContext;
+  quickChatClickThroughChanged: boolean;
+  terminalEvent: DesktopTerminalEvent;
+  sessionHandoff: DesktopSessionHandoff;
+  activityEvent: ActivityRuntimeSnapshot;
+}
+
+type DesktopChannelMethod<Channel extends string> = {
+  [Method in keyof DesktopApi & keyof typeof desktopIpc]: typeof desktopIpc[Method] extends Channel ? Method : never
+}[keyof DesktopApi & keyof typeof desktopIpc];
+
+/** 所有请求的通道名，不含推送。 */
+export type DesktopRequestChannel = typeof desktopIpc[keyof DesktopApi & keyof typeof desktopIpc];
+
+/** 参数来自界面进程，个数按定义核对，内容一律当作 unknown 校验。 */
+export type DesktopArguments<Args extends readonly unknown[]> = { [Index in keyof Args]: unknown };
+
+/** 一个通道的处理函数。返回内容或参数个数和 DesktopApi 不一致时编译不过。 */
+export type DesktopListener<Channel extends DesktopRequestChannel, Event> =
+  (event: Event, ...args: DesktopArguments<Parameters<DesktopApi[DesktopChannelMethod<Channel>]>>) => DesktopResult<Channel> | Promise<DesktopResult<Channel>>;
+
+type DesktopResult<Channel extends DesktopRequestChannel> = Awaited<ReturnType<DesktopApi[DesktopChannelMethod<Channel>]>>;

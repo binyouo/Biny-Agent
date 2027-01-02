@@ -1,0 +1,31 @@
+{
+  "name": "change-append-far-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 196608
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "change": {
+    "atLine": 1,
+    "action": "append"
+  },
+  "expected": {
+    "error": {
+      "message": "File changed while it was being read."
+    }
+  },
+  "goError": "unsupported_file_change"
+}

@@ -1,0 +1,27 @@
+{
+  "name": "long-line-skipped-when-start-is-after-end",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048577
+      }
+    ]
+  },
+  "params": {
+    "startLine": 5,
+    "lineCount": 1
+  },
+  "expected": {
+    "error": {
+      "message": "File contains a line exceeding the 1048576-byte streamed line limit."
+    }
+  },
+  "goError": "unsupported_line_length"
+}

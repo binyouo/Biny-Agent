@@ -1,0 +1,20 @@
+{
+  "name": "one-line-without-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "one"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "one",
+    "lines": 1,
+    "hasMore": false
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "long-line-far-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 3145728
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "a",
+    "lines": 1,
+    "hasMore": true
+  }
+}

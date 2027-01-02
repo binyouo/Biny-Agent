@@ -7,7 +7,7 @@ import path from "node:path";
 import { fetchModelCatalogSnapshot, ModelCatalogRequestError, parseModelCatalog } from "../src/ai/modelCatalog.js";
 import { providerDefinition } from "../src/ai/provider.js";
 import type { CatalogProviderRequest } from "../src/ai/types.js";
-import { apiFormatForConnection, apiFormatOption, apiFormatOptions, apiFormatOptionsForConnection, recommendedApiFormat } from "../src/desktop/renderer/src/providerCatalog.js";
+import { apiFormatForConnection, apiFormatOption, apiFormatOptions, apiFormatOptionsForConnection, recommendedApiFormat } from "../src/presentation/providerCatalog.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { defaultConfig } from "../src/config/schema.js";
 import { DesktopAgentManager } from "../src/desktop/electron/main/DesktopAgentManager.js";

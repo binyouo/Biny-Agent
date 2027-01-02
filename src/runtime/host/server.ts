@@ -214,11 +214,12 @@ export class RuntimeHostServer {
     const resources = this.executionOptions.resourceRegistry ?? new RuntimeHostResourceRegistry();
     let initial = this.initial;
     try {
-      await RuntimeHostExecution.recoverCapabilities(this.registration.persistenceRoot);
+      const services = await resources.projectServices(this.registration.persistenceRoot);
+      services.capabilities.recoverUnsettledInvocations("host_restarted");
       this.initializationAbort.signal.throwIfAborted();
       initial ??= await createInitialRuntime!(resources, this.initializationAbort.signal);
       this.initializationAbort.signal.throwIfAborted();
-      this.execution = new RuntimeHostExecution(this, initial.runtime, initial.commands, this.registration, this.createRuntimeFactory, { ...this.executionOptions, resourceRegistry: resources });
+      this.execution = new RuntimeHostExecution(this, services, initial.runtime, initial.commands, this.registration, this.createRuntimeFactory, { ...this.executionOptions, resourceRegistry: resources });
       await this.execution.initialize(this.initializationAbort.signal);
       this.initializationAbort.signal.throwIfAborted();
       if (this.resumeInterrupted) await this.resumeInterruptedTurn();
@@ -226,7 +227,9 @@ export class RuntimeHostServer {
       this.setLifecycle("ready");
     } catch (error) {
       if (!this.execution) {
-        const results = await Promise.allSettled([initial === this.initial ? undefined : initial?.runtime.close(), resources.close()]);
+        const results = await Promise.allSettled([initial === this.initial ? undefined : initial?.runtime.close()]);
+        // 项目级存储随 resources 关闭，要等会话先收完尾。
+        results.push(...await Promise.allSettled([resources.close()]));
         const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
         if (failures.length) this.initializationCleanupError = new AggregateError(failures, "Runtime Host initialization cleanup failed; ownership remains held until process exit.");
       }

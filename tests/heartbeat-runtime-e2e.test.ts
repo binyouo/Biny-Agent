@@ -12,7 +12,7 @@ import { listAllSessionFiles, sessionFilePath } from "../src/session/store.js";
 import { TodoStore } from "../src/session/todoStore.js";
 import { readSessionEvents } from "../src/session/events.js";
 import type { SessionEvent } from "../src/session/recorder.js";
-import { buildSessionTimeline, listChangedFiles } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, listChangedFiles } from "../src/presentation/sessionTimeline.js";
 import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { enqueuePersonalNotice, listPersonalNotices, PersonalNoticeDeliverer, personalNoticeRunId } from "../src/runtime/personalNotices.js";
 import { replaySession } from "../src/session/replay.js";

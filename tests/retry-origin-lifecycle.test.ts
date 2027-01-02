@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { attachmentRoot, readAttachment, saveAttachment } from "../src/attachments/store.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { AgentSession } from "../src/agent/AgentSession.js";
 import { AgentTurnCancellationError, type AgentSessionEvent } from "../src/agent/types.js";
 import type { AgentMessage, ModelStreamEvent } from "../src/agent/core/types.js";

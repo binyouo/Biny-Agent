@@ -250,7 +250,7 @@ func (c *Center) mcpProject(project string) {
 		return work.busy() || login.Get() != "" || !snapshot.ready.Get() || snapshot.loading.Get()
 	}
 	// write 读到最新配置后再写入。其他设置的保存也会推进配置版本，不该让这里的操作失败。check 可以拒绝写入。
-	write := func(t *task, name string, check func(latest doc) error, done func(doc), method string, args ...any) {
+	write := func(t *task, name string, check func(latest doc) error, done func(doc), method string, extra ...any) {
 		t.run(name, func(latest doc) {
 			if check != nil {
 				if err := check(latest); err != nil {
@@ -258,7 +258,7 @@ func (c *Center) mcpProject(project string) {
 					return
 				}
 			}
-			t.run(name, done, method, append(args, str(latest, "configRevision"))...)
+			t.run(name, done, method, append(extra, str(latest, "configRevision"))...)
 		}, "mcpSnapshot", project)
 	}
 	open := func(server doc, original string) {

@@ -1,0 +1,17 @@
+{
+  "name": "number-exponent-in-nested-array",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":{\"a\":[1,[2,{\"b\":-2.5E-1000}]]}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}

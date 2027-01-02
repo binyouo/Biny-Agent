@@ -1,41 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-
-const renderer = new URL("../src/desktop/renderer/src/", import.meta.url);
-const read = (path: string): string => readFileSync(new URL(path, renderer), "utf8");
-const theme = read("styles/theme.css");
-const styles = read("styles/biny.css");
-const tokens = new Map([...theme.matchAll(/(?:^|;)\s*(--[\w-]+):\s*([^;]+);?/gmu)]
-  .map(entry => [entry[1]!, entry[2]!.trim()]));
-type Mode = "light" | "dark";
 type Rgb = readonly [number, number, number];
 type Rgba = readonly [number, number, number, number];
-
-function declaration(selector: string, property: string): string | undefined {
-  let value: string | undefined;
-  for (const rule of styles.matchAll(/([^{}]+)\{([^{}]+)\}/gu)) {
-    const selectors = rule[1]!.replace(/\/\*[\s\S]*?\*\//gu, "").trim().split(/,\s*/u);
-    if (!selectors.includes(selector)) continue;
-    const declarations = new Map([...rule[2]!.matchAll(/(?:^|;)\s*([\w-]+):\s*([^;]+)/gu)]
-      .map(entry => [entry[1]!, entry[2]!.trim()]));
-    value = declarations.get(property) ?? value;
-  }
-  return value;
-}
-
-function resolve(value: string, mode: Mode, seen = new Set<string>()): string {
-  const alias = /^var\((--[\w-]+)\)$/u.exec(value);
-  if (alias) {
-    const token = alias[1]!;
-    assert.ok(!seen.has(token), `cyclic token: ${token}`);
-    const next = tokens.get(token);
-    assert.ok(next, `missing token: ${token}`);
-    return resolve(next, mode, new Set([...seen, token]));
-  }
-  const pair = /^light-dark\((#[\da-f]{6}),\s*(#[\da-f]{6})\)$/iu.exec(value);
-  return pair ? pair[mode === "light" ? 1 : 2]! : value;
-}
 
 function rgba(value: string): Rgba {
   if (/^#[\da-f]{6}$/iu.test(value)) {
@@ -75,54 +41,5 @@ test("semantic text contrast composes alpha over the actual opaque surface", () 
   assert.equal(contrast([42, 42, 42], [42, 42, 42]), 1);
   for (const value of ["transparent", "rgb(0 0 0 / 101%)", "rgb(256 0 0 / 10%)", "#fff"]) {
     assert.throws(() => rgba(value), assert.AssertionError, `rejects ${value}`);
-  }
-});
-
-test("MCP contrast fixture follows the actual title and opaque dialog background", () => {
-  const component = read("components/McpServersView.tsx");
-  assert.match(component, /className="biny-mcp-dialog"/u);
-  assert.match(component, /<div className="biny-mcp-dialog-scroll">/u);
-  assert.match(component, /className=\{`biny-mcp-test-result is-\$\{testResult\.success \? "success" : "error"\}`\}[\s\S]*?<div><strong>\{testResult\.success \? "连接测试成功" : "连接测试失败"\}<\/strong><span>/u);
-  assert.equal(declaration(".biny-mcp-dialog", "background"), "var(--biny-surface-elevated)");
-  assert.equal(declaration(".biny-mcp-dialog-scroll", "background"), undefined);
-  // 基准 11px 随界面字号缩放；对比度计算用的就是这条基准值。
-  assert.equal(declaration(".biny-mcp-test-result", "font-size"), "calc(11px * var(--font-scale, 1))");
-  for (const selector of [".biny-mcp-test-result span", ".biny-mcp-test-result small"]) {
-    assert.equal(declaration(selector, "color"), "var(--biny-text-secondary)");
-  }
-});
-
-for (const mode of ["light", "dark"] as const) {
-  for (const variant of ["success", "error"] as const) {
-    test(`${mode} MCP ${variant} 11px title has at least 4.5 contrast on its composited result background`, () => {
-      const selector = `.biny-mcp-test-result.is-${variant}`;
-      const foreground = declaration(`${selector} strong`, "color") ?? declaration(selector, "color");
-      const background = declaration(selector, "background");
-      const surface = declaration(".biny-mcp-dialog", "background");
-      assert.ok(foreground && background && surface);
-      const underlay = rgba(resolve(surface, mode));
-      assert.equal(underlay[3], 1, "opaque dialog isolates the title from the backdrop");
-      const underlayRgb: Rgb = [underlay[0], underlay[1], underlay[2]];
-      const composed = over(rgba(resolve(background, mode)), underlayRgb);
-      const ratio = contrast(over(rgba(resolve(foreground, mode)), composed), composed);
-      assert.ok(ratio >= 4.5, `${mode} ${variant}: ${ratio.toFixed(4)} (${resolve(foreground, mode)} on ${composed.join(", ")})`);
-    });
-  }
-}
-
-test("readable semantic text tokens retain fixed status colors, backgrounds and aliases", () => {
-  for (const [token, expected] of Object.entries({
-    "--green": "#00bc7d", "--green-text": "light-dark(#007a55, #00d492)", "--green-bg": "rgb(0 188 125 / 10%)",
-    "--red": "#fb2c36", "--red-text": "light-dark(#c10007, #ff6467)", "--red-bg": "rgb(251 44 54 / 10%)",
-    "--amber": "#fe9a00", "--amber-text": "light-dark(#a65f00, #ffb900)", "--amber-bg": "rgb(254 154 0 / 10%)",
-    "--biny-success": "var(--green-text)", "--biny-success-bg": "var(--green-bg)",
-    "--biny-danger": "var(--red-text)", "--biny-danger-bg": "var(--red-bg)"
-  })) assert.equal(tokens.get(token), expected, token);
-  for (const [variant, family, alias] of [["success", "green", "success"], ["error", "red", "danger"]] as const) {
-    const selector = `.biny-mcp-test-result.is-${variant}`;
-    assert.equal(declaration(selector, "color"), `var(--biny-${alias})`, "icon keeps its inherited color");
-    assert.equal(declaration(selector, "background"), `var(--biny-${alias}-bg)`);
-    assert.equal(declaration(`${selector} strong`, "color"), `var(--${family}-text-small)`);
-    assert.equal(resolve(`var(--${family}-text-small)`, "dark"), resolve(`var(--${family}-text)`, "dark"));
   }
 });

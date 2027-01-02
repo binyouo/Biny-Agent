@@ -1,0 +1,16 @@
+{
+  "name": "last-line-without-newline",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"complete\"}\n{\"type\":\"user_message\",\"content\":\"not terminated\"}"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "complete",
+        "tokens": "complete"
+      }
+    ]
+  }
+}

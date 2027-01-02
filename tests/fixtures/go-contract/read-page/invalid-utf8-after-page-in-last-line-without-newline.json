@@ -1,0 +1,23 @@
+{
+  "name": "invalid-utf8-after-page-in-last-line-without-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb"
+      },
+      {
+        "base64": "5A=="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "a",
+    "lines": 1,
+    "hasMore": true
+  }
+}

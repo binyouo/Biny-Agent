@@ -1,0 +1,26 @@
+{
+  "name": "change-delete-during-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "change": {
+    "atLine": 1,
+    "action": "delete"
+  },
+  "expected": {
+    "error": {
+      "code": "ENOENT",
+      "message": "ENOENT: no such file or directory"
+    }
+  },
+  "goError": "unsupported_file_access"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-truncated-two-of-three-then-ascii",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "5Lhh"
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "�a",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

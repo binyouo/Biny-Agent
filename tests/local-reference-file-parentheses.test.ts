@@ -7,18 +7,11 @@ import ts from "typescript";
 
 interface Reference { kind: string; id?: string; threadId?: string }
 interface Result { kind: string; uri: string; label: string; content: string }
-interface Token { start: number; end: number; label: string; uri: string; kind: string }
-interface Draft { value: string; tokens: Token[] }
 interface ReferenceFunctions {
   localReferenceUri(reference: Reference): string;
   parseLocalReferenceUri(uri: string): Reference;
   formatLocalReference(label: string, uri: string): string;
   localReferenceContext(input: string, service: { resolve(uri: string, projectId: string): Promise<Result> }, projectId: string): Promise<string>;
-}
-interface DraftFunctions {
-  insertDraftReference(value: string, completion: { start: number; end: number; query: string }, result: Result, tokens: Token[]): Draft;
-  materializeDraftReferences(value: string, tokens: Token[]): string;
-  normalizeDraftReferences(value: string, tokens: Token[]): Draft;
 }
 
 function select(file: string, functions: string[], variables: string[] = []): string {
@@ -44,52 +37,11 @@ const names = ["segment", "encoded", "parseLocalReferenceUri", "localReferenceUr
 const functions = runInNewContext(`${select("src/session/localReferences.ts", names, ["labels"])}\n({${names.join(",")}});`, {
   validateDateReferenceRange: () => { throw new Error("Date reference execution is outside this fixture."); }
 }, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }) as ReferenceFunctions;
-const draftNames = ["validToken", "uniqueLabel", "insertDraftReference", "reconcileDraftReferenceChange", "materializeDraftReferences", "kindFromUri", "normalizeDraftReferences"];
-const drafts = runInNewContext(`${select("src/desktop/renderer/src/components/composer/referenceCompletion.ts", draftNames, ["kinds"])}\n({${draftNames.join(",")}});`, {},
-  { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }) as DraftFunctions;
 const graphPatternSource = select("src/session/referenceGraph.ts", [], ["inlineReference"]);
 function graphTargets(text: string): string[] {
   const expression = runInNewContext(`${graphPatternSource}\ninlineReference;`, {},
     { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }) as RegExp;
   return [...text.matchAll(expression)].map(match => match[1]!);
-}
-
-const fileCases = [
-  ["notes(final).md", "biny://file/notes%28final%29.md"],
-  ["docs (draft)/notes (v2).md", "biny://file/docs%20%28draft%29/notes%20%28v2%29.md"],
-  ["资料(草稿)/说明.md", "biny://file/%E8%B5%84%E6%96%99%28%E8%8D%89%E7%A8%BF%29/%E8%AF%B4%E6%98%8E.md"],
-  ["notes(final.md", "biny://file/notes%28final.md"],
-  ["notes)final.md", "biny://file/notes%29final.md"],
-  ["docs/notes.md", "biny://file/docs/notes.md"],
-  ["notes final.md", "biny://file/notes%20final.md"]
-] as const;
-
-for (const [id, expected] of fileCases) {
-  test(`generated file URI roundtrips through actual consumers: ${id}`, async () => {
-    const uri = functions.localReferenceUri({ kind: "file", id });
-    assert.equal(uri, expected);
-    assert.equal(functions.parseLocalReferenceUri(uri).id, id);
-    const result: Result = { kind: "file", uri, label: id, content: `Contents of ${id}` };
-    const token = functions.formatLocalReference(id, uri);
-    const resolved: string[] = [];
-    const context = await functions.localReferenceContext(token, {
-      resolve: async (requested, projectId) => {
-        assert.equal(projectId, "inert-project");
-        resolved.push(requested);
-        if (requested !== expected) throw new Error("Only the exact fixture URI resolves.");
-        return result;
-      }
-    }, "inert-project");
-    assert.deepEqual(resolved, [expected]);
-    assert.ok(context.includes(result.content));
-    assert.deepEqual(graphTargets(token), [expected]);
-    const draft = drafts.insertDraftReference("@", { start: 0, end: 1, query: "" }, result, []);
-    assert.equal(drafts.materializeDraftReferences(draft.value, draft.tokens).trim(), token);
-    const restored = drafts.normalizeDraftReferences(token, []);
-    assert.equal(restored.tokens.length, 1);
-    assert.equal(restored.tokens[0]?.uri, expected);
-    assert.equal(drafts.materializeDraftReferences(restored.value, restored.tokens), token);
-  });
 }
 
 for (const uri of ["biny://file/notes(final).md", "biny://file/notes%28final%29.md", "biny://file/notes%28final).md"]) {
@@ -155,13 +107,6 @@ test("generated parenthesized file token actually supplies context rather than b
   assert.ok(context.includes(content), "the actual context consumer must include the selected file body");
   assert.equal(requests.length, 1);
   assert.equal(functions.parseLocalReferenceUri(requests[0]!).id, "notes(final).md");
-});
-
-test("generated parenthesized file candidate is accepted by the unchanged draft consumer", () => {
-  const result = { kind: "file", uri: functions.localReferenceUri({ kind: "file", id: "notes(final).md" }), label: "Notes", content: "inert" };
-  const draft = drafts.insertDraftReference("@", { start: 0, end: 1, query: "" }, result, []);
-  assert.equal(draft.tokens.length, 1);
-  assert.equal(functions.parseLocalReferenceUri(draft.tokens[0]!.uri).id, "notes(final).md");
 });
 
 test("the actual graph matcher retains the complete generated file destination", () => {

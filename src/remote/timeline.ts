@@ -5,7 +5,7 @@ import type { SessionEvent } from "../session/recorder.js";
 import { resolveSessionFile } from "../session/store.js";
 import { toolDisplayName } from "../tools/presentation.js";
 import { redactSensitiveValue } from "../utils/secrets.js";
-import { mergeLiveTimelineEvent, createSessionTimelineProjector, type TimelineTool, type TimelineTurn } from "../desktop/renderer/src/sessionTimeline.js";
+import { mergeLiveTimelineEvent, createSessionTimelineProjector, type TimelineTool, type TimelineTurn } from "../presentation/sessionTimeline.js";
 import { messageReactions, type MessageReaction } from "../session/reactions.js";
 
 /** 手机端的轮次另带两条消息上的表情；桌面端从会话事件另算，不进共享的轮次结构。 */

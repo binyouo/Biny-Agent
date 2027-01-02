@@ -35,7 +35,8 @@ export const runtimeHostCapabilities = [
   "memory",
   "browser.automation.lease",
   "host.idle-retirement",
-  "agent.fast-mode"
+  "agent.fast-mode",
+  "project.handoff"
 ] as const;
 
 export function negotiateRuntimeHostCapabilities(

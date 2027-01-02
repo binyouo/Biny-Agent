@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
-import { formatContextUsage, resolveContextCapacity, resolveSessionContextUsage } from "../src/desktop/renderer/src/usagePresentation.js";
+import { formatContextUsage, resolveContextCapacity, resolveSessionContextUsage } from "../src/presentation/usagePresentation.js";
 
 for (const [contextWindow, label, max, percent] of [
   [1_000_000, "1M", "1,000,000", 52.4], [1_048_576, "1M", "1,048,576", 50],

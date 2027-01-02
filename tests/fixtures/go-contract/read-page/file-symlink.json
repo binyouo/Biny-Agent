@@ -1,0 +1,21 @@
+{
+  "name": "file-symlink",
+  "file": {
+    "kind": "symlink",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "message": "File changed to a symbolic link before it could be opened."
+    }
+  },
+  "goError": "unsupported_file_access"
+}

@@ -31,7 +31,6 @@ const ipc = source("src/desktop/electron/main/ipc.ts");
 const server = source("src/runtime/host/composition.ts");
 const validation = source("src/runtime/host/validation.ts");
 const runtimeSource = source("src/runtime/InteractiveAgentRuntime.ts");
-const renderer = source("src/desktop/renderer/src/components/composer/QueuedMessages.tsx");
 const ipcHandler = unique(ipc, ts.isCallExpression, node =>
   node.expression.getText(ipc) === "handleRecoveryGated"
   && node.arguments[0]?.getText(ipc) === "desktopIpc.mutateQueuedMessage");
@@ -201,15 +200,4 @@ test("a missing item and writer errors leave the queue untouched", async () => {
     assert.equal(f.publications.length, 0);
     assert.deepEqual(f.boundaries, failure === "missing" ? ["writer"] : []);
   }
-});
-
-test("source keeps the existing empty-media display and normal edit entry points", () => {
-  const commit = variable(renderer, "commitEdit").initializer!;
-  assert.match(commit.getText(renderer), /const content = current\.content\.trim\(\)/u);
-  assert.match(commit.getText(renderer), /await onUpdate\(current\.messageId, content\)/u);
-  assert.doesNotMatch(commit.getText(renderer), /if\s*\([^)]*!content/u);
-  const text = renderer.text;
-  assert.match(text, /message\.content \|\| \x60\[\$\{String\(message\.attachmentCount\)\} 个文件\]\x60/u);
-  assert.match(text, /onBlur=\{\(\) => \{ if \(!composing\.current\) void commitEdit\(\); \}\}/u);
-  assert.match(text, /event\.key === "Enter" && !event\.shiftKey/u);
 });

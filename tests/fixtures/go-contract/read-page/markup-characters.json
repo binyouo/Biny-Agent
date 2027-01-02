@@ -1,0 +1,20 @@
+{
+  "name": "markup-characters",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "<a href=\"x\">&amp;</a>\n\\n\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "<a href=\"x\">&amp;</a>\n\\n",
+    "lines": 2,
+    "hasMore": false
+  }
+}

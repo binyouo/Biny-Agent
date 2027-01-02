@@ -1,0 +1,28 @@
+{
+  "name": "tokens-order-and-duplicates",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"中文 beta 文中 alpha 中文 beta\"}\n{\"type\":\"user_message\",\"content\":\"zz yy xx yy zz\"}\n{\"type\":\"user_message\",\"content\":\"文a文b文\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "中文 beta 文中 alpha 中文 beta",
+        "tokens": "beta alpha 中文 文中"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "zz yy xx yy zz",
+        "tokens": "zz yy xx"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "文a文b文",
+        "tokens": "文"
+      }
+    ]
+  }
+}

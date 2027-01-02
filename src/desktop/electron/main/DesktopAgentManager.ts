@@ -171,7 +171,7 @@ import { redactSecrets } from "../../../utils/secrets.js";
 import { GoalGraphStore } from "../../../runtime/GoalGraphStore.js";
 import { CapabilityStore } from "../../../runtime/CapabilityStore.js";
 import { WorktreeManager, type WorktreeStatusView } from "../../../runtime/host/worktree.js";
-import { compactLiveTimelineEvents } from "../../renderer/src/sessionTimeline.js";
+import { compactLiveTimelineEvents } from "../../../presentation/sessionTimeline.js";
 import { DesktopProjectService } from "./DesktopProjectService.js";
 import { DesktopModelLoginService, type AuthenticatedModelLogin } from "./DesktopModelLoginService.js";
 import { DesktopStateStore } from "./DesktopStateStore.js";

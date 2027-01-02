@@ -1,8 +1,8 @@
 import type { ContextStatus } from "../src/agent/context/types.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { confirmedLoadedSkill } from "../src/desktop/renderer/src/loadedSkills.js";
-import { buildSessionTimeline, createSessionTimelineProjector, type TimelineTool } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { confirmedLoadedSkill } from "../src/presentation/loadedSkills.js";
+import { buildSessionTimeline, createSessionTimelineProjector, type TimelineTool } from "../src/presentation/sessionTimeline.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 

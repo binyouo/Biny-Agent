@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-february-30-leap-year",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"february-30-leap-year\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"measuredAt\":\"2024-02-30T00:00:00.000Z\"},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "february-30-leap-year",
+        "tokens": "february-30-leap-year"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

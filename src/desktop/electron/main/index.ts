@@ -1,3 +1,4 @@
+// 开发和测试用的后台入口：只启动会话 Host 和记忆服务，不开窗口。安装包里的入口是 ../../bridge/shared.ts。
 import { app } from "electron";
 import { globalConfigDir } from "../../../config/paths.js";
 import { startRuntimeHostApp } from "./runtimeHostStartup.js";
@@ -34,5 +35,6 @@ if (prepareEncryptionKey(app)) {
     app.exit(1);
   });
 } else {
-  await import("./desktopMain.js");
+  console.error("这个入口只运行后台服务。桌面界面请用 pnpm mygo:dev 启动。");
+  app.exit(1);
 }

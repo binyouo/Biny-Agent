@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRunCommandTool } from "../src/tools/shell/runCommand.js";
-import { activityToolRow } from "../src/desktop/renderer/src/chatModel.js";
+import { activityToolRow } from "../src/presentation/chatModel.js";
 
 test("Bash 描述经过公开参数校验与执行计划进入摘要，不改变实际命令", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "shell-description-"));

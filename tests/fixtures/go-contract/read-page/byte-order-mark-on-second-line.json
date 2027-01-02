@@ -1,0 +1,26 @@
+{
+  "name": "byte-order-mark-on-second-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "base64": "77u/"
+      },
+      {
+        "text": "b\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "a\n﻿b",
+    "lines": 2,
+    "hasMore": false
+  }
+}

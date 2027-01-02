@@ -1,0 +1,27 @@
+{
+  "name": "chunk-boundary-splits-han",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65534
+      },
+      {
+        "text": "中\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65537,
+    "contentSha256": "52e1fb6a16e33e03f32de6b01224874f4940c205b90372ffe4159d87263ed805",
+    "lines": 1,
+    "hasMore": false
+  }
+}

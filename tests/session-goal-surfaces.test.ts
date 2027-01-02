@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { runtimeCommandOperation } from "../src/runtime/commands.js";
 import { slashCommandsForSurface } from "../src/runtime/commandRegistry.js";
-import { buildDesktopComposerItems } from "../src/desktop/renderer/src/components/composer/desktopSlashCommands.js";
 import { executeRuntimeCommand } from "../src/runtime/commands.js";
 import { mkdtemp, rm, access } from "node:fs/promises";
 import os from "node:os";
@@ -30,7 +29,6 @@ assert.equal(runtimeCommandOperation("/goal nonsense"), "session.goal.set");
 assert.equal(runtimeCommandOperation("/goal show unexpected-id"), undefined);
 assert.equal(runtimeCommandOperation("/goal set"), undefined);
 assert.equal(runtimeCommandOperation("/graph resume graph-id"), "graph.resume");
-assert.ok(buildDesktopComposerItems([]).some((item) => item.id === "/goal"));
 assert.equal(slashCommandsForSurface("tui").find((entry) => entry.name === "/goal")?.requiresArgs, undefined);
 
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-session-goal-surface-"));

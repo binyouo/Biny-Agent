@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import type { SessionEvent } from "../src/session/events.js";
 import { replaySessionEvents } from "../src/session/replay.js";

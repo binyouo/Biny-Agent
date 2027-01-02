@@ -1,0 +1,20 @@
+{
+  "name": "mixed-line-endings",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\r\nb\nc\r\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 3
+  },
+  "expected": {
+    "content": "a\nb\nc",
+    "lines": 3,
+    "hasMore": false
+  }
+}

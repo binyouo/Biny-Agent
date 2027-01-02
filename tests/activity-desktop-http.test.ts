@@ -7,7 +7,7 @@ import { createFileConfigStore } from "../src/config/store.js";
 import { defaultActivitySettings } from "../src/activity/settings.js";
 import { startActivityHttpEndpoint } from "../src/activity/httpEndpoint.js";
 import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
-import { createDesktopActivityHttpDependencies } from "../src/desktop/electron/main/activityHttpApi.js";
+import { createDesktopActivityHttpDependencies } from "./helpers/activityHttpApi.js";
 
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-desktop-http-"));
 const configStore = createFileConfigStore(root, { globalDir: root });

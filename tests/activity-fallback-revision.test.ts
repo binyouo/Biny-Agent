@@ -18,7 +18,7 @@ try {
   const { defaultConfig } = await import("../src/config/schema.js");
   const { defaultActivitySettings } = await import("../src/activity/settings.js");
   const { startActivityHttpEndpoint } = await import("../src/activity/httpEndpoint.js");
-  const { createDesktopActivityHttpDependencies } = await import("../src/desktop/electron/main/activityHttpApi.js");
+  const { createDesktopActivityHttpDependencies } = await import("./helpers/activityHttpApi.js");
 
   interface OcrCall { ordinal: number; file: string }
   interface KeywordHit { id: string; sessionId: string; snapshotId: string; text: string }

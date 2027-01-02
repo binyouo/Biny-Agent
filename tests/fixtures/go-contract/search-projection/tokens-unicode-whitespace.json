@@ -1,0 +1,46 @@
+{
+  "name": "tokens-unicode-whitespace",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"aa﻿bb ccdd ee ff gg　hh\"}\n{\"type\":\"user_message\",\"content\":\"ii jj kk ll mm​nn oo pp qq rr ss tt\"}\n{\"type\":\"user_message\",\"content\":\"uu\\tvv\\nww\\rxx\\u000byy\\fzz\"}\n{\"type\":\"user_message\",\"content\":\"中﻿文 中　文 中​文\"}\n{\"type\":\"user_message\",\"content\":\"﻿leading and trailing﻿\"}\n{\"type\":\"user_message\",\"content\":\"kept\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "aa﻿bb ccdd ee ff gg　hh",
+        "tokens": "aa bb cc dd ee ff gg hh"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "ii jj kk ll mm​nn oo pp qq rr ss tt",
+        "tokens": "ii jj kk ll mm nn oo pp qq rr ss tt"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "uu\tvv\nww\rxx\u000byy\fzz",
+        "tokens": "uu vv ww xx yy zz"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "中﻿文 中　文 中​文",
+        "tokens": "中 文"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "﻿leading and trailing﻿",
+        "tokens": "leading and trailing"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "kept",
+        "tokens": "kept"
+      }
+    ]
+  }
+}

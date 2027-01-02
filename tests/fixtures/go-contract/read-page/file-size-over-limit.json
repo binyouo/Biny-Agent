@@ -1,0 +1,27 @@
+{
+  "name": "file-size-over-limit",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "0123456789abcde\n"
+        },
+        "count": 4194304
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "0123456789abcde",
+    "lines": 1,
+    "hasMore": true
+  },
+  "goError": "unsupported_file_size"
+}
