@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -111,6 +111,16 @@ export class WorktreeBaseBranchMismatchError extends Error {
     super(`Worktree ${sessionId} was created from ${expectedBranch}, but the main checkout is now on ${actualBranch}; merge was not started.`);
     this.name = "WorktreeBaseBranchMismatchError";
   }
+}
+
+/**
+ * 会话在独立工作树里跑命令时，当前目录是工作树，而例行任务、派出的事和会话都归项目的 Host。
+ * 命令行按这里给出的项目目录连接；不是 Biny 登记的工作树就原样返回。
+ */
+export function worktreeProjectRoot(directory: string): string {
+  const current = path.resolve(directory), parent = path.dirname(current), root = path.dirname(path.dirname(parent));
+  if (path.relative(root, parent) !== path.join(".biny", worktreeDirectoryName) || !path.basename(current).startsWith(worktreePrefix)) return directory;
+  return existsSync(path.join(agentDir(root), "runs", "worktrees.json")) ? root : directory;
 }
 
 export class WorktreeManager {

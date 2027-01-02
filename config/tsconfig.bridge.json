@@ -10,6 +10,7 @@
   "files": [
     "../src/desktop/bridge/main.ts",
     "../src/desktop/bridge/shared.ts",
+    "../src/cli/index.ts",
     "../src/runtime/hostProcess.ts",
     "../src/runtime/memoryProcess.ts",
     "../src/session/searchIndexWorker.ts",

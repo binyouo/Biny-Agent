@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { worktreeProjectRoot } from "../../runtime/host/worktree.js";
 import { connectOrSpawnRuntimeHost, connectRuntimeHost, runtimeHostPaths, type RuntimeHostClient } from "../../runtime/RuntimeHost.js";
 import { runRuntimeHostProcess } from "../../runtime/hostProcess.js";
 import { agentDir, ensureAgentDirs } from "../../session/store.js";
@@ -245,7 +246,8 @@ export async function graphActionCommand(workspaceRoot: string, action: "pause" 
   });
 }
 
-async function graphReadAction(workspaceRoot: string, options: JsonOption, read: (graphs: GoalGraphStore | undefined) => unknown): Promise<void> {
+async function graphReadAction(directory: string, options: JsonOption, read: (graphs: GoalGraphStore | undefined) => unknown): Promise<void> {
+  const workspaceRoot = worktreeProjectRoot(directory);
   const authority = await RuntimeEventAuthority.openReadOnly(workspaceRoot);
   try {
     const graphs = authority === undefined ? undefined : await GoalGraphStore.open(workspaceRoot, authority);
@@ -254,7 +256,8 @@ async function graphReadAction(workspaceRoot: string, options: JsonOption, read:
   } finally { authority?.close(); }
 }
 
-async function hostAction<T>(workspaceRoot: string, options: HostActionOptions, action: (client: RuntimeHostClient) => Promise<T>): Promise<void> {
+async function hostAction<T>(directory: string, options: HostActionOptions, action: (client: RuntimeHostClient) => Promise<T>): Promise<void> {
+  const workspaceRoot = worktreeProjectRoot(directory);
   const client = options.noSpawn
     ? await connectRuntimeHost(workspaceRoot, { surface: "cli", clientId: `cli-${process.pid}` })
     : await connectOrSpawnRuntimeHost(workspaceRoot, {

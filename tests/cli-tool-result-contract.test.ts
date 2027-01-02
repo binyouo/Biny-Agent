@@ -58,6 +58,7 @@ function fixture(options: { value?: unknown; error?: Error; unavailable?: boolea
     ["../../runtime/RuntimeHost.js", { connectRuntimeHost: async (...args: unknown[]) => {
       connections.push(args); return options.unavailable ? undefined : client;
     } }],
+    ["../../runtime/host/worktree.js", { worktreeProjectRoot: (directory: string) => directory }],
     ["../../session/store.js", { resolveSessionFile: unused }],
     ["./sessionManagement.js", management]
   ]), {

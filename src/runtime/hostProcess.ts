@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentConfigStore } from "../config/store.js";
 import type { BrowserAutomationEndpoint } from "../tools/browser.js";
+import { putBundledCliOnPath } from "./bundledCli.js";
 import { startRuntimeHost } from "./host/bootstrap.js";
 import type { RuntimeHostServer } from "./host/server.js";
 import type { RuntimeHostFactory } from "./host/types.js";
@@ -27,6 +28,7 @@ export async function runRuntimeHostProcess(
   dependencies: RuntimeHostProcessDependencies = {}
 ): Promise<void> {
   const options = parseOptions(argv);
+  putBundledCliOnPath();
   process.stderr.on("error", (error: NodeJS.ErrnoException) => {
     if (error.code !== "EPIPE") throw error;
   });

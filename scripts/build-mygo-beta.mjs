@@ -8,6 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, re
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { notarize } from "./sign-mygo-app.mjs";
+import { writeCliLauncher } from "./write-cli-launcher.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const output = path.join(root, "out/mygo");
@@ -236,6 +237,9 @@ async function buildRuntime() {
   const packages = [...importedPackages(path.join(runtime, "dist")), ...bun];
   const count = installClosure(packages);
   bundleNode();
+  // 启动一次，确认命令行和它的依赖都带齐了。
+  writeCliLauncher(runtime);
+  run(path.join(runtime, "bin", windows ? "node.exe" : "node"), ["--disable-warning=ExperimentalWarning", path.join(runtime, "dist/cli/index.js"), "automation", "--help"]);
   bundleHelper();
   console.log(`运行时：Node ${process.version}（${platform}），直接依赖 ${packages.length} 个，共 ${count} 个包。`);
 }

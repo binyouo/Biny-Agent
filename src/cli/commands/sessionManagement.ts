@@ -6,11 +6,13 @@ export function unwrapHostOperationResult(value: unknown): unknown {
   return result.result;
 }
 
-export async function executeSessionCommand(workspaceRoot: string, command: string, input: unknown, session?: string, revision?: number): Promise<unknown> {
-  const [{ connectOrSpawnRuntimeHost, connectRuntimeHost }, { resolveSessionFile, sessionIdFromFile }] = await Promise.all([
+export async function executeSessionCommand(directory: string, command: string, input: unknown, session?: string, revision?: number): Promise<unknown> {
+  const [{ connectOrSpawnRuntimeHost, connectRuntimeHost }, { resolveSessionFile, sessionIdFromFile }, { worktreeProjectRoot }] = await Promise.all([
     import("../../runtime/RuntimeHost.js"),
-    import("../../session/store.js")
+    import("../../session/store.js"),
+    import("../../runtime/host/worktree.js")
   ]);
+  const workspaceRoot = worktreeProjectRoot(directory);
   const scope = process.env.BINY_AGENT_CONTEXT || undefined;
   const sessionId = session ?? process.env.BINY_AGENT_SESSION_ID ?? sessionIdFromFile(await resolveSessionFile(workspaceRoot, "latest"));
   const options = { surface: "cli" as const, clientId: `cli-${process.pid}` };
