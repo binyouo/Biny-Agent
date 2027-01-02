@@ -516,8 +516,7 @@ private struct ReconnectingNote: View {
         #if DEBUG
         // The note for a simulator run: BINY_DEV_RECONNECT_NOTE=1.
         if ProcessInfo.processInfo.environment["BINY_DEV_RECONNECT_NOTE"] != nil { return true }
-        // Canned Today data has no Mac behind it: no note over its shots.
-        if ProcessInfo.processInfo.environment["BINY_DEV_TODAY"] != nil || DevFlags.siteShots { return false }
+        if DevFlags.siteShots { return false }
         #endif
         guard app.pairing != nil else { return false }
         switch app.status {
@@ -627,7 +626,7 @@ private struct ReconnectingNote: View {
 /// page.
 enum TopChrome {
     /// Below the window's top safe area: past the tallest page header
-    /// (Personal home's Biny and its Chat | Routines switch, 122pt) and an
+    /// (Personal home's Biny) and an
     /// inline navigation bar alike, with room to breathe.
     static let noteTop: CGFloat = 130
     /// Kept from either side of the safe area.

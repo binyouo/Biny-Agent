@@ -217,13 +217,12 @@ private struct Snowflake: Shape {
 struct ChristmasSnow: View {
     var model: ThreadModel?
     var greeted = false
-    @Environment(\.chatOnShow) private var onShow
     /// Read, not asked, as in ChristmasWhile.
     @Environment(\.scenePhase) private var phase
 
     private var hears: Bool {
         _ = phase
-        return onShow && Christmas.isNear() && Christmas.found(model, greeted)
+        return Christmas.isNear() && Christmas.found(model, greeted)
     }
 
     var body: some View {

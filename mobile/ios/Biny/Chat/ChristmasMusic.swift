@@ -283,11 +283,6 @@ struct ChristmasEar: UIViewRepresentable {
     }
 }
 
-extension EnvironmentValues {
-    /// False for a chat that is kept behind another tab of its page.
-    @Entry var chatOnShow = true
-}
-
 /// The desktop's sound icon in a 24-point square: a speaker, and a wave or,
 /// muted, a cross.
 struct ChristmasSpeaker: Shape {

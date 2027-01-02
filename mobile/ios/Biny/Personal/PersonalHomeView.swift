@@ -1,8 +1,9 @@
 // Home: one long-lived conversation with Biny, opened first. Over it
 // floats a small header: Biny herself in the middle (her face and name,
 // the way a chat shows who you are talking to), search on the left
-// (every other chat and project), and on the right her Routines and
-// "About you" (what Biny remembers).
+// (every other chat and project), and on the right what runs in the
+// background and a menu with her Routines and "About you" (what Biny
+// remembers). The page is the conversation alone: no work log, no tabs.
 
 import SwiftUI
 
@@ -22,13 +23,6 @@ enum PersonalRoute {
     static let archived = "biny-route:archived"
 
     static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == sessions || id == trash || id == archived }
-}
-
-enum PersonalTab: Hashable {
-    case chat, today, routines
-
-    /// "Today" the page, 今日; the day itself ("Today", 今天) is another word.
-    static var todayTitle: String { String(localized: "Today (tab)", defaultValue: "Today") }
 }
 
 /// Which thread is "the" conversation, per paired Mac.
@@ -112,10 +106,9 @@ struct PersonalHomeView: View {
     /// navigation bar there either, so Biny floats over the conversation
     /// the same as on a phone.
     var columnButton: PersonalColumnButton?
-    @State private var tab: PersonalTab = .chat
     /// iPhone Duo held sideways stands the navigation bar up along the
-    /// right edge. There Chat | Routines go down that rail, like the list's
-    /// buttons do, instead of floating under Biny.
+    /// right edge. There the header's buttons go down that rail, like the
+    /// list's do.
     @State private var rail = false
     /// Pairing another computer, from the device menu in the header.
     @State private var addingMac = false
@@ -132,7 +125,7 @@ struct PersonalHomeView: View {
     @State private var runs = PersonalRunsModel()
     @State private var showRuns = false
     @State private var showBots = false
-    @State private var today = PersonalTodayModel()
+    @State private var showRoutines = false
     @State private var lastPat: Date?
     /// Her past conversations, for Past Chats in her face's menu.
     @State private var past: [PersonalPastThread] = []
@@ -145,25 +138,9 @@ struct PersonalHomeView: View {
                 let model = PersonalThread.model(app, threadId)
                 ChatView(model: model)
                     .environment(\.personalChat, true)
-                    .environment(\.chatOnShow, tab == .chat)
                     .id(threadId)
-                    .opacity(tab == .chat ? 1 : 0)
-                    .allowsHitTesting(tab == .chat)
-                    .accessibilityHidden(tab != .chat)
-            } else if tab == .chat {
+            } else {
                 starting
-            }
-            if tab == .today {
-                TodayView(model: today, open: openToday)
-                    .transition(.opacity)
-            } else if tab == .routines {
-                RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }
-                    .transition(.opacity)
-            }
-        }
-        .onChange(of: tab) { old, now in
-            if old == .chat && now != .chat {
-                hideKeyboard()
             }
         }
         .personalHeader { header }
@@ -172,9 +149,6 @@ struct PersonalHomeView: View {
             if rail {
                 // One group, one pane of glass down the rail.
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
-                    railButton(.today, LocalizedStringKey(PersonalTab.todayTitle), symbol: "sun.max")
-                    railButton(.routines, "Routines", symbol: "alarm")
                     Button {
                         Haptics.selection()
                         showBots = true
@@ -182,7 +156,14 @@ struct PersonalHomeView: View {
                         Image(systemName: "person.2")
                     }
                     .accessibilityLabel("Bots & Rooms")
-                    runsButton
+                    PersonalRunsButton(runs: runs, show: $showRuns)
+                    Button {
+                        Haptics.selection()
+                        showRoutines = true
+                    } label: {
+                        Image(systemName: "alarm")
+                    }
+                    .accessibilityLabel("Routines")
                     Button(action: onMemory) { Image(systemName: "person") }
                         .accessibilityLabel("About you")
                 }
@@ -197,6 +178,12 @@ struct PersonalHomeView: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Personal.page)
         }
+        .sheet(isPresented: $showRoutines) {
+            RoutinesView { showRoutines = false }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Theme.Personal.page)
+        }
         // A state change from the Mac (a run started, waits or ended) or coming
         // back online reloads the list behind the header's entry.
         .task(id: RunsKey(rail: rail, online: app.status.isOnline, tick: app.personalTick)) {
@@ -205,7 +192,7 @@ struct PersonalHomeView: View {
         }
         .background(RailProbe(rail: $rail))
         // A shortcut or widget wants the personal conversation (to type, listen
-        // or send): off Routines / Today and the runs sheet, onto the chat.
+        // or send): off the sheets over it, onto the chat.
         .onAppear { takePersonalIntent(app.composerIntent) }
         .onChange(of: app.composerIntent) { _, intent in takePersonalIntent(intent) }
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
@@ -220,7 +207,6 @@ struct PersonalHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: PersonalMain.changed)) { n in
             guard let id = n.object as? String else { return }
             failed = nil
-            withAnimation(Motion.snappy) { tab = .chat }
             threadId = id
         }
         .onChange(of: listedNow) { old, now in
@@ -234,24 +220,11 @@ struct PersonalHomeView: View {
         #if DEBUG
         .task {
             switch ProcessInfo.processInfo.environment["BINY_DEV_SCREEN"] {
-            case "routines", "routine", "rules": tab = .routines
-            case "today": tab = .today
+            case "routines", "routine", "rules": showRoutines = true
             case "memory": onMemory()
             case "runs": showRuns = true
             case "chats": onSearch?()
             default: break
-            }
-            if let seed = ProcessInfo.processInfo.environment["BINY_DEV_TODAY"] { today.devSeed(Self.devToday(seed)) }
-            // BINY_DEV_TODAY_OPEN=<row id>: tap that row once the page has it.
-            if let id = ProcessInfo.processInfo.environment["BINY_DEV_TODAY_OPEN"] {
-                for _ in 0..<100 {
-                    let rows = (today.page?.attention ?? []) + (today.page?.items ?? [])
-                    if let row = rows.first(where: { $0.id == id }) {
-                        try? await Task.sleep(for: .seconds(2))
-                        return openToday(row)
-                    }
-                    try? await Task.sleep(for: .milliseconds(200))
-                }
             }
         }
         // BINY_DEV_PERSONAL_FILL=N: N made-up exchanges in the conversation,
@@ -317,7 +290,7 @@ struct PersonalHomeView: View {
         guard let intent, !intent.expired, intent.action.targetsPersonal else { return }
         showRuns = false
         showBots = false
-        if tab != .chat { withAnimation(Motion.snappy) { tab = .chat } }
+        showRoutines = false
     }
 
     /// The conversation's server id: a draft's once its row exists.
@@ -407,35 +380,6 @@ struct PersonalHomeView: View {
         threadId = PersonalThread.draftId(for: pairing)
     }
 
-    /// A Today row opens what the run left: its message in the conversation
-    /// (paged in if it is days back), else the herdr chat or the run's own
-    /// thread, over this page.
-    private func openToday(_ row: PersonalTodayRow) {
-        Haptics.selection()
-        let main = threadId
-        if let messageId = row.messageId, let main, row.threadId == nil || row.threadId == liveId || row.threadId == main {
-            withAnimation(Motion.snappy) { tab = .chat }
-            Task {
-                // The conversation lays out (and settles at its end) first.
-                try? await Task.sleep(for: .milliseconds(450))
-                if await PersonalThread.model(app, main).reveal(messageId) { return }
-                openElsewhere(row)
-            }
-            return
-        }
-        openElsewhere(row)
-    }
-
-    private func openElsewhere(_ row: PersonalTodayRow) {
-        if let pane = row.herdrPaneId {
-            app.open(threadId: AgentRoute.pane(pane), push: true)
-        } else if let id = row.runThreadId, id != threadId {
-            app.open(threadId: id, push: true)
-        } else {
-            Haptics.notify(.warning)
-        }
-    }
-
     /// A double tap on her face: she checks in now, the same turn as her
     /// "Check in" routine (Discord: Alex, "在主页双击 biny 的头像可以触发一次
     /// check in"). One at a time: taps while one is starting only get the face.
@@ -461,29 +405,12 @@ struct PersonalHomeView: View {
         }
     }
 
-    private var runsButton: some View {
-        PersonalRunsButton(runs: runs, show: $showRuns)
-    }
-
-    private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
-        Button {
-            Haptics.selection()
-            withAnimation(Motion.snappy) { tab = t }
-        } label: {
-            Image(systemName: tab == t ? symbol + ".fill" : symbol)
-        }
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(tab == t ? .isSelected : [])
-    }
-
     /// Her face over the conversation: a contact photo's size, not a
     /// portrait, so the header (and the blur under it) leaves the rows room.
     static let badge: CGFloat = 72
 
-    /// One compact block: the side buttons on her face's centre line, the
-    /// switch pinned to the bottom of her disc rather than hanging a gap
-    /// under it, so the header is her face plus the switch and nothing
-    /// else (106pt, from 124).
+    /// One compact block: the side buttons on her face's centre line, and
+    /// nothing under it.
     private var header: some View {
         ZStack(alignment: Alignment(horizontal: .center, vertical: .personalFace)) {
             HStack(spacing: 8) {
@@ -516,11 +443,12 @@ struct PersonalHomeView: View {
                     PersonalMoreButton(
                         runs: runs,
                         includeRuns: !app.settings.companion,
-                        showWorkspace: tab == .chat && threadId != nil,
+                        showWorkspace: threadId != nil,
                         onRuns: { showRuns = true },
                         onWorkspace: {
                             if let threadId { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
                         },
+                        onRoutines: { showRoutines = true },
                         onBots: { showBots = true },
                         onMemory: onMemory
                     )
@@ -528,37 +456,27 @@ struct PersonalHomeView: View {
             }
             // Level with her face.
             .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
-            // She is the top of the page; the switch sits on the bottom of
-            // her disc (over its last few points, clear of her face).
-            VStack(spacing: -Self.switchTuck) {
-                // Companion persona off on the Mac: no face and no pat, the
-                // switch alone on the side buttons' line (Discord: flydreamu2).
-                if app.settings.companion {
-                    let model = threadId.map { PersonalThread.model(app, $0) }
-                    MascotBadge(model: model, size: Self.badge, onPat: pat)
-                        // Held, the chat's menu, as her card's on the desktop.
-                        .contentShape(.contextMenuPreview, Circle())
-                        .contextMenu { PersonalChatMenu(threadId: threadId, past: past) }
-                        .overlay(alignment: .topLeading) {
-                            // Bottom left on her disc's top right rim, clear of her hair.
-                            PersonalMurmurBubble(active: model?.isGenerating ?? false)
-                                .frame(width: 0, height: 0, alignment: .bottomLeading)
-                                .offset(x: Self.badge * 0.8, y: Self.badge * 0.2)
-                        }
-                        .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
-                }
-                if !rail { PersonalTabSwitch(tab: $tab) }
+            // Companion persona off on the Mac: no face and no pat, the side
+            // buttons alone (Discord: flydreamu2).
+            if app.settings.companion {
+                let model = threadId.map { PersonalThread.model(app, $0) }
+                MascotBadge(model: model, size: Self.badge, onPat: pat)
+                    // Held, the chat's menu, as her card's on the desktop.
+                    .contentShape(.contextMenuPreview, Circle())
+                    .contextMenu { PersonalChatMenu(threadId: threadId, past: past) }
+                    .overlay(alignment: .topLeading) {
+                        // Bottom left on her disc's top right rim, clear of her hair.
+                        PersonalMurmurBubble(active: model?.isGenerating ?? false)
+                            .frame(width: 0, height: 0, alignment: .bottomLeading)
+                            .offset(x: Self.badge * 0.8, y: Self.badge * 0.2)
+                    }
+                    .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
             }
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
         .padding(.bottom, 2)
     }
-}
-
-/// How far the switch overlaps the bottom of her disc.
-private extension PersonalHomeView {
-    static let switchTuck: CGFloat = 4
 }
 
 private extension VerticalAlignment {
@@ -569,54 +487,11 @@ private extension VerticalAlignment {
     static let personalFace = VerticalAlignment(PersonalFace.self)
 }
 
-/// Chat | Today | Routines: the system's segmented switch, as Recents |
-/// Projects | GTD on the list, so it answers a touch the same way: the
-/// glass lens swells under the finger and slides along with it, and the
-/// page follows where it lets go (Discord: Been, "Chat Today Routines 的
-/// 触碰逻辑没有参考 Recents Projects GTD 的玻璃触碰逻辑"). Floating over
-/// the conversation, it sits on a frosted capsule of its own.
-private struct PersonalTabSwitch: View {
-    @Binding var tab: PersonalTab
-    /// Where the lens went, until it has settled and the page follows.
-    @State private var pick: PersonalTab?
-    @State private var commit: Task<Void, Never>?
-    /// About the system thumb's slide and settle (ThreadsView's layoutThumbTravel).
-    private static let thumbTravel: Duration = .milliseconds(240)
-
-    var body: some View {
-        Picker("Page", selection: selection) {
-            Text("Chat").tag(PersonalTab.chat)
-            Text(LocalizedStringKey(PersonalTab.todayTitle)).tag(PersonalTab.today)
-            Text("Routines").tag(PersonalTab.routines)
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .padding(3)
-        .personalGlass(Capsule())
-        .accessibilityIdentifier("personal.tabSwitch")
-    }
-
-    private var selection: Binding<PersonalTab> {
-        Binding(get: { pick ?? tab }, set: { new in
-            guard new != (pick ?? tab) else { return }
-            Haptics.selection()
-            pick = new
-            commit?.cancel()
-            commit = Task { @MainActor in
-                try? await Task.sleep(for: Self.thumbTravel)
-                guard !Task.isCancelled else { return }
-                withAnimation(Motion.snappy) { tab = new }
-                pick = nil
-            }
-        })
-    }
-}
-
 /// The controls float over the conversation the way Muse's do: no band,
 /// no tint. On iOS 26.1+ the header is a scroll-edge bar, so what scrolls
 /// up under it gets the system's progressive blur, strongest at the screen
-/// edge and gone by the bottom of the header, while Biny and the switch
-/// stay sharp. Earlier systems keep a plain inset.
+/// edge and gone by the bottom of the header, while Biny
+/// stays sharp. Earlier systems keep a plain inset.
 private struct PersonalHeaderBar<H: View>: ViewModifier {
     let header: H
 
@@ -707,13 +582,14 @@ private struct PersonalRunsButton: View {
 
 /// Groups secondary home-header actions into one glass circle matching the
 /// leading Search / Devices buttons so the trailing row stays visually uniform
-/// and never crowds Biny's avatar or the plain-mode tab switch (Discord: QC).
+/// and never crowds Biny's avatar (Discord: QC).
 private struct PersonalMoreButton: View {
     let runs: PersonalRunsModel
     let includeRuns: Bool
     let showWorkspace: Bool
     let onRuns: () -> Void
     let onWorkspace: () -> Void
+    let onRoutines: () -> Void
     let onBots: () -> Void
     let onMemory: () -> Void
     @AppEnvironment private var app
@@ -748,6 +624,12 @@ private struct PersonalMoreButton: View {
                 } label: {
                     Label("Workspace", systemImage: "folder")
                 }
+            }
+            Button {
+                Haptics.selection()
+                onRoutines()
+            } label: {
+                Label("Routines", systemImage: "alarm")
             }
             Button {
                 Haptics.selection()
@@ -795,71 +677,3 @@ private struct SearchButton: View {
         GlassCircleButton(symbol: "bubble.left.and.bubble.right", label: "Chats and search", badge: app.anyAgentBlocked, action: action)
     }
 }
-
-#if DEBUG
-extension PersonalHomeView {
-    /// BINY_DEV_TODAY=output|empty|needs|inbox|site: the Today page with made-up runs (site: as on biny.online).
-    static func devToday(_ kind: String) -> PersonalToday {
-        func ago(_ m: Double) -> JSONValue { .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-m * 60))) }
-        func row(_ id: String, _ kind: String, _ title: String, _ status: String, _ summary: String, _ m: Double, files: [String] = []) -> JSONValue {
-            ["id": .string(id), "kind": .string(kind), "title": .string(title), "status": .string(status), "summary": .string(summary), "at": ago(m),
-             "messageId": .string("m-" + id),
-             "files": .array(files.map { ["path": .string("/Users/me/hunch/screenshots/" + $0), "title": .string($0)] })]
-        }
-        let items: [JSONValue] = [
-            row("h", "dispatch", "herdr · hunch", "done", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", 9,
-                files: ["01-guess.mp4", "02-scan-menu.mp4", "03-progress.mp4", "04-stats.png"]),
-            row("b", "routine", "Morning brief", "done", "Three PRs wait for review; the 10:30 design sync moved to 11:00 and the Tokyo flight is on time.", 190),
-            row("e", "inbound", "Mail · Stripe", "done", "Payout of $1,240.18 arrives Thursday; nothing to do.", 260),
-            row("d", "dispatch", "Clean up Downloads", "done", "Moved 214 files into Archive/2026-11 and deleted 3.1 GB of installers.", 400),
-        ]
-        let quiet: [JSONValue] = (0..<5).map { row("q\($0)", "routine", "Inbox check", "done", "HEARTBEAT_OK", 30 + Double($0) * 60) }
-        let attention: [JSONValue] = [
-            ["id": "approval:a1", "kind": "approval", "title": "Book the Kyoto hotel", "status": "pending", "summary": "Pay ¥48,200 to Hotel Kanra for Dec 12–14 (2 nights)", "at": ago(4), "messageId": "m-a1"],
-            row("f", "dispatch", "Deploy biny.online", "failed", "wrangler: Authentication error [code: 10000] — the API token expired", 35),
-            ["id": "herdr:p1", "kind": "herdr", "title": "herdr · biny", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": ago(52), "herdrPaneId": "p1"],
-        ]
-        // The day the page was first shot on (2026-11-26), as the Mac now writes it.
-        func clock(_ h: Int, _ m: Int) -> JSONValue {
-            .string(ISO8601DateFormatter().string(from: Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) ?? .now))
-        }
-        func mail(_ id: String, _ title: String, _ summary: String, _ h: Int, _ m: Int, kind: String = "routine") -> JSONValue {
-            ["id": .string(id), "kind": .string(kind), "title": .string(title), "status": "done", "summary": .string(summary), "at": clock(h, m), "messageId": .string("m-" + id)]
-        }
-        switch kind {
-        case "inbox":
-            return PersonalToday([
-                "running": 0,
-                "attention": [["id": "f1", "kind": "routine", "title": "邮件重要事项巡检", "status": "failed", "summary": "Too Many Requests", "failure": "rateLimit", "retries": 3, "at": clock(3, 17)]],
-                "items": [
-                    mail("i1", "邮件重要事项巡检", "Tutti 今天 09:50 发来合同修改意见，需要你周五前回复", 12, 10),
-                    mail("i2", "AI 每日新闻", "OpenAI 发布新的推理模型，API 价格降了一半", 10, 1),
-                    mail("i3", "邮件重要事项巡检", "报销单被财务退回，缺 11 月的发票", 9, 11),
-                    mail("i4", "邮件重要事项巡检", "Stripe 周四打款 $1,240.18，不用处理", 6, 8),
-                ],
-                "quiet": [mail("q1", "邮件重要事项巡检", "HEARTBEAT_OK", 8, 0), mail("q2", "邮件重要事项巡检", "HEARTBEAT_OK", 7, 0)],
-            ])
-        case "site":
-            // The page as biny.online shows it (website/assets/site/ios-today-*).
-            // Set hours, before the status bar's 9:41, not ages.
-            return PersonalToday([
-                "running": 1,
-                "attention": [
-                    ["id": "approval:a1", "kind": "approval", "title": "Book the Kyoto hotel", "status": "pending", "summary": "Pay ¥48,200 to Hotel Kanra for Mar 12–14 (2 nights)", "at": clock(9, 32), "messageId": "m-a1"],
-                    ["id": "herdr:p1", "kind": "herdr", "title": "herdr · biny", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": clock(8, 44), "herdrPaneId": "p1"],
-                ],
-                "items": [
-                    ["id": "h", "kind": "dispatch", "title": "herdr · hunch", "status": "done", "summary": "Hunch is done: the three clips are re-recorded in the teal theme.", "at": clock(9, 27), "messageId": "m-h",
-                     "files": .array(["01-guess.mp4", "02-scan-menu.mp4", "03-progress.mp4", "04-stats.png"].map { ["path": .string("/Users/me/hunch/screenshots/" + $0), "title": .string($0)] })],
-                    mail("b", "Morning brief", "Three PRs wait for review; the 10:30 design sync moved to 11:00.", 8, 0),
-                    mail("e", "Mail · Stripe", "Payout of $1,240.18 arrives Thursday; nothing to do.", 7, 16, kind: "inbound"),
-                ],
-                "quiet": .array(Array(quiet.prefix(2))),
-            ])
-        case "empty": return PersonalToday(["running": 0, "attention": [], "items": [], "quiet": .array(Array(quiet.prefix(3)))])
-        case "needs": return PersonalToday(["running": 1, "attention": .array(attention), "items": .array(Array(items.prefix(2))), "quiet": .array(Array(quiet.prefix(2)))])
-        default: return PersonalToday(["running": 0, "attention": [], "items": .array(items), "quiet": .array(quiet)])
-        }
-    }
-}
-#endif

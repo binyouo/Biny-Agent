@@ -506,6 +506,12 @@
 "Routine · Paused" = "例行任务 · 已暂停";
 "Routine · Removed" = "例行任务 · 已删除";
 "Routines" = "例行任务";
+"Routines aren't reachable." = "读不到例行任务。";
+"No routines yet." = "还没有例行任务。";
+"Ask Biny to do something on a schedule and it shows up here." = "让 Biny 定时做点什么，就会出现在这里。";
+"1 routine." = "1 项例行任务。";
+"%lld routines." = "%lld 项例行任务。";
+"Biny tells you in the chat when one is done." = "做完后 Biny 会在对话里告诉你。";
 "Routines, work you hand to Biny and its herdr chats show here while they run." = "例行任务、你交给 Biny 的工作以及它的 herdr 对话，运行时会显示在这里。";
 "Rules" = "规则";
 "Run now" = "立即运行";
@@ -1433,28 +1439,9 @@
 "Their sessions stay on the computer." = "它们的会话仍保留在电脑上。";
 "Couldn't archive the chat" = "无法归档对话";
 
-/* Personal page: the Today tab (TodayView.swift). The tab is 今日; its first segment, the day, is "Today" = 今天. */
-"Today (tab)" = "今日";
+/* Personal page. */
 "Yesterday" = "昨天";
 "Needs you" = "需要你处理";
-"Nothing yet today" = "今天还没有产出";
-"Nothing yesterday" = "昨天没有产出";
-"Nothing in these days" = "这几天没有产出";
-"%lld more with nothing to report" = "还有 %lld 条没有新内容";
-"%lld waiting on you" = "%lld 件等你处理";
-"%lld done" = "%lld 条结果";
-"Late night" = "凌晨";
-"Morning" = "上午";
-"Afternoon" = "下午";
-"Evening" = "晚上";
-/* A failed run on the Today page, said for the reader instead of the raw error. */
-"Out of quota" = "额度用完了";
-"Rate limited" = "请求太频繁，被限流了";
-"Key rejected or expired" = "密钥无效或已过期";
-"Couldn't connect" = "网络连不上";
-"Service busy" = "服务繁忙";
-"Still failing after %lld retries" = "连续 %lld 次重试失败";
-"Didn't finish" = "没能完成";
 
 /* Recently Deleted: deleted chats kept on the computer for 30 days, to restore or delete for good (RecentlyDeletedView.swift, ThreadsView.swift). */
 "Recently Deleted" = "最近删除";

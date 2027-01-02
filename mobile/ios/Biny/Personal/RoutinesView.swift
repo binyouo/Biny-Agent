@@ -100,7 +100,7 @@ struct RoutinesView: View {
                 newCard.padding(.top, 14)
             }
             .padding(.horizontal, Theme.Spacing.gutter)
-            .padding(.top, 12)
+            .padding(.top, 28)
             .padding(.bottom, 32)
             .animation(Motion.snappy, value: model.routines)
             .animation(Motion.snappy, value: activity.approvals)
@@ -138,14 +138,14 @@ struct RoutinesView: View {
     private var headline: some View {
         let on = model.routines.filter(\.enabled).count
         if let error = model.error {
-            TwoTone(lead: "Routines aren't reachable.", rest: error)
+            TwoTone(lead: String(localized: "Routines aren't reachable."), rest: error)
         } else if model.loaded && model.routines.isEmpty {
-            TwoTone(lead: "No routines yet.", rest: "Ask Biny to do something on a schedule and it shows up here.")
+            TwoTone(lead: String(localized: "No routines yet."), rest: String(localized: "Ask Biny to do something on a schedule and it shows up here."))
         } else if model.loaded {
-            TwoTone(lead: on == 1 ? "1 routine." : "\(on) routines.",
-                    rest: "Biny tells you in the chat when one is done.")
+            TwoTone(lead: on == 1 ? String(localized: "1 routine.") : String(localized: "\(on) routines."),
+                    rest: String(localized: "Biny tells you in the chat when one is done."))
         } else {
-            TwoTone(lead: "Routines", rest: "")
+            TwoTone(lead: String(localized: "Routines"), rest: "")
         }
     }
 
