@@ -216,7 +216,7 @@ func (b remoteBackend) Call(ctx context.Context, op string, in, out any) error {
 		"session.open", "session.close", "session.resync", "session.earlier", "send", "run.stop", "permission.resolve", "question.answer",
 		"item.detail", "item.widget", "item.images", "item.output", "turn.text", "change.read", "render.diagram", "render.pattern":
 		return b.Backend.Call(ctx, op, in, out)
-	case "composer.catalog", "activity.summary":
+	case "composer.catalog", "activity.summary", "reply.suggestions":
 		// 切换会话时顺带读取的附加信息，远程会话里没有。
 		return nil
 	case "desktop":

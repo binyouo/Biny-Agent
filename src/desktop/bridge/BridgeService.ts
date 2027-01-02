@@ -262,6 +262,10 @@ export class BridgeService {
       this.requireView(projectId, sessionId);
       return await this.agents.activitySummary(projectId, sessionId, anchor);
     },
+    "reply.suggestions": async ({ projectId, sessionId, messageId }) => {
+      this.requireView(projectId, sessionId);
+      return { suggestions: await this.agents.replySuggestions(projectId, sessionId, messageId) };
+    },
     "item.detail": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => present(timelineItemDetail(this.records(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)),
     "item.widget": async ({ projectId, sessionId, itemId, turn, task, attemptId, dark }) => {
       const tool = present(findTool(this.records(projectId, sessionId).turnsOf(task, turn, attemptId), itemId));

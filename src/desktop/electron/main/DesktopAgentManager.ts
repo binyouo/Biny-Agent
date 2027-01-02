@@ -25,6 +25,7 @@ import { ProviderRegistry } from "../../../llm/ProviderRuntime.js";
 import { resolveMemoryModelAlias, resolveToolModelAlias, resolveToolModelReference, withToolModelThinking } from "../../../llm/toolModel.js";
 import { testToolModel, type ToolModelTestResult } from "../../../llm/toolModelTest.js";
 import { DesktopActivitySummary } from "./DesktopActivitySummary.js";
+import { DesktopReplySuggestions } from "./DesktopReplySuggestions.js";
 import { IdentityStorage } from "../../../agent/context/identityStorage.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -762,6 +763,15 @@ export class DesktopAgentManager {
     const root = await this.projects.dataRoot(project);
     const file = await resolveSessionFile(root, sessionId);
     return await this.activitySummaries.read(root, file, anchor, await this.configStore.load(project.path),
+      createProviderCredentialPersistence(this.configStore, project.path));
+  }
+
+  private readonly replies = new DesktopReplySuggestions();
+
+  async replySuggestions(projectId: string, sessionId: string, messageId: string): Promise<string[]> {
+    const project = this.projects.requireProject(projectId);
+    const file = await resolveSessionFile(await this.projects.dataRoot(project), sessionId);
+    return await this.replies.read(file, messageId, await this.configStore.load(project.path),
       createProviderCredentialPersistence(this.configStore, project.path));
   }
 

@@ -70,14 +70,18 @@ func (s *Store) heroView() {
 		ui.Show(func() bool { return s.project.Get() != "" && len(s.suggest.list.Get()) > 0 }, func() {
 			ui.Row().Role(ui.RoleGroup).Label("根据近期活动建议的新对话").Style(st.Wrap(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(6), st.Width(st.Fill), st.PaddingTop(24)).Children(func() {
 				ui.For(s.suggest.list.Get, func(text string) string { return text }, func(text string) {
-					pop := kit.Lively
-					ui.ButtonBase().Label(text).Tooltip(text).OnClick(func() { s.sendText(text) }).Style(
-						st.Padding(4, 12), st.Radius(999), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.Border, 0.7)), st.Background(kit.Raised), kit.Lift, st.TextColor(kit.Fade(kit.Text, 0.8)), kit.Font(12), st.FontWeight(st.Medium),
-						st.Hover(st.BorderColor(kit.Border), st.Background(kit.Soft), st.TextColor(kit.Text), st.Y(-1)), st.Pressed(st.Scale(0.96)), kit.FocusRing,
-						ui.Animate(&ui.Transition{Animation: pop, Colors: true, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(6), st.Scale(0.85)),
-					).Children(func() { ui.Text(text).Style(st.TextAlign(st.Center)) })
+					suggestionBubble(text, func() { s.sendText(text) })
 				})
 			})
 		})
 	})
+}
+
+// suggestionBubble 是一点就发送的建议，首页和输入框上方共用。
+func suggestionBubble(text string, send func()) {
+	ui.ButtonBase().Label(text).Tooltip(text).OnClick(send).Style(
+		st.Padding(4, 12), st.Radius(999), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.Border, 0.7)), st.Background(kit.Raised), kit.Lift, st.TextColor(kit.Fade(kit.Text, 0.8)), kit.Font(12), st.FontWeight(st.Medium),
+		st.Hover(st.BorderColor(kit.Border), st.Background(kit.Soft), st.TextColor(kit.Text), st.Y(-1)), st.Pressed(st.Scale(0.96)), kit.FocusRing,
+		ui.Animate(&ui.Transition{Animation: kit.Lively, Colors: true, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(6), st.Scale(0.85)),
+	).Children(func() { ui.Text(text).Style(st.TextAlign(st.Center)) })
 }

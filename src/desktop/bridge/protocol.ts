@@ -53,6 +53,7 @@ export const bridgeOperations = {
   "session.earlier": session.extend({ target: id.optional() }),
   // task 指明条目在哪个子代理的记录里，省略时是主时间线。
   "activity.summary": session.extend({ anchor: id }),
+  "reply.suggestions": session.extend({ messageId: id }),
   "item.detail": item,
   "item.widget": item.extend({ dark: z.boolean() }),
   "render.pattern": z.object({ code: z.string().min(1).max(64_000), dark: z.boolean() }),

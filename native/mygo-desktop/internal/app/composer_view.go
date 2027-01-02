@@ -62,6 +62,8 @@ func (s *Store) composerArea(hero func() bool) {
 			s.work.needs.dock()
 			s.work.recipient()
 			s.worktreeBar()
+			s.watchReplies()
+			ui.DynamicOn(func() *Composer { return s.composer(s.composerKey()) }, (*Composer).replyBubbles)
 			// 以草稿对象为准重建：新会话拿到正式 ID 后仍是同一份草稿，输入区不会中断。
 			ui.DynamicOn(func() *Composer { return s.composer(s.composerKey()) }, (*Composer).view)
 		})
@@ -284,6 +286,8 @@ func (c *Composer) placeholder() string {
 		return "任务已暂停，按 Enter 继续，或输入新要求"
 	case state.Busy:
 		return "继续输入，Enter 排队，" + kit.Shortcut("Enter") + " 补充本轮"
+	case c.offered() != "":
+		return c.offered() + "   Tab ⇥"
 	case c.s.viewingProjectMain():
 		return "说说要做什么，/ 使用命令和技能，@ 引用文件或会话"
 	case c.sessionID == "":
@@ -321,6 +325,8 @@ func (v *composerView) onKey(k ui.TextKey) bool {
 	switch {
 	case k.Key == ui.KeyEnter && plain:
 		c.Send("")
+		return true
+	case k.Key == ui.KeyTab && plain && c.takeOffered(f):
 		return true
 	case k.Key == ui.KeyEscape && plain && ui.Untrack(c.editing):
 		c.cancelEdit()
