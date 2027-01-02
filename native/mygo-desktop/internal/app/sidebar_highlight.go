@@ -21,7 +21,7 @@ type sessionGroundMatch struct{}
 // sessionGround 是当前会话行的底色块。整个侧栏同一时刻只有一块，换行时从旧位置滑到新位置。
 func sessionGround() {
 	ui.Box().IgnoreInput(true).Style(
-		st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Left(16), st.Right(0), st.ZIndex(-1), st.Radius(8), st.Background(sessionTint),
+		st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Left(16), st.Right(0), st.ZIndex(-1), st.Radius(rowRadius), st.Background(sessionTint),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: groundTime, Ease: ui.CubicBezier(0.25, 0.9, 0.3, 1)}, Match: sessionGroundMatch{}}),
 	)
 }

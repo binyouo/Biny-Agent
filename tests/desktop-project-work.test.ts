@@ -77,17 +77,22 @@ test("the overview says what needs the user first, and resumes a project with un
   const [project, unavailable] = await service.overview();
   assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", mainSessionId: undefined, working: 2, attention: 2, line: "等你定：事d", needs: [
     { key: "work-dddddddd:waiting:p1", workId: "work-dddddddd", title: "事d", status: "waiting" }, { key: "work-cccccccc:review:", workId: "work-cccccccc", title: "事c", status: "review" }
+  ], open: [
+    { workId: "work-dddddddd", title: "事d", status: "waiting" }, { workId: "work-cccccccc", title: "事c", status: "review" },
+    { workId: "work-aaaaaaaa", title: "事a", status: "running" }, { workId: "work-bbbbbbbb", title: "事b", status: "queued" }
   ] });
-  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0, needs: [] });
+  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0, needs: [], open: [] });
   await service.overview();
   assert.deepEqual(connects, ["p1"]);
   const { items } = await service.work("p1");
   assert.ok(items.every((item) => !("pending" in item)));
   assert.deepEqual(items.filter((item) => item.approval).map((item) => [item.workId, item.key]), [["work-dddddddd", "work-dddddddd:waiting:p1"]]);
-  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [] });
+  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [], open: [
+    { workId: "work-bbbbbbbb", title: "事b", status: "running" }, { workId: "work-aaaaaaaa", title: "事a", status: "queued" }
+  ] });
   const pr = { url: "https://github.com/acme/app/pull/7", number: 7, state: "open" as const, fixes: 0, seenAt: "2026-01-01T00:00:00.000Z", changedAt: "2026-01-01T00:00:00.000Z", note: { kind: "comments" as const, text: "改个名字" } };
   assert.equal(summarize([{ ...work("a", "review"), pr }]).needs[0]?.pr, "comments");
-  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [] });
+  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [], open: [] });
 });
 
 test("a next step that was not arranged before Biny quit brings the project back up", async (t) => {
