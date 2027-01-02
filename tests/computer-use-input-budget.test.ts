@@ -99,7 +99,7 @@ test("authenticated HTTP MCP rejects small over-budget arguments while preservin
     assert.deepEqual(nativeCalls, [], "invalid sequence must not reach native dispatch");
 
     const shape = computerSequenceSchema.shape;
-    assert.equal(Object.keys(shape).length + 5 + 5 * Object.keys(shape.actions.element.shape).length, 139);
+    assert.equal(Object.keys(shape).length + 5 + 5 * Object.keys(shape.actions.element.shape).length, 144);
     const step = {
       action: "type_text", showCursor: false, inputMethod: "physical", button: "left", clickCount: 1,
       strategy: "auto", coordinateSpace: "screenshot", x: 1, y: 1, text: "x".repeat(4_000), key: "Return",

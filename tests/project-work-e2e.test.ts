@@ -64,6 +64,7 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
   let looked = "";
   let sequence = 0;
   let checks = 0;
+  let handedBack = "";
   const followThroughs: string[] = [];
   const configured: Array<{ model?: string; prompt: string }> = [];
   const provider = createServer((request, response) => { void (async () => {
@@ -75,7 +76,13 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
     const afterTool = body.messages.at(-1)?.role === "tool";
     const id = `call-${++sequence}`;
     let delta: Record<string, unknown>;
-    if (!names.length) delta = { content: JSON.stringify({ tools: [], skillIds: [] }) };
+    if (!names.length && textOf(body.messages).includes("TASK-DELEGATE")) delta = { content: JSON.stringify({ tools: ["Task"], skillIds: [] }) };
+    else if (names.length && lastUser.includes("TASK-DELEGATE")) {
+      if (afterTool) handedBack = textOf(body.messages.at(-1)!.content);
+      delta = afterTool ? { content: "子任务停下了。" } : { tool_calls: [call(id, "Task", { task: "WORKER-PR open a pull request" })] };
+    } else if (names.length && textOf(body.messages).includes("WORKER-PR") && !textOf(body.messages).includes("TASK-DELEGATE")) {
+      delta = afterTool ? { content: textOf(body.messages.at(-1)!.content) } : { tool_calls: [call(id, "Bash", { command: "gh pr create --fill", description: "开 PR" })] };
+    } else if (!names.length) delta = { content: JSON.stringify({ tools: [], skillIds: [] }) };
     else if (names.includes("ProjectWork")) {
       toolNames = names;
       const follow = lastUser.includes("PROJECT FOLLOW-THROUGH");
@@ -129,6 +136,7 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
     chat: { ...defaultConfig.chat, defaultToolSelection: "auto", defaultSkillSelection: "none" },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
     heartbeat: { ...defaultConfig.heartbeat, enabled: false },
+    extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true } },
     permission: { ...defaultConfig.permission, mode: "full-access" }
   });
   await ensureAgentDirs(root);
@@ -230,6 +238,12 @@ console.log(typeof answer === "string" ? answer : JSON.stringify(answer));
   assert.equal(named(all, "看图").then, undefined);
   assert.deepEqual(named(all, "照着改").requests[0], { ...named(all, "照着改").requests[0], text: "先看图，看完照着改", files: ["home.png"] });
   assert.equal(followThroughs.length, 3);
+
+  // 派给子代理也绕不过去：它停在开 PR 之前，把这一步交回来。
+  await live.client.projectWorkMessage(button.workId, "TASK-DELEGATE 让子代理开 PR");
+  await until((entries) => handedBack !== "" && named(entries, "把按钮改成蓝色").status === "review", "the subagent stops before opening a pull request");
+  assert.match(handedBack, /这一步由派出它的会话自己执行/u);
+  assert.doesNotMatch(handedBack, /pull\/7/u);
 
   // 开了 PR 的：先问你；检查没过回到原会话自己修，不当成你说的话；合并后自动算做完。
   await live.client.projectWorkMessage(button.workId, "TASK-PR 开个 PR");

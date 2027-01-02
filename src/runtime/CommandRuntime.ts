@@ -11,6 +11,7 @@ import type { ToolModelSelectionState } from "../llm/toolModelRequest.js";
 import { resolveToolModel, resolveToolModelAlias, resolveToolModelCandidates } from "../llm/toolModel.js";
 import { runSkillExtraction } from "../agent/skillExtraction.js";
 import { preselectCapabilities } from "../agent/capabilityPreselection.js";
+import { readSessionCatalogRecord } from "../session/catalog.js";
 import { SessionRecorder, type SessionEvent } from "../session/recorder.js";
 import { readSessionEvents } from "../session/events.js";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
@@ -68,6 +69,7 @@ import { resolveHeartbeatSessionId, rotateHeartbeatSession } from "./heartbeatSe
 import { isPersonalWorkspace, readPersonalMainPointer } from "./personalMain.js";
 import { enqueuePersonalNotice } from "./personalNotices.js";
 import { personalToolGate } from "./personalPolicy.js";
+import { projectWorkerGate } from "./projectWork.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
 import { WorktreeManager } from "./host/worktree.js";
 import type { AutomationStore } from "./AutomationScheduler.js";
@@ -515,8 +517,9 @@ async function initializeCommandRuntime(
     },
     communication: taskCommunication,
     cancelTask: (taskRunId, reason) => cancelTaskRun(taskRunId, reason),
-    // 个人助手派出的后台任务按用户在设置里定的后台规则执行；其它工作区没有这份设置，不受影响。
-    toolGate: async (toolName, capability, args) => await personalToolGate(persistenceRoot, toolName, capability, args),
+    // 项目里的事派出的子任务守同一套「先问你」；个人助手派出的按设置里的后台规则执行，其它工作区没有这份设置，不受影响。
+    toolGate: async (toolName, capability, args) => (await readSessionCatalogRecord(persistenceRoot, agent?.getInfo().sessionId ?? recorder.sessionId))?.background?.kind === "work"
+      ? projectWorkerGate(toolName, args) : await personalToolGate(persistenceRoot, toolName, capability, args),
     runTask: async (input, context) => {
       const sessionId = context.sessionId ?? recorder.sessionId;
       const taskRunId = `agent-task:${sessionId}:${context.toolCallId}`;

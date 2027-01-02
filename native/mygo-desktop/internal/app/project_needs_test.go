@@ -211,3 +211,30 @@ func TestProjectNeedsRemindOnce(t *testing.T) {
 	fresh.store.platform.Notify = func(string, string, bool, func()) { t.Fatal("启动时不该提醒") }
 	fresh.store.work.needs.remind([]projectSummary{{ProjectID: "p1", Needs: []workNeed{{Key: "k", WorkID: "w", Title: "旧的", Status: "review"}}}})
 }
+
+// 在 macOS 上关掉主窗口后任务还在跑，新停下来的事照样提醒；重新打开窗口不重复提醒。
+func TestProjectNeedsNotifyWithWindowClosed(t *testing.T) {
+	r := projectRig(t, 1180, 820)
+	var sent []string
+	r.store.platform.Notify = func(title, body string, _ bool, _ func()) { sent = append(sent, title+"｜"+body) }
+	r.Tester.Close()
+	r.store.WindowClosed()
+	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "mainSessionId": "main", "attention": 1, "needs": []params{{"key": importNeed, "workId": "d", "title": "补上导入失败的提示", "status": "waiting"}}}})
+	r.store.OnEvent(DecodeEvent([]byte(`{"type":"sidebar","projectId":"p1"}`)))
+	for deadline := time.After(10 * time.Second); len(sent) == 0; {
+		select {
+		case fn := <-r.posts:
+			fn()
+		case <-deadline:
+			t.Fatal("关窗后没有提醒")
+		}
+	}
+	r.Tester = ui.NewTester(r.store.View, 1180, 820)
+	r.settle()
+	r.event(params{"type": "sidebar", "projectId": "p1"})
+	r.Advance(time.Second)
+	r.settle()
+	if len(sent) != 1 || sent[0] != "示例项目｜等你定：补上导入失败的提示" {
+		t.Fatalf("提醒不对：%q", sent)
+	}
+}

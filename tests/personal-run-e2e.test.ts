@@ -23,7 +23,7 @@ const root = await mkdtemp(path.join(os.tmpdir(), "biny-personal-run-e2e-"));
 const oldAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "global");
 // 命令文本里同时有浏览器点击和付款字样，归入「购买、付款或预订」；实际只是 echo，不会碰浏览器。
-const pay = (step: number) => `echo ${step} biny browser act click "Confirm and pay"`;
+const pay = (step: number) => `echo ${step} biny browser click e12 --element "Confirm and pay"`;
 let step = 0;
 const systems: string[] = [];
 const provider = createServer((req, res) => { void (async () => {

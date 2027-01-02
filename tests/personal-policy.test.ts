@@ -38,6 +38,10 @@ const cases: Array<{ name: string; tool: string; capability?: string; args: unkn
   { name: "sending mail from the shell", tool: "Bash", args: { command: "echo hi | mail -s subject a@example.com" }, expected: ["files", "send"] },
   { name: "driving the browser from the shell", tool: "Bash", args: { command: "biny iab screenshot" }, expected: ["files", "browser"] },
   { name: "buying through the browser CLI", tool: "Bash", args: { command: "biny iab click 'button.buy-now' # Buy now" }, expected: ["files", "browser", "spend"] },
+  { name: "buying by ref through the browser CLI", tool: "Bash", args: { command: "biny browser click e12 --element 'Confirm and pay'" }, expected: ["files", "browser", "spend"] },
+  { name: "buying by name through the built-in browser CLI", tool: "Bash", args: { command: `biny iab locator '{"steps":[{"m":"getByRole","role":"button","name":"Buy now"}],"action":{"m":"click"}}'` }, expected: ["files", "browser", "spend"] },
+  { name: "only reading a checkout button through the browser CLI", tool: "Bash", args: { command: `biny iab locator '{"steps":[{"m":"getByText","text":"Buy now"}],"action":{"m":"count"}}'` }, expected: ["files", "browser"] },
+  { name: "buying by ref in the built-in browser", tool: "BrowserDOMAction", args: { snapshotId: "s", ref: "e3", element: "Place order", action: { m: "click" } }, expected: ["browser", "spend"] },
   { name: "a goal update", tool: "GoalUpdate", args: {}, expected: [] }
 ];
 
@@ -59,6 +63,42 @@ test("the strictest level among the categories decides; allowed calls fall throu
   assert.match(personalToolDecision(settingsWith({ send: "never" }), "Bash", undefined, { command: "gh issue comment 1 -b x" })!.reason, /以你的名义发消息或邮件/u);
   assert.equal(personalToolDecision(settingsWith({ files: "never" }), "Bash", undefined, { command: "rm report.md" })?.decision, "deny");
   assert.equal(personalToolDecision(settingsWith({ web: "never" }), "Bash", undefined, { command: "curl -s https://example.com" })?.decision, "deny");
+});
+
+test("a click by ref or position has to name its button, or whether it pays stays unknown", () => {
+  const settings = settingsWith({});
+  const unnamed: Array<[string, unknown]> = [
+    ["Bash", { command: "biny browser click e12" }],
+    ["Bash", { command: "biny browser click e1 --element Next && biny browser click e2" }],
+    ["Bash", { command: "bash -c 'biny browser click e2'" }],
+    ["Bash", { command: 'echo "$(biny browser click e2)"' }],
+    ["Bash", { command: "biny 'browser' \"click\" e2" }],
+    ["Bash", { command: "biny cu click e3 --pid 1" }],
+    ["Bash", { command: `biny iab dom-action '{"snapshotId":"s","ref":"e3","action":{"m":"click"}}'` }],
+    ["BrowserDOMAction", { snapshotId: "s", ref: "e3", action: { m: "click" } }],
+    ["BrowserCUA", { action: "click", x: 1, y: 2 }],
+    ["ComputerAction", { action: "click", elementToken: "t3" }],
+    ["ComputerSequence", { actions: [{ action: "click", x: 1, y: 2 }, { action: "press_key", key: "Return" }] }]
+  ];
+  for (const [tool, args] of unnamed) {
+    const decision = personalToolDecision(settings, tool, undefined, args);
+    assert.equal(decision?.decision, "deny", `${tool} ${JSON.stringify(args)}`);
+    assert.match(decision.reason, /element/u);
+    assert.equal(personalToolDecision(settingsWith({ spend: "allow" }), tool, undefined, args), undefined);
+  }
+  const named: Array<[string, unknown]> = [
+    ["Bash", { command: "biny browser click e12 --element 'Next page'" }],
+    ["Bash", { command: "biny browser click 'a[href=\"?p=1&q=2\"]' --element 'Next page'" }],
+    ["Bash", { command: "biny browser click e12 \\\n  --element 'Save & continue'" }],
+    ["Bash", { command: "git commit -m 'Explain biny browser click e12'" }],
+    ["Bash", { command: `biny iab dom-action '{"snapshotId":"s","ref":"e3","element":"Next","action":{"m":"click"}}'` }],
+    ["Bash", { command: "biny browser type e5 hello" }],
+    ["BrowserDOMAction", { snapshotId: "s", ref: "e3", element: "Next", action: { m: "click" } }],
+    ["BrowserDOMAction", { snapshotId: "s", ref: "e3", action: { m: "type", text: "hi" } }],
+    ["ComputerAction", { action: "click", elementToken: "t3", element: "Next" }]
+  ];
+  for (const [tool, args] of named) assert.equal(personalToolDecision(settings, tool, undefined, args), undefined, `${tool} ${JSON.stringify(args)}`);
+  assert.equal(personalToolDecision(settings, "ComputerAction", undefined, { action: "click", x: 1, y: 2, element: "确认支付" })?.decision, "ask");
 });
 
 test("the rules for unattended runs list each level in words the model can follow", () => {
@@ -123,7 +163,7 @@ test("before Desktop writes the shared copy, the copy in the personal workspace 
 test("after the user approves a held step, the same kind of step in that conversation goes ahead for 30 minutes", () => {
   const settings = settingsWith({ spend: "ask", send: "never" });
   const grants: PersonalGrants = new Map();
-  const pay = { command: "biny browser act click 'Confirm and pay'" };
+  const pay = { command: "biny browser click e12 --element 'Confirm and pay'" };
   const now = Date.now();
   const held = personalToolDecision(settings, "Bash", undefined, pay, grants, now);
   assert.equal(held?.decision, "ask");
