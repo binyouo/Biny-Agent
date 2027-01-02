@@ -97,7 +97,7 @@ interface RetiringHost {
 interface Extracted {
   Registry: new (initial: { runtime: Runtime; commands: Entry["commands"] }, options: RegistryOptions) => Registry;
   retire: (this: RetiringHost, graceMs?: number) => Promise<boolean>;
-  retaining: (this: { registry: { list(): Entry[] }; resourceRegistry: { hasManagedProcesses(): boolean } }, retainScheduled?: boolean) => Promise<boolean>;
+  retaining: (this: { services: RetirementCommands; registry: { list(): Entry[] }; resourceRegistry: { hasManagedProcesses(): boolean } }, retainScheduled?: boolean) => Promise<boolean>;
 }
 function subject() {
   let now = 0;
@@ -183,6 +183,7 @@ function retirementFixture(queuedIndex: number | undefined, signal?: RetainingSi
     lifecycle: "ready", pendingRequests: 0, activityRevision: 0, retiring: false, connections: new Set([{}]),
     registry: { list: () => entries },
     execution: { hasRetainingWork: (retainScheduled) => loaded.retaining.call({
+      services: retirementCommands(signal),
       registry: { list: () => entries },
       resourceRegistry: { hasManagedProcesses: () => signal === "host-process" }
     }, retainScheduled) },

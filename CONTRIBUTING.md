@@ -52,7 +52,7 @@ pnpm test
 pnpm build
 ```
 
-Go 后端（`server-go`）需要 Go 1.27.3：`pnpm test:go` 运行静态检查和测试，`pnpm build:go` 构建 `out/native/biny-server`。`tests/go-contract.test.ts` 用同一批样例核对 TypeScript 和 Go 实现，找不到二进制时跳过 Go 部分，可用 `BINY_GO_SERVER` 指定路径；`pnpm test` 不需要 Go。
+Go 后端（`server-go`）需要 Go 1.27.3：`pnpm test:go` 运行静态检查和测试，`pnpm build:go` 构建 `out/native/biny-server`；构建 MyGo 桌面版时会把它一并放进安装包。`tests/go-contract.test.ts` 用同一批样例核对 TypeScript 和 Go 实现，找不到二进制时跳过 Go 部分，可用 `BINY_GO_SERVER` 指定路径；`pnpm test` 不需要 Go。
 
 先运行覆盖目标行为的最小检查，再按影响范围运行上述入口。完整 CI 还包括产物检查和其他工作流要求，以 [ci.yml](.github/workflows/ci.yml) 为准。
 

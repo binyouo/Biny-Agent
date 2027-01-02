@@ -1,0 +1,9 @@
+{
+  "name": "context-state-type-by-last-key",
+  "input": {
+    "text": "{\"type\":\"tool_result\",\"tool\":\"t\",\"contextState\":1,\"type\":\"user_message\",\"content\":\"user\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:00Z\"},\"type\":\"tool_result\",\"tool\":\"t\"}\n"
+  },
+  "expected": {
+    "rows": []
+  }
+}

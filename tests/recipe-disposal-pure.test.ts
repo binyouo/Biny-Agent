@@ -23,15 +23,10 @@ function method(ast: ts.SourceFile, owner: string, name: string): string {
   return member.getText(ast);
 }
 const sessionSource = source("agent/AgentSession.ts"), recipesSource = source("session/recipes.ts");
+const extensionSource = source("runtime/turnExtensions/recipes.ts"), hooksSource = source("agent/turnExtension.ts");
 const runtimeSource = source("runtime/InteractiveAgentRuntime.ts");
-const requiredMethods = ["close", "startNewSession", "resume", "settleSessionMemory", "closeReplacedSession", "enqueueRecipeSuggestions"];
+const requiredMethods = ["close", "startNewSession", "resume", "settleSessionMemory", "closeReplacedSession"];
 const sessionMethods = requiredMethods.map(name => method(sessionSource, "AgentSession", name));
-const owner = sessionSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "AgentSession");
-assert.ok(owner && ts.isClassDeclaration(owner));
-for (const name of ["collectRecipeSuggestions", "drainRecipeSuggestions", "pendingRecipeTasks", "recipeSuggestionsClosed"]) {
-  const member = owner.members.find(node => node.name?.getText(sessionSource) === name);
-  if (member) sessionMethods.push(member.getText(sessionSource));
-}
 let runtimeCallback: ts.ArrowFunction | undefined;
 function findCallback(node: ts.Node): void {
   if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "setOnRecipeReady") {
@@ -48,7 +43,7 @@ const storeCode = `class RecipeStateStore {${["constructor", "read", "set", "ses
   const item = recipesSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "RecipeStateStore");
   assert.ok(item && ts.isClassDeclaration(item)); const constructor = item.members.find(ts.isConstructorDeclaration); assert.ok(constructor); return constructor.getText(recipesSource);
 }).join("\n")}}`;
-const selected = `${recipeCode}\n${storeCode}\nclass Session {${sessionMethods.join("\n")}}\nfunction installCallback() {return ${runtimeCallback.getText(runtimeSource)};}`;
+const selected = `${recipeCode}\n${storeCode}\n${declaration(extensionSource, "RecipeExtension")}\n${declaration(hooksSource, "TurnExtensions")}\nclass Session {${sessionMethods.join("\n")}}\nfunction installCallback() {return ${runtimeCallback.getText(runtimeSource)};}`;
 const ast = ts.createSourceFile("selected.ts", selected, ts.ScriptTarget.Latest, true);
 function audit(node: ts.Node): void {
   assert.notEqual(node.kind, ts.SyntaxKind.ImportKeyword); assert.ok(!ts.isImportDeclaration(node));
@@ -56,7 +51,7 @@ function audit(node: ts.Node): void {
   ts.forEachChild(node, audit);
 }
 audit(ast);
-const selectedJs = stripTypeScriptTypes(selected, { mode: "strip" });
+const selectedJs = stripTypeScriptTypes(selected, { mode: "transform" });
 function deferred() {
   let resolve!: () => void; let reject!: (error: unknown) => void;
   const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject };
@@ -127,6 +122,13 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
     session.readPersonalizationState = async () => ({config:session.activeConfig,state:{resolved:{}}});
     const runtime = {commandRuntime:{agent:{getInfo:()=>({sessionId:session.recorder.sessionId})}},emit(notice) {notices.push(notice); log.push('notice:' + notice.sessionId); if(callbackThrows) throw new Error('synthetic UI error');}};
     session.options.onRecipeReady = installCallback.call(runtime);
+    const recipes = new RecipeExtension({persistenceRoot: () => session.persistenceRoot(), recorder: () => session.recorder,
+      notifyRecipe: notice => session.options.onRecipeReady(notice)});
+    session.turnExtensions = new TurnExtensions([recipes]);
+    session.enqueueRecipeSuggestions = async options => {
+      const before = new Set(recipes.pending); session.turnExtensions.turnCompleted(options);
+      await Promise.all([...recipes.pending].filter(task => !before.has(task)));
+    };
     ({session});
   `;
   const harness = runInNewContext(`${selectedJs}\n${setup}`, {

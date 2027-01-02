@@ -1,0 +1,36 @@
+{
+  "name": "chunk-exact-two-lines-both",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "contentBytes": 131071,
+    "contentSha256": "3b4950c5fe9096da78c31611794f985b0d3df3386bf43ce4599db296f4cb60ba",
+    "lines": 2,
+    "hasMore": false
+  }
+}

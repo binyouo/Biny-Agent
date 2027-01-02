@@ -197,6 +197,16 @@ export function desktopApplicationLaunch(configDir = globalConfigDir(), platform
   throw new Error("模型凭据保存在 Desktop 加密存储中，需要可启动的 Biny Desktop。开发工作区请先运行 pnpm build:desktop-main；安装后请打开一次 Biny Desktop 以登记启动位置。");
 }
 
+/**
+ * 当前进程启动别的项目的 Host 时用的程序入口。由桌面应用带起来的 Host 用同一个应用入口，才读得到加密保存的模型凭据；
+ * 命令行带起来的返回 undefined，按平常的方式启动。
+ */
+export function currentHostAppPath(configDir?: string, argv: readonly string[] = process.argv): string | undefined {
+  const flag = argv.indexOf("--biny-runtime-host");
+  if (flag >= 2) return argv[flag - 1];
+  return process.versions.electron === undefined ? undefined : desktopApplicationLaunch(configDir ?? globalConfigDir()).appPath;
+}
+
 export async function registerDesktopRuntimeHost(launch: DesktopLaunch & { configDir: string }): Promise<void> {
   await fs.mkdir(launch.configDir, { recursive: true });
   const target = path.join(launch.configDir, "desktop-host.json");

@@ -1,0 +1,52 @@
+{
+  "name": "tokens-japanese",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"こんにちは世界\"}\n{\"type\":\"user_message\",\"content\":\"カタカナとひらがなと漢字\"}\n{\"type\":\"user_message\",\"content\":\"東京タワーへ行く\"}\n{\"type\":\"user_message\",\"content\":\"ｶﾀｶﾅ 半角\"}\n{\"type\":\"user_message\",\"content\":\"぀ヿぁ゠ 〿぀ ヿ㄀\"}\n{\"type\":\"user_message\",\"content\":\"コーヒー・ラテ\"}\n{\"type\":\"user_message\",\"content\":\"한국어 텍스트\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "こんにちは世界",
+        "tokens": "こん んに にち ちは は世 世界"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "カタカナとひらがなと漢字",
+        "tokens": "カタ タカ カナ ナと とひ ひら らが がな なと と漢 漢字"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "東京タワーへ行く",
+        "tokens": "東京 京タ タワ ワー ーへ へ行 行く"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "ｶﾀｶﾅ 半角",
+        "tokens": "半角"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "぀ヿぁ゠ 〿぀ ヿ㄀",
+        "tokens": "぀ヿ ヿぁ ぁ゠ ぀ ヿ"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "コーヒー・ラテ",
+        "tokens": "コー ーヒ ヒー ー・ ・ラ ラテ"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "한국어 텍스트",
+        "tokens": ""
+      }
+    ]
+  }
+}

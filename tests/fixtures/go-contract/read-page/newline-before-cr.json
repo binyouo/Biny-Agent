@@ -1,0 +1,20 @@
+{
+  "name": "newline-before-cr",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n\rb\n\r"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\n\rb\n\r",
+    "lines": 3,
+    "hasMore": false
+  }
+}

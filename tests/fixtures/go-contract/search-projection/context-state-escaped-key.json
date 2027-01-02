@@ -1,0 +1,16 @@
+{
+  "name": "context-state-escaped-key",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"context\\u0053tate\":1}\n{\"type\":\"user_message\",\"content\":\"escaped inner key\",\"contextState\":{\"budget\":{\"max\\u0054okens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "escaped inner key",
+        "tokens": "escaped inner key"
+      }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "escaped-keys-and-values",
+  "input": {
+    "text": "{\"\\u0074ype\":\"user_message\",\"cont\\u0065nt\":\"escaped keys\",\"messageI\\u0064\":\"m\\u0031\"}\n{\"type\":\"user_\\u006dessage\",\"content\":\"escaped type value\"}\n{\"type\":\"user_message\",\"content\":\"\\u4e2d\\u6587 \\ud83d\\ude42 \\/ \\\\ \\\" \\b\\f\\n\\r\\t \\u0000 \\u00e9 \\uFEFF\"}\n{\"type\":\"user_message\",\"content\":\"C:\\\\ud800 is a path\",\"messageId\":\"C:\\\\udc00\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "messageId": "m1",
+        "role": "user",
+        "content": "escaped keys",
+        "tokens": "escaped keys"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "escaped type value",
+        "tokens": "escaped type value"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "中文 🙂 / \\ \" \b\f\n\r\t \u0000 é ﻿",
+        "tokens": "中文"
+      },
+      {
+        "line": 4,
+        "messageId": "C:\\udc00",
+        "role": "user",
+        "content": "C:\\ud800 is a path",
+        "tokens": "ud800 is path"
+      }
+    ]
+  }
+}

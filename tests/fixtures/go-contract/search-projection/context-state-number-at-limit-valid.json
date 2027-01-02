@@ -1,0 +1,46 @@
+{
+  "name": "context-state-number-at-limit-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-99\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-99}}\n{\"type\":\"user_message\",\"content\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}\n{\"type\":\"assistant_message\",\"content\":\"0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e99\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e99}}\n{\"type\":\"user_message\",\"content\":\"0E+999\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0E+999}}\n{\"type\":\"assistant_message\",\"content\":\"1e+0000001\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":1e+0000001}}\n{\"type\":\"assistant_message\",\"content\":\"1e-999\",\"contextState\":{\"budget\":{\"maxTokens\":1e-999,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-99",
+        "tokens": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-99"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "tokens": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e99",
+        "tokens": "0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e99"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "0E+999",
+        "tokens": "0e 999"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "1e+0000001",
+        "tokens": "1e 0000001"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "1e-999",
+        "tokens": "1e-999"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "tokens-final-sigma",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"ΟΔΟΣ ὈΔΥΣΣΕΎΣ Σ\"}\n{\"type\":\"user_message\",\"content\":\"aΣ aΣb Σb abcΣ. abcΣ\"}\n{\"type\":\"user_message\",\"content\":\"xΣ̇ x.Σ\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "ΟΔΟΣ ὈΔΥΣΣΕΎΣ Σ",
+        "tokens": ""
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "aΣ aΣb Σb abcΣ. abcΣ",
+        "tokens": "abc"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "xΣ̇ x.Σ",
+        "tokens": "x."
+      }
+    ]
+  }
+}

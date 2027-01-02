@@ -1,0 +1,136 @@
+{
+  "name": "context-state-fields-personalization-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"personalization.personality valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{}}}\n{\"type\":\"user_message\",\"content\":\"personalization.personality valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"personality\":\"\"}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.personality valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"personality\":\"x\"}}}\n{\"type\":\"user_message\",\"content\":\"personalization.personality valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"personality\":\" 文字\\n\"}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{}}}\n{\"type\":\"user_message\",\"content\":\"personalization.configVersion valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":0}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":-0}}}\n{\"type\":\"user_message\",\"content\":\"personalization.configVersion valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":0.0}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":1}}}\n{\"type\":\"user_message\",\"content\":\"personalization.configVersion valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":1.0}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":1e0}}}\n{\"type\":\"user_message\",\"content\":\"personalization.configVersion valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":1e-400}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":-1e-400}}}\n{\"type\":\"user_message\",\"content\":\"personalization.configVersion valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":9007199254740991}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":9007199254740991.4}}}\n{\"type\":\"user_message\",\"content\":\"personalization.configVersion valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":0.9999999999999999999}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.configVersion valid 12\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"configVersion\":100e-2}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.instructionsHash valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{}}}\n{\"type\":\"user_message\",\"content\":\"personalization.instructionsHash valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"instructionsHash\":\"\"}}}\n{\"type\":\"assistant_message\",\"content\":\"personalization.instructionsHash valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"instructionsHash\":\"x\"}}}\n{\"type\":\"user_message\",\"content\":\"personalization.instructionsHash valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"personalization\":{\"instructionsHash\":\" 文字\\n\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "personalization.personality valid 0",
+        "tokens": "personalization.personality valid"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "personalization.personality valid 1",
+        "tokens": "personalization.personality valid"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "personalization.personality valid 2",
+        "tokens": "personalization.personality valid"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "personalization.personality valid 3",
+        "tokens": "personalization.personality valid"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 0",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "personalization.configVersion valid 1",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 2",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "personalization.configVersion valid 3",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 4",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "personalization.configVersion valid 5",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 11,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 6",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "personalization.configVersion valid 7",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 13,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 8",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 14,
+        "role": "user",
+        "content": "personalization.configVersion valid 9",
+        "tokens": "personalization.configversion valid"
+      },
+      {
+        "line": 15,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 10",
+        "tokens": "personalization.configversion valid 10"
+      },
+      {
+        "line": 16,
+        "role": "user",
+        "content": "personalization.configVersion valid 11",
+        "tokens": "personalization.configversion valid 11"
+      },
+      {
+        "line": 17,
+        "role": "assistant",
+        "content": "personalization.configVersion valid 12",
+        "tokens": "personalization.configversion valid 12"
+      },
+      {
+        "line": 18,
+        "role": "assistant",
+        "content": "personalization.instructionsHash valid 0",
+        "tokens": "personalization.instructionshash valid"
+      },
+      {
+        "line": 19,
+        "role": "user",
+        "content": "personalization.instructionsHash valid 1",
+        "tokens": "personalization.instructionshash valid"
+      },
+      {
+        "line": 20,
+        "role": "assistant",
+        "content": "personalization.instructionsHash valid 2",
+        "tokens": "personalization.instructionshash valid"
+      },
+      {
+        "line": 21,
+        "role": "user",
+        "content": "personalization.instructionsHash valid 3",
+        "tokens": "personalization.instructionshash valid"
+      }
+    ]
+  }
+}

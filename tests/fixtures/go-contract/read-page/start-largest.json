@@ -1,0 +1,20 @@
+{
+  "name": "start-largest",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 9007199254740991,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  }
+}

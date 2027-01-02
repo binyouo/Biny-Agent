@@ -1,0 +1,46 @@
+{
+  "name": "tokens-supplementary-plane",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"emoji 🙂 here 👨‍👩‍👧 done\"}\n{\"type\":\"user_message\",\"content\":\"a🙂b ab🙂cd\"}\n{\"type\":\"user_message\",\"content\":\"𠀀𠀁 中𠀀文 𠮷野家\"}\n{\"type\":\"user_message\",\"content\":\"𝐀𝐁𝐂 𝒶𝒷 𐐀𐐨\"}\n{\"type\":\"user_message\",\"content\":\"🇨🇳 flag\"}\n{\"type\":\"user_message\",\"content\":\"🙂\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "emoji 🙂 here 👨‍👩‍👧 done",
+        "tokens": "emoji here done"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "a🙂b ab🙂cd",
+        "tokens": "ab cd"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "𠀀𠀁 中𠀀文 𠮷野家",
+        "tokens": "中 文 野家"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "𝐀𝐁𝐂 𝒶𝒷 𐐀𐐨",
+        "tokens": ""
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "🇨🇳 flag",
+        "tokens": "flag"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "🙂",
+        "tokens": ""
+      }
+    ]
+  }
+}

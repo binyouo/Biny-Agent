@@ -1,0 +1,20 @@
+{
+  "name": "cr-alone-is-last-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "one\n\r"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "\r",
+    "lines": 1,
+    "hasMore": false
+  }
+}

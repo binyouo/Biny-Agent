@@ -116,3 +116,17 @@ test("TUI display components cannot reach persistence through a shared helper", 
   assert.notEqual(result.status, 0);
   assert.match(result.output, /tui.*execution or persistence/i);
 });
+
+for (const [name, files, status, expected] of [
+  ["rejects a new upward dependency", { "src/session/store.ts": 'export * from "../runtime/host.js";' }, 1, /core direction.*\n.*src\/session\/store\.ts -> src\/runtime\/host\.ts/],
+  ["ignores upward type-only references", { "src/session/store.ts": 'import type { Host } from "../runtime/host.js"; export const read = (host: Host) => host;' }, 0, /0 known exceptions/],
+  ["accepts a listed exception", { "src/session/store.ts": 'export * from "../runtime/host.js";', "scripts/boundary-exceptions.json": '["src/session/store.ts -> src/runtime/host.ts"]' }, 0, /1 known exceptions/],
+  ["rejects an exception that no longer exists", { "src/session/store.ts": "export const read = true;", "scripts/boundary-exceptions.json": '["src/session/store.ts -> src/runtime/host.ts"]' }, 1, /no longer exist/],
+]) {
+  test(`core module direction ${name}`, context => {
+    const root = fixture(context, { "src/runtime/host.ts": "export interface Host { id: string }\nexport const host = true;", ...files });
+    const result = check("check-boundaries.mjs", root);
+    assert.equal(result.status, status, result.output);
+    assert.match(result.output, expected);
+  });
+}

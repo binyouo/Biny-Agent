@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-escaped-key",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"escaped key\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"last\\u0043ompactedAt\":\"2026-01-01T00:00:00Z\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "escaped key",
+        "tokens": "escaped key"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

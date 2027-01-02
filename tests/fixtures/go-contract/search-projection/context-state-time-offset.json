@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-offset",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"offset\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T08:00:00.000+08:00\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "offset",
+        "tokens": "offset"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}
