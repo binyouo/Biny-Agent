@@ -1474,8 +1474,10 @@ async function initializeCommandRuntime(
     setProjectWork(service) { projectWork = service; },
     async prepareMainConversation(sessionId) {
       const personal = await readPersonalMainPointer(persistenceRoot).catch(() => undefined);
+      const configPath = configStore.configPath?.();
+      const configDir = configPath === undefined ? undefined : path.dirname(configPath);
       toolRegistry.unregister(projectHandoffToolName);
-      if (personal === sessionId && (await listHandoffProjects().catch(() => [])).length) toolRegistry.registerBuiltinTool(createProjectHandoffTool());
+      if (personal === sessionId && (await listHandoffProjects().catch(() => [])).length) toolRegistry.registerBuiltinTool(createProjectHandoffTool(configDir));
       const main = projectWork && await readProjectMainPointer(persistenceRoot).catch(() => undefined);
       toolRegistry.unregister(projectWorkToolName);
       if (projectWork && main === sessionId) toolRegistry.registerBuiltinTool(createProjectWorkTool(projectWork));

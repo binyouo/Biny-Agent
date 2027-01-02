@@ -38,6 +38,7 @@ import { recordPersonalRoutineSource } from "../personalRoutines.js";
 import { listPersonalRuns } from "../personalRuns.js";
 import type { HostRegistration, RuntimeHostFactory, RuntimeHostFactoryOptions } from "./types.js";
 import { asRecord, optionalSafeInteger, optionalString, publicError, publicErrorCode, publicErrorData, readAttachments, readAutomationCreateInput, readCapabilityOwnerType, readCapabilitySelection, readFastMode, readLocalEmbeddingModel, readModelRoute, readOptionalRunStatus, readOptionalTaskStatus, readPermissionMode, readPermissionResult, readPromptContext, readPromptInput, readRequestIds, readRuntimeIsolation, readStoredFiles, readStringArray, readSurface, readTaskRetrySafety, readThinking, requiredInteger, requiredString } from "./validation.js";
+import { ensureProjectMain } from "../projectMain.js";
 import type { ProjectWorkRuntime } from "../projectWork.js";
 import { WorktreeDirtyError, WorktreeManager, WorktreeUnavailableError } from "./worktree.js";
 import { runReflection, type ReflectionResult } from "../reflectionOperation.js";
@@ -1028,6 +1029,9 @@ export class RuntimeHostExecution {
           requiredString(payload.runId, "runId"), requiredString(payload.message, "message")), runtime);
       case "personal.run.stop":
         return await this.host.executeControl(async () => await this.businessComposition.personalRuns.stopRun(requiredString(payload.runId, "runId")), runtime);
+      case "project.handoff":
+        return await this.host.executeAdmission(async () => await this.receiveHandoff(
+          requiredString(payload.messageId, "messageId"), requiredString(payload.projectName, "projectName"), requiredString(payload.message, "message")), runtime);
       case "project.work.list":
         return await this.businessComposition.projectWork.list();
       case "project.work.message":
@@ -1363,6 +1367,20 @@ export class RuntimeHostExecution {
     const { sessionId, provider } = runtime.getSnapshot().info;
     if (provider === "acp") return false;
     return await this.businessComposition.sideReplies.applies(sessionId, payload);
+  }
+
+  /** 像你在项目对话里说的一样开一轮，正忙就排队。由 Host 自己提交，桌面端随时可以接着说、批准或停下。 */
+  private async receiveHandoff(messageId: string, projectName: string, message: string): Promise<{ sessionId: string }> {
+    const sessionId = await ensureProjectMain(this.host.registration.persistenceRoot, projectName);
+    await this.host.dispatcher.dispatch("run", async () => {
+      this.host.assertEventSequenceAvailable();
+      this.host.admission.assertAdmission();
+      const { runtime } = this.registry.get(sessionId) ?? await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
+      const ids = { messageId, allowUserInput: true };
+      if (runtimeIsBusy(runtime.getSnapshot())) await runtime.enqueue(message, [], ids);
+      else this.host.trackCompletion((runtime.submitUserPrompt ?? runtime.submitPrompt).call(runtime, message, [], ids));
+    }, sessionId);
+    return { sessionId };
   }
 
   /** 主对话忙时的纯文字消息先排队，再由短回复决定它是当场答完还是插进本轮；其它消息按指定的方式投递。 */
