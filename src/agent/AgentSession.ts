@@ -151,13 +151,10 @@ import { TodoStore } from "../session/todoStore.js";
 import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
 import { personalStateDir } from "../runtime/personalMain.js";
-import { parsePersonalPromise, personalPromiseJudgePrompt } from "../runtime/personalPolicy.js";
 import { noticeKey } from "../runtime/personalNotices.js";
 import { createTurnExtensions } from "../runtime/turnExtensions/index.js";
 import { TurnExtensions } from "./turnExtension.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
-import { personalConversationLines } from "../runtime/personalConversation.js";
-import { parsePersonalSideReply, personalSideReplyPrompt, type PersonalSideReply } from "../runtime/personalSideReply.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
 import {
   chatPersonalizationOverrideSchema,
@@ -761,59 +758,37 @@ export class AgentSession {
     }
   }
 
-  /**
-   * 主对话回复的最后一句是不是答应了马上要用工具做的事；是的话返回那件事。没有工具模型或判断失败时当作没有。
-   * 只看回复末尾一小段，用工具模型判断，不写进会话。
-   */
-  async personalPromiseInReply(reply: string, signal?: AbortSignal): Promise<string | undefined> {
-    const model = this.toolModel();
-    const text = redactSecrets(publicAssistantMessage(reply)).trim();
-    if (!model || !text) return undefined;
-    try {
-      const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: text.slice(-400) }] }], {
-        systemPrompt: personalPromiseJudgePrompt, signal, timeoutMs: 20_000, maxOutputTokens: 120, reasoning: "off"
-      });
-      return parsePersonalPromise(result.text);
-    } catch {
-      return undefined;
-    }
+  /** 会话旁边的一次性小问答用哪个模型。 */
+  asideModel(kind: "tool" | "chat"): AgentModel | undefined {
+    return kind === "tool" ? this.toolModel() : this.currentModel();
   }
 
-  /** 性格成长问一次工具模型；「拟人陪伴」关着或没有工具模型时返回 undefined。 */
-  async personalSoulGrowthAnswer(system: string, prompt: string): Promise<string | undefined> {
-    const model = this.toolModel();
-    if (!model || !(await this.readPersonalizationState()).config.chat.companionEnabled) return undefined;
-    return await this.askAuxiliary(model, system, prompt, 120_000);
-  }
-
-  /** 主对话旁边的一次性小问答：不进会话消息，只记用量。 */
-  private async askAuxiliary(model: AgentModel, systemPrompt: string, prompt: string, timeoutMs: number): Promise<string> {
+  /** 会话旁边的一次性小问答：不进会话消息，最多只记用量。 */
+  async askAside(model: AgentModel, question: {
+    systemPrompt: string; prompt: string; timeoutMs: number; maxOutputTokens: number; signal?: AbortSignal; recordUsage: boolean;
+  }): Promise<string> {
+    const { systemPrompt, prompt, timeoutMs, maxOutputTokens, signal, recordUsage } = question;
     const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: prompt }] }], {
-      systemPrompt, timeoutMs, maxOutputTokens: 400, reasoning: "off",
-      requestContext: { sessionId: this.recorder.sessionId, operation: "memory" },
-      onRequestMetrics: async (metrics) => await this.recordModelRequest(metrics)
+      systemPrompt, signal, timeoutMs, maxOutputTokens, reasoning: "off",
+      ...(recordUsage ? {
+        requestContext: { sessionId: this.recorder.sessionId, operation: "memory" as const },
+        onRequestMetrics: async (metrics: ModelRequestMetrics) => await this.recordModelRequest(metrics)
+      } : {})
     });
-    if (result.usage) this.recordModelUsage(result.usage, "memory", this.auxiliaryUsageModels.get(model));
+    if (recordUsage && result.usage) this.recordModelUsage(result.usage, "memory", this.auxiliaryUsageModels.get(model));
     return result.text;
   }
 
-  /** 主对话忙时对新消息先回一句：先问工具模型，写不出来再问当前模型。不写进会话，也不碰正在跑的这一轮。 */
-  async personalSideReply(message: string): Promise<PersonalSideReply | undefined> {
+  /** 已落盘的会话事件，以及正在说、还没落盘的那段回复。 */
+  async conversationSoFar(): Promise<{ events: readonly SessionEvent[]; liveReply: string }> {
     await this.recorder.flush();
-    const lines = personalConversationLines(await readSessionEvents(this.recorder.filePath), { messages: 40, characters: 12_000, perMessage: 800 });
-    const live = redactSecrets(publicAssistantMessage(this.liveReply)).trim();
-    if (live) lines.push(`you (saying this right now): ${live.slice(-800)}`);
-    const { system, prompt } = personalSideReplyPrompt(message, lines.join("\n"));
-    for (const [model, timeoutMs] of [[this.toolModel(), 10_000], [this.currentModel(), 20_000]] as const) {
-      if (!model) continue;
-      try {
-        const side = parsePersonalSideReply(await this.askAuxiliary(model, system, prompt, timeoutMs));
-        if (side) return side;
-      } catch {
-        // 这个模型不可用或超时，换下一个。
-      }
-    }
-    return undefined;
+    const events = await readSessionEvents(this.recorder.filePath);
+    return { events, liveReply: this.liveReply };
+  }
+
+  /** 已保存的配置，不受本轮临时设置影响。 */
+  async savedConfig(): Promise<AgentConfig> {
+    return (await this.readPersonalizationState()).config;
   }
 
   /** 重新生成也要使用和普通回合相同的稳定系统提示词，只替换消息上下文。 */

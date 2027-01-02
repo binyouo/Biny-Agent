@@ -11,6 +11,7 @@ import { GraphSupervisor } from "../GoalGraphStore.js";
 import { SessionGoalRunner } from "../SessionGoalRunner.js";
 import { TaskReportWaker } from "../TaskReportWaker.js";
 import { personalReportsResults, readPersonalRunSettings } from "../personalPolicy.js";
+import { personalPromiseInReply, personalSoulGrowthAnswer, writePersonalSideReply } from "../personalAsides.js";
 import { isPersonalWorkspace, readPersonalMainPointer } from "../personalMain.js";
 import { enqueuePersonalNotice, PersonalNoticeDeliverer } from "../personalNotices.js";
 import { personalCheckInAutomationId, personalCheckInContext, personalRoutineContext, personalRoutineReason } from "../personalCheckIn.js";
@@ -85,14 +86,14 @@ export function createRuntimeHostBusinessComposition(
   const followUps = new PersonalFollowUps({
     persistenceRoot: () => persistenceRoot,
     resolveRuntime: options.resolveSessionRuntime,
-    judge: async (sessionId, reply) => await (await options.resolveSessionCommands(sessionId)).agent.personalPromiseInReply(reply),
+    judge: async (sessionId, reply) => await personalPromiseInReply((await options.resolveSessionCommands(sessionId)).agent, reply),
     receiptEmoji: async () => (await readPersonalRunSettings(persistenceRoot).catch(() => undefined))?.receiptEmoji ?? null,
     admit: options.admitGoal,
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
   const sideReplies = new PersonalSideReplies({
     persistenceRoot: () => persistenceRoot,
-    write: async (sessionId, message) => await (await options.resolveSessionCommands(sessionId)).agent.personalSideReply(message)
+    write: async (sessionId, message) => await writePersonalSideReply((await options.resolveSessionCommands(sessionId)).agent, message)
   });
   // 主对话每天自动写前一天的日记，作为跨天回忆的入口；只在主对话所在的 Host 里跑。
   const diary = new PersonalDiary({
@@ -102,7 +103,7 @@ export function createRuntimeHostBusinessComposition(
   });
   const soulGrowth = new PersonalSoulGrowth({
     persistenceRoot: () => persistenceRoot,
-    ask: async (sessionId, system, prompt) => await (await options.resolveSessionCommands(sessionId)).agent.personalSoulGrowthAnswer(system, prompt),
+    ask: async (sessionId, system, prompt) => await personalSoulGrowthAnswer((await options.resolveSessionCommands(sessionId)).agent, system, prompt),
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true)
   });
   const personalRuns = new PersonalRunService({
