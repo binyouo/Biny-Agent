@@ -104,7 +104,7 @@ async function fixture() {
   return { root, agent, runtime, calls, titles, started, titlePublished,
     maximumActive: () => maximumActive,
     async settled() {
-      while (agent["titleTask"]) await bounded(agent["titleTask"], "title task settlement");
+      while (agent["titleGeneration"].task) await bounded(agent["titleGeneration"].task, "title task settlement");
     },
     async startedCount(count: number) {
       if (calls.length >= count) return;
@@ -334,7 +334,7 @@ test("close owns the title's nested index publication after releasing its catalo
   try {
     const sessionId = await f.prompt("SESSION_INDEX_OWNER");
     await f.started("SESSION_INDEX_OWNER");
-    const titleTask = f.agent["titleTask"];
+    const titleTask = f.agent["titleGeneration"].task;
     assert.ok(titleTask);
     void titleTask.then(() => { titleSettled = true; }, () => { titleSettled = true; });
     f.calls[0]!.result.resolve("Owned index title");

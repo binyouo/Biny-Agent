@@ -113,8 +113,8 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
     const session = new Session(); session.recorder = new SessionRecorder('/synthetic','old-session','old.jsonl');
     session.options = {permissionManager: {resetSession() {log.push('reset');}}};
     session.persistenceRoot = () => '/synthetic'; session.closeActivityContext = async () => {if (activityPending) await activity;};
-    session.sessionSearchIndex = {close: async () => undefined}; session.titleAbort = new AbortController();
-    session.pendingMemoryTasks = new Set(); session.closed = false;
+    session.sessionSearchIndex = {close: async () => undefined}; session.titleGeneration = {close: async () => undefined};
+    session.memoryExtraction = session.skillExtraction = {settle: async () => undefined}; session.closed = false;
     session.parentSessionCache = new Map(); session.recordedTerminals = new Map(); session.freshlyStartedRunIds = new Set();
     session.memoryRetriever = session.localMemory = {close(){}}; session.takeRelatedUsage = () => undefined;
     session.activeConfig = {context:{memory:{}}}; session.contextMemory = {restore(){},invalidateWorkspace(){},setPersonalization(){}};

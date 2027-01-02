@@ -225,8 +225,7 @@ async function run(fixture: Fixture, input: string, turnId: string): Promise<voi
 }
 
 async function settleMemoryTasks(fixture: Fixture): Promise<void> {
-  const pending = (fixture.agent as unknown as { pendingMemoryTasks: ReadonlySet<Promise<unknown>> }).pendingMemoryTasks;
-  await waitWithSignal(Promise.allSettled([...pending]), fixture.signal);
+  await waitWithSignal(fixture.agent["memoryExtraction"].settle(), fixture.signal);
 }
 
 function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {

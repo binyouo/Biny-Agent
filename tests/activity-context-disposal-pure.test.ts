@@ -116,8 +116,8 @@ function fixture(options: { delayedOpen?: boolean; delayedDiscovery?: boolean; d
     sessionSearchIndex = {close: async () => undefined};
     emotionAnalysisScheduler = {close: async () => undefined};
     turnExtensions = {close: async () => undefined};
-    titleAbort = new AbortController(); titleTask = undefined;
-    pendingMemoryTasks = new Set(); pendingSkillExtraction = undefined;
+    titleGeneration = {close: async () => undefined};
+    memoryExtraction = {settle: async () => undefined}; skillExtraction = {settle: async () => undefined};
     closed = false;
     memoryRetriever = {close: () => undefined}; localMemory = {close: () => undefined};
     recorder = {close: async () => undefined}; takeRelatedUsage() {return undefined;}

@@ -14,7 +14,9 @@ import path from "node:path";
 import { configSchema, type AgentConfig, type ModelAliasConfig } from "../config/schema.js";
 import { createFileConfigStore, updateConfig, type AgentConfigStore } from "../config/store.js";
 import { globalAgentDir } from "../config/paths.js";
-import type { SkillExtractionNotice, SkillExtractionOutcome } from "./skillExtraction.js";
+import { MemoryExtraction } from "./afterTurn/memoryExtraction.js";
+import { SkillExtractionQueue, type ExtractSkill, type SkillExtractionUpdate } from "./afterTurn/skillExtractionQueue.js";
+import { TitleGeneration } from "./afterTurn/titleGeneration.js";
 import {
   listModelChoices,
   modelRuntimeInfo,
@@ -101,7 +103,6 @@ import {
   type ChatDiaryRefreshResult
 } from "./context/chatDiary.js";
 import { LocalMemory, redactSecrets } from "./context/LocalMemory.js";
-import { recentMemoryConversation } from "./context/memoryExtraction.js";
 import { IdentityStorage } from "./context/identityStorage.js";
 import { runSoulCommand as executeSoulCommand } from "./context/soulCommands.js";
 import { renderSoulPrompt } from "./builtinSoul.js";
@@ -118,7 +119,7 @@ import { LocalReferenceService, localReferenceContext, localReferenceProjectId }
 import { readFileMemoryPrompt } from "./context/fileMemory.js";
 import { MemoryVectorIndex } from "./context/MemoryVectorIndex.js";
 import { SemanticMemoryRetriever, type MemoryServerSource } from "./context/SemanticMemoryRetriever.js";
-import { noteMemoryExtractionFailure, noteMemoryExtractionSuccess, type MemoryExtractionFailure } from "./context/memoryExtractionHealth.js";
+import type { MemoryExtractionFailure } from "./context/memoryExtractionHealth.js";
 import { searchMcpMemory, type McpMemoryHost } from "../extensions/mcpMemory.js";
 import type { MemoryEmbeddingRuntimeStatus } from "./context/MemoryEmbeddingService.js";
 import { WorkspaceContext } from "./context/WorkspaceContext.js";
@@ -133,7 +134,6 @@ import { modelCapabilities, modelContextBudget } from "../ai/capabilities.js";
 import { createProviderCredentialPersistence } from "../llm/modelFactory.js";
 import { resolveEditingMode } from "../tools/file/editingMode.js";
 import { memoryUsesToolModel, resolveMemoryModelAlias, resolveToolModelAlias, resolveToolModelReference, withToolModelThinking, type MemoryModelField } from "../llm/toolModel.js";
-import { generateSessionTitle } from "../session/title.js";
 import type { ModelSettings } from "../llm/modelFactory.js";
 import { isModelContextOverflowError } from "../llm/modelErrors.js";
 import { generateNativeText } from "../llm/nativeJson.js";
@@ -151,13 +151,10 @@ import { TodoStore } from "../session/todoStore.js";
 import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
 import { personalStateDir } from "../runtime/personalMain.js";
-import { parsePersonalPromise, personalPromiseJudgePrompt } from "../runtime/personalPolicy.js";
 import { noticeKey } from "../runtime/personalNotices.js";
 import { createTurnExtensions } from "../runtime/turnExtensions/index.js";
 import { TurnExtensions } from "./turnExtension.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
-import { personalConversationLines } from "../runtime/personalConversation.js";
-import { parsePersonalSideReply, personalSideReplyPrompt, type PersonalSideReply } from "../runtime/personalSideReply.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
 import {
   chatPersonalizationOverrideSchema,
@@ -234,14 +231,8 @@ export interface AgentSessionOptions {
   capabilities?: CapabilityStore;
   pluginLifecycle?: PluginLifecycleRegistry;
   onRecipeReady?: (notice: { recipe: import("../session/recipes.js").RecipeSuggestion; runId?: string }) => void;
-  extractSkill?: (input: {
-    messageId: string;
-    events: readonly SessionEvent[];
-    minToolCalls: number;
-    onAnalyzed: (toolCallCount: number) => Promise<void>;
-    onNotice: (notice: SkillExtractionNotice) => void;
-  }) => Promise<SkillExtractionOutcome | undefined>;
-  onSkillExtractionUpdate?: (notice: SkillExtractionNotice & { runId: string; sessionId: string }) => void;
+  extractSkill?: ExtractSkill;
+  onSkillExtractionUpdate?: (notice: SkillExtractionUpdate) => void;
   onTitleGenerated?: (sessionId: string, title: string) => void;
   /** 消息上的表情变了；runtime 据此给界面发实时事件。 */
   onReactionsChanged?: (sessionId: string, messageId: string, reactions: MessageReaction[]) => void;
@@ -395,10 +386,10 @@ export class AgentSession {
   private activityContextClose: Promise<void> | undefined;
   private readonly memoryModelFor: (field: MemoryModelField) => AgentModel;
   private readonly toolModel: () => AgentModel | undefined;
-  private titleTask?: Promise<void>;
-  private titleTaskSessionId?: string;
-  private pendingTitleSessionId?: string;
-  private readonly titleAbort = new AbortController();
+  /** 回合完成后在后台做的事；关闭会话要等它们做完。 */
+  private readonly memoryExtraction: MemoryExtraction;
+  private readonly skillExtraction: SkillExtractionQueue;
+  private readonly titleGeneration: TitleGeneration;
   private readonly memoryRetriever: SemanticMemoryRetriever;
   private readonly memoryEmbeddingService: AgentMemoryClient;
   private usageRecords: SessionUsage[] = [];
@@ -418,9 +409,6 @@ export class AgentSession {
   private liveReply = "";
   private activeRunMessageQueues: ActiveRunMessageQueues | undefined;
   private readonly lingeringExternalTools = new Map<Promise<unknown>, { tool: string; toolCallId: string }>();
-  private pendingSkillExtraction: Promise<void> = Promise.resolve();
-  private pendingSkillExtractions = 0;
-  private readonly pendingMemoryTasks = new Set<Promise<unknown>>();
   private readonly admittedUserMessages = new Map<string, { input: string; reference: SessionMessageReference; identity: UserAdmissionOptions }>();
   private readonly pendingUserAdmissions = new Map<string, { input: string; identity: UserAdmissionOptions; promise: Promise<void> }>();
   private retryScopedView = false;
@@ -526,6 +514,26 @@ export class AgentSession {
       listModels: () => this.listModels(),
       notifyRecipe: (notice) => { options.onRecipeReady?.(notice); }
     }));
+    this.memoryExtraction = new MemoryExtraction({
+      workspaceRoot: options.workspaceRoot,
+      localMemory: this.localMemory,
+      config: () => this.activeConfig,
+      chatModel: () => this.currentModel(),
+      trackChatModelUsage: (model) => { this.auxiliaryUsageModels.set(model, this.usageModelInfo(undefined, this.options.config, model)); },
+      onFailing: (sessionId, failure) => this.options.onMemoryExtractionFailing?.(sessionId, failure),
+      onChanged: (sessionId, messageId, memories) => this.options.onMemoriesChanged?.(sessionId, messageId, memories)
+    });
+    this.skillExtraction = new SkillExtractionQueue({
+      config: () => this.activeConfig,
+      extractSkill: options.extractSkill,
+      onUpdate: (update) => this.options.onSkillExtractionUpdate?.(update)
+    });
+    this.titleGeneration = new TitleGeneration({
+      persistenceRoot: () => this.persistenceRoot(),
+      recorder: () => this.recorder,
+      toolModel: () => this.toolModel(),
+      onTitle: (sessionId, title) => this.options.onTitleGenerated?.(sessionId, title)
+    });
     const memoryIndexRoot = globalAgentDir();
     const openReadOnlyMemoryIndex = (): MemoryVectorIndex | undefined => MemoryVectorIndex.openReadOnly(memoryIndexRoot);
     this.memoryEmbeddingService = new AgentMemoryClient(memoryIndexRoot,
@@ -761,59 +769,37 @@ export class AgentSession {
     }
   }
 
-  /**
-   * 主对话回复的最后一句是不是答应了马上要用工具做的事；是的话返回那件事。没有工具模型或判断失败时当作没有。
-   * 只看回复末尾一小段，用工具模型判断，不写进会话。
-   */
-  async personalPromiseInReply(reply: string, signal?: AbortSignal): Promise<string | undefined> {
-    const model = this.toolModel();
-    const text = redactSecrets(publicAssistantMessage(reply)).trim();
-    if (!model || !text) return undefined;
-    try {
-      const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: text.slice(-400) }] }], {
-        systemPrompt: personalPromiseJudgePrompt, signal, timeoutMs: 20_000, maxOutputTokens: 120, reasoning: "off"
-      });
-      return parsePersonalPromise(result.text);
-    } catch {
-      return undefined;
-    }
+  /** 会话旁边的一次性小问答用哪个模型。 */
+  asideModel(kind: "tool" | "chat"): AgentModel | undefined {
+    return kind === "tool" ? this.toolModel() : this.currentModel();
   }
 
-  /** 性格成长问一次工具模型；「拟人陪伴」关着或没有工具模型时返回 undefined。 */
-  async personalSoulGrowthAnswer(system: string, prompt: string): Promise<string | undefined> {
-    const model = this.toolModel();
-    if (!model || !(await this.readPersonalizationState()).config.chat.companionEnabled) return undefined;
-    return await this.askAuxiliary(model, system, prompt, 120_000);
-  }
-
-  /** 主对话旁边的一次性小问答：不进会话消息，只记用量。 */
-  private async askAuxiliary(model: AgentModel, systemPrompt: string, prompt: string, timeoutMs: number): Promise<string> {
+  /** 会话旁边的一次性小问答：不进会话消息，最多只记用量。 */
+  async askAside(model: AgentModel, question: {
+    systemPrompt: string; prompt: string; timeoutMs: number; maxOutputTokens: number; signal?: AbortSignal; recordUsage: boolean;
+  }): Promise<string> {
+    const { systemPrompt, prompt, timeoutMs, maxOutputTokens, signal, recordUsage } = question;
     const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: prompt }] }], {
-      systemPrompt, timeoutMs, maxOutputTokens: 400, reasoning: "off",
-      requestContext: { sessionId: this.recorder.sessionId, operation: "memory" },
-      onRequestMetrics: async (metrics) => await this.recordModelRequest(metrics)
+      systemPrompt, signal, timeoutMs, maxOutputTokens, reasoning: "off",
+      ...(recordUsage ? {
+        requestContext: { sessionId: this.recorder.sessionId, operation: "memory" as const },
+        onRequestMetrics: async (metrics: ModelRequestMetrics) => await this.recordModelRequest(metrics)
+      } : {})
     });
-    if (result.usage) this.recordModelUsage(result.usage, "memory", this.auxiliaryUsageModels.get(model));
+    if (recordUsage && result.usage) this.recordModelUsage(result.usage, "memory", this.auxiliaryUsageModels.get(model));
     return result.text;
   }
 
-  /** 主对话忙时对新消息先回一句：先问工具模型，写不出来再问当前模型。不写进会话，也不碰正在跑的这一轮。 */
-  async personalSideReply(message: string): Promise<PersonalSideReply | undefined> {
+  /** 已落盘的会话事件，以及正在说、还没落盘的那段回复。 */
+  async conversationSoFar(): Promise<{ events: readonly SessionEvent[]; liveReply: string }> {
     await this.recorder.flush();
-    const lines = personalConversationLines(await readSessionEvents(this.recorder.filePath), { messages: 40, characters: 12_000, perMessage: 800 });
-    const live = redactSecrets(publicAssistantMessage(this.liveReply)).trim();
-    if (live) lines.push(`you (saying this right now): ${live.slice(-800)}`);
-    const { system, prompt } = personalSideReplyPrompt(message, lines.join("\n"));
-    for (const [model, timeoutMs] of [[this.toolModel(), 10_000], [this.currentModel(), 20_000]] as const) {
-      if (!model) continue;
-      try {
-        const side = parsePersonalSideReply(await this.askAuxiliary(model, system, prompt, timeoutMs));
-        if (side) return side;
-      } catch {
-        // 这个模型不可用或超时，换下一个。
-      }
-    }
-    return undefined;
+    const events = await readSessionEvents(this.recorder.filePath);
+    return { events, liveReply: this.liveReply };
+  }
+
+  /** 已保存的配置，不受本轮临时设置影响。 */
+  async savedConfig(): Promise<AgentConfig> {
+    return (await this.readPersonalizationState()).config;
   }
 
   /** 重新生成也要使用和普通回合相同的稳定系统提示词，只替换消息上下文。 */
@@ -2432,7 +2418,7 @@ export class AgentSession {
           }
         }
       } finally {
-        if (ordinaryRootMessage && this.options.onTitleGenerated) this.scheduleTitle();
+        if (ordinaryRootMessage && this.options.onTitleGenerated) this.titleGeneration.schedule();
         this.recorder.setRuntimeContext(undefined);
         this.sessionGoalRequest = undefined;
         this.runSessionGoalId = undefined;
@@ -3500,82 +3486,17 @@ export class AgentSession {
       if (outcome.status === "completed") {
         if (runOptions.retryOrigin || runOptions.retryOfMessageId !== undefined) this.retryScopedView = false;
         void this.flushSessionSearchIndex().catch(() => undefined);
-        if (turnPersonalization.contributeMemories || finalAssistantReference?.id !== undefined) {
-          const memoryRecorder = this.recorder;
-          const memoryRuntime = memoryRecorder.runtimeContextSnapshot();
-          const memoryMessageId = finalAssistantReference?.id;
-          const markMemoryHandled = async (changes: { created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }): Promise<void> => {
-            if (!memoryMessageId) return;
-            const metadata: Record<string, unknown> = { memoryExtracted: true, memoryExtractedAt: new Date().toISOString() };
-            if (changes.created.length) metadata.createdMemories = changes.created.map((entry) => ({ id: entry.id, content: entry.content, type: "created" }));
-            if (changes.deleted.length) metadata.deletedMemories = changes.deleted.map((entry) => ({ id: entry.id, content: entry.content, type: "deleted" }));
-            memoryRecorder.recordWithRuntimeContext({
-              type: "message_metadata",
-              messageId: memoryMessageId,
-              metadata
-            }, memoryRuntime);
-            await memoryRecorder.flush();
-            if (changes.created.length || changes.deleted.length) {
-              this.options.onMemoriesChanged?.(memoryRecorder.sessionId, memoryMessageId, {
-                created: changes.created.map((entry) => entry.content), deleted: changes.deleted.map((entry) => entry.content)
-              });
-            }
-          };
-          const memoryTask = (async () => {
-            // MCP 服务器是记忆来源时，由它自己的工具负责记住，不再往本地提取。
-            if (!turnPersonalization.contributeMemories || this.activeConfig.context.memory.source === "mcp") {
-              await markMemoryHandled({ created: [], deleted: [] });
-              return;
-            }
-            const chosenMemoryModel = resolveMemoryModelAlias(this.activeConfig) ?? "";
-            const chatModel = this.currentModel();
-            const memoryEvents = await readSessionEvents(memoryRecorder.filePath);
-            if (memoryMessageId && sessionMessageMetadata(memoryEvents, memoryMessageId).memoryExtracted) return;
-            const extractionMessages = recentMemoryConversation(finalMessages);
-            const originAnchors = extractionMessages
-              .flatMap((message) => {
-                if (message.role !== "user") return [];
-                const messageId = referenceByMessage.get(message)?.id;
-                const event = memoryEvents.find((item) => item.type === "user_message" && item.messageId === messageId && !item.auditOnly);
-                if (event?.type !== "user_message" || !event.time || !messageId) return [];
-                return [{ messageId, sentAt: event.time,
-                  timeZone: typeof event.metadata?.sentAtTimeZone === "string" ? event.metadata.sentAtTimeZone : "unknown" }];
-              });
-            const changes = await this.localMemory.summarizeAndStoreMemories(extractionMessages, {
-              sessionId: memoryRecorder.sessionId,
-              turnId: runOptions.turnId!,
-              messageId: memoryMessageId,
-              runId: runOptions.runId!,
-              workspaceId: localReferenceProjectId(this.options.workspaceRoot),
-              originAnchors,
-              fallbackModel: () => {
-                if (!chatModel || chatModel.provider === "acp") return undefined;
-                this.auxiliaryUsageModels.set(chatModel, this.usageModelInfo(undefined, this.options.config, chatModel));
-                return chatModel;
-              },
-              onModelOutcome: async (failure) => {
-                // 状态只用于提示，写不下来不影响已经提取的记忆。
-                try {
-                  if (!failure) {
-                    await noteMemoryExtractionSuccess();
-                    return;
-                  }
-                  const told = await noteMemoryExtractionFailure({ ...failure, model: failure.model || chosenMemoryModel, chosen: chosenMemoryModel });
-                  if (told) this.options.onMemoryExtractionFailing?.(memoryRecorder.sessionId, told);
-                } catch {}
-              }
-            });
-            // 没有模型读过这一轮时不标记，留着以后还能提取。
-            if (changes.failed) return;
-            await markMemoryHandled(changes);
-          })().catch(() => undefined).finally(() => this.pendingMemoryTasks.delete(memoryTask));
-          this.pendingMemoryTasks.add(memoryTask);
-        }
+        this.memoryExtraction.enqueue({
+          recorder: this.recorder,
+          turnId: runOptions.turnId!,
+          runId: runOptions.runId!,
+          messageId: finalAssistantReference?.id,
+          contributeMemories: turnPersonalization.contributeMemories,
+          messages: finalMessages,
+          messageIdOf: (message) => referenceByMessage.get(message)?.id
+        });
         this.turnExtensions.turnCompleted(runOptions);
-        const extractionRecorder = this.recorder;
-        this.pendingSkillExtractions += 1;
-        this.pendingSkillExtraction = this.pendingSkillExtraction.then(() => this.enqueueSkillExtraction(runOptions, extractionRecorder))
-          .catch(() => undefined).finally(() => { this.pendingSkillExtractions -= 1; });
+        this.skillExtraction.enqueue(runOptions, this.recorder);
         yield { type: "status", status: "completed" };
       } else if (outcome.status === "incomplete") {
         yield { type: "status", status: "incomplete" };
@@ -3646,7 +3567,7 @@ export class AgentSession {
   }
 
   private async settleSessionMemory(recorder: SessionRecorder): Promise<void> {
-    await Promise.allSettled([...this.pendingMemoryTasks]);
+    await this.memoryExtraction.settle();
     const relatedUsage = this.takeRelatedUsage();
     if (relatedUsage) {
       recorder.record({
@@ -3659,7 +3580,7 @@ export class AgentSession {
   }
 
   private async closeReplacedSession(recorder: SessionRecorder): Promise<void> {
-    await this.pendingSkillExtraction;
+    await this.skillExtraction.settle();
     const results = await Promise.allSettled([recorder.close(), this.options.releaseSessionResources?.()]);
     const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
     if (failures.length) throw new AggregateError(failures, "Session resource cleanup failed.");
@@ -3908,38 +3829,6 @@ export class AgentSession {
     this.recordModelUsage(usage, operation, model);
   }
 
-  private async enqueueSkillExtraction(runOptions: AgentRunOptions, recorder: SessionRecorder): Promise<void> {
-    const config = this.activeConfig.chat.skillExtraction;
-    if (!config.enabled || !this.options.extractSkill || !runOptions.messageId) return;
-    if (runOptions.capabilitySelection?.skills === "none") return;
-    await recorder.flush();
-    const events = await readSessionEvents(recorder.filePath);
-    const outcome = await this.options.extractSkill({
-      messageId: runOptions.messageId,
-      events,
-      minToolCalls: config.minToolCalls,
-      onAnalyzed: async (toolCallCount) => {
-        recorder.recordWithRuntimeContext({ type: "message_metadata", messageId: runOptions.messageId!,
-          metadata: { skillExtractionAnalyzed: true, skillExtractionAnalyzedAt: new Date().toISOString(), skillExtractionToolCallCount: toolCallCount } });
-        await recorder.flush();
-      },
-      onNotice: (notice) => {
-        if (notice.stage === "done") return;
-        try {
-          this.options.onSkillExtractionUpdate?.({ ...notice, runId: runOptions.runId ?? "", sessionId: recorder.sessionId });
-        } catch {}
-      }
-    });
-    if (!outcome?.installedPath || !outcome.skillName || outcome.stage !== "done") return;
-    recorder.recordWithRuntimeContext({
-      type: "message_metadata",
-      messageId: runOptions.messageId,
-      metadata: { skillExtracted: { name: outcome.skillName, path: outcome.installedPath, updated: outcome.updated === true } }
-    });
-    await recorder.flush();
-    this.options.onSkillExtractionUpdate?.({ stage: "done", skillName: outcome.skillName, skillDescription: outcome.skillDescription, updated: outcome.updated, runId: runOptions.runId ?? "", sessionId: recorder.sessionId });
-  }
-
   async readCheckpointEvidence(args: CheckpointEvidenceArgs, signal?: AbortSignal): Promise<unknown> {
     this.assertNotQuarantined("checkpoint evidence");
     signal?.throwIfAborted();
@@ -4178,29 +4067,6 @@ export class AgentSession {
       if (event.type === "user_message" && event.messageId && !event.auditOnly && event.metadata?.source !== "auto" && event.metadata?.source !== "subagent") return event.messageId;
     }
     return undefined;
-  }
-
-  private scheduleTitle(): void {
-    if (this.closed || this.titleAbort.signal.aborted) return;
-    const recorder = this.recorder;
-    if (this.titleTask) {
-      this.pendingTitleSessionId = this.titleTaskSessionId === recorder.sessionId ? undefined : recorder.sessionId;
-      return;
-    }
-    this.titleTaskSessionId = recorder.sessionId;
-    this.titleTask = (async () => {
-      const model = this.toolModel();
-      if (!model) return;
-      await recorder.flush();
-      const title = await generateSessionTitle(this.persistenceRoot(), recorder.sessionId, model, this.titleAbort.signal);
-      if (title) this.options.onTitleGenerated?.(recorder.sessionId, title);
-    })().catch(() => undefined).finally(() => {
-      this.titleTask = undefined;
-      this.titleTaskSessionId = undefined;
-      const pendingSessionId = this.pendingTitleSessionId;
-      this.pendingTitleSessionId = undefined;
-      if (pendingSessionId === this.recorder.sessionId) this.scheduleTitle();
-    });
   }
 
   async setPermissionMode(mode: PermissionMode): Promise<void> {
@@ -4496,7 +4362,7 @@ export class AgentSession {
 
   /** 回合结束后仍在提取记忆或技能。关闭会话要等它们做完。 */
   hasPendingExtraction(): boolean {
-    return this.pendingMemoryTasks.size > 0 || this.pendingSkillExtractions > 0;
+    return this.memoryExtraction.hasPending() || this.skillExtraction.hasPending();
   }
 
   async close(): Promise<void> {
@@ -4507,10 +4373,9 @@ export class AgentSession {
     await this.acpClient?.close();
     await this.sessionSearchIndex.close();
     await extensionsClosed;
-    this.titleAbort.abort();
-    await this.titleTask;
-    await Promise.allSettled([...this.pendingMemoryTasks]);
-    await this.pendingSkillExtraction;
+    await this.titleGeneration.close();
+    await this.memoryExtraction.settle();
+    await this.skillExtraction.settle();
     await this.reactionWrites;
     this.closed = true;
     this.memoryRetriever.close();

@@ -50,6 +50,8 @@ flowchart LR
 | [`src/computer/`](../src/computer/) | macOS 原生应用观察与控制：Accessibility 树遍历、局部事件模拟与画中画镜像。 |
 
 * **回合扩展**：陪伴情绪、个人助手与项目对话的角色规则、食谱提示等业务放在 [`src/runtime/turnExtensions/`](../src/runtime/turnExtensions/)，通过 [`TurnExtension`](../src/agent/turnExtension.ts) 的钩子接入回合开始、每次模型请求、工具执行前、回合完成与会话关闭。新业务从这里接入，不写进 `AgentSession`。
+* **回合后的后台工作**：记忆提取、技能提取和标题生成各自管理自己的任务，放在 [`src/agent/afterTurn/`](../src/agent/afterTurn/)；切换或关闭会话时由 `AgentSession` 等它们结束。
+* **旁路问答**：个人助手忙时先回一句、判断承诺、性格成长放在 [`personalAsides.ts`](../src/runtime/personalAsides.ts)，只通过会话提供的通用问答接口取模型和上下文，不写进会话消息。
 * **核心模块方向**：`permission < tools < llm < session < agent < runtime`，低层不在运行时依赖高层；已有例外列在 [`scripts/boundary-exceptions.json`](../scripts/boundary-exceptions.json)，由 `pnpm check:boundaries` 检查。
 * **展示与事实分离**：前端界面负责呈现与交互适配，不将自身的临时视觉状态作为落盘事实；核心业务逻辑均归属于可独立单测的核心模块。
 

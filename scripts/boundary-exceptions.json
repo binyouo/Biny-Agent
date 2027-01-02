@@ -1,10 +1,7 @@
 [
   "src/agent/AgentSession.ts -> src/runtime/memory/client.ts",
-  "src/agent/AgentSession.ts -> src/runtime/personalConversation.ts",
   "src/agent/AgentSession.ts -> src/runtime/personalMain.ts",
   "src/agent/AgentSession.ts -> src/runtime/personalNotices.ts",
-  "src/agent/AgentSession.ts -> src/runtime/personalPolicy.ts",
-  "src/agent/AgentSession.ts -> src/runtime/personalSideReply.ts",
   "src/agent/AgentSession.ts -> src/runtime/sessionGoalUsage.ts",
   "src/agent/AgentSession.ts -> src/runtime/turnExtensions/index.ts",
   "src/agent/toolExecutionCoordinator.ts -> src/runtime/CapabilityStore.ts",

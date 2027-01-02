@@ -12,6 +12,7 @@ import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import { InteractiveAgentRuntime } from "../src/runtime/InteractiveAgentRuntime.js";
+import { writePersonalSideReply } from "../src/runtime/personalAsides.js";
 import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { parsePersonalSideReply, PersonalSideReplies } from "../src/runtime/personalSideReply.js";
 import { readSessionEvents } from "../src/session/events.js";
@@ -74,7 +75,7 @@ async function busy(t: TestContext, side: string) {
     else process.env[BINY_AGENT_DIR_ENV] = previous;
     await rm(root, { recursive: true, force: true });
   });
-  const replies = new PersonalSideReplies({ persistenceRoot: () => root, write: async (_session, message) => await agent.personalSideReply(message) });
+  const replies = new PersonalSideReplies({ persistenceRoot: () => root, write: async (_session, message) => await writePersonalSideReply(agent, message) });
   const run = runtime.submitPrompt("帮我看看机票");
   await started;
   const send = async (text: string): Promise<string> => {
