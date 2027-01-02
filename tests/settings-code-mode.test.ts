@@ -1,6 +1,6 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, mkdtemp, realpath, } from "node:fs/promises";

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { summaryHistory, adversarialHistory } from "../tests/helpers/session-timeline-history-fixtures.js";
-import type { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import type { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 
-const moduleUrl = process.argv[2] ? pathToFileURL(process.argv[2]).href : new URL("../src/desktop/renderer/src/sessionTimeline.ts", import.meta.url).href;
+const moduleUrl = process.argv[2] ? pathToFileURL(process.argv[2]).href : new URL("../src/presentation/sessionTimeline.ts", import.meta.url).href;
 const timeline = await import(moduleUrl) as { buildSessionTimeline: typeof buildSessionTimeline; createSessionTimelineProjector: typeof createSessionTimelineProjector };
 const cases = [
   ["normal-1-turn", summaryHistory(4, { versioned: true })],

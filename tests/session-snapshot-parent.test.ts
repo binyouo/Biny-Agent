@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { AgentSession } from "../src/agent/AgentSession.js";
 import type { AgentModel } from "../src/agent/core/types.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import { readSessionEvents } from "../src/session/events.js";
 import { clearSessionParseCache, sessionFileFingerprint } from "../src/session/parseCache.js";

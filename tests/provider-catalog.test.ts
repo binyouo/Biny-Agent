@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catalogForConnection, providerAliasFor, providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";
+import { catalogForConnection, providerAliasFor, providerCatalog } from "../src/presentation/providerCatalog.js";
 
 const endpoints = [
   ["zhipu", "https://open.bigmodel.cn/api/paas/v4"],

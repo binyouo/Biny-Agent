@@ -75,9 +75,9 @@ func TestRemoteAccessPage(t *testing.T) {
 	})
 	r.backend.set("remoteHostBrowse", func(args []any) any {
 		if len(args) > 1 && args[1] == "/home/dev/src" {
-			return remoteDirectory{Path: "/home/dev/src"}
+			return desk.RemoteDirectory{Path: "/home/dev/src"}
 		}
-		return remoteDirectory{Path: "/home/dev", Entries: []remoteDirectoryEntry{{Name: "src", IsDirectory: true}}}
+		return desk.RemoteDirectory{Path: "/home/dev", Entries: []desk.RemoteDirectoryEntry{{Name: "src", IsDirectory: true}}}
 	})
 	r.backend.set("remoteHostOpenProject", func(args []any) any {
 		return desk.Workspace{Project: desk.Project{ID: "p1", Name: "remote-demo", Path: "/home/dev/src"}}

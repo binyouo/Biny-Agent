@@ -12,7 +12,7 @@ import { startRuntimeHost, connectRuntimeHost } from "../src/runtime/RuntimeHost
 import { readSessionEvents } from "../src/session/events.js";
 import { agentDir } from "../src/session/store.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { RuntimeHostEventJournal } from "../src/runtime/host/journal.js";
 import { runtimeHostEventHistoryLimit, runtimeHostJournalFile } from "../src/runtime/host/protocol.js";
 

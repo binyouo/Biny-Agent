@@ -11,7 +11,7 @@ test("标准渲染器的图种、文字、安全与临时节点生命周期", as
   Object.defineProperty(dom.window.HTMLCanvasElement.prototype, "getContext", { configurable: true, value(this: HTMLCanvasElement) {
     return new Proxy({ canvas: this, measureText: (text: string) => ({ width: text.length * 8 }) }, { get(target, key) { return key in target ? target[key as keyof typeof target] : () => undefined; } });
   } });
-  const { renderStandardDiagram } = await import("../src/desktop/renderer/src/components/diagram/diagramRendering.js");
+  const { renderStandardDiagram } = await import("../src/desktop/pages/diagramRendering.js");
   const colors = { background: "#f5f5f5", primaryColor: "#f1f1f4", primaryTextColor: "#1c1c21", primaryBorderColor: "#c8c8d2", lineColor: "#4b4b53", textColor: "#1c1c21", secondaryColor: "#eeedfd", secondaryTextColor: "#1c1c21", secondaryBorderColor: "#4f46e5", tertiaryColor: "#ffffff", tertiaryTextColor: "#1c1c21", tertiaryBorderColor: "#e3e3e8", noteBkgColor: "#fbf0df", noteTextColor: "#96520a", noteBorderColor: "#b45309", edgeLabelBackground: "#ffffff", clusterBkg: "#f1f1f4", clusterBorder: "#e3e3e8", titleColor: "#1c1c21" };
   const theme = { dark: false, colors };
   const diagrams = [

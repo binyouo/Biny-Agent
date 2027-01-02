@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fileResourceLocation } from "../src/desktop/renderer/src/fileResourceLocation.js";
+import { fileResourceLocation } from "../src/presentation/fileResourceLocation.js";
 assert.equal(fileResourceLocation("/Users/example/.config/biny/memory/2026-09-22.md"), "全局");
 assert.equal(fileResourceLocation("src/app.ts"), "项目");
 assert.equal(fileResourceLocation("/tmp/.config/example.md"), "临时");

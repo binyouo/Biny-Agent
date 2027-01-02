@@ -9,7 +9,7 @@ import { StaticPreviewServer } from "../src/desktop/electron/main/StaticPreviewS
 import { DesktopProjectService } from "../src/desktop/electron/main/DesktopProjectService.js";
 import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStore.js";
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
-import type { DesktopApi } from "../src/desktop/protocol.js";
+import { desktopIpcClient } from "./helpers/desktopIpcClient.js";
 
 type MediaUrl = { url: string; mimeType: string };
 type MediaServer = StaticPreviewServer;
@@ -126,25 +126,21 @@ test("零字节媒体与取消注册遵守范围和生命周期边界", async ()
   } finally { await preview.disposeAll(); await rm(dir, { recursive: true, force: true }); }
 });
 
-test("媒体 preload 到 IPC 只允许主窗口并重新检查当前项目路径", { timeout: 15000 }, async () => {
+test("媒体接口只允许主窗口并重新检查当前项目路径", { timeout: 15000 }, async () => {
   const { dir, workspace, projects, project, state, preview } = await fixture();
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
-  const exposed: Record<string, unknown> = {};
   const host = { webContents: { mainFrame: {} } }; let sender = { sender: host.webContents, senderFrame: host.webContents.mainFrame };
+  const invoke = async (channel: string, ...args: unknown[]) => { const handler = handlers.get(channel); assert.ok(handler, channel); return await handler(sender, ...args); };
   Object.assign(globalThis, { __mediaIpcElectron: {
-    contextBridge: { exposeInMainWorld(key: string, value: unknown) { exposed[key] = value; } },
     ipcMain: { on() {}, removeHandler(channel: string) { handlers.delete(channel); }, handle(channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) { handlers.set(channel, handler); } },
-    ipcRenderer: { on() {}, invoke: async (channel: string, ...args: unknown[]) => { const handler = handlers.get(channel); assert.ok(handler, channel); return await handler(sender, ...args); } }
   } });
-  const hooks = registerHooks({ load(url, context, next) { return /\/electron\/index\.js$/u.test(url) ? { format: "module", shortCircuit: true, source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu,contextBridge,ipcRenderer,webUtils}=globalThis.__mediaIpcElectron;" } : next(url, context); } });
+  const hooks = registerHooks({ load(url, context, next) { return /\/electron\/index\.js$/u.test(url) ? { format: "module", shortCircuit: true, source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu}=globalThis.__mediaIpcElectron;" } : next(url, context); } });
   try {
     await writeFile(path.join(workspace, "play.mp4"), "media");
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
     const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
     registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, projects, staticPreview: preview, getWindow: () => host, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
-    await import("../src/desktop/electron/preload/index.js");
-    const api = exposed.biny as DesktopApi;
-    assert.equal(typeof api.getWorkspaceMediaUrl, "function", "preload 必须暴露媒体 URL 桥");
+    const api = desktopIpcClient(invoke);
     const media = await api.getWorkspaceMediaUrl!(project.id, "play.mp4");
     assert.equal(await (await request(media.url)).text(), "media");
     await assert.rejects(api.getWorkspaceMediaUrl!(project.id, ""), /String|small|length|至少/u);

@@ -5,8 +5,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
-const generatedIcons = ["build/icon-master.png", "build/icon.icns", "build/icon.ico",
-  "src/desktop/renderer/public/favicon.png", "src/desktop/renderer/src/assets/app-icon.png"];
 
 export function fingerprint(root, files, metadataOnly = false, excluded = []) {
   const hash = createHash("sha256");
@@ -40,7 +38,7 @@ export function fingerprint(root, files, metadataOnly = false, excluded = []) {
 
 export async function cachedBuild({ root, target, inputs, outputs, toolchain, build, force = false }) {
   const stamp = path.join(root, "node_modules/.cache/biny/build", `${target}.json`);
-  const source = () => fingerprint(root, inputs, false, generatedIcons);
+  const source = () => fingerprint(root, inputs);
   const dependencies = () => fingerprint(root, ["node_modules"], true, ["node_modules/.cache"]);
   const before = source();
   const installed = dependencies();
@@ -64,51 +62,53 @@ export async function cachedBuild({ root, target, inputs, outputs, toolchain, bu
 }
 
 function run(command, args) {
-  const result = spawnSync(command, args, { cwd: repository, stdio: "inherit", shell: process.platform === "win32" && command.endsWith(".cmd") });
+  const result = spawnSync(command, args, { cwd: repository, stdio: "inherit" });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} exited with ${result.status ?? result.signal}`);
 }
 
+/** 端到端测试和命令行开发用的 Desktop 后台服务，不含界面，也不编译 macOS 辅助程序。 */
+async function buildDesktopMain() {
+  const { build } = await import("esbuild");
+  rmSync(path.join(repository, "out/main"), { recursive: true, force: true });
+  await build({
+    absWorkingDir: repository,
+    entryPoints: {
+      index: "src/desktop/electron/main/index.ts",
+      searchIndexWorker: "src/session/searchIndexWorker.ts",
+      toolOptimizationWorker: "src/session/toolOptimizationWorker.ts"
+    },
+    outdir: "out/main", chunkNames: "chunks/[name]-[hash]", bundle: true, splitting: true,
+    platform: "node", format: "esm", target: "node22", packages: "external", logLevel: "warning"
+  });
+}
+
 async function main() {
   const target = process.argv[2];
-  if (!["cli", "desktop", "desktop-main"].includes(target)) throw new Error("Use build-project.mjs cli|desktop|desktop-main [--force]");
-  const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  if (!["cli", "desktop-main"].includes(target)) throw new Error("Use build-project.mjs cli|desktop-main [--force]");
   const script = (name, ...args) => run(process.execPath, [`scripts/${name}`, ...args]);
   const inputs = ["src", "scripts", "config", "native", "build", "patches", "vendor", "package.json", "pnpm-lock.yaml",
     "pnpm-workspace.yaml", "tsconfig.json", "THIRD_PARTY_NOTICES.txt", ...readdirSync(repository).filter(file => file.startsWith(".env"))];
   const outputs = target === "desktop-main" ? ["out/main"] : ["dist"];
-  if (target !== "desktop-main" && process.platform === "darwin") outputs.push("out/native/calendar-reader");
-  if (target === "desktop") outputs.push("out/main", "out/preload", "out/renderer", "out/rtk", ...generatedIcons);
-  if (target === "desktop" && process.platform === "darwin") outputs.push("out/native");
+  if (target === "cli" && process.platform === "darwin") outputs.push("out/native/calendar-reader");
   const toolchain = [process.version, process.platform, process.arch,
     Object.entries(process.env).filter(([key]) => /^(?:NODE_|VITE_|ELECTRON_|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$)/u.test(key)).sort(),
     process.platform === "darwin" ? execFileSync("xcrun", ["swiftc", "--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) : ""];
   if (target !== "cli") script("prepare-electron-background.mjs");
-  const copyMainResources = () => {
-    script("copy-bundled-skills.mjs", "out/main/bundled-skills");
-    script("copy-browser-extension.mjs", "out/main/browser-extension");
-  };
-  const build = () => {
+  const build = async () => {
     if (target === "desktop-main") {
-      // 不编译 macOS 辅助程序，也不下载 RTK。
-      run(pnpm, ["exec", "electron-vite", "build", "--config", "config/electron-main.vite.config.ts"]);
-      copyMainResources();
-    } else if (target === "desktop") {
-      script("prepare-rtk.mjs");
-      run(pnpm, ["build:icons"]);
-      run(pnpm, process.argv.includes("--force") ? ["build:cli", "--force"] : ["build:cli"]);
-      script("build-activity-sidecar.mjs");
-      run(pnpm, ["exec", "electron-vite", "build", "--config", "config/electron.vite.config.ts"]);
-      copyMainResources();
+      await buildDesktopMain();
+      script("copy-bundled-skills.mjs", "out/main/bundled-skills");
+      script("copy-browser-extension.mjs", "out/main/browser-extension");
     } else {
       script("clean-dist.mjs");
-      run(pnpm, ["exec", "tsc", "-p", "tsconfig.json"]);
+      run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]);
       script("build-calendar-sidecar.mjs");
       script("copy-bundled-skills.mjs", "dist/bundled-skills");
       script("copy-browser-extension.mjs", "dist/browser-extension");
     }
   };
-  if (process.env.CI === "true") build();
+  if (process.env.CI === "true") await build();
   else await cachedBuild({ root: repository, target, inputs, outputs, toolchain, force: process.argv.includes("--force"), build });
 }
 

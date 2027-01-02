@@ -8,7 +8,7 @@ import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStor
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { SessionRecorder } from "../src/session/recorder.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 test("Trace 只读链路返回完整请求且不改写会话，不能跨项目读取", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-trace-read-"));
   try {

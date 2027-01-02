@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { attachmentRoot, readAttachment, saveAttachment, saveAttachmentContext } from "../src/attachments/store.js";
+import { AgentSession } from "../src/agent/AgentSession.js";
+import { activeRun } from "../src/runtime/agentEvents.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { createInteractiveAgentHost } from "../src/runtime/InteractiveAgentRuntime.js";
@@ -96,6 +98,24 @@ test("real Host applies a per-run tool model route without changing the chat mod
   assert.equal((await submitted.completion).status, "completed");
   assert.equal(f.requests[0]?.model, "tool-fixture", "the Host must route this turn to the configured tool model");
   assert.equal(f.client.getSnapshot().info.modelAlias, "attachment-fixture", "a per-run route must not change the session model");
+});
+
+test("the client knows a run is active once its message is accepted, before anything is saved", { timeout: 20_000 }, async t => {
+  const f = await hostFixture(t);
+  const sessionId = f.client.getSnapshot().info.sessionId;
+  const saving = Promise.withResolvers<void>();
+  const admit = AgentSession.prototype.admitUserMessage;
+  t.mock.method(AgentSession.prototype, "admitUserMessage", async function (this: AgentSession, ...args: Parameters<typeof admit>) {
+    await saving.promise;
+    await admit.apply(this, args);
+  });
+  try {
+    const receipt = await f.client.submitRunForSession(sessionId, "hello", [], undefined, undefined, { tools: "none", skills: "none" });
+    assert.equal(receipt.accepted, true);
+    const opened = f.client.runtimeSnapshots().find(entry => entry.sessionId === sessionId);
+    assert.equal(activeRun(opened?.snapshot)?.runId, receipt.result?.runId);
+  } finally { saving.resolve(); }
+  await f.client.waitForIdle();
 });
 
 for (const scenario of [

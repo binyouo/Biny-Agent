@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEvent } from "../src/session/recorder.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
-import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 
 const timestamp = "2026-11-14T00:00:00Z";
 const live: AgentHostEvent[] = [{ type: "message.user", sessionId: "s", runId: "run", timestamp, messageId: "user", content: "go" }];

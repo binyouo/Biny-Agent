@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { personalCheckInAutomationId, personalRoutineReason } from "../src/runtime/personalCheckIn.js";
 import { personalStateDir } from "../src/runtime/personalMain.js";
 import { splitPersonalNote } from "../src/runtime/personalNote.js";

@@ -1,10 +1,10 @@
 import { classifyDiffLines } from "../../utils/diffLines.js";
-import { commandOutputPreview, commandOutputText } from "../renderer/src/commandOutput.js";
-import type { TimelineCommand, TimelineTool, TimelineToolStatus, TimelineTurn } from "../renderer/src/sessionTimeline.js";
-import { languageForPath, textLanguage } from "../renderer/src/syntaxHighlight.js";
-import { projectWebSearchView, type WebSearchResultView } from "../renderer/src/webSearchPresentation.js";
-import { activityPhases, executionEntries, phaseText } from "../renderer/src/activityGroup.js";
-import { toolIcon } from "../renderer/src/toolIcon.js";
+import { commandOutputPreview, commandOutputText } from "../../presentation/commandOutput.js";
+import type { TimelineCommand, TimelineTool, TimelineToolStatus, TimelineTurn } from "../../presentation/sessionTimeline.js";
+import { languageForPath, textLanguage } from "../../presentation/syntaxHighlight.js";
+import { projectWebSearchView, type WebSearchResultView } from "../../presentation/webSearchPresentation.js";
+import { activityPhases, executionEntries, phaseText } from "../../presentation/activityGroup.js";
+import { toolIcon } from "../../presentation/toolIcon.js";
 import { toolDuration, toolImages } from "./activityRows.js";
 import { visibleSteps } from "./timelineRows.js";
 

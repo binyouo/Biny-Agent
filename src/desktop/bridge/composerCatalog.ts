@@ -2,7 +2,7 @@ import { toolDisplayName, toolPresentation } from "../../tools/presentation.js";
 import type { DesktopSkillCatalogEntry, DesktopSkillSettings, DesktopToolCatalogEntry } from "../protocol.js";
 import {
   compareCapabilitySkills, compareCapabilityTools, isSelectableMcpTool, shouldShowToolInCapabilityMenu, skillCapabilityGroupId
-} from "../renderer/src/components/composer/capabilityVisibility.js";
+} from "../../presentation/capabilityVisibility.js";
 
 function mcpToolLabel(name: string, server: string): string {
   if (!server) return name;

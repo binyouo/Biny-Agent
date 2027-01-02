@@ -1,4 +1,4 @@
-// Both renderers read these synthetic records. No real scheduled jobs, desktop events or permissions.
+// Synthetic records for the rendering checks. No real scheduled jobs, desktop events or permissions.
 export function pages(base, snapshot) {
   const ago = (days) => new Date(Date.now() - (days * 24 + 1) * 3600000).toISOString();
   const summaries = ["检查完成，今天有两项日程。", "(无输出)", "没有新内容", "这是用于验证较长摘要的示例。".repeat(6), "昨天的笔记已经整理好。", "没有新内容"];

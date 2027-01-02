@@ -96,7 +96,7 @@ export class SessionRuntimeRegistry {
   async closeSession(sessionId: string): Promise<void> {
     const entry = this.entries.get(sessionId);
     if (!entry) return;
-    if (entry.primary) throw new Error("The primary Runtime Host session cannot be closed.");
+    if (entry.primary) throw new Error("The default session must be replaced before it is closed.");
     if (runtimeIsBusy(entry.runtime.getSnapshot())) throw new Error("Cannot close a busy session runtime.");
     this.entries.delete(sessionId);
     entry.unsubscribe();
@@ -201,6 +201,7 @@ export class SessionRuntimeRegistry {
   async evictIdle(requiredFreeSlots = 1): Promise<string[]> {
     const candidates = this.list()
       .filter((entry) => {
+        // 默认会话接住没指明会话的请求，不参与缓存回收；要关闭它时由 Host 先换上新的。
         if (entry.primary) return false;
         const snapshot = entry.runtime.getSnapshot();
         return !runtimeIsBusy(snapshot) && !snapshot.queuedMessages?.length

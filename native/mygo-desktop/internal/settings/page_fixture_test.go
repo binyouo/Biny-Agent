@@ -13,7 +13,7 @@ import (
 func TestSettingsPageFixture(t *testing.T) {
 	path := os.Getenv("BINY_MYGO_PAGE_FIXTURE")
 	if path == "" {
-		t.Skip("由界面对拍脚本提供数据")
+		t.Skip("由 scripts/check-mygo-scenes.mjs 提供数据")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

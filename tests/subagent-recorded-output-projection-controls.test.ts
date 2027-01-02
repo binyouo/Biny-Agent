@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSubagentTimelineProjector } from "../src/desktop/renderer/src/subagentTimeline.js";
+import { createSubagentTimelineProjector } from "../src/presentation/subagentTimeline.js";
 import type { TaskInspection, WorkerActivity } from "../src/runtime/TaskCommunication.js";
 const time = "2026-10-21T00:00:00Z";
 function inspection(attemptId: string, overrides: Partial<TaskInspection> = {}): TaskInspection {

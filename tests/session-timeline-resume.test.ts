@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendLiveTimelineEvents, buildSessionTimeline, compactLiveTimelineEvents, createSessionTimelineProjector, type TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { appendLiveTimelineEvents, buildSessionTimeline, compactLiveTimelineEvents, createSessionTimelineProjector, type TimelineTurn } from "../src/presentation/sessionTimeline.js";
 import { timelineTurnKey } from "../src/desktop/bridge/timelineRows.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import type { SessionEvent } from "../src/session/recorder.js";

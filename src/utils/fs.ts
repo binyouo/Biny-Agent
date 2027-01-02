@@ -1,5 +1,7 @@
 /** 跨模块复用的小型 fs 辅助函数，不携带 agent 业务语义。 */
+import { randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 export async function pathExists(filePath: string): Promise<boolean> {
@@ -40,6 +42,19 @@ export async function moveIntoPlace(source: string, target: string): Promise<voi
     } catch (error) {
       if (process.platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "") || Date.now() >= deadline) throw error;
     }
+  }
+}
+
+/** 先写临时文件再换上去，只有当前用户能读写；读的人要么看到旧的，要么看到新的。 */
+export async function writeJsonFile(target: string, value: unknown): Promise<void> {
+  const directory = path.dirname(target);
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  const temporary = path.join(directory, `.${randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx" });
+    await moveIntoPlace(temporary, target);
+  } finally {
+    await fs.rm(temporary, { force: true });
   }
 }
 

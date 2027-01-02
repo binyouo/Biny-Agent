@@ -23,9 +23,7 @@ import { readSessionEvents } from "../src/session/events.js";
 import { messageReactions } from "../src/session/reactions.js";
 import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { sessionFilePath } from "../src/session/store.js";
-import { readDesktopSession } from "../src/desktop/renderer/src/app/desktopApi.js";
-import type { DesktopWorkspaceSnapshot } from "../src/desktop/protocol.js";
-import { mergeProjectSessionPage, replaceProjectSessionRoots } from "../src/desktop/renderer/src/app/desktopState.js";
+import { mergeProjectSessionPage, replaceProjectSessionRoots } from "../src/presentation/desktopState.js";
 
 async function fixture(context: TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-session-navigation-"));
@@ -230,32 +228,6 @@ test("已有 Host 时浏览冷历史不装配目标 Session Runtime，也不改�
   } finally {
     await manager.closeAll();
     await server.close();
-  }
-});
-
-test("跨目录正文加载不等待项目快照，成功后返回同一目标的完整数据", { timeout: 10_000 }, async (context) => {
-  const { project, dataRoot, manager } = await fixture(context);
-  const recorder = new SessionRecorder(dataRoot, "parallel-history");
-  recorder.record({ type: "user_message", content: "目标项目的历史" });
-  await recorder.close();
-  let releaseWorkspace!: (snapshot: DesktopWorkspaceSnapshot) => void;
-  const workspace = new Promise<DesktopWorkspaceSnapshot>((resolve) => { releaseWorkspace = resolve; });
-  let historyRequested = false;
-  const pending = readDesktopSession({ openSession: (projectId, sessionId) => {
-    historyRequested = true;
-    assert.equal(projectId, project.id);
-    assert.equal(sessionId, recorder.sessionId);
-    return manager.openSession(projectId, sessionId);
-  } }, project.id, recorder.sessionId, workspace);
-  try {
-    assert.equal(historyRequested, true, "history request must start while workspace is still loading");
-    releaseWorkspace(await manager.workspaceSnapshot(project.id));
-    const result = await pending;
-    assert.equal(result.document.session.id, recorder.sessionId);
-    assert.equal(result.workspace?.project.id, project.id);
-  } finally {
-    releaseWorkspace(await manager.workspaceSnapshot(project.id));
-    await pending.catch(() => undefined);
   }
 });
 

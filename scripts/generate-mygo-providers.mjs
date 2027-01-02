@@ -1,21 +1,20 @@
-// 从 providerCatalog.ts、ProviderBrandGlyph.tsx 和 provider-icon-data.ts 生成原生界面的供应商目录与品牌图标，两种界面因此使用同一份数据。
-// 品牌图标的名称和来源沿用 provider-icon-data.ts。用法：node scripts/generate-mygo-providers.mjs
+// 从 src/presentation/providerCatalog.ts 和 scripts/mygo-assets 生成原生界面的供应商目录与品牌图标。
+// 用法：node scripts/generate-mygo-providers.mjs
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const renderer = path.join(root, "src/desktop/renderer/src");
 const entry = `
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { providerCatalog, providerAliasFor, apiFormatOptions, apiFormatOptionsForConnection, recommendedApiFormat } from "./providerCatalog.ts";
+import { providerCatalog, providerAliasFor, apiFormatOptions, apiFormatOptionsForConnection, recommendedApiFormat } from "../../src/presentation/providerCatalog.ts";
 import { PROVIDER_CATALOG_ICON_IDS } from "./providerIconIds.ts";
-import { PROVIDER_ICON_DATA, PROVIDER_ICON_LIST } from "./assets/provider-icon-data.ts";
-import { ProviderBrandGlyph } from "./components/ProviderBrandGlyph.tsx";
-import openRouter from "./assets/provider-brands/openrouter.svg";
-import { PROVIDER_ACCESS_PATHS, providerTypeLabel } from "../../../ai/providerAccess.ts";
+import { PROVIDER_ICON_DATA, PROVIDER_ICON_LIST } from "./provider-icon-data.ts";
+import { ProviderBrandGlyph } from "./ProviderBrandGlyph.tsx";
+import openRouter from "./openrouter.svg";
+import { PROVIDER_ACCESS_PATHS, providerTypeLabel } from "../../src/ai/providerAccess.ts";
 
 const types = [...new Set(providerCatalog.map((item) => item.value))];
 export const providers = {
@@ -34,7 +33,7 @@ export const icons = {
 };
 `;
 const { outputFiles: [bundle] } = await build({
-  stdin: { contents: entry, resolveDir: renderer, loader: "js" },
+  stdin: { contents: entry, resolveDir: path.join(root, "scripts/mygo-assets"), loader: "js" },
   bundle: true, write: false, platform: "node", format: "esm", jsx: "automatic", loader: { ".svg": "text" },
   banner: { js: `import { createRequire } from "node:module"; const require = createRequire(${JSON.stringify(path.join(root, "package.json"))});` }
 });

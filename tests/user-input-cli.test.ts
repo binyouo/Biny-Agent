@@ -14,7 +14,7 @@ import { saveConfig } from "../src/config/loader.js";
 import { createInteractiveAgentHost } from "../src/runtime/InteractiveAgentRuntime.js";
 import { connectRuntimeHost, startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import type { SessionEvent } from "../src/session/recorder.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 
 const execFile = promisify(execFileCallback);
 const loader = createRequire(import.meta.url).resolve("tsx");
