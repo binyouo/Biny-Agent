@@ -126,16 +126,17 @@ func (d *sidebar) sections() {
 	ui.Show(func() bool {
 		return len(d.workProjects(true)) > 0 || len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0
 	}, func() {
-		d.sectionView("已置顶", d.pinned, nil, func() {
+		count := func() int { return len(d.workProjects(true)) + len(d.tree.Get().pinned) + len(d.section(true)) }
+		d.sectionView("已置顶", "pinned", d.pinned, count, nil, func() {
 			d.workList(true)
 			d.sessionList(func() []desk.SessionRef { return d.tree.Get().pinned }, true, false)
 			d.projectList("pinned")
 		})
 	})
 	ui.Show(func() bool { return len(d.workProjects(false)) > 0 }, func() {
-		d.sectionView("项目", d.created, nil, func() { d.workList(false) })
+		d.sectionView("项目", "created", d.created, func() int { return len(d.workProjects(false)) }, nil, func() { d.workList(false) })
 	})
-	d.sectionView("目录", d.projects, d.projectActions, func() {
+	d.sectionView("目录", "projects", d.projects, func() int { return len(d.section(false)) }, d.projectActions, func() {
 		d.projectList("projects")
 		ui.Show(func() bool { return len(d.section(false)) == 0 }, func() {
 			emptyRow(func() string {
@@ -147,7 +148,7 @@ func (d *sidebar) sections() {
 		})
 	})
 	ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
-		d.sectionView("对话", d.dialogue, nil, func() {
+		d.sectionView("对话", "dialogue", d.dialogue, func() int { return len(d.tree.Get().loose) }, nil, func() {
 			d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
 		})
 	})
@@ -176,13 +177,17 @@ func emptyRow(text func() string) ui.Element {
 	return ui.Text(text).Style(st.MinHeight(30), st.Margin(0, 8), st.Padding(5, 8), st.TextColor(kit.Secondary), kit.Font(12))
 }
 
-func (d *sidebar) sectionView(label string, open *ui.Signal[bool], actions func(), content func()) {
+// sectionView 是一个可以收起的分区，收起后标题旁写明里面有几项。
+func (d *sidebar) sectionView(label, key string, open *ui.Signal[bool], count func() int, actions func(), content func()) {
 	ui.Column().Role(ui.RoleGroup).Label(label).Style(st.Width(st.Fill), st.NoShrink(true), st.MarginTop(14), d.reflow()).Children(func() {
 		ui.Row().Group().Style(st.MinHeight(26), st.Align(st.Center), st.Gap(2), st.Margin(0, 6)).Children(func() {
-			ui.ButtonBase().Group().Label(label).Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
+			ui.ButtonBase().Group().Label(label).Expanded(open).FocusRing(false).OnClick(func() { d.fold(key, open) }).Style(
 				kit.Grow, st.Height(26), st.Justify(st.Start), st.Align(st.Center), st.Gap(5), st.Padding(0, 10), st.Radius(8), kit.Font(kit.SizeCaption), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
 			).Children(func() {
 				ui.Text(label).Style(st.NoWrap(true))
+				ui.Show(func() bool { return !open.Get() && count() > 0 }, func() {
+					ui.Text(func() string { return countLabel(count(), false) }).Style(kit.Tabular, st.FontWeight(st.Regular))
+				})
 				ui.Box().Style(st.Size(15), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Opacity(0), st.TextColor(kit.Secondary), st.Rotate(-90),
 					st.When(open, st.Opacity(1), st.Rotate(0)), st.GroupHover(st.Opacity(1)), turn).Children(func() { kit.Icon("chevron", 14) })
 			})

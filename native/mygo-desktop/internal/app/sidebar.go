@@ -19,6 +19,8 @@ const (
 	// reflowWindow 内的列表变化播放位移动画，其余刷新直接到位。
 	reflowWindow   = 1500 * time.Millisecond
 	sortPreference = "biny:sidebar:project-sort"
+	// foldPreference 加分区名，记住收起了哪些分区。
+	foldPreference = "biny:sidebar:folded:"
 	// listSettleTime 略长于 kit.Collapse 的展开动画。列表高度稳定后再滚动，否则只能滚到旧的底部。
 	listSettleTime = 260 * time.Millisecond
 )
@@ -71,14 +73,21 @@ func newSidebar(s *Store) *sidebar {
 	if sort != "recent" {
 		sort = "manual"
 	}
+	unfolded := func(section string) *ui.Signal[bool] { return ui.NewSignal(!s.prefs.Bool(foldPreference + section)) }
 	return &sidebar{
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
-		pinned: ui.NewSignal(true), created: ui.NewSignal(true), projects: ui.NewSignal(true), dialogue: ui.NewSignal(true),
+		pinned: unfolded("pinned"), created: unfolded("created"), projects: unfolded("projects"), dialogue: unfolded("dialogue"),
 		openProjects: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
 		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),
 	}
+}
+
+// fold 展开或收起一个分区，下次启动仍然如此。
+func (d *sidebar) fold(section string, open *ui.Signal[bool]) {
+	open.Set(!open.Peek())
+	d.s.prefs.SetBool(foldPreference+section, !open.Peek())
 }
 
 func (d *sidebar) setSort(sort string) {

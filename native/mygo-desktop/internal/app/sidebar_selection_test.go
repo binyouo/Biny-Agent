@@ -246,3 +246,23 @@ func TestSidebarTitleStaysVisibleOnSwitch(t *testing.T) {
 		r.Advance(time.Second)
 	}
 }
+
+// 收起的分区写明里面有几项，重启后仍然收着。
+func TestSidebarSectionsStayFolded(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready(sessionOne, sessionTwo)
+	r.click("目录")
+	r.Advance(time.Second)
+	r.settle()
+	r.shot("sidebar-folded")
+	if !r.store.prefs.Bool(foldPreference + "projects") {
+		t.Fatal("没有记住收起的目录")
+	}
+	if again := newSidebar(r.store); again.projects.Peek() || !again.pinned.Peek() {
+		t.Fatal("重启后没有恢复原来的展开状态")
+	}
+	r.click("目录")
+	if r.store.prefs.Bool(foldPreference + "projects") {
+		t.Fatal("展开后仍记着收起")
+	}
+}
