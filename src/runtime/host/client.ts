@@ -1653,7 +1653,8 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       this.connectionRecoveryError = undefined;
       this.connectionRecoveryAttempt = undefined;
       // 换了 Host 之后，正在看的会话可能还没加载；不重新打开，下一句话就会发进新的默认会话。
-      if (focusedSessionId !== undefined && !result.sessions.some((session) => session.sessionId === focusedSessionId)) {
+      if (focusedSessionId !== undefined && focusedSessionId !== result.snapshot.info.sessionId
+        && !result.sessions.some((session) => session.sessionId === focusedSessionId)) {
         // 还没说过话的新会话没有文件，打不开时留在 Host 的默认会话上。
         await this.focusSession(focusedSessionId).catch(() => undefined);
       }
