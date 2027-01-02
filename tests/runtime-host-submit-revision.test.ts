@@ -1,4 +1,6 @@
 import { RuntimeHostExecution } from "../src/runtime/host/composition.js";
+import { RuntimeHostResourceRegistry } from "../src/runtime/host/resources.js";
+import type { ProjectServices } from "../src/runtime/ProjectServices.js";
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
 import assert from "node:assert/strict";
@@ -39,7 +41,7 @@ async function fixture(t: TestContext, scenario: Scenario, rewriteRejection?: (r
   } } as unknown as InteractiveRuntimeHandle;
   const commands = await createHostTestStores() as unknown as CommandRuntime;
   const server = new RuntimeHostServer(runtime, commands, registration, { close: async () => undefined }, async () => { throw new Error("Unexpected session runtime creation in this fixture."); });
-  const execution = new RuntimeHostExecution(server, runtime, commands, registration, async () => { throw new Error("Unexpected creation"); });
+  const execution = new RuntimeHostExecution(server, commands as unknown as ProjectServices, runtime, commands, registration, async () => { throw new Error("Unexpected creation"); }, { resourceRegistry: new RuntimeHostResourceRegistry() });
   Object.assign(server, { execution, lifecycle: "ready" });
   const internal = server as unknown as { ensureSessionWriter(): Promise<void>; execute(connection: unknown, frame: HostRequestFrame): Promise<unknown> };
   internal.ensureSessionWriter = async () => { writerChecks += 1; };

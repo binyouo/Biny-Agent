@@ -1028,7 +1028,12 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.snapshotSequences.delete(sessionId);
     this.runtimeSessions = this.runtimeSessions.filter((session) => session.sessionId !== sessionId);
     if (this.focusedSessionId === sessionId) {
-      const primary = this.runtimeSessions.find((session) => session.primary);
+      let primary = this.runtimeSessions.find((session) => session.primary);
+      if (!primary) {
+        // 关掉的是默认会话，Host 已经换上新的，取回来再切过去。
+        await this.listRuntimeSessions();
+        primary = this.runtimeSessions.find((session) => session.primary);
+      }
       this.focusedSessionId = primary?.sessionId;
       this.snapshot = primary === undefined ? undefined : this.snapshots.get(primary.sessionId) ?? primary.snapshot;
     }

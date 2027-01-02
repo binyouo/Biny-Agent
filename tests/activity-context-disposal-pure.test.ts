@@ -40,12 +40,13 @@ async function microtasks(): Promise<void> { for (let index = 0; index < 30; ind
 const sessionSource = source("agent/AgentSession.ts");
 const sessionClass = sessionSource.statements.find(entry => ts.isClassDeclaration(entry) && entry.name?.text === "AgentSession");
 assert.ok(sessionClass && ts.isClassDeclaration(sessionClass));
-const memberNames = ["activityContextAbort", "pendingActivityContextTasks", "activityContextClose", "trackActivityContextTask", "closeActivityContext", "activityContextPrompt", "readActivityContextPrompt", "close"];
+const memberNames = ["activityContextAbort", "pendingActivityContextTasks", "activityContextClose", "ownActivityStore", "trackActivityContextTask", "closeActivityContext", "activityContextPrompt", "readActivityContextPrompt", "close"];
 const members = sessionClass.members.filter(entry => entry.name && memberNames.includes(entry.name.getText(sessionSource)))
   .map(entry => entry.getText(sessionSource)).join("\n");
 const activitySource = source("activity/chatContext.ts");
 const activityDeclarations = ["relevantTimeoutMs", "activityContextForTurn", "relevantActivityForChat"]
   .map(name => declaration(activitySource, name)).join("\n");
+const sharedStoreDeclaration = declaration(source("activity/sharedStore.ts"), "SharedActivityStore");
 const clientSource = source("runtime/memory/client.ts");
 const clientClass = clientSource.statements.find(entry => ts.isClassDeclaration(entry) && entry.name?.text === "AgentMemoryClient");
 assert.ok(clientClass && ts.isClassDeclaration(clientClass));
@@ -100,14 +101,14 @@ function fixture(options: { delayedOpen?: boolean; delayedDiscovery?: boolean; d
   const bindings = {
     AbortController, AbortSignal, Float32Array, Promise, Set, path,
     globalAgentDir: () => "/synthetic-agent", globalConfigDir: () => "/synthetic-agent", AGENT_DATABASE_FILE: "agent.sqlite",
-    fs: { access: async () => undefined }, ActivityStore: FakeActivityStore,
+    stat: async () => ({ dev: 1, ino: 1 }), ActivityStore: FakeActivityStore,
     discoverMemoryOwner, memoryRequest,
     isBareGreeting: (input: string) => input === "hi", recentActivityForGreeting: () => "synthetic greeting",
     RELEVANCE_LOOKBACK_MS, OCR_SEARCH_MAX_CANDIDATES, rankRelevantSessions, redactSecrets: (value: string) => value,
     setTimeout: (callback: () => void, delay: number) => { assert.equal(delay, 350); const id = ++nextTimer; timers.set(id, callback); return id; },
     clearTimeout: (id: number) => { timers.delete(id); }
   };
-  const text = `${activityDeclarations}\n${clientDeclaration}\nclass Harness {
+  const text = `${activityDeclarations}\n${sharedStoreDeclaration}\n${clientDeclaration}\nclass Harness {
     activeConfig = {activity: {enabled: true, outputDirectory: '/synthetic-activity'}};
     options = {};
     memoryEmbeddingService = new AgentMemoryClient();
@@ -148,12 +149,12 @@ test("timeout returns promptly but disposal joins late startup without touching 
   const f = fixture({ delayedDiscovery: true });
   const prompt = f.prompt(); await microtasks();
   assert.equal(f.counters.discoveries, 1); f.expire();
-  assert.equal(await prompt, undefined); assert.equal(f.counters.storeCloses, 1);
+  assert.equal(await prompt, undefined); assert.equal(f.counters.storeCloses, 0, "the connection is kept for later turns");
   let finished = false; const close = f.close().then(() => { finished = true; });
   await microtasks(); assert.equal(finished, false, "close cannot abandon an admitted owner startup");
   f.discovered.resolve(f.owner); await close; await microtasks();
   assert.deepEqual(f.counters.requests, [], "abort after discovery suppresses descriptor RPC");
-  assert.equal(f.counters.storeReads, 0);
+  assert.equal(f.counters.storeReads, 0); assert.equal(f.counters.storeCloses, 1);
   assert.equal(await f.prompt(), undefined); assert.equal(f.counters.discoveries, 1);
   await f.close();
 });
@@ -202,11 +203,12 @@ test("disappearing owner during embed is joined after prompt timeout", async () 
   assert.deepEqual(f.counters.requests, ["embedding.runtime"]);
   const reads = f.counters.storeReads;
   f.expire(); assert.equal(await prompt, undefined);
-  assert.equal(f.counters.storeCloses, 1);
+  assert.equal(f.counters.storeCloses, 0);
   let finished = false;
   const close = f.close().then(() => { finished = true; });
   await microtasks(); assert.equal(finished, false);
   f.discovered.resolve(f.owner); await close;
   assert.deepEqual(f.counters.requests, ["embedding.runtime"], "late rediscovery cannot start embedding RPC");
   assert.equal(f.counters.storeReads, reads, "late embed candidate never reads closed storage");
+  assert.equal(f.counters.storeCloses, 1);
 });

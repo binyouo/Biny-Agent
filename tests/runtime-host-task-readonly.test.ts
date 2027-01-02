@@ -1,4 +1,5 @@
 import { RuntimeHostExecution } from "../src/runtime/host/composition.js";
+import type { ProjectServices } from "../src/runtime/ProjectServices.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
 import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ import { TaskCommunication } from "../src/runtime/TaskCommunication.js";
 import { ModelManager } from "../src/llm/ModelManager.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { RuntimeHostClient } from "../src/runtime/host/client.js";
-import { RuntimeHostResourceScope } from "../src/runtime/host/resources.js";
+import { RuntimeHostResourceRegistry, RuntimeHostResourceScope } from "../src/runtime/host/resources.js";
 import { currentRuntimeHostIdentity, ensureRuntimeHostDirectory, runtimeHostPaths } from "../src/runtime/host/lifecycle.js";
 import type { ManagedSessionRuntime } from "../src/runtime/host/registry.js";
 import { runtimeHostProtocolVersion, type HostRequestFrame } from "../src/runtime/host/protocol.js";
@@ -23,7 +24,6 @@ import { sessionFilePath } from "../src/session/store.js";
 
 const statuses: TaskRunStatus[] = ["created", "queued", "running", "verifying", "completed", "failed", "incomplete", "blocked", "policy_denied", "budget_exhausted", "needs_approval", "aborted", "cancelled"];
 const wire = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
-const tick = async (): Promise<void> => await new Promise((resolve) => setImmediate(resolve));
 async function bounded<T>(promise: Promise<T>): Promise<T> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -94,35 +94,23 @@ await test("Task reads retain ownership, workspace isolation, missing results an
   });
 });
 
-await test("Task barriers retain current routing, target and borrowed connections across restarts", async (t) => {
+await test("Task reads use Host storage without waiting for any session restart", async (t) => {
   await fixture(t, async (f) => {
-    const routing = deferred(); f.internal.runtimeRestartPromises.set("primary", routing.promise);
-    const get = t.mock.method(f.tasks, "get");
-    let settled = false;
-    const read = f.rpc("task.events", { taskRunId: "task-running" }).finally(() => { settled = true; });
-    await tick(); assert.equal(settled, false); assert.equal(get.mock.callCount(), 0);
-    f.internal.runtimeRestartPromises.delete("primary"); routing.resolve(); await read; get.mock.restore();
-    const target = deferred(); f.internal.runtimeRestartPromises.set("cold-owner", target.promise);
-    settled = false;
-    const pending = f.rpc("task.get", { taskRunId: "task-running" }).finally(() => { settled = true; });
-    await tick(); assert.equal(settled, false); assert.equal(f.counts.factory, 0);
-    const replacement = deferred(); f.internal.runtimeRestartPromises.set("primary", replacement.promise);
-    f.internal.runtimeRestartPromises.delete("cold-owner"); target.resolve();
-    await tick(); assert.equal(settled, false, "borrowed authority may begin rebuilding during target wait");
-    const entry = f.internal.registry.primary(); const previousCommands = entry.commands;
-    const reopened = await RuntimeEventAuthority.openReadOnly(f.root); assert.ok(reopened);
-    const replacementTasks = await DurableTaskRunStore.open(f.root, reopened);
-    entry.commands = { ...f.commands, taskRuns: replacementTasks };
-    const stale = t.mock.method(f.tasks, "get", () => { throw new Error("STALE_TASK_CONNECTION"); });
-    f.internal.runtimeRestartPromises.delete("primary"); replacement.resolve();
-    try { assert.deepEqual(await pending, wire(replacementTasks.get("task-running"))); }
-    finally { stale.mock.restore(); entry.commands = previousCommands; replacementTasks.close(); reopened.close(); }
     for (const session of ["primary", "cold-owner"]) {
+      const pending = deferred();
       const failure = Promise.reject(new Error(`RESTART_FAILED:${session}`)); void failure.catch(() => undefined);
-      f.internal.runtimeRestartPromises.set(session, failure);
-      await assert.rejects(f.rpc("task.events", { taskRunId: "task-running" }), new RegExp(`RESTART_FAILED:${session}`, "u"));
-      f.internal.runtimeRestartPromises.delete(session);
+      for (const restart of [pending.promise, failure]) {
+        f.internal.runtimeRestartPromises.set(session, restart);
+        assert.deepEqual(await bounded(f.rpc("task.get", { taskRunId: "task-running" })), wire(f.tasks.get("task-running")));
+        assert.deepEqual(await bounded(f.rpc("task.events", { taskRunId: "task-running" })), wire(f.tasks.events("task-running")));
+      }
+      f.internal.runtimeRestartPromises.delete(session); pending.resolve();
     }
+    // 会话对象换掉以后，读取仍走 Host 的同一份存储。
+    const entry = f.internal.registry.primary(); const previousCommands = entry.commands;
+    entry.commands = { ...f.commands, taskRuns: undefined as never };
+    try { assert.deepEqual(await f.rpc("task.get", { taskRunId: "task-running" }), wire(f.tasks.get("task-running"))); }
+    finally { entry.commands = previousCommands; }
     assert.deepEqual(f.counts, zeroCounts());
   });
 });
@@ -203,7 +191,7 @@ async function fixture(t: TestContext, run: (f: Fixture) => Promise<void>): Prom
   const server = new RuntimeHostServer(fakeRuntime(root, "primary", 7), commands, registration, { close: async () => undefined }, async () => {
     counts.factory++; throw new Error("FACTORY_NOT_ALLOWED");
   });
-  const execution = new RuntimeHostExecution(server, fakeRuntime(root, "primary", 7), commands, registration, async () => { counts.factory++; throw new Error("FACTORY_NOT_ALLOWED"); });
+  const execution = new RuntimeHostExecution(server, commands as unknown as ProjectServices, fakeRuntime(root, "primary", 7), commands, registration, async () => { counts.factory++; throw new Error("FACTORY_NOT_ALLOWED"); }, { resourceRegistry: new RuntimeHostResourceRegistry() });
   Object.assign(server, { execution });
   const internal = execution as unknown as Fixture["internal"];
   const rpc: Fixture["rpc"] = async (operation, payload) => wire(await internal.execute({ surface: "cli" }, { kind: "request", requestId: "fixture", operation, payload }));

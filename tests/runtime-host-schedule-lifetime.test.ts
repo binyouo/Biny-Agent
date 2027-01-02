@@ -23,8 +23,7 @@ test("scheduled heartbeat does not keep a Host after its last client exits", { t
   config.providers = { local: { type: "ollama", baseUrl: "http://127.0.0.1:1/v1", requiresApiKey: false } };
   config.models = { "local-test": { ...defaultConfig.models["deepseek-v4-flash"]!, provider: "local", model: "local-test" } };
   await saveConfig(root, config, { globalDir: configDir });
-  const local = await createInteractiveAgentHost(root, { configStore: createFileConfigStore(root, { globalDir: configDir }) });
-  const server = await startRuntimeHost(root, async () => local, { createRuntime: async () => { throw new Error("unexpected session"); }, configDir });
+  const server = await startRuntimeHost(root, async resourceRegistry => await createInteractiveAgentHost(root, { configStore: createFileConfigStore(root, { globalDir: configDir }), resourceRegistry }), { createRuntime: async () => { throw new Error("unexpected session"); }, configDir });
   const client = await readyHostClient(await connectRuntimeHost(root, { clientId: "desktop", surface: "desktop", configDir }));
   try {
     assert.ok(client);
