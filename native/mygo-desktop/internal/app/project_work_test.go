@@ -121,6 +121,60 @@ func (r *rig) setWork(items ...params) {
 	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "name": "账本改版", "pinned": true, "mainSessionId": "main", "working": working, "attention": attention, "line": line, "open": append(needs, open...)}})
 }
 
+// 项目和它的目录是同一个编号：点项目只打开对话，点目录里的会话才展开目录。
+func TestOpeningProjectKeepsDirectoryClosed(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.backend.set("projectMain", projectMainRef)
+	r.setWork(workFixture("a", "登录按钮改成深蓝", "running", nil))
+	r.ready(sessionOne, sessionTwo)
+	r.keepSessions()
+	side := r.store.side
+	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
+	r.timeline("s1", 1, 1, params{"reset": true, "rows": []any{}})
+	r.store.work.refresh()
+	r.settle()
+	if !side.openProjects.PeekHas("p1") {
+		t.Fatal("看目录里的会话时应当展开目录")
+	}
+	side.openProjects.Delete("p1")
+	r.openWork()
+	if side.openProjects.PeekHas("p1") {
+		t.Fatal("点项目时不应展开它的目录")
+	}
+	r.timeline("main", 1, 1, params{"reset": true, "rows": []any{}})
+	r.store.work.refresh()
+	r.settle()
+	if r.store.session.Peek() != "main" || side.openProjects.PeekHas("p1") {
+		t.Fatalf("项目对话打开后不应展开目录：会话=%q", r.store.session.Peek())
+	}
+	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s2"})
+	r.settle()
+	if !side.openProjects.PeekHas("p1") {
+		t.Fatal("从项目回到目录里的会话时应当展开目录")
+	}
+}
+
+// 启动时停在项目对话里：读到项目之前它还像一条普通会话，这时也不展开目录。
+func TestRestoredProjectKeepsDirectoryClosed(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready(sessionOne, desk.Session{ID: "main", Title: "项目对话", Status: "completed"})
+	side := r.store.side
+	side.openProjects.Delete("p1")
+	r.store.work.known.Set(false)
+	r.store.work.overview.Set(map[string]projectSummary{})
+	r.store.session.Set("main")
+	r.Advance(time.Second)
+	if side.openProjects.PeekHas("p1") {
+		t.Fatal("读到项目之前不应展开目录")
+	}
+	r.setWork()
+	r.store.work.refresh()
+	r.settle()
+	if side.openProjects.PeekHas("p1") {
+		t.Fatal("恢复项目对话时不应展开目录")
+	}
+}
+
 func TestProjectConversation(t *testing.T) {
 	r := projectRig(t, 1480, 920)
 	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" || calls[0].Params["paged"] != true {

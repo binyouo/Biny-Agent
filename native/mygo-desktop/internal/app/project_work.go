@@ -174,7 +174,9 @@ func firstLine(text string) string {
 type projectWork struct {
 	s        *Store
 	overview *ui.Signal[map[string]projectSummary]
-	items    *ui.Signal[[]workItem]
+	// known 表示已经读过一次 overview，读取失败也算。
+	known *ui.Signal[bool]
+	items *ui.Signal[[]workItem]
 	// scope 是 items 所属的项目。
 	scope string
 	// selected 是右侧展开的那件事，输入框里的话直接交给它。
@@ -194,6 +196,7 @@ type projectWork struct {
 func newProjectWork(s *Store) *projectWork {
 	w := &projectWork{
 		s:        s,
+		known:    ui.NewSignal(false),
 		overview: ui.NewSignalFunc(map[string]projectSummary{}, func(a, b map[string]projectSummary) bool { return reflect.DeepEqual(a, b) }),
 		items:    ui.NewSignalFunc[[]workItem](nil, func(a, b []workItem) bool { return reflect.DeepEqual(a, b) }),
 		selected: ui.NewSignal(""), panel: ui.NewSignal(false), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {},
@@ -297,6 +300,7 @@ func (w *projectWork) refresh() {
 			w.overview.Set(next)
 			w.needs.remind(list)
 		}
+		w.known.Set(true)
 		done()
 	}, "projectWorkOverview")
 }
@@ -419,14 +423,15 @@ func (s *Store) openMain(id, method string, args ...any) {
 		if nav != s.nav {
 			return
 		}
-		s.finish(nav)
-		if err != nil {
-			s.fail(err)
+		if err != nil || main.SessionID == "" {
+			s.finish(nav)
+			if err != nil {
+				s.fail(err)
+			}
 			return
 		}
-		if main.SessionID == "" {
-			return
-		}
+		// 先指向要打开的对话再记下它，中间不退回原来的会话，侧栏不会因此展开目录。
+		s.pending.Set(main)
 		s.work.patch(id, func(summary *projectSummary) { summary.MainSessionID = main.SessionID })
 		s.OpenSession(main)
 		s.work.refresh()

@@ -162,6 +162,20 @@ func (d *sidebar) buildTree() *sideTree {
 	return tree
 }
 
+// currentDirectory 是要自动展开的目录：正在看里面的会话，或在它的新任务页。
+// 项目和它的目录是同一个编号，看项目对话和它派出的事时不展开目录。
+func (d *sidebar) currentDirectory() string {
+	at := d.s.active()
+	if at.SessionID == "" {
+		return at.ProjectID
+	}
+	// 读到项目之前分不清是不是项目对话，先不展开。
+	if _, listed := d.tree.Get().sessions[at]; !listed || !d.s.work.known.Get() {
+		return ""
+	}
+	return at.ProjectID
+}
+
 // projectRow 是侧栏里项目那一行的定位标记，与同一个目录的行区分开。
 const projectRow = "@project"
 

@@ -31,7 +31,7 @@ func (d *sidebar) reflow() st.Attr {
 func (d *sidebar) view() {
 	l := &d.layout
 	d.tree = ui.NewMemoFunc(d.buildTree, func(_, _ *sideTree) bool { return false })
-	ui.Watch(func() string { return d.s.active().ProjectID }, func(id, _ string) {
+	ui.Watch(d.currentDirectory, func(id, _ string) {
 		if id != "" {
 			d.openProjects.Add(id)
 		}
