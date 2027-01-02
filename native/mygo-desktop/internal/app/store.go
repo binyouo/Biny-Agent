@@ -208,6 +208,8 @@ type Store struct {
 	pointer                   *ui.Signal[kit.PointerAt]
 	dialogs                   *dialogs
 	suggest                   suggestions
+	replies                   *ui.Signal[replySuggestions]
+	repliesAsked              string
 	systemDark                bool
 	plan                      *ui.Signal[*PlanProjection]
 	planBusy                  *ui.Signal[bool]
@@ -234,6 +236,7 @@ func (d *detail) failed() bool { state := d.state.Get(); return state != "loadin
 func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post func(func())) *Store {
 	s := &Store{
 		client: desk.NewClient(backend, post), prefs: prefs, platform: platform, post: post, speakingKey: ui.NewSignal(""),
+		replies:       ui.NewSignalFunc(replySuggestions{}, nil),
 		recipeNotices: ui.NewSignalFunc[[]recipeNotice](nil, nil), skillExtraction: ui.NewSignal[*skillExtractionState](nil), limitDismissed: ui.NewSignal(""),
 		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), connecting: ui.NewSignal(""), notices: kit.NewNotices(),
 		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""),
