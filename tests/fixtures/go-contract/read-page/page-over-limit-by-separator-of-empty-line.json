@@ -1,0 +1,39 @@
+{
+  "name": "page-over-limit-by-separator-of-empty-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524288
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524287
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 3
+  },
+  "expected": {
+    "error": {
+      "message": "Read page exceeds the 1048576-byte output limit; request fewer lines."
+    }
+  },
+  "goError": "unsupported_page_size"
+}

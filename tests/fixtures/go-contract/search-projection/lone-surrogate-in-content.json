@@ -1,0 +1,23 @@
+{
+  "name": "lone-surrogate-in-content",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"user_message\",\"content\":\"a\\ud800b\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "a\ud800b",
+        "tokens": ""
+      }
+    ]
+  },
+  "goError": "unsupported_lone_surrogate"
+}

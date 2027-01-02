@@ -19,6 +19,9 @@ const (
 	CodeDeadlineExceeded            = "deadline_exceeded"
 	CodeUnsupportedLoneSurrogate    = "unsupported_lone_surrogate"
 	CodeUnsupportedNestingDepth     = "unsupported_nesting_depth"
+	CodeUnsupportedProtoKey         = "unsupported_proto_key"
+	CodeUnsupportedNumberNotation   = "unsupported_number_notation"
+	CodeUnsupportedTimestampFormat  = "unsupported_timestamp_format"
 	CodeUnsupportedGlob             = "unsupported_glob"
 	CodeUnsupportedFilenameEncoding = "unsupported_filename_encoding"
 )

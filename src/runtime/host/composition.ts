@@ -38,10 +38,12 @@ import { recordPersonalRoutineSource } from "../personalRoutines.js";
 import { listPersonalRuns } from "../personalRuns.js";
 import type { HostRegistration, RuntimeHostFactory, RuntimeHostFactoryOptions } from "./types.js";
 import { asRecord, optionalSafeInteger, optionalString, publicError, publicErrorCode, publicErrorData, readAttachments, readAutomationCreateInput, readCapabilityOwnerType, readCapabilitySelection, readFastMode, readLocalEmbeddingModel, readModelRoute, readOptionalRunStatus, readOptionalTaskStatus, readPermissionMode, readPermissionResult, readPromptContext, readPromptInput, readRequestIds, readRuntimeIsolation, readStoredFiles, readStringArray, readSurface, readTaskRetrySafety, readThinking, requiredInteger, requiredString } from "./validation.js";
+import { ensureProjectMain } from "../projectMain.js";
 import type { ProjectWorkRuntime } from "../projectWork.js";
 import { WorktreeDirtyError, WorktreeManager, WorktreeUnavailableError } from "./worktree.js";
 import { runReflection, type ReflectionResult } from "../reflectionOperation.js";
 import { approveTaskRun, recoverTaskRuns } from "../taskOperations.js";
+import type { ProjectServices } from "../ProjectServices.js";
 import type { HostConnection, RuntimeHostServer } from "./server.js";
 
 function readSessionFilter(value: unknown): ReadonlySet<string> | undefined {
@@ -77,7 +79,7 @@ export class RuntimeHostExecution {
   async releaseConnection(clientId: string): Promise<void> {
     if (!clientId) return;
     try {
-      try { this.commands.capabilities.releaseOwner(clientId); }
+      try { this.services.capabilities.releaseOwner(clientId); }
       finally {
         try { await this.releasePreparedSessions(clientId); }
         finally { await this.host.releaseSessionWriters(clientId); }
@@ -93,7 +95,7 @@ export class RuntimeHostExecution {
       if (prepared.clientId !== clientId || prepared.started) continue;
       await this.host.dispatcher.dispatch("run", async () => {
         if (this.oneShotSessions.get(sessionId) !== prepared || prepared.started) return;
-        try { await this.registry.closeSession(sessionId); }
+        try { await this.closeSession(sessionId); }
         finally { this.oneShotSessions.delete(sessionId); }
       }, sessionId);
     }
@@ -112,8 +114,8 @@ export class RuntimeHostExecution {
         const writerOwned = this.host.ownsSessionWriter(connection.clientId, sessionId);
         if (!writerOwned && goalOwner?.clientId !== connection.clientId) return undefined;
         const managed = this.registry.get(sessionId);
-        const goals = managed?.commands.sessionGoals ?? this.commands.sessionGoals;
-        const goal = goals?.get(sessionId);
+        const goals = this.services.sessionGoals;
+        const goal = goals.get(sessionId);
         const goalOwned = goalOwner?.goalId === goal?.goalId
           ? goalOwner?.clientId === connection.clientId
           : writerOwned;
@@ -124,7 +126,7 @@ export class RuntimeHostExecution {
         const snapshot = managed?.runtime.getSnapshot();
         if (!managed || snapshot?.state.kind !== "runs") return undefined;
         const runId = snapshot.state.activeRun.runId;
-        const goalRun = managed.commands.runtimeAuthority.getRun(runId)?.continuationSource?.startsWith("goal:");
+        const goalRun = this.services.runtimeAuthority.getRun(runId)?.continuationSource?.startsWith("goal:");
         if (goalRun ? !goalOwned : !writerOwned) return undefined;
         if (!managed.runtime.cancelRun(runId, "paused")) return undefined;
         return { sessionId, runId };
@@ -149,38 +151,25 @@ export class RuntimeHostExecution {
 
   async hasRetainingWork(retainScheduled = true): Promise<boolean> {
     if (this.resourceRegistry.hasManagedProcesses()) return true;
+    const { heartbeat, automationStore, taskRuns, graphs, sessionGoals } = this.services;
+    if (heartbeat.status().running
+      || automationStore.listPending().some((entry) => entry.status === "running")
+      || (retainScheduled ? ["queued", "running", "verifying"] as const : ["running", "verifying"] as const)
+        .some((status) => taskRuns.list({ status, limit: 1 }).tasks.length > 0)) return true;
+    if (retainScheduled && (heartbeat.status().enabled
+      || automationStore.list().some((entry) => entry.status === "active")
+      || graphs.listGraphs().some((entry) => entry.status === "running")
+      || sessionGoals.list({ status: "active" }).length > 0)) return true;
     for (const { runtime, commands } of this.registry.list()) {
       const processes = await commands.managedProcesses.list({ includeExited: false });
-      const heartbeat = commands.heartbeat.status();
       const snapshot = runtime.getSnapshot();
       const activeWork = runtimeIsBusy(snapshot)
         || Boolean(snapshot.queuedMessages?.length)
         || commands.hasBackgroundWork()
-        || Boolean(processes.length)
-        || heartbeat.running
-        || commands.automationStore.listPending().some((entry) => entry.status === "running")
-        || (retainScheduled ? ["queued", "running", "verifying"] as const : ["running", "verifying"] as const)
-          .some((status) => Boolean(commands.taskRuns.list({ status, limit: 1 }).tasks.length));
-      const scheduledWork = retainScheduled && (heartbeat.enabled
-        || commands.automationStore.list().some((entry) => entry.status === "active")
-        || commands.graphs.listGraphs().some((entry) => entry.status === "running"));
-      const activeGoals = retainScheduled && commands.sessionGoals.list({ status: "active" }).length > 0;
-      if (activeWork || scheduledWork || activeGoals) {
-        return true;
-      }
+        || Boolean(processes.length);
+      if (activeWork) return true;
     }
     return false;
-  }
-
-  static async recoverCapabilities(root: string): Promise<void> {
-    const { RuntimeEventAuthority } = await import("../RuntimeAuthority.js");
-    const { CapabilityStore } = await import("../CapabilityStore.js");
-    const authority = await RuntimeEventAuthority.open(root, { reconcileSessions: false });
-    try {
-      const capabilities = await CapabilityStore.open(root, authority);
-      try { capabilities.recoverUnsettledInvocations("host_restarted"); }
-      finally { capabilities.close(); }
-    } finally { authority.close(); }
   }
 
   async initialize(signal: AbortSignal): Promise<void> {
@@ -190,9 +179,10 @@ export class RuntimeHostExecution {
   }
 
   readonly registry: SessionRuntimeRegistry;
+  /** 没有指明会话的请求落在当前的默认会话上；项目级数据一律走 services。 */
   private get runtime(): InteractiveRuntimeHandle { return this.registry.primary().runtime; }
   private get commands(): CommandRuntime { return this.registry.primary().commands; }
-  constructor(private readonly host: RuntimeHostServer, runtime: InteractiveRuntimeHandle, commands: CommandRuntime, registration: HostRegistration, createRuntime: RuntimeHostFactory, options: RuntimeHostExecutionOptions = {}) {
+  constructor(private readonly host: RuntimeHostServer, private readonly services: ProjectServices, runtime: InteractiveRuntimeHandle, commands: CommandRuntime, registration: HostRegistration, createRuntime: RuntimeHostFactory, options: RuntimeHostExecutionOptions & { resourceRegistry: RuntimeHostResourceRegistry }) {
     this.createRuntime = async (sessionId, factoryOptions) => {
       const creating = (async () => {
         const host = await createRuntime(sessionId, factoryOptions?.runOptions || sessionId === undefined ? factoryOptions
@@ -210,7 +200,7 @@ export class RuntimeHostExecution {
       finally { this.creations.delete(creating); }
     };
     this.conversationMirror = new ConversationMarkdownMirror(registration.agentRoot);
-    this.resourceRegistry = options.resourceRegistry ?? new RuntimeHostResourceRegistry();
+    this.resourceRegistry = options.resourceRegistry;
     this.worktrees = new WorktreeManager(
       options.workspaceRoot ?? registration.persistenceRoot,
       registration.persistenceRoot
@@ -232,7 +222,9 @@ export class RuntimeHostExecution {
       onActivity: () => { this.host.activityRevision += 1; this.host.idleSince = undefined; },
       onGraphChange: () => this.host.publishSnapshot(),
       getRuntime: () => this.runtime,
-      getCommands: () => this.commands,
+      services: this.services,
+      persistenceRoot: registration.persistenceRoot,
+      getAttachmentRoot: () => this.commands.attachmentRoot,
       createFreshRuntime: async (sessionId) => {
           if (sessionId !== undefined) {
             const existing = this.registry.get(sessionId);
@@ -252,16 +244,13 @@ export class RuntimeHostExecution {
           return { runtime, branch: (await this.worktrees.get(sessionId))?.branch };
         },
         merge: async (sessionId) => {
-          // 首个会话的工作树不能在 Host 里拆掉，合并后留着。
-          const deleteAfter = !this.registry.get(sessionId)?.primary;
-          if (deleteAfter) await this.closeIdleSession(sessionId);
-          await this.worktrees.merge(sessionId, { deleteAfter });
+          await this.closeSession(sessionId);
+          await this.worktrees.merge(sessionId, { deleteAfter: true });
         },
         release: async (sessionId) => {
-          if (this.registry.get(sessionId)?.primary) return false;
           const [status] = await this.worktrees.status(sessionId);
           if (!status || status.dirty || !status.mergedIntoBase || status.problem) return false;
-          await this.closeIdleSession(sessionId);
+          await this.closeSession(sessionId);
           await this.worktrees.remove(sessionId, true);
           return true;
         },
@@ -283,7 +272,7 @@ export class RuntimeHostExecution {
       sessionExists: async (sessionId) => this.registry.get(sessionId) !== undefined
         || (await listSessionFiles(this.host.registration.persistenceRoot)).includes(`${sessionId}.jsonl`),
       canStartAutomationRun: () => !this.host.admission.isDraining(),
-      canStartGoalRun: () => !this.host.admission.isDraining() && this.primaryGoalSchedulingReady,
+      isSessionAvailable: (sessionId) => !this.rebuildingSessions.has(sessionId),
       admitGoal: async (sessionId, execute) => await this.host.dispatcher.dispatch("run", async () => {
         this.host.assertEventSequenceAvailable();
         this.host.admission.assertAdmission();
@@ -328,10 +317,12 @@ export class RuntimeHostExecution {
     return model && this.commands.agent.listModels().some(({ alias }) => alias === model) ? { model } : undefined;
   }
 
-  private async closeIdleSession(sessionId: string): Promise<void> {
-    const managed = this.registry.get(sessionId);
-    if (!managed) return;
-    if (runtimeIsBusy(managed.runtime.getSnapshot())) throw new Error(`Session ${sessionId} is still busy.`);
+  /** 关闭任意一条空闲会话；关的是默认会话时先换上一条新的，Host 里始终有一条接住没指明会话的请求。 */
+  private async closeSession(sessionId: string): Promise<void> {
+    if (this.registry.get(sessionId)?.primary) {
+      await this.rotatePrimaryRuntime();
+      return;
+    }
     await this.registry.closeSession(sessionId);
     this.host.forgetClosedSessionWriter(sessionId);
   }
@@ -340,7 +331,10 @@ export class RuntimeHostExecution {
 
   private readonly sessionGoalOwners = new Map<string, { clientId: string; goalId: string }>();
 
-  private primaryGoalSchedulingReady = true;
+  /** 正在重建或重建失败的会话：手里的运行时已经关闭，不能拿来推进目标。 */
+  private readonly rebuildingSessions = new Set<string>();
+
+  private primaryRotation: Promise<InteractiveRuntimeSnapshot> | undefined;
 
   private readonly diaryDispatcher = new OperationDispatcher();
 
@@ -366,8 +360,7 @@ export class RuntimeHostExecution {
     const graphEventOptions = frame.operation === "graph.events" ? readGraphEventPageOptions(payload) : undefined;
     if (frame.operation === "session.goal.get") {
       const sessionId = optionalString(payload.sessionId) ?? this.registry.primary().sessionId;
-      const store = this.registry.get(sessionId)?.commands.sessionGoals ?? this.commands.sessionGoals;
-      return store.get(sessionId);
+      return this.services.sessionGoals.get(sessionId);
     }
     if (frame.operation === "session.fork") {
       this.host.assertRequestAdmission(connection, frame.operation);
@@ -433,7 +426,7 @@ export class RuntimeHostExecution {
         : await this.registry.ensure(requestedSessionId, { ...factoryOptions, runOptions, processLifetime: payload.processLifetime, resourceRegistry: this.resourceRegistry });
       if (runOptions) {
         if (connection.socket.destroyed) {
-          await this.registry.closeSession(managed.sessionId);
+          await this.closeSession(managed.sessionId);
           throw new Error("One-shot caller disconnected before preparation completed.");
         }
         this.oneShotSessions.set(managed.sessionId, { options: structuredClone(runOptions), started: false, clientId: connection.clientId });
@@ -457,9 +450,8 @@ export class RuntimeHostExecution {
       const sessionId = requiredString(payload.sessionId, "sessionId");
       if ((await this.worktrees.get(sessionId))?.taskRunId) throw new Error("Task worktrees must be managed through their task, not closed as interactive sessions.");
       this.host.assertSessionWriterAvailable(connection, sessionId);
-      await this.registry.closeSession(sessionId);
+      await this.closeSession(sessionId);
       this.oneShotSessions.delete(sessionId);
-      this.host.forgetClosedSessionWriter(sessionId);
       try {
         await this.worktrees.remove(sessionId, true);
       } catch (error) {
@@ -485,11 +477,9 @@ export class RuntimeHostExecution {
       const strategy = payload.strategy === undefined ? undefined : payload.strategy === "squash" ? "squash" : payload.strategy === "merge" ? "merge" : undefined;
       if (payload.strategy !== undefined && strategy === undefined) throw new Error("Worktree merge strategy must be merge or squash.");
       const deleteAfter = payload.deleteAfter === true;
-      if (deleteAfter && managed?.primary) throw new Error("The primary Runtime Host session cannot remove its worktree runtime.");
-      if (deleteAfter && managed && !managed.primary) {
+      if (deleteAfter && managed) {
         this.host.assertSessionWriterAvailable(connection, sessionId);
-        await this.registry.closeSession(sessionId);
-        this.host.forgetClosedSessionWriter(sessionId);
+        await this.closeSession(sessionId);
       }
       return await this.worktrees.merge(sessionId, { strategy, deleteAfter });
     }
@@ -499,11 +489,7 @@ export class RuntimeHostExecution {
       this.host.assertSessionWriterAvailable(connection, sessionId);
       const managed = this.registry.get(sessionId);
       if (managed && managed.runtime.getSnapshot().state.kind !== "idle") throw new Error(`Cannot remove a busy session runtime: ${sessionId}.`);
-      if (managed?.primary) throw new Error("The primary Runtime Host session cannot remove its worktree runtime.");
-      if (managed) {
-        await this.registry.closeSession(sessionId);
-        this.host.forgetClosedSessionWriter(sessionId);
-      }
+      if (managed) await this.closeSession(sessionId);
       await this.worktrees.remove(sessionId, payload.deleteBranch === true);
       return undefined;
     }
@@ -549,7 +535,7 @@ export class RuntimeHostExecution {
     if (frame.operation === "task.continue") {
       const sessionId = requiredString(payload.sessionId, "sessionId");
       const taskRunId = requiredString(payload.taskRunId, "taskRunId");
-      const scoped = new TaskCommunication(this.commands.taskRuns, sessionId);
+      const scoped = new TaskCommunication(this.services.taskRuns, sessionId);
       try { scoped.read(taskRunId); } finally { scoped.close(); }
       const resident = await this.registry.ensure(sessionId);
       return await resident.commands.continueTaskRun(taskRunId, requiredString(payload.message, "message"), optionalString(payload.messageId));
@@ -557,7 +543,7 @@ export class RuntimeHostExecution {
     if (frame.operation === "task.message" || frame.operation === "task.wait" || frame.operation === "task.inspect") {
       const sessionId = requiredString(payload.sessionId, "sessionId");
       const resident = this.registry.get(sessionId);
-      const communication = resident?.commands.taskCommunication ?? new TaskCommunication(this.commands.taskRuns, sessionId);
+      const communication = resident?.commands.taskCommunication ?? new TaskCommunication(this.services.taskRuns, sessionId);
       const taskRunId = requiredString(payload.taskRunId, "taskRunId");
       communication.read(taskRunId);
       if (frame.operation === "task.message") {
@@ -576,46 +562,56 @@ export class RuntimeHostExecution {
     }
     if (frame.operation === "task.get" || frame.operation === "task.events") {
       const taskRunId = requiredString(payload.taskRunId, "taskRunId");
-      const commands = await this.taskReadEntry(payload, taskRunId);
+      const { taskRuns } = this.services;
+      assertRecordSession(payload, taskRuns.get(taskRunId)?.sessionId, `TaskRun ${taskRunId}`);
       return frame.operation === "task.get"
-        ? commands.taskRuns.get(taskRunId)
-        : commands.taskRuns.events(taskRunId, optionalSafeInteger(payload.limit) ?? 100);
+        ? taskRuns.get(taskRunId)
+        : taskRuns.events(taskRunId, optionalSafeInteger(payload.limit) ?? 100);
     }
     const graphRead = frame.operation === "graph.inspect" || frame.operation === "graph.list" || frame.operation === "graph.events";
     const graphReadCommand = frame.operation === "command" && payload.expectedRevision === undefined
       && (admissionOperation === "graph.inspect" || admissionOperation === "graph.events");
     if (graphRead || graphReadCommand) {
-      const query = await this.graphReadEntry(payload, graphRead ? optionalString(payload.graphId) : undefined);
+      const { graphs } = this.services;
       if (graphRead) {
-        if (frame.operation === "graph.list") return query.commands.graphs.listGraphs();
+        const requestedGraphId = optionalString(payload.graphId);
+        if (requestedGraphId !== undefined) assertGraphSession(payload, graphs.getGraph(requestedGraphId)?.supervisorSessionId, requestedGraphId);
+        if (frame.operation === "graph.list") return graphs.listGraphs();
         const graphId = requiredString(payload.graphId, "graphId");
         return frame.operation === "graph.inspect"
-          ? query.commands.graphs.inspectGraph(graphId)
-          : query.commands.graphs.listGraphEvents(graphId, graphEventOptions);
+          ? graphs.inspectGraph(graphId)
+          : graphs.listGraphEvents(graphId, graphEventOptions);
       }
       const source = readSurface(payload.source ?? connection.surface);
       this.host.assertRequestAdmission(connection, admissionOperation);
-      return await executeRuntimeCommand(query.runtime ?? this.runtime, query.commands,
+      const { runtime, commands } = this.registry.get(requestedSessionOf(payload) ?? "") ?? this.registry.primary();
+      return await executeRuntimeCommand(runtime, commands,
         requiredString(payload.input, "input"), source === "desktop" ? "desktop" : "tui");
     }
     if (frame.operation === "run.inspect") {
       await this.host.waitForPendingRunAdmissions(requiredString(payload.runId, "runId"));
     }
     if (frame.operation === "run.inspect" || frame.operation === "run.list" || frame.operation === "runtime.events") {
-      const authority = await this.runReadAuthority(payload, frame.operation === "run.inspect" ? requiredString(payload.runId, "runId") : undefined);
-      if (frame.operation === "run.inspect") return authority?.getRun(requiredString(payload.runId, "runId"));
-      if (frame.operation === "run.list") return authority?.listRuns({
+      if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
+      const { runtimeAuthority } = this.services;
+      if (frame.operation === "run.inspect") {
+        const runId = requiredString(payload.runId, "runId");
+        const run = runtimeAuthority.getRun(runId);
+        assertRecordSession(payload, run?.sessionId, `Run ${runId}`);
+        return run;
+      }
+      if (frame.operation === "run.list") return runtimeAuthority.listRuns({
         sessionId: optionalString(payload.sessionId),
         status: readOptionalRunStatus(payload.status),
         limit: optionalSafeInteger(payload.limit),
         cursor: optionalString(payload.cursor)
-      }) ?? { runs: [], hasMore: false };
-      return authority?.readEvents({
+      });
+      return runtimeAuthority.readEvents({
         afterSequence: optionalSafeInteger(payload.afterSequence),
         limit: optionalSafeInteger(payload.limit),
         runId: optionalString(payload.runId),
         sessionId: optionalString(payload.sessionId)
-      }) ?? { events: [], hasMore: false, gap: false };
+      });
     }
     const managed = await this.runtimeEntry(frame.operation, payload);
     this.host.assertRequestAdmission(connection, admissionOperation);
@@ -1035,6 +1031,9 @@ export class RuntimeHostExecution {
           requiredString(payload.runId, "runId"), requiredString(payload.message, "message")), runtime);
       case "personal.run.stop":
         return await this.host.executeControl(async () => await this.businessComposition.personalRuns.stopRun(requiredString(payload.runId, "runId")), runtime);
+      case "project.handoff":
+        return await this.host.executeAdmission(async () => await this.receiveHandoff(
+          requiredString(payload.messageId, "messageId"), requiredString(payload.projectName, "projectName"), requiredString(payload.message, "message")), runtime);
       case "project.work.list":
         return await this.businessComposition.projectWork.list();
       case "project.work.message":
@@ -1093,15 +1092,15 @@ export class RuntimeHostExecution {
           (capabilities, registrationId) => capabilities.release(registrationId, optionalString(payload.reason) ?? "released")
         ));
       case "capability.list":
-        return this.commands.capabilities.list(payload.ownerId === undefined ? undefined : connection.clientId);
+        return this.services.capabilities.list(payload.ownerId === undefined ? undefined : connection.clientId);
       case "capability.invoke":
         return await this.host.executeAdmission(async () => {
           const registrationId = requiredString(payload.registrationId, "registrationId");
-          const registration = this.commands.capabilities.get(registrationId);
+          const registration = this.services.capabilities.get(registrationId);
           if (!registration || registration.ownerType !== "client") {
             throw new Error("Remote clients may only invoke client-owned capabilities.");
           }
-          const invocation = this.commands.capabilities.invoke({
+          const invocation = this.services.capabilities.invoke({
             registrationId,
             offerId: optionalString(payload.offerId),
             sessionId: optionalString(payload.sessionId),
@@ -1344,13 +1343,13 @@ export class RuntimeHostExecution {
   }
 
   private withCapabilityOwner<T>(connection: HostConnection, invocationId: string, execute: (capabilities: CapabilityStore, invocationId: string) => T): T {
-    const invocation = this.commands.capabilities.getInvocation(invocationId);
+    const invocation = this.services.capabilities.getInvocation(invocationId);
     if (!invocation) throw new Error(`Capability invocation ${invocationId} was not found.`);
-    const registration = this.commands.capabilities.get(invocation.registrationId);
+    const registration = this.services.capabilities.get(invocation.registrationId);
     if (!registration || registration.ownerType !== "client" || registration.ownerId !== connection.clientId) {
       throw new Error("Capability invocation owner mismatch.");
     }
-    return execute(this.commands.capabilities, invocationId);
+    return execute(this.services.capabilities, invocationId);
   }
 
   private withCapabilityRegistrationOwner<T>(
@@ -1358,11 +1357,11 @@ export class RuntimeHostExecution {
     registrationId: string,
     execute: (capabilities: CapabilityStore, registrationId: string) => T
   ): T {
-    const registration = this.commands.capabilities.get(registrationId);
+    const registration = this.services.capabilities.get(registrationId);
     if (!registration || registration.ownerType !== "client" || registration.ownerId !== connection.clientId) {
       throw new Error("Capability registration owner mismatch.");
     }
-    return execute(this.commands.capabilities, registrationId);
+    return execute(this.services.capabilities, registrationId);
   }
 
   /** 在取得写权限之前先看清楚：后面从核对到投递之间不能再等待。 */
@@ -1370,6 +1369,20 @@ export class RuntimeHostExecution {
     const { sessionId, provider } = runtime.getSnapshot().info;
     if (provider === "acp") return false;
     return await this.businessComposition.sideReplies.applies(sessionId, payload);
+  }
+
+  /** 像你在项目对话里说的一样开一轮，正忙就排队。由 Host 自己提交，桌面端随时可以接着说、批准或停下。 */
+  private async receiveHandoff(messageId: string, projectName: string, message: string): Promise<{ sessionId: string }> {
+    const sessionId = await ensureProjectMain(this.host.registration.persistenceRoot, projectName);
+    await this.host.dispatcher.dispatch("run", async () => {
+      this.host.assertEventSequenceAvailable();
+      this.host.admission.assertAdmission();
+      const { runtime } = this.registry.get(sessionId) ?? await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
+      const ids = { messageId, allowUserInput: true };
+      if (runtimeIsBusy(runtime.getSnapshot())) await runtime.enqueue(message, [], ids);
+      else this.host.trackCompletion((runtime.submitUserPrompt ?? runtime.submitPrompt).call(runtime, message, [], ids));
+    }, sessionId);
+    return { sessionId };
   }
 
   /** 主对话忙时的纯文字消息先排队，再由短回复决定它是当场答完还是插进本轮；其它消息按指定的方式投递。 */
@@ -1431,65 +1444,6 @@ export class RuntimeHostExecution {
     }
   }
 
-  private async runReadAuthority(payload: Record<string, unknown>, runId?: string): Promise<CommandRuntime["runtimeAuthority"]> {
-    const requestedSessionId = optionalString(payload.sessionId)
-      ?? (typeof payload.session === "string" ? sessionIdFromFile(payload.session) : undefined);
-    const routingSessionId = this.registry.get(requestedSessionId ?? "")?.sessionId ?? this.registry.primary().sessionId;
-    await this.runtimeRestartPromises.get(routingSessionId);
-    if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
-    const routing = this.registry.get(routingSessionId) ?? this.registry.primary();
-    const runSessionId = runId === undefined ? undefined : routing.commands.runtimeAuthority?.getRun(runId)?.sessionId;
-    if (requestedSessionId !== undefined && runSessionId !== undefined && requestedSessionId !== runSessionId) {
-      throw new Error(`Run ${runId} belongs to session ${runSessionId}, not ${requestedSessionId}.`);
-    }
-    const sessionId = requestedSessionId ?? runSessionId ?? this.registry.primary().sessionId;
-    await this.runtimeRestartPromises.get(sessionId);
-    const sourceSessionId = (this.registry.get(sessionId) ?? this.registry.get(routingSessionId) ?? this.registry.primary()).sessionId;
-    await this.runtimeRestartPromises.get(sourceSessionId);
-    if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
-    return (this.registry.get(sessionId) ?? this.registry.get(sourceSessionId) ?? this.registry.primary()).commands.runtimeAuthority;
-  }
-
-  private async taskReadEntry(payload: Record<string, unknown>, taskRunId: string): Promise<CommandRuntime> {
-    const requestedSessionId = optionalString(payload.sessionId)
-      ?? (typeof payload.session === "string" ? sessionIdFromFile(payload.session) : undefined);
-    const routingSessionId = this.registry.get(requestedSessionId ?? "")?.sessionId ?? this.registry.primary().sessionId;
-    await this.runtimeRestartPromises.get(routingSessionId);
-    const routing = this.registry.get(routingSessionId) ?? this.registry.primary();
-    const taskSessionId = routing.commands.taskRuns.get(taskRunId)?.sessionId;
-    if (requestedSessionId !== undefined && taskSessionId !== undefined && requestedSessionId !== taskSessionId) {
-      throw new Error(`TaskRun ${taskRunId} belongs to session ${taskSessionId}, not ${requestedSessionId}.`);
-    }
-    const sessionId = requestedSessionId ?? taskSessionId ?? this.registry.primary().sessionId;
-    await this.runtimeRestartPromises.get(sessionId);
-    const sourceSessionId = (this.registry.get(sessionId) ?? this.registry.get(routingSessionId) ?? this.registry.primary()).sessionId;
-    await this.runtimeRestartPromises.get(sourceSessionId);
-    return (this.registry.get(sessionId) ?? this.registry.get(sourceSessionId) ?? this.registry.primary()).commands;
-  }
-
-  private async graphReadEntry(payload: Record<string, unknown>, graphId?: string): Promise<{
-    commands: CommandRuntime; runtime?: InteractiveRuntimeHandle;
-  }> {
-    const requestedSessionId = optionalString(payload.sessionId)
-      ?? (typeof payload.session === "string" ? sessionIdFromFile(payload.session) : undefined);
-    const routingSessionId = this.registry.get(requestedSessionId ?? "")?.sessionId ?? this.registry.primary().sessionId;
-    if (graphId !== undefined) await this.runtimeRestartPromises.get(routingSessionId);
-    const routing = this.registry.get(routingSessionId) ?? this.registry.primary();
-    const graphSessionId = graphId === undefined ? undefined : routing.commands.graphs.getGraph(graphId)?.supervisorSessionId;
-    if (requestedSessionId !== undefined && graphSessionId !== undefined && requestedSessionId !== graphSessionId) {
-      throw new Error(`Plan ${graphId} belongs to another session.`);
-    }
-    const sessionId = requestedSessionId ?? graphSessionId ?? this.registry.primary().sessionId;
-    await this.runtimeRestartPromises.get(sessionId);
-    const sourceSessionId = (this.registry.get(sessionId) ?? this.registry.get(routingSessionId) ?? this.registry.primary()).sessionId;
-    await this.runtimeRestartPromises.get(sourceSessionId);
-    const resident = this.registry.get(sessionId);
-    return {
-      commands: (resident ?? this.registry.get(sourceSessionId) ?? this.registry.primary()).commands,
-      runtime: resident?.runtime
-    };
-  }
-
   private async runtimeEntry(operation: string, payload: Record<string, unknown>): Promise<ManagedSessionRuntime> {
     const explicitSessionId = optionalString(payload.sessionId);
     if (operation === "session.command" && optionalString(payload.scope) !== undefined) {
@@ -1505,12 +1459,7 @@ export class RuntimeHostExecution {
       : operation === "cancel" || operation === "run.cancel"
         ? optionalString(payload.runId)
         : undefined;
-    const routingSessionId = this.registry.get(explicitSessionId ?? sessionFromFile ?? "")?.sessionId ?? this.registry.primary().sessionId;
-    if (taskRunId !== undefined || graphId !== undefined || sourceRunId !== undefined) {
-      await this.runtimeRestartPromises.get(routingSessionId);
-    }
-    const routingCommands = (this.registry.get(routingSessionId) ?? this.registry.primary()).commands;
-    const task = taskRunId === undefined ? undefined : routingCommands.taskRuns.get(taskRunId);
+    const task = taskRunId === undefined ? undefined : this.services.taskRuns.get(taskRunId);
     const pendingResumes = operation === "task.cancel" && task !== undefined && task.sessionId === undefined
       ? this.registry.list().flatMap(entry => {
         const pending = entry.commands.pendingTaskResume?.(task.taskRunId);
@@ -1525,9 +1474,8 @@ export class RuntimeHostExecution {
       throw new Error("Pending TaskRun resume session changed; cancellation was not routed.");
     }
     const taskSessionId = task?.sessionId ?? pendingOwner?.pending.sessionId;
-    const graphSessionId = graphId === undefined ? undefined : routingCommands.graphs.getGraph(graphId)?.supervisorSessionId;
-    const authority = routingCommands.runtimeAuthority;
-    const sourceRun = sourceRunId === undefined ? undefined : authority.getRun(sourceRunId);
+    const graphSessionId = graphId === undefined ? undefined : this.services.graphs.getGraph(graphId)?.supervisorSessionId;
+    const sourceRun = sourceRunId === undefined ? undefined : this.services.runtimeAuthority.getRun(sourceRunId);
     const sourceSessionId = sourceRun?.sessionId;
     const requestedSessionId = explicitSessionId ?? sessionFromFile;
     if (requestedSessionId !== undefined && graphSessionId !== undefined && requestedSessionId !== graphSessionId) {
@@ -1553,7 +1501,7 @@ export class RuntimeHostExecution {
     const record = await this.worktrees.get(sessionId);
     if (record?.taskRunId) {
       const taskRunId = record.taskRunId;
-      const task = this.commands.taskRuns.get(taskRunId);
+      const task = this.services.taskRuns.get(taskRunId);
       if (!task || !isTaskRunTerminal(task.status)
         || this.registry.list().some(entry => entry.commands.isTaskExecuting?.(taskRunId))) {
         throw new Error("Cannot merge or remove a task worktree while its task or dispatched processes may still be running.");
@@ -1619,6 +1567,11 @@ export class RuntimeHostExecution {
   }
 
   private async rotatePrimaryRuntime(): Promise<InteractiveRuntimeSnapshot> {
+    this.primaryRotation ??= this.performPrimaryRotation().finally(() => { this.primaryRotation = undefined; });
+    return await this.primaryRotation;
+  }
+
+  private async performPrimaryRotation(): Promise<InteractiveRuntimeSnapshot> {
     const current = this.registry.primary();
     if (runtimeIsBusy(current.runtime.getSnapshot())) {
       throw new Error(`Cannot replace the primary session while it is busy: ${current.sessionId}.`);
@@ -1633,7 +1586,7 @@ export class RuntimeHostExecution {
     });
     const managed = await this.registry.replacePrimary(next);
     this.host.forgetClosedSessionWriter(previousSessionId);
-    this.primaryGoalSchedulingReady = true;
+    this.rebuildingSessions.delete(previousSessionId);
     this.businessComposition.recoverGraphs();
     this.businessComposition.scheduleGoals();
     this.host.publishSnapshot(managed.runtime);
@@ -1649,12 +1602,12 @@ export class RuntimeHostExecution {
     const queue = target.runtime.takeHeldQueue?.();
     if (target.runtime.getSnapshot().queuedMessages?.length) throw busy();
     const previousSessionId = target.sessionId;
-    if (target.primary) this.primaryGoalSchedulingReady = false;
+    this.rebuildingSessions.add(previousSessionId);
     await target.runtime.close();
     const factoryOptions = await this.factoryOptionsForSession(previousSessionId);
     const next = await this.createRuntime(previousSessionId, queue ? { ...factoryOptions, heldQueue: queue } : factoryOptions);
     const managed = await this.registry.replace(previousSessionId, next);
-    if (managed.primary) this.primaryGoalSchedulingReady = true;
+    this.rebuildingSessions.delete(previousSessionId);
     if (this.host.hasSessionWriter(previousSessionId)) await managed.runtime.claimSession(previousSessionId);
     this.businessComposition.recoverGraphs();
     this.businessComposition.scheduleGoals();
@@ -1687,6 +1640,26 @@ export class RuntimeHostExecution {
     const workspaceRoot = path.resolve(runtime.getSnapshot().info.workspaceRoot);
     if (isolation === "worktree") return worktree !== undefined && workspaceRoot === path.resolve(worktree.worktreePath);
     return workspaceRoot === path.resolve(this.worktrees.repoRoot);
+  }
+}
+
+function requestedSessionOf(payload: Record<string, unknown>): string | undefined {
+  return optionalString(payload.sessionId)
+    ?? (typeof payload.session === "string" ? sessionIdFromFile(payload.session) : undefined);
+}
+
+/** 按编号读取时带了会话，就要求记录确实属于它。 */
+function assertRecordSession(payload: Record<string, unknown>, ownerSessionId: string | undefined, label: string): void {
+  const requested = requestedSessionOf(payload);
+  if (requested !== undefined && ownerSessionId !== undefined && requested !== ownerSessionId) {
+    throw new Error(`${label} belongs to session ${ownerSessionId}, not ${requested}.`);
+  }
+}
+
+function assertGraphSession(payload: Record<string, unknown>, ownerSessionId: string | undefined, graphId: string): void {
+  const requested = requestedSessionOf(payload);
+  if (requested !== undefined && ownerSessionId !== undefined && requested !== ownerSessionId) {
+    throw new Error(`Plan ${graphId} belongs to another session.`);
   }
 }
 

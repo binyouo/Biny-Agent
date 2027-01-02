@@ -1,0 +1,20 @@
+{
+  "name": "page-is-exactly-the-rest-without-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "b\nc",
+    "lines": 2,
+    "hasMore": false
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "invalid-utf8-across-chunk-boundary-four-byte",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65534
+      },
+      {
+        "base64": "8J//"
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65540,
+    "contentSha256": "6308788573dfdd91b293574b77680e406d02e72e69bfb3cc3c70b507bae11cdf",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

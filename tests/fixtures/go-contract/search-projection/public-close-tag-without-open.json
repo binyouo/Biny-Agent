@@ -1,0 +1,52 @@
+{
+  "name": "public-close-tag-without-open",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"visible\\n</think>\\ndropped\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n</thinking> dropped\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n  </think>\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n</think> dropped\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n</think>x is kept\\nafter\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n</think>kept\"}\n{\"type\":\"assistant_message\",\"content\":\"a </think> mid-line is kept\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "visible\n</think>x is kept\nafter",
+        "tokens": "visible /think is kept after"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "visible\n</think>kept",
+        "tokens": "visible /think kept"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "a </think> mid-line is kept",
+        "tokens": "/think mid-line is kept"
+      }
+    ]
+  }
+}

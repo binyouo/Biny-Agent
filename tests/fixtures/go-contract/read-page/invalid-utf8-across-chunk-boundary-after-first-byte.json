@@ -1,0 +1,31 @@
+{
+  "name": "invalid-utf8-across-chunk-boundary-after-first-byte",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "base64": "5A=="
+      },
+      {
+        "text": "a\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65539,
+    "contentSha256": "d458e49c88e7363fd36b292d116b09a3ab8a77d3a7ec2f8326b204bcabc567ba",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

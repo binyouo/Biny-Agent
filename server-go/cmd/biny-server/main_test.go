@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/frame"
 	"github.com/binyouo/Biny-Agent/server-go/internal/usagescan"
@@ -227,10 +228,10 @@ func TestE2EProtocolLifecycle(t *testing.T) {
 	if hello.ProtocolVersion != 1 || hello.ServerVersion != "e2e-version" {
 		t.Fatalf("hello = %+v", hello)
 	}
-	if len(hello.Revisions) != 2 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 {
-		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1", hello.Revisions)
+	if len(hello.Revisions) != 4 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 || hello.Revisions["search.project"] != 2 || hello.Revisions["read.page"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:2 read.page:1", hello.Revisions)
 	}
-	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "read.page", "search.project", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, wantMethods)
 	}
@@ -281,7 +282,7 @@ func TestE2EDebugMethodsDisabled(t *testing.T) {
 	hello := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, c.hello("h1"))
-	want := []string{"cancel", "hello", "ping", "shutdown", "usage.scan", "workspace.scan"}
+	want := []string{"cancel", "hello", "ping", "read.page", "search.project", "shutdown", "usage.scan", "workspace.scan"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, want)
 	}
@@ -908,5 +909,240 @@ func TestE2EWorkspaceScanCancelAndDeadline(t *testing.T) {
 	c.sendRawRequestDeadline("ws-deadline", "workspace.scan", []byte(deadlineParams), 1)
 	requireError(t, c.read(5*time.Second), "ws-deadline", "deadline_exceeded")
 
+	c.shutdown()
+}
+
+type searchProjectionFixture struct {
+	Name  string `json:"name"`
+	Input struct {
+		Text   *string `json:"text"`
+		Base64 *string `json:"base64"`
+	} `json:"input"`
+	Expected json.RawMessage `json:"expected"`
+	GoError  string          `json:"goError"`
+}
+
+func searchProjectionFixtureDir(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Dir(file)
+	for {
+		candidate := filepath.Join(dir, "tests", "fixtures", "go-contract", "search-projection")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("search-projection fixture directory not found walking up from %s", filepath.Dir(file))
+		}
+		dir = parent
+	}
+}
+
+func loadSearchProjectionFixture(t *testing.T, dir, name string) searchProjectionFixture {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	var fixture searchProjectionFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("decode fixture %s: %v", name, err)
+	}
+	if fixture.Name != strings.TrimSuffix(name, ".json") {
+		t.Fatalf("fixture name = %q, file %s", fixture.Name, name)
+	}
+	return fixture
+}
+
+func searchFixtureInputBytes(t *testing.T, fixture searchProjectionFixture) []byte {
+	t.Helper()
+	if fixture.Input.Text != nil {
+		return []byte(*fixture.Input.Text)
+	}
+	if fixture.Input.Base64 == nil {
+		t.Fatalf("fixture %s has no input", fixture.Name)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(*fixture.Input.Base64)
+	if err != nil {
+		t.Fatalf("fixture %s base64: %v", fixture.Name, err)
+	}
+	return decoded
+}
+
+func TestE2ESearchProject(t *testing.T) {
+	c := startServer(t)
+	hello := decodeResult[struct {
+		Methods   []string       `json:"methods"`
+		Revisions map[string]int `json:"revisions"`
+	}](t, c.hello("h1"))
+	if hello.Revisions["search.project"] != 2 {
+		t.Fatalf("revisions = %v, want search.project:2", hello.Revisions)
+	}
+	found := false
+	for _, methodName := range hello.Methods {
+		if methodName == "search.project" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("methods %v do not include search.project", hello.Methods)
+	}
+
+	dir := searchProjectionFixtureDir(t)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read fixture dir: %v", err)
+	}
+	files := make([]string, 0)
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+			files = append(files, entry.Name())
+		}
+	}
+	if len(files) == 0 {
+		t.Fatalf("no search-projection fixtures in %s", dir)
+	}
+	for _, name := range files {
+		fixture := loadSearchProjectionFixture(t, dir, name)
+		input := searchFixtureInputBytes(t, fixture)
+		params, err := json.Marshal(map[string]string{"contentBase64": base64.StdEncoding.EncodeToString(input)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := "sp-" + strings.TrimSuffix(name, ".json")
+		c.sendRawRequest(id, "search.project", params)
+		resp := c.read(10 * time.Second)
+		if fixture.GoError != "" {
+			requireError(t, resp, id, fixture.GoError)
+			continue
+		}
+		if !resp.OK {
+			t.Fatalf("%s failed: %+v", name, resp.Error)
+		}
+		var got any
+		if err := json.Unmarshal(resp.Result, &got); err != nil {
+			t.Fatalf("%s: decode result: %v", name, err)
+		}
+		var want any
+		if err := json.Unmarshal(fixture.Expected, &want); err != nil {
+			t.Fatalf("%s: decode expected: %v", name, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s mismatch\n got: %s\nwant: %s", name, resp.Result, fixture.Expected)
+		}
+	}
+	c.shutdown()
+}
+
+func buildLargeSearchProjectionBatch(t *testing.T) []byte {
+	t.Helper()
+	var b strings.Builder
+	for i := 0; b.Len() < 4*1024*1024; i++ {
+		fmt.Fprintf(&b, `{"type":"user_message","messageId":"m-%d","content":"第 %d 条会话消息：search projection cancellation and deadline 中文分词测试 %d"}`+"\n", i, i, i)
+	}
+	return []byte(b.String())
+}
+
+func TestE2ESearchProjectCancelAndDeadline(t *testing.T) {
+	large := buildLargeSearchProjectionBatch(t)
+	params, err := json.Marshal(map[string]string{"contentBase64": base64.StdEncoding.EncodeToString(large)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := startServer(t)
+	c.hello("h1")
+
+	c.sendRawRequest("sp-cancel", "search.project", params)
+	c.send(map[string]any{"id": "sp-cancel-op", "method": "cancel", "params": map[string]any{"targetId": "sp-cancel"}})
+	responses := map[string]wireResponse{}
+	for range 2 {
+		resp := c.read(10 * time.Second)
+		responses[resp.ID] = resp
+	}
+	cancelResp := responses["sp-cancel-op"]
+	if !cancelResp.OK {
+		t.Fatalf("cancel failed: %+v", cancelResp.Error)
+	}
+	var cancelResult struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := json.Unmarshal(cancelResp.Result, &cancelResult); err != nil || !cancelResult.Cancelled {
+		t.Fatalf("cancel result = %s err=%v, want cancelled:true", cancelResp.Result, err)
+	}
+	requireError(t, responses["sp-cancel"], "sp-cancel", "cancelled")
+
+	c.sendRawRequestDeadline("sp-deadline", "search.project", params, 1)
+	requireError(t, c.read(10*time.Second), "sp-deadline", "deadline_exceeded")
+
+	c.send(map[string]any{"id": "ping-after", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(3*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after search.project cancel/deadline")
+	}
+	c.shutdown()
+}
+
+func TestE2ESearchProjectSingleLineCancelAndDeadline(t *testing.T) {
+	var content strings.Builder
+	const alphabet = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥春夏秋冬东南西北金木水火土日月星辰山川河海风雨雷电"
+	for content.Len() < 4_000_000 {
+		content.WriteString(alphabet)
+	}
+	text := content.String()
+	for len(text) > 4_000_000 {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = text[:len(text)-size]
+	}
+	line := `{"type":"user_message","content":"` + text + `"}` + "\n"
+	params, err := json.Marshal(map[string]string{"contentBase64": base64.StdEncoding.EncodeToString([]byte(line))})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := startServer(t)
+	c.hello("h1")
+
+	start := time.Now()
+	c.sendRawRequest("sp-single-cancel", "search.project", params)
+	c.send(map[string]any{"id": "sp-single-cancel-op", "method": "cancel", "params": map[string]any{"targetId": "sp-single-cancel"}})
+	responses := map[string]wireResponse{}
+	for range 2 {
+		resp := c.read(5 * time.Second)
+		responses[resp.ID] = resp
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("single-line cancel took %s, want < 500ms", elapsed)
+	}
+	cancelResp := responses["sp-single-cancel-op"]
+	if !cancelResp.OK {
+		t.Fatalf("cancel failed: %+v", cancelResp.Error)
+	}
+	var cancelResult struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := json.Unmarshal(cancelResp.Result, &cancelResult); err != nil || !cancelResult.Cancelled {
+		t.Fatalf("cancel result = %s err=%v, want cancelled:true", cancelResp.Result, err)
+	}
+	requireError(t, responses["sp-single-cancel"], "sp-single-cancel", "cancelled")
+
+	deadlineStart := time.Now()
+	c.sendRawRequestDeadline("sp-single-deadline", "search.project", params, 50)
+	requireError(t, c.read(5*time.Second), "sp-single-deadline", "deadline_exceeded")
+	if elapsed := time.Since(deadlineStart); elapsed > 500*time.Millisecond {
+		t.Fatalf("single-line deadline took %s, want < 500ms", elapsed)
+	}
+
+	c.send(map[string]any{"id": "ping-after-single", "method": "ping"})
+	if pong := decodeResult[struct {
+		Pong bool `json:"pong"`
+	}](t, c.read(3*time.Second)); !pong.Pong {
+		t.Fatal("server did not keep serving after single-line cancel/deadline")
+	}
 	c.shutdown()
 }

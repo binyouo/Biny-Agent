@@ -520,11 +520,18 @@ const goBackendSchema = z.object({
   enabled: z.boolean().default(false),
   modules: z.object({
     usageScan: z.boolean().default(false),
-    workspaceScan: z.boolean().default(false)
-  }).default({ usageScan: false, workspaceScan: false }),
+    workspaceScan: z.boolean().default(false),
+    /** 会话搜索索引的行由 Go 计算。算出的行写进索引，关闭开关后仍会被读到。 */
+    searchProjection: z.boolean().default(false),
+    /**
+     * Read 工具读本机文件的一页由 Go 完成。没有这一项等同于 false；写成可选是为了默认配置的形状不变，
+     * 关闭时不写进配置文件。
+     */
+    readPage: z.boolean().optional()
+  }).default({ usageScan: false, workspaceScan: false, searchProjection: false }),
   /** 相对路径以 Biny 安装根目录为准；未设置时使用其中的 out/native/biny-server。 */
   binaryPath: z.string().trim().min(1).optional()
-}).default({ enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: undefined });
+}).default({ enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: false }, binaryPath: undefined });
 
 const webSchema = z.object({
   search: webSearchSchema,
@@ -890,7 +897,7 @@ export const defaultConfig: AgentConfig = {
   imageGen: { model: undefined, localModel: undefined, aspectRatio: undefined },
   telemetry: { enabled: false, recordInputs: false, recordOutputs: false },
   redaction: { enabled: false },
-  goBackend: { enabled: false, modules: { usageScan: false, workspaceScan: false }, binaryPath: undefined },
+  goBackend: { enabled: false, modules: { usageScan: false, workspaceScan: false, searchProjection: false }, binaryPath: undefined },
   extensions: {
     mcp: {},
     skills: [...DEFAULT_PROJECT_SKILL_PATHS],

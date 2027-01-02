@@ -1,0 +1,20 @@
+{
+  "name": "two-empty-lines-second",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "\n\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 1,
+    "hasMore": false
+  }
+}

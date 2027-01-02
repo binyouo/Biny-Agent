@@ -1,0 +1,40 @@
+{
+  "name": "whitespace-only-content",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"\"}\n{\"type\":\"user_message\",\"content\":\" \"}\n{\"type\":\"user_message\",\"content\":\" \\t\\n\\r\"}\n{\"type\":\"user_message\",\"content\":\"﻿\"}\n{\"type\":\"user_message\",\"content\":\" 　  \"}\n{\"type\":\"user_message\",\"content\":\"\"}\n{\"type\":\"user_message\",\"content\":\"​\"}\n{\"type\":\"user_message\",\"content\":\"᠎\"}\n{\"type\":\"user_message\",\"content\":\"\\u0000\"}\n{\"type\":\"user_message\",\"content\":\"\\u001f\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 6,
+        "role": "user",
+        "content": "",
+        "tokens": ""
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "​",
+        "tokens": ""
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "᠎",
+        "tokens": ""
+      },
+      {
+        "line": 9,
+        "role": "user",
+        "content": "\u0000",
+        "tokens": ""
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "\u001f",
+        "tokens": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "runtime-on-other-events",
+  "input": {
+    "text": "{\"type\":\"tool_result\",\"tool\":\"t\",\"runtime\":[]}\n{\"type\":\"error\",\"message\":\"m\",\"runtime\":{\"eventId\":\"\",\"eventSeq\":0}}\n{\"type\":\"user_message\",\"content\":\"after\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 3,
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  }
+}

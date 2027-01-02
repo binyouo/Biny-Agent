@@ -1,0 +1,26 @@
+{
+  "name": "path-other-normalization",
+  "file": {
+    "kind": "regular",
+    "name": "é.txt",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "é.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "requires": [
+    "normalizationInsensitive"
+  ],
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_file_binding"
+}

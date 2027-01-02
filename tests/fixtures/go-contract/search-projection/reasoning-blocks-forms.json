@@ -1,0 +1,28 @@
+{
+  "name": "reasoning-blocks-forms",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":\"\"}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":\"t\",\"providerOptions\":{}},{\"text\":\"u\",\"providerOptions\":{\"a\":{\"b\":1}},\"extra\":1}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":1}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"Text\":\"t\"}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":\"t\",\"providerOptions\":[]}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":\"t\",\"providerOptions\":null}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":\"t\",\"providerOptions\":\"x\"}]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[null]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[\"t\"]}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":{}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":null}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"reasoningBlocks\":[{\"text\":\"t\"},[]]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

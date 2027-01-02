@@ -357,26 +357,24 @@ async function coldRunReadsDoNotInitializeSessions(): Promise<void> {
   } finally { await f.close(); }
 }
 
-async function coldRunReadWaitsForBorrowedAuthorityRestart(): Promise<void> {
+async function coldRunReadStaysAvailableDuringRestart(): Promise<void> {
   const entered = deferred<void>();
   const release = deferred<void>();
   const f = await fixture(async () => { entered.resolve(); await release.promise; });
   f.local.commands.runtimeAuthority.startRun({ runId: "cold-run", sessionId: "cold-session", turnId: "cold-turn" });
   const restart = f.request("runtime.restart", { sessionId: "session-a" });
-  let settled = false;
-  let read: Promise<unknown> | undefined;
   try {
     await bounded(entered.promise, "restart factory entry");
-    read = f.request<{ runId: string }>("run.inspect", { runId: "cold-run" }).finally(() => { settled = true; });
-    await bounded(f.request("host.info"), "host status during restart");
-    assert.equal(settled, false, "reads wait for the authority connection they borrow");
+    // 存储归 Host 所有，默认会话正在重建时读取也不受影响。
+    const read = await bounded(f.request<{ runId: string }>("run.inspect", { runId: "cold-run" }), "read during restart");
+    assert.equal(read.runId, "cold-run");
     release.resolve();
     await restart;
-    assert.equal((await bounded(read, "read after restart") as { runId: string }).runId, "cold-run");
+    assert.equal((await f.request<{ runId: string }>("run.inspect", { runId: "cold-run" })).runId, "cold-run");
     assert.deepEqual(f.creations, ["session-a"], "reading the cold owner must not create another runtime");
   } finally {
     release.resolve();
-    await Promise.allSettled([restart, read]);
+    await Promise.allSettled([restart]);
     await f.close();
   }
 }
@@ -418,10 +416,9 @@ async function runReadDuringRestartRejectsShutdown(): Promise<void> {
   let read: Promise<unknown> | undefined;
   try {
     await bounded(entered.promise, "restart factory entry");
+    const closing = f.host.close();
     read = f.request("run.inspect", { runId: "cold-run" });
     void read.catch(() => undefined);
-    await f.request("host.info");
-    const closing = f.host.close();
     release.resolve();
     await assert.rejects(read, /shutting down/u);
     await Promise.allSettled([restart, closing]);
@@ -561,7 +558,7 @@ async function approvalDoesNotHoldMutationOrAdmission(): Promise<void> {
 }
 
 const failures: string[] = [];
-for (const test of [taskCompletionDoesNotHoldAdmission, cancellationBeforeAndAfterDurableAdmission, terminalTaskWithPendingRpcPreventsRetirement, cancellationBypassesSlowMutation, toolCatalogBypassesUnrelatedMaintenance, readOnlyCommandsBypassUnrelatedMaintenance, structuredReadsBypassUnrelatedMaintenance, todoReadDoesNotPublishUnchangedSnapshot, auditedStatusReadsRetainSessionOrdering, coldRunReadsDoNotInitializeSessions, coldRunReadWaitsForBorrowedAuthorityRestart, runReadWaitsForSameRunAdmission, runReadDuringRestartRejectsShutdown, diaryDoesNotHoldAdmission, heartbeatCompletionAndErrorsKeepRpcSemantics, queuedDiaryRechecksDrainAndRuntime, approvalDoesNotHoldMutationOrAdmission]) {
+for (const test of [taskCompletionDoesNotHoldAdmission, cancellationBeforeAndAfterDurableAdmission, terminalTaskWithPendingRpcPreventsRetirement, cancellationBypassesSlowMutation, toolCatalogBypassesUnrelatedMaintenance, readOnlyCommandsBypassUnrelatedMaintenance, structuredReadsBypassUnrelatedMaintenance, todoReadDoesNotPublishUnchangedSnapshot, auditedStatusReadsRetainSessionOrdering, coldRunReadsDoNotInitializeSessions, coldRunReadStaysAvailableDuringRestart, runReadWaitsForSameRunAdmission, runReadDuringRestartRejectsShutdown, diaryDoesNotHoldAdmission, heartbeatCompletionAndErrorsKeepRpcSemantics, queuedDiaryRechecksDrainAndRuntime, approvalDoesNotHoldMutationOrAdmission]) {
   try { await test(); console.log(`PASS ${test.name}`); }
   catch (error) { failures.push(`${test.name}: ${error instanceof Error ? error.stack : String(error)}`); }
 }

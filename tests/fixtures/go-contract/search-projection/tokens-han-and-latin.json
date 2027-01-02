@@ -1,0 +1,34 @@
+{
+  "name": "tokens-han-and-latin",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"帮我修复 login 页面的空指针异常\"}\n{\"type\":\"user_message\",\"content\":\"部署v2版本到prod环境\"}\n{\"type\":\"user_message\",\"content\":\"中A文b字\"}\n{\"type\":\"user_message\",\"content\":\"文件a.ts第10行\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "帮我修复 login 页面的空指针异常",
+        "tokens": "login 帮我 我修 修复 页面 面的 的空 空指 指针 针异 异常"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "部署v2版本到prod环境",
+        "tokens": "v2 prod 部署 版本 本到 环境"
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "中A文b字",
+        "tokens": "中 文 字"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "文件a.ts第10行",
+        "tokens": "a.ts 10 文件 第 行"
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "two-lines-last-without-newline-second",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "one\ntwo"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "two",
+    "lines": 1,
+    "hasMore": false
+  }
+}

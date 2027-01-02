@@ -1,0 +1,16 @@
+{
+  "name": "context-state-on-assistant-message",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  }
+}

@@ -1,0 +1,442 @@
+{
+  "name": "context-state-fields-budget-breakdown-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.messages valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.messages valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":-0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.messages valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0.0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.messages valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":1,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.messages valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":1.0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.messages valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":1e0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.messages valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":1e-400,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.messages valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":-1e-400,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.messages valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0.5,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.messages valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":4.9e-324,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.messages valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":9007199254740992,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.messages valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":1.7976931348623157e308,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.mcpTools valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.mcpTools valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":-0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.mcpTools valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0.0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.mcpTools valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":1,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.mcpTools valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":1.0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.mcpTools valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":1e0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.mcpTools valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":1e-400,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.mcpTools valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":-1e-400,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.mcpTools valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0.5,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.mcpTools valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":4.9e-324,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.mcpTools valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":9007199254740992,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.mcpTools valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":1.7976931348623157e308,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemTools valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemTools valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":-0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemTools valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0.0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemTools valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":1,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemTools valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":1.0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemTools valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":1e0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemTools valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":1e-400,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemTools valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":-1e-400,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemTools valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0.5,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemTools valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":4.9e-324,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemTools valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":9007199254740992,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemTools valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":1.7976931348623157e308,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.skills valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.skills valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":-0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.skills valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0.0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.skills valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":1,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.skills valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":1.0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.skills valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":1e0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.skills valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":1e-400,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.skills valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":-1e-400,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.skills valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0.5,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.skills valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":4.9e-324,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.skills valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":9007199254740992,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.skills valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":1.7976931348623157e308,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemPrompt valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemPrompt valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":-0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemPrompt valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0.0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemPrompt valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":1,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemPrompt valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":1.0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemPrompt valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":1e0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemPrompt valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":1e-400,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemPrompt valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":-1e-400,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemPrompt valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0.5,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemPrompt valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":4.9e-324,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.systemPrompt valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":9007199254740992,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.systemPrompt valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":1.7976931348623157e308,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.other valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.other valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":-0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.other valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0.0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.other valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":1}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.other valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":1.0}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.other valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":1e0}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.other valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":1e-400}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.other valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":-1e-400}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.other valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":0.5}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.other valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":4.9e-324}},\"compactedMessages\":0}}\n{\"type\":\"assistant_message\",\"content\":\"budget.breakdown.other valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":9007199254740992}},\"compactedMessages\":0}}\n{\"type\":\"user_message\",\"content\":\"budget.breakdown.other valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false,\"breakdown\":{\"messages\":0,\"mcpTools\":0,\"systemTools\":0,\"skills\":0,\"systemPrompt\":0,\"other\":1.7976931348623157e308}},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "budget.breakdown.messages valid 0",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "budget.breakdown.messages valid 1",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "budget.breakdown.messages valid 2",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "budget.breakdown.messages valid 3",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "budget.breakdown.messages valid 4",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "budget.breakdown.messages valid 5",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "budget.breakdown.messages valid 6",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "budget.breakdown.messages valid 7",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "budget.breakdown.messages valid 8",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "budget.breakdown.messages valid 9",
+        "tokens": "budget.breakdown.messages valid"
+      },
+      {
+        "line": 11,
+        "role": "assistant",
+        "content": "budget.breakdown.messages valid 10",
+        "tokens": "budget.breakdown.messages valid 10"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "budget.breakdown.messages valid 11",
+        "tokens": "budget.breakdown.messages valid 11"
+      },
+      {
+        "line": 13,
+        "role": "assistant",
+        "content": "budget.breakdown.mcpTools valid 0",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 14,
+        "role": "user",
+        "content": "budget.breakdown.mcpTools valid 1",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 15,
+        "role": "assistant",
+        "content": "budget.breakdown.mcpTools valid 2",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 16,
+        "role": "user",
+        "content": "budget.breakdown.mcpTools valid 3",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 17,
+        "role": "assistant",
+        "content": "budget.breakdown.mcpTools valid 4",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 18,
+        "role": "user",
+        "content": "budget.breakdown.mcpTools valid 5",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 19,
+        "role": "assistant",
+        "content": "budget.breakdown.mcpTools valid 6",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 20,
+        "role": "user",
+        "content": "budget.breakdown.mcpTools valid 7",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 21,
+        "role": "assistant",
+        "content": "budget.breakdown.mcpTools valid 8",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 22,
+        "role": "user",
+        "content": "budget.breakdown.mcpTools valid 9",
+        "tokens": "budget.breakdown.mcptools valid"
+      },
+      {
+        "line": 23,
+        "role": "assistant",
+        "content": "budget.breakdown.mcpTools valid 10",
+        "tokens": "budget.breakdown.mcptools valid 10"
+      },
+      {
+        "line": 24,
+        "role": "user",
+        "content": "budget.breakdown.mcpTools valid 11",
+        "tokens": "budget.breakdown.mcptools valid 11"
+      },
+      {
+        "line": 25,
+        "role": "assistant",
+        "content": "budget.breakdown.systemTools valid 0",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 26,
+        "role": "user",
+        "content": "budget.breakdown.systemTools valid 1",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 27,
+        "role": "assistant",
+        "content": "budget.breakdown.systemTools valid 2",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 28,
+        "role": "user",
+        "content": "budget.breakdown.systemTools valid 3",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 29,
+        "role": "assistant",
+        "content": "budget.breakdown.systemTools valid 4",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 30,
+        "role": "user",
+        "content": "budget.breakdown.systemTools valid 5",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 31,
+        "role": "assistant",
+        "content": "budget.breakdown.systemTools valid 6",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 32,
+        "role": "user",
+        "content": "budget.breakdown.systemTools valid 7",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 33,
+        "role": "assistant",
+        "content": "budget.breakdown.systemTools valid 8",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 34,
+        "role": "user",
+        "content": "budget.breakdown.systemTools valid 9",
+        "tokens": "budget.breakdown.systemtools valid"
+      },
+      {
+        "line": 35,
+        "role": "assistant",
+        "content": "budget.breakdown.systemTools valid 10",
+        "tokens": "budget.breakdown.systemtools valid 10"
+      },
+      {
+        "line": 36,
+        "role": "user",
+        "content": "budget.breakdown.systemTools valid 11",
+        "tokens": "budget.breakdown.systemtools valid 11"
+      },
+      {
+        "line": 37,
+        "role": "assistant",
+        "content": "budget.breakdown.skills valid 0",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 38,
+        "role": "user",
+        "content": "budget.breakdown.skills valid 1",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 39,
+        "role": "assistant",
+        "content": "budget.breakdown.skills valid 2",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 40,
+        "role": "user",
+        "content": "budget.breakdown.skills valid 3",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 41,
+        "role": "assistant",
+        "content": "budget.breakdown.skills valid 4",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 42,
+        "role": "user",
+        "content": "budget.breakdown.skills valid 5",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 43,
+        "role": "assistant",
+        "content": "budget.breakdown.skills valid 6",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 44,
+        "role": "user",
+        "content": "budget.breakdown.skills valid 7",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 45,
+        "role": "assistant",
+        "content": "budget.breakdown.skills valid 8",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 46,
+        "role": "user",
+        "content": "budget.breakdown.skills valid 9",
+        "tokens": "budget.breakdown.skills valid"
+      },
+      {
+        "line": 47,
+        "role": "assistant",
+        "content": "budget.breakdown.skills valid 10",
+        "tokens": "budget.breakdown.skills valid 10"
+      },
+      {
+        "line": 48,
+        "role": "user",
+        "content": "budget.breakdown.skills valid 11",
+        "tokens": "budget.breakdown.skills valid 11"
+      },
+      {
+        "line": 49,
+        "role": "assistant",
+        "content": "budget.breakdown.systemPrompt valid 0",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 50,
+        "role": "user",
+        "content": "budget.breakdown.systemPrompt valid 1",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 51,
+        "role": "assistant",
+        "content": "budget.breakdown.systemPrompt valid 2",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 52,
+        "role": "user",
+        "content": "budget.breakdown.systemPrompt valid 3",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 53,
+        "role": "assistant",
+        "content": "budget.breakdown.systemPrompt valid 4",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 54,
+        "role": "user",
+        "content": "budget.breakdown.systemPrompt valid 5",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 55,
+        "role": "assistant",
+        "content": "budget.breakdown.systemPrompt valid 6",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 56,
+        "role": "user",
+        "content": "budget.breakdown.systemPrompt valid 7",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 57,
+        "role": "assistant",
+        "content": "budget.breakdown.systemPrompt valid 8",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 58,
+        "role": "user",
+        "content": "budget.breakdown.systemPrompt valid 9",
+        "tokens": "budget.breakdown.systemprompt valid"
+      },
+      {
+        "line": 59,
+        "role": "assistant",
+        "content": "budget.breakdown.systemPrompt valid 10",
+        "tokens": "budget.breakdown.systemprompt valid 10"
+      },
+      {
+        "line": 60,
+        "role": "user",
+        "content": "budget.breakdown.systemPrompt valid 11",
+        "tokens": "budget.breakdown.systemprompt valid 11"
+      },
+      {
+        "line": 61,
+        "role": "assistant",
+        "content": "budget.breakdown.other valid 0",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 62,
+        "role": "user",
+        "content": "budget.breakdown.other valid 1",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 63,
+        "role": "assistant",
+        "content": "budget.breakdown.other valid 2",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 64,
+        "role": "user",
+        "content": "budget.breakdown.other valid 3",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 65,
+        "role": "assistant",
+        "content": "budget.breakdown.other valid 4",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 66,
+        "role": "user",
+        "content": "budget.breakdown.other valid 5",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 67,
+        "role": "assistant",
+        "content": "budget.breakdown.other valid 6",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 68,
+        "role": "user",
+        "content": "budget.breakdown.other valid 7",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 69,
+        "role": "assistant",
+        "content": "budget.breakdown.other valid 8",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 70,
+        "role": "user",
+        "content": "budget.breakdown.other valid 9",
+        "tokens": "budget.breakdown.other valid"
+      },
+      {
+        "line": 71,
+        "role": "assistant",
+        "content": "budget.breakdown.other valid 10",
+        "tokens": "budget.breakdown.other valid 10"
+      },
+      {
+        "line": 72,
+        "role": "user",
+        "content": "budget.breakdown.other valid 11",
+        "tokens": "budget.breakdown.other valid 11"
+      }
+    ]
+  }
+}

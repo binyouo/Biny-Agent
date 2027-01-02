@@ -16,6 +16,7 @@
   "src/session/localReferences.ts -> src/agent/context/memoryStorage.ts",
   "src/session/replay.ts -> src/agent/modelMessages.ts",
   "src/session/searchIndexStore.ts -> src/agent/context/memoryFormat.ts",
+  "src/session/searchProjection.ts -> src/agent/context/memoryFormat.ts",
   "src/tools/askUserQuestion.ts -> src/runtime/userInput.ts",
   "src/tools/file/readFile.ts -> src/session/toolResultArchive.ts",
   "src/tools/projectHandoff.ts -> src/runtime/projectHandoff.ts",

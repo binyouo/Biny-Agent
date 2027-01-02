@@ -1,0 +1,24 @@
+{
+  "name": "line-over-limit-without-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048577
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "error": {
+      "message": "File contains a line exceeding the 1048576-byte streamed line limit."
+    }
+  },
+  "goError": "unsupported_line_length"
+}

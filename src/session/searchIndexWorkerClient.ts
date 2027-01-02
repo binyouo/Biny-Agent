@@ -1,12 +1,16 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import type { SessionSearchBatchProjector } from "./searchProjection.js";
 
 interface PendingIndex {
   id: number;
   sessionId: string;
   filePath: string;
   signal: AbortSignal;
+  project?: SessionSearchBatchProjector;
+  /** 请求结束时触发，让还在计算的那一批停下。 */
+  settled: AbortController;
   abort: () => void;
   resolve: (count: number) => void;
   reject: (error: unknown) => void;
@@ -16,10 +20,13 @@ interface IndexReply {
   id: number;
   count?: number;
   error?: { name: string; message: string; code?: string };
+  /** worker 交出来计算的一批行，不是索引的结果。 */
+  project?: { byteLength: number; bytes?: Uint8Array };
 }
 
 export interface SessionSearchWorkerLease {
-  index(sessionId: string, filePath: string, signal: AbortSignal): Promise<number>;
+  /** project 在调用方的线程里执行，见 SessionSearchBatchProjector。 */
+  index(sessionId: string, filePath: string, signal: AbortSignal, project?: SessionSearchBatchProjector): Promise<number>;
   release(): Promise<void>;
 }
 
@@ -36,9 +43,9 @@ export function acquireSessionSearchWorker(agentRoot: string): SessionSearchWork
   const entry = shared;
   let released = false;
   return {
-    index: (sessionId, filePath, signal) => released
+    index: (sessionId, filePath, signal, project) => released
       ? Promise.reject(new Error("Session history worker lease released."))
-      : entry.worker.index(sessionId, filePath, signal),
+      : entry.worker.index(sessionId, filePath, signal, project),
     async release() {
       if (released) return;
       released = true;
@@ -71,7 +78,10 @@ class SessionSearchWorker {
       workerData: { agentRoot }, execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 256, stackSizeMb: 4 }
     });
-    this.worker.on("message", (reply: IndexReply) => this.complete(reply));
+    this.worker.on("message", (reply: IndexReply) => {
+      if (reply.project) void this.project(reply.id, reply.project);
+      else this.complete(reply);
+    });
     this.worker.once("error", error => { this.failure ??= error; });
     this.exited = new Promise(resolve => this.worker.once("exit", code => {
       clearTimeout(this.deadline);
@@ -84,13 +94,13 @@ class SessionSearchWorker {
     this.worker.unref();
   }
 
-  index(sessionId: string, filePath: string, signal: AbortSignal): Promise<number> {
+  index(sessionId: string, filePath: string, signal: AbortSignal, project?: SessionSearchBatchProjector): Promise<number> {
     signal.throwIfAborted();
     if (this.failure || this.closing) return Promise.reject(this.failure ?? new Error("Session history worker closed."));
     if (this.queue.length + Number(Boolean(this.active)) >= 64) return Promise.reject(new Error("Too many pending session history indexing requests."));
     return new Promise((resolve, reject) => {
       const request: PendingIndex = {
-        id: ++this.nextId, sessionId, filePath, signal, resolve, reject,
+        id: ++this.nextId, sessionId, filePath, signal, project, settled: new AbortController(), resolve, reject,
         abort: () => {
           if (this.active === request) {
             this.worker.postMessage({ type: "cancel", id: request.id });
@@ -130,7 +140,20 @@ class SessionSearchWorker {
       this.failure ??= new Error("Session history indexing timed out.");
       void this.worker.terminate();
     }, 30_000);
-    this.worker.postMessage({ type: "index", id: request.id, sessionId: request.sessionId, filePath: request.filePath });
+    this.worker.postMessage({ type: "index", id: request.id, sessionId: request.sessionId, filePath: request.filePath, delegate: Boolean(request.project) });
+  }
+
+  /**
+   * 在这个线程里计算 worker 交出来的一批。没有结果或计算出错时回复空，worker 自己用 TypeScript 计算；
+   * 请求已经结束或取消时不回复，worker 那边已经收到取消。
+   */
+  private async project(id: number, batch: { byteLength: number; bytes?: Uint8Array }): Promise<void> {
+    const request = this.active;
+    if (!request || request.id !== id) return;
+    const bytes = batch.bytes && Buffer.from(batch.bytes.buffer, batch.bytes.byteOffset, batch.bytes.byteLength);
+    const signal = AbortSignal.any([request.signal, request.settled.signal]);
+    const rows = await request.project?.({ byteLength: batch.byteLength, bytes }, signal).catch(() => undefined);
+    if (this.active === request && !signal.aborted) this.worker.postMessage({ type: "projected", id, rows });
   }
 
   private complete(reply: IndexReply): void {
@@ -145,6 +168,8 @@ class SessionSearchWorker {
 
   private settle(request: PendingIndex, count?: number, error?: unknown): void {
     request.signal.removeEventListener("abort", request.abort);
+    // worker 超时被终止或提前退出时，交出去的那一批可能还在计算，没有人再需要它的结果。
+    request.settled.abort(new Error("Session history indexing request settled."));
     if (request.signal.aborted) request.reject(request.signal.reason);
     else if (error) request.reject(error);
     else request.resolve(count ?? 0);

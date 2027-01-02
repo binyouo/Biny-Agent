@@ -1,0 +1,25 @@
+{
+  "name": "change-touch-during-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "change": {
+    "atLine": 1,
+    "action": "touch"
+  },
+  "expected": {
+    "error": {
+      "message": "File changed while it was being read."
+    }
+  },
+  "goError": "unsupported_file_change"
+}

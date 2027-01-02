@@ -1,0 +1,10 @@
+{
+  "name": "refusal-order-number-inside-context-state",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"contextState\":{\"compactedMessages\":0e1000,\"lastCompactedAt\":\"1\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_number_notation"
+}

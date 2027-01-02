@@ -13,7 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { configSchema, type AgentConfig, type ModelAliasConfig } from "../config/schema.js";
 import { createFileConfigStore, updateConfig, type AgentConfigStore } from "../config/store.js";
-import { AGENT_DATABASE_FILE, globalAgentDir } from "../config/paths.js";
+import { globalAgentDir } from "../config/paths.js";
 import type { SkillExtractionNotice, SkillExtractionOutcome } from "./skillExtraction.js";
 import {
   listModelChoices,
@@ -111,7 +111,7 @@ import { retainEmotionHistory, withEmotionHistory } from "./context/emotionHisto
 import { isActivityMemory } from "../activity/modelContext.js";
 import { activityContextForTurn, type ActivityChatContext } from "../activity/chatContext.js";
 import { isBareGreeting } from "../activity/greeting.js";
-import { ActivityStore } from "../activity/store.js";
+import { SharedActivityStore } from "../activity/sharedStore.js";
 import { runMemoryCommand } from "./context/memoryCommands.js";
 import { SessionSearchIndex } from "../session/searchIndex.js";
 import { LocalReferenceService, localReferenceContext, localReferenceProjectId } from "../session/localReferences.js";
@@ -203,11 +203,17 @@ export interface AgentSessionOptions {
   configStore?: AgentConfigStore;
   config: AgentConfig;
   model?: AgentModel;
+  /** Host 里所有会话共用的活动库连接，由提供者关闭。 */
+  activityStore?: SharedActivityStore;
   getActivityEmbeddingRuntime?: (signal?: AbortSignal) => Promise<EmbeddingModelRuntime | undefined>;
   toolRegistry: ToolRegistry;
   permissionManager: PermissionManager;
   recorder: SessionRecorder;
   releaseSessionResources?: () => Promise<void>;
+  /** 会话搜索索引的每批行交给它计算，见 SessionSearchBatchProjector；没有时由索引自己计算。 */
+  projectSearchBatch?: import("../session/searchProjection.js").SessionSearchBatchProjector;
+  /** 每个回合按编辑模式重建 Read 时交给它，见 ToolContext.readPage；没有时 Read 在本进程内读。 */
+  readPage?: import("../tools/types.js").ReadPageProvider;
   modelManager?: ModelManager;
   skillPrompt?: string | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string | undefined | Promise<string | undefined>);
   skillNames?: (selection?: AgentCapabilitySelection["skills"], runId?: string) => string[];
@@ -375,7 +381,7 @@ export class AgentSession {
   private readonly contextMemory: ContextMemory;
   private readonly createStagingContextMemory: () => ContextMemory;
   private readonly localMemory: LocalMemory;
-  private readonly sessionSearchIndex = new SessionSearchIndex();
+  private readonly sessionSearchIndex: SessionSearchIndex;
   private readonly identityStorage: IdentityStorage;
   private readonly soulStorage: SoulStorage;
   private readonly turnExtensions: TurnExtensions;
@@ -384,6 +390,8 @@ export class AgentSession {
   private readonly freshlyStartedRunIds = new Set<string>();
   private readonly activityContextAbort = new AbortController();
   private readonly pendingActivityContextTasks = new Set<Promise<unknown>>();
+  /** 没有传入共用连接时使用，随会话关闭。 */
+  private readonly ownActivityStore = new SharedActivityStore();
   private activityContextClose: Promise<void> | undefined;
   private readonly memoryModelFor: (field: MemoryModelField) => AgentModel;
   private readonly toolModel: () => AgentModel | undefined;
@@ -428,6 +436,7 @@ export class AgentSession {
   private activeModelOverride?: ModelManager;
   private activePersonalization: ResolvedChatPersonalization;
   constructor(private readonly options: AgentSessionOptions) {
+    this.sessionSearchIndex = new SessionSearchIndex(undefined, options.projectSearchBatch);
     this.activeConfig = options.config;
     this.activePersonalization = resolveChatPersonalization(
       options.config.context.memory,
@@ -694,7 +703,7 @@ export class AgentSession {
 
   private closeActivityContext(): Promise<void> {
     this.activityContextAbort.abort();
-    return this.activityContextClose ??= Promise.allSettled([...this.pendingActivityContextTasks]).then(() => undefined);
+    return this.activityContextClose ??= Promise.allSettled([...this.pendingActivityContextTasks]).then(async () => await this.ownActivityStore.close());
   }
 
   private activityContextPrompt(input: string, now: Date, signal?: AbortSignal): Promise<ActivityChatContext | undefined> {
@@ -705,16 +714,9 @@ export class AgentSession {
 
   private async readActivityContextPrompt(input: string, now: Date, signal: AbortSignal): Promise<ActivityChatContext | undefined> {
     if (!this.activeConfig.activity.enabled) return undefined;
-    const agentDir = globalAgentDir();
     try {
-      await fs.access(path.join(agentDir, AGENT_DATABASE_FILE));
-    } catch {
-      return undefined;
-    }
-    const store = new ActivityStore();
-    try {
-      await store.open(this.activeConfig.activity.outputDirectory, agentDir);
-      if (signal.aborted) return undefined;
+      const store = await (this.options.activityStore ?? this.ownActivityStore).acquire(this.activeConfig.activity.outputDirectory, globalAgentDir());
+      if (!store || signal.aborted) return undefined;
       return await activityContextForTurn({
         store, input, now, enabled: this.activeConfig.activity.enabled,
         getEmbeddingRuntime: this.options.getActivityEmbeddingRuntime
@@ -724,8 +726,6 @@ export class AgentSession {
       });
     } catch {
       return undefined;
-    } finally {
-      await store.close();
     }
   }
 
@@ -4621,6 +4621,7 @@ export class AgentSession {
       recorder: this.recorder,
       contextMemory: this.contextMemory,
       toolRegistry: this.options.toolRegistry,
+      readPage: this.options.readPage,
       prepareToolDiscovery: this.options.prepareToolDiscovery,
       permissionManager: this.options.permissionManager,
       confirmPermission: runOptions.confirmPermission,

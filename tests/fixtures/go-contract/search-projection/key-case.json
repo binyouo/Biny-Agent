@@ -1,0 +1,36 @@
+{
+  "name": "key-case",
+  "input": {
+    "text": "{\"Type\":\"user_message\",\"content\":\"wrong type key\"}\n{\"type\":\"user_message\",\"Content\":\"wrong content key\"}\n{\"type\":\"User_Message\",\"content\":\"wrong type value\"}\n{\"type\":\"user_message\",\"content\":\"other keys ignore case variants\",\"MessageId\":\"M\",\"Time\":\"T\",\"AuditOnly\":true,\"Metadata\":{\"queuedDelivery\":\"steer\"},\"messageid\":1,\"TIME\":2}\n{\"type\":\"user_message\",\"content\":\"exact keys win\",\"MessageId\":\"wrong\",\"messageId\":\"right\",\"Time\":\"wrong\",\"time\":\"right\"}\n{\"type\":\"user_message\",\"content\":\"receipt needs exact keys\",\"auditOnly\":true,\"metadata\":{\"QueuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"Content key after\",\"Content\":1,\"CONTENT\":null}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 4,
+        "role": "user",
+        "content": "other keys ignore case variants",
+        "tokens": "other keys ignore case variants"
+      },
+      {
+        "line": 5,
+        "messageId": "right",
+        "role": "user",
+        "time": "right",
+        "content": "exact keys win",
+        "tokens": "exact keys win"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "receipt needs exact keys",
+        "tokens": "receipt needs exact keys"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "Content key after",
+        "tokens": "content key after"
+      }
+    ]
+  }
+}

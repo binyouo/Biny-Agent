@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-above-highest-code-point",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "9JCAgA=="
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "����",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

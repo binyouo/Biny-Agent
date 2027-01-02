@@ -34,6 +34,7 @@ export function isRuntimeHostAdmissionOperation(operation: string): boolean {
     || operation === "run.execute"
     || operation === "run.queue"
     || operation === "run.continue"
+    || operation === "project.handoff"
     || operation === "automation.run"
     || operation === "session.fork"
     || operation === "graph.resume"

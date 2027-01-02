@@ -1,0 +1,20 @@
+{
+  "name": "nul-bytes",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\u0000b\n\u0000\n\u0000"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 3
+  },
+  "expected": {
+    "content": "a\u0000b\n\u0000\n\u0000",
+    "lines": 3,
+    "hasMore": false
+  }
+}
