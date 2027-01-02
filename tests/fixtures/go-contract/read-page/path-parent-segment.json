@@ -1,0 +1,22 @@
+{
+  "name": "path-parent-segment",
+  "file": {
+    "kind": "parent-symlink",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "real/../real/file.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\nb\nc",
+    "lines": 3,
+    "hasMore": false
+  },
+  "goError": "unsupported_path"
+}

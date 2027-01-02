@@ -1,0 +1,42 @@
+{
+  "name": "hashline-raw-page-at-limit-first-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524288
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524287
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 524288,
+    "contentSha256": "ec8bb338811bbf800a8b5e507d06e08a1d9d05bde74294f6f7388f3bbfba82e5",
+    "lines": 1,
+    "hasMore": true
+  },
+  "hashline": {
+    "contentBytes": 524299,
+    "contentSha256": "5fef548982bb4ab510a6a4b5ebfda855b6518724b22446af074a1c6fa46d4d59",
+    "lines": 1,
+    "hasMore": true
+  }
+}

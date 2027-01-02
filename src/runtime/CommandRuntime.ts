@@ -14,7 +14,6 @@ import { preselectCapabilities } from "../agent/capabilityPreselection.js";
 import { SessionRecorder, type SessionEvent } from "../session/recorder.js";
 import { readSessionEvents } from "../session/events.js";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
-import type { WorkspaceScanner } from "../workspace/workspaceScan.js";
 import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "../tools/registry.js";
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
@@ -273,7 +272,7 @@ async function initializeCommandRuntime(
     await computerLease.close();
     computerLease = createComputerMcpLease(resourceScope.mcp);
   };
-  let goBackend: { scanWorkspace: WorkspaceScanner; close: () => Promise<void> } | undefined;
+  let goBackend: import("./goBackend/runtimeBackend.js").RuntimeGoBackend | undefined;
   let resourceRelease: Promise<void> | undefined;
   const releaseResourceScope = (): Promise<void> => resourceRelease ??= (async () => {
     const failures: unknown[] = [];
@@ -331,15 +330,19 @@ async function initializeCommandRuntime(
     return toolModelSelectionState;
   };
   const commandScopes = new Map<string, { context: import("../tools/types.js").ToolExecutionContext; goal: ReturnType<AgentSession["currentSessionGoalRequest"]>; controller: AbortController; supervision: boolean; actions: Set<string> }>();
-  // 整个运行时共用一个 Go 后端，首次扫描时才启动进程。开关关闭时不加载相关代码。
-  if (config.goBackend.enabled && config.goBackend.modules.workspaceScan) {
+  // 整个运行时共用一个 Go 后端和一个子进程，首次用到时才启动进程。开关关闭时不加载相关代码。
+  const goModules = config.goBackend.enabled ? config.goBackend.modules : undefined;
+  if (goModules?.workspaceScan || goModules?.searchProjection || goModules?.readPage) {
     const { openRuntimeGoBackend } = await import("./goBackend/runtimeBackend.js");
     goBackend = openRuntimeGoBackend(config.goBackend, path.join(agentDir(persistenceRoot), "logs"));
   }
-  const scanWorkspace = goBackend?.scanWorkspace;
+  const scanWorkspace = goModules?.workspaceScan ? goBackend?.scanWorkspace : undefined;
+  const readPage = goModules?.readPage ? goBackend?.readPage : undefined;
+  // 在这个线程里执行：索引 worker 被强制终止时，它起的子进程会留成僵尸进程。
+  const projectSearchBatch = goModules?.searchProjection ? goBackend?.projectSearchBatch : undefined;
   const managementTools = new ToolRegistry();
   const toolRegistry = createToolRegistry(
-    { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace },
+    { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace, readPage },
     config.web.search,
     managedProcesses,
     config.web.fetch,
@@ -365,6 +368,8 @@ async function initializeCommandRuntime(
   );
   // 远程项目：本机目录只放会话与设置，文件与命令工具改道到绑定的 SSH 主机；后台进程与管理工具不支持远端。
   const remoteWorkspace = await attachRemoteWorkspaceTools(toolRegistry, { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot });
+  // 会话和子代理按编辑模式重建 Read 时用。远程项目不交给 Go：那里的文件不在本机。
+  const sessionReadPage = remoteWorkspace ? undefined : readPage;
   const browserToolNames = ["BrowserRead", "BrowserOpen", "BrowserListEnvironments", "BrowserListProfiles", "BrowserProfileHistory", "BrowserReadDom", "BrowserDOMSnapshot", "BrowserDOMAction", "BrowserLocatorRead", "BrowserLocatorAction", "BrowserCUA", "BrowserScreenshot", "BrowserTabFloat", "BrowserClick", "BrowserType", "BrowserPress", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserClose", "BrowserScroll", "BrowserSelectOption", "BrowserSetChecked", "BrowserViewport", "BrowserEval", "BrowserCDP", "BrowserDialogStatus", "BrowserDialogRespond", "BrowserDialogAutoReply", "BrowserClipboardRead", "BrowserClipboardWrite", "BrowserUpload", "BrowserDownload", "BrowserExport", "ComputerLaunch", "ComputerMirror", "ComputerList", "ComputerObserve", "ComputerAction", "ComputerSequence"];
   let registeredMcpTools: string[] = [];
   let browserAutomationAttached = false;
@@ -483,7 +488,7 @@ async function initializeCommandRuntime(
     const root = await taskWorkspace(taskRunId, create);
     if (root === workspaceRoot) return subagentOptions;
     return { ...subagentOptions, workspaceRoot: root,
-      toolRegistry: createToolRegistry({ workspaceRoot: root, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace },
+      toolRegistry: createToolRegistry({ workspaceRoot: root, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace, readPage },
         config.web.search, managedProcesses, config.web.fetch, config.sandbox, config.web.cookies) };
   };
   const taskWorktreeReport = async (taskRunId: string) => {
@@ -498,6 +503,7 @@ async function initializeCommandRuntime(
     getModelSettings: (modelAlias?: string) => subagentModelSettings(config, requireModelManager(modelManager), providerCredentials, modelAlias),
     loadAgentDefinitions,
     toolRegistry,
+    readPage: sessionReadPage,
     onUsage: async (usage, operation, modelAlias) => agent?.observeModelUsage(usage, operation, modelAlias),
     onRequestMetrics: async (metrics) => recordSessionGoalRequestUsage(sessionGoals, metrics),
     goalBudgetStopped: (context) => {
@@ -704,6 +710,8 @@ async function initializeCommandRuntime(
   }
   agent = new AgentSession({
     releaseSessionResources,
+    projectSearchBatch,
+    readPage: sessionReadPage,
     workspaceRoot,
     persistenceRoot,
     configStore,
@@ -779,6 +787,8 @@ async function initializeCommandRuntime(
     let session: AgentSession | undefined;
     try {
       session = new AgentSession({
+        projectSearchBatch,
+        readPage: sessionReadPage,
         workspaceRoot,
         persistenceRoot,
         configStore,

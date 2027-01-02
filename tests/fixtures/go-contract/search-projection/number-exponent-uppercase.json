@@ -1,0 +1,10 @@
+{
+  "name": "number-exponent-uppercase",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":1E+1000}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_number_notation"
+}

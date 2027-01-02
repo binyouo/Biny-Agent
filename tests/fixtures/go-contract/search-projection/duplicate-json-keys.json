@@ -1,0 +1,42 @@
+{
+  "name": "duplicate-json-keys",
+  "input": {
+    "text": "{\"type\":\"tool_result\",\"type\":\"user_message\",\"content\":\"first\",\"content\":\"last content wins\",\"messageId\":\"first\",\"messageId\":\"last\"}\n{\"type\":\"user_message\",\"type\":\"tool_result\",\"tool\":\"t\",\"content\":\"last type is not a message\"}\n{\"type\":\"user_message\",\"content\":\"last value is invalid\",\"content\":1}\n{\"type\":\"user_message\",\"content\":1,\"content\":\"last value is valid\"}\n{\"type\":\"user_message\",\"content\":\"receipt by last keys\",\"auditOnly\":false,\"auditOnly\":true,\"metadata\":{},\"metadata\":{\"queuedDelivery\":\"queue\",\"queuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"not a receipt by last keys\",\"auditOnly\":true,\"auditOnly\":false,\"metadata\":{\"queuedDelivery\":\"steer\"}}\n{\"type\":\"user_message\",\"content\":\"metadata is replaced, not merged\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"},\"metadata\":{\"other\":1}}\n{\"type\":\"assistant_message\",\"content\":\"time\",\"time\":\"first\",\"time\":\"last\",\"time\":\"\"}\n{\"type\":\"user_message\",\"content\":\"last messageId is invalid\",\"messageId\":\"m\",\"messageId\":null}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "messageId": "last",
+        "role": "user",
+        "content": "last content wins",
+        "tokens": "last content wins"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "last value is valid",
+        "tokens": "last value is valid"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "not a receipt by last keys",
+        "tokens": "not receipt by last keys"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "metadata is replaced, not merged",
+        "tokens": "metadata is replaced not merged"
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "time": "",
+        "content": "time",
+        "tokens": "time"
+      }
+    ]
+  }
+}

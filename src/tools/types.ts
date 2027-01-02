@@ -135,4 +135,23 @@ export interface ToolContext {
   attachmentRoot?: string;
   /** Glob 和 Grep 用来列出文件，默认在本进程内扫描。 */
   scanWorkspace?: WorkspaceScanner;
+  /** Read 用来读本机文件的一页，没有时在本进程内读。 */
+  readPage?: ReadPageProvider;
 }
+
+export interface ReadPageRequest {
+  /** 解析并通过权限检查之后的绝对路径。 */
+  path: string;
+  startLine: number;
+  lineCount: number;
+}
+
+/** 不带 hashline 的一页：各行用 LF 连接，lines 是行数。 */
+export interface ReadPage {
+  content: string;
+  lines: number;
+  hasMore: boolean;
+}
+
+/** 返回 undefined 表示给不出可用的页，Read 在本进程内重读。只在调用方自己取消时抛错。 */
+export type ReadPageProvider = (request: ReadPageRequest, signal?: AbortSignal) => Promise<ReadPage | undefined>;

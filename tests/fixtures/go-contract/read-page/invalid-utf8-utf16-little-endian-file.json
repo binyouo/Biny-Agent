@@ -1,0 +1,21 @@
+{
+  "name": "invalid-utf8-utf16-little-endian-file",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "//5hAAoA"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "��a\u0000\n\u0000",
+    "lines": 2,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

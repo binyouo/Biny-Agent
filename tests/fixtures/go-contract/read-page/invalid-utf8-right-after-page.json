@@ -1,0 +1,23 @@
+{
+  "name": "invalid-utf8-right-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "base64": "/w=="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "a",
+    "lines": 1,
+    "hasMore": true
+  }
+}

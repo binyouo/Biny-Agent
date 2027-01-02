@@ -1,0 +1,27 @@
+{
+  "name": "invalid-utf8-only-in-skipped-line-start-far-after-end",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a"
+      },
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 5,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

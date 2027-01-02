@@ -52,9 +52,13 @@ export type GoBackendOutcome<T> =
 export class GoBackend {
   private readonly clients = new Set<GoBackendClient>();
   private closed = false;
-  private failuresSinceSuccess = 0;
+  private failuresSinceReply = 0;
+  /** 进程异常退出或连接级错误的次数，只在收到成功的回复时清零：先回一条拒绝再崩溃的进程不算有用。 */
+  private crashesSinceSuccess = 0;
   private serverVersion: string | undefined;
   private cooldown: { until: number; reason: GoBackendFailureReason } | undefined;
+  /** 每个方法因连续等不到回复让进程被结束的次数，以及由此而来的暂停。这个方法收到任何回复就清除。 */
+  private readonly stalls = new Map<string, { count: number; until?: number }>();
 
   constructor(private readonly options: GoBackendOptions) {}
 
@@ -68,14 +72,13 @@ export class GoBackend {
         throw new GoBackendError("input_too_large", `Input is ${String(call.inputBytes)} bytes, over the ${String(goBackendMaxInputBytes)}-byte limit.`);
       }
       call.check?.();
-      const client = this.connect();
+      const client = this.connect(call.method);
       let result: unknown;
       try {
         result = await client.request(call.method, call.params?.() ?? {}, { timeoutMs: call.timeoutMs, signal: call.signal });
       } finally {
         this.serverVersion = client.serverVersion ?? this.serverVersion;
       }
-      this.failuresSinceSuccess = 0;
       try {
         const value = await call.parse(result);
         call.signal?.throwIfAborted();
@@ -100,9 +103,11 @@ export class GoBackend {
     if (failed) throw failed.reason;
   }
 
-  private connect(): GoBackendClient {
+  private connect(method: string): GoBackendClient {
     if (this.closed) throw new GoBackendError("client_closed", "Go backend is closed.");
     if (this.cooldown && this.now() < this.cooldown.until) throw new GoBackendError("cooling_down", `Go backend is paused after ${this.cooldown.reason}.`);
+    const stalledUntil = this.stalls.get(method)?.until;
+    if (stalledUntil !== undefined && this.now() < stalledUntil) throw new GoBackendError("cooling_down", `Go backend ${method} is paused after process_unresponsive.`);
     for (const client of this.clients) {
       if (client.state === "open") return client;
       if (client.state === "stopped") this.clients.delete(client);
@@ -112,7 +117,8 @@ export class GoBackend {
     try {
       const client = new GoBackendClient({
         binaryPath, args, clientVersion: installedVersion(), handshakeTimeoutMs, closeTimeoutMs, maxConsecutiveTimeouts,
-        onFailure: (error, ready) => this.recordFailure(error, ready)
+        onFailure: (error, ready, stalledMethod) => this.recordFailure(error, ready, stalledMethod),
+        onReply: (method, ok) => this.recordReply(method, ok)
       });
       this.clients.add(client);
       return client;
@@ -122,10 +128,34 @@ export class GoBackend {
     }
   }
 
-  /** 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在有请求成功之前又失败才冷却。 */
-  private recordFailure(error: GoBackendError, ready: boolean): void {
-    this.failuresSinceSuccess += 1;
-    if (!ready || this.failuresSinceSuccess >= 2) this.cooldown = { until: this.now() + (this.options.cooldownMs ?? 30_000), reason: error.reason };
+  /**
+   * 没能启动或握手就立即冷却。已经可用的进程失败时先重建一次，新进程在收到任何业务请求的回复之前又失败才冷却。
+   * 异常退出和连接级错误再单独计一次，只有成功的回复才让它重新计数：每个进程都先回一条拒绝再崩溃时，
+   * 上面的计数每次都被清零，靠这个计数在第二次时冷却。
+   * 一个方法连续等不到回复让进程被结束时另记在这个方法上：别的方法还有回复，上面的计数会被清零，整体永远不冷却。
+   * 同一个方法第二次这样，就只暂停这个方法，其他方法照常使用 Go。
+   */
+  private recordFailure(error: GoBackendError, ready: boolean, stalledMethod?: string): void {
+    const until = this.now() + (this.options.cooldownMs ?? 30_000);
+    this.failuresSinceReply += 1;
+    // 等不到回复而被结束的进程另算：它只看有没有回复，见 recordReply。
+    if (error.reason !== "process_unresponsive") this.crashesSinceSuccess += 1;
+    if (!ready || this.failuresSinceReply >= 2 || this.crashesSinceSuccess >= 2) this.cooldown = { until, reason: error.reason };
+    if (stalledMethod === undefined) return;
+    const stall = this.stalls.get(stalledMethod) ?? { count: 0 };
+    this.stalls.set(stalledMethod, stall);
+    stall.count += 1;
+    if (stall.count >= 2) stall.until = until;
+  }
+
+  /**
+   * 进程对这个方法回了话，内容不论（成功、拒绝、它自己报告的超时）：它有反应，按「等不到回复」计的两个数都重新开始。
+   * 异常退出的计数只在回复成功时重新开始。
+   */
+  private recordReply(method: string, ok: boolean): void {
+    this.failuresSinceReply = 0;
+    if (ok) this.crashesSinceSuccess = 0;
+    this.stalls.delete(method);
   }
 
   private now(): number {

@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-in-last-line-without-newline-page-filled",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb"
+      },
+      {
+        "base64": "5A=="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "a\nb�",
+    "lines": 2,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

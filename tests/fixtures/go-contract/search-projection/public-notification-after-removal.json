@@ -1,0 +1,28 @@
+{
+  "name": "public-notification-after-removal",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"<biny_<biny_notification>x</biny_notification>notification>tail\"}\n{\"type\":\"assistant_message\",\"content\":\"ab<biny_<biny_notification>x</biny_notification>\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>t</think>a<biny_notification>n</biny_notification>b\"}\n{\"type\":\"assistant_message\",\"content\":\"<biny_notification><think></biny_notification>kept</think>\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "ab",
+        "tokens": "ab"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "ab",
+        "tokens": "ab"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "kept</think>",
+        "tokens": "kept /think"
+      }
+    ]
+  }
+}

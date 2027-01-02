@@ -1,0 +1,20 @@
+{
+  "name": "supplementary-plane-middle-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "😀\n𝐀b\n􏿿"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "𝐀b",
+    "lines": 1,
+    "hasMore": true
+  }
+}

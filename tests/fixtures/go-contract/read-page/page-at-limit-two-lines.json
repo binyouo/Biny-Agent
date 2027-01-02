@@ -1,0 +1,36 @@
+{
+  "name": "page-at-limit-two-lines",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524288
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 524287
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "contentBytes": 1048576,
+    "contentSha256": "c682b9cfaf727f19b7bc176819b521149e925222b899e5c376e5254d393937a4",
+    "lines": 2,
+    "hasMore": false
+  }
+}

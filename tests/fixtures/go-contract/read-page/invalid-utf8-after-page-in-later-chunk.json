@@ -1,0 +1,32 @@
+{
+  "name": "invalid-utf8-after-page-in-later-chunk",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\n"
+      },
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65536
+      },
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "a",
+    "lines": 1,
+    "hasMore": true
+  }
+}

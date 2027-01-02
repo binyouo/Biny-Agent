@@ -1,0 +1,23 @@
+{
+  "name": "byte-order-mark-before-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "77u/"
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "﻿",
+    "lines": 1,
+    "hasMore": false
+  }
+}

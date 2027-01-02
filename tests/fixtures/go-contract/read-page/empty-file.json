@@ -1,0 +1,16 @@
+{
+  "name": "empty-file",
+  "file": {
+    "kind": "regular",
+    "content": []
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  }
+}

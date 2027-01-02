@@ -6,9 +6,10 @@ import { ensureAgentDirs, agentDir, listSessionFilePaths, resolveSessionFile, se
 import { readSessionEvents, readSessionEventsForBackfill } from "../session/events.js";
 import type { SessionEvent } from "../session/recorder.js";
 import { assertRuntimeEventSequence, validateRuntimeEventStream, type RuntimeEventIdentity, type RuntimeEventSink, type RuntimeEventSinkInput } from "../session/runtimeEvent.js";
+import { currentSchemaVersion, readSchemaVersion, schemaVersionState, upgradeSchema, withForeignKeysDisabled, type SchemaVersionState } from "../utils/schemaUpgrade.js";
 import { enableWal } from "../utils/sqlite.js";
+import { runtimeSchema } from "./runtimeSchema.js";
 
-const schemaVersion = 16;
 const busyTimeoutMs = 5_000;
 const taskAttemptIndexName = "task_attempts_task_run_idx";
 const defaultPageSize = 100;
@@ -205,16 +206,27 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
     }
-    const database = new DatabaseSync(databasePath, { readOnly: true, timeout: busyTimeoutMs });
-    const authority = new RuntimeEventAuthority(path.resolve(persistenceRoot), database, workspaceIdForRoot(persistenceRoot));
+    const connect = (): RuntimeEventAuthority => new RuntimeEventAuthority(
+      path.resolve(persistenceRoot),
+      new DatabaseSync(databasePath, { readOnly: true, timeout: busyTimeoutMs }),
+      workspaceIdForRoot(persistenceRoot)
+    );
+    let authority = connect();
     try {
-      const revision = authority.schemaRevision();
+      let revision = authority.schemaRevision();
+      if (schemaVersionState(runtimeSchema, revision) === "upgradable") {
+        // 软件更新后，项目列表可能先于运行时读到旧库。只读连接不能改表，先用写连接升级再重新打开。
+        authority.close();
+        (await RuntimeEventAuthority.open(persistenceRoot, { reconcileSessions: false })).close();
+        authority = connect();
+        revision = authority.schemaRevision();
+      }
       // 另一个进程刚创建文件，还没有写入表，和文件不存在一样。
-      if (revision === 0 && !database.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
+      if (revision === 0 && !authority.database.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
         authority.close();
         return undefined;
       }
-      if (revision !== schemaVersion) throw new Error(`Runtime schema revision ${String(revision)} is unsupported; projections require the current runtime schema.`);
+      if (revision !== currentSchemaVersion(runtimeSchema)) throw new Error(`Runtime schema revision ${String(revision)} is unsupported; projections require the current runtime schema.`);
       return authority;
     } catch (error) {
       authority.close();
@@ -616,9 +628,7 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
 
   schemaRevision(): number {
     this.assertOpen();
-    const row = this.database.prepare("PRAGMA user_version").get() as Record<string, unknown> | undefined;
-    const value = row?.user_version;
-    return typeof value === "number" ? value : Number(value ?? 0);
+    return readSchemaVersion(this.database);
   }
 
   close(): void {
@@ -775,10 +785,11 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     // 会话事实本身已先经 SessionRecorder fsync 到 JSONL，启动对账会补齐任何未落盘投影。
     enableWal(this.database);
     this.database.exec("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
-    const revision = this.schemaRevision();
-    if (revision !== 0 && revision !== schemaVersion) throw new Error(`Unsupported runtime schema revision ${String(revision)}.`);
-    if (revision === 0) {
-      this.transaction(() => {
+    if (this.assertSupportedSchema() === "current") return;
+    withForeignKeysDisabled(this.database, () => this.transaction(() => {
+      // 等写锁期间，另一个进程可能已经完成升级，也可能是更新的版本。
+      if (this.assertSupportedSchema() === "current") return;
+      upgradeSchema(this.database, runtimeSchema, () => {
         this.database.exec(`
           CREATE TABLE IF NOT EXISTS runtime_events (
             event_id TEXT PRIMARY KEY,
@@ -1008,9 +1019,18 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
           this.database.exec(`CREATE INDEX IF NOT EXISTS ${taskAttemptIndexName} ON task_attempts(task_run_id)`);
           if (!this.hasTaskAttemptIndex()) throw new Error(`Optional task-attempt index ${taskAttemptIndexName} was not created.`);
         }
-        this.database.exec(`PRAGMA user_version = ${String(schemaVersion)};`);
       });
+    }));
+  }
+
+  private assertSupportedSchema(): SchemaVersionState {
+    const revision = this.schemaRevision();
+    const state = schemaVersionState(runtimeSchema, revision);
+    if (state === "too-new") {
+      throw new Error(`Unsupported runtime schema revision ${String(revision)}. This project was opened by a newer version of Biny; update Biny to open it.`);
     }
+    if (state === "too-old") throw new Error(`Unsupported runtime schema revision ${String(revision)}.`);
+    return state;
   }
 
   private ensureTaskAttemptIndex(): void {
@@ -1026,7 +1046,7 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       this.transaction(() => {
         callbackStarted = true;
         const revision = this.schemaRevision();
-        if (revision !== schemaVersion) throw new Error(`Runtime schema revision ${String(revision)} changed before optional index maintenance.`);
+        if (revision !== currentSchemaVersion(runtimeSchema)) throw new Error(`Runtime schema revision ${String(revision)} changed before optional index maintenance.`);
         if (this.hasTaskAttemptIndex()) return;
         this.database.exec(`CREATE INDEX IF NOT EXISTS ${taskAttemptIndexName} ON task_attempts(task_run_id)`);
         if (!this.hasTaskAttemptIndex()) throw new Error(`Optional task-attempt index ${taskAttemptIndexName} was not created.`);

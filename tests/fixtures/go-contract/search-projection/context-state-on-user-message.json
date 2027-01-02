@@ -1,0 +1,22 @@
+{
+  "name": "context-state-on-user-message",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"user_message\",\"content\":\"user\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  }
+}

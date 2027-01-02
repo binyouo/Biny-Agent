@@ -1,0 +1,16 @@
+{
+  "name": "damaged-json-forms",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"trailing comma\",}\n{\"type\":\"user_message\",\"content\":\"leading zero\",\"n\":01}\n{\"type\":\"user_message\",\"content\":\"nan\",\"n\":NaN}\n{'type':'user_message','content':'single quotes'}\n{\"type\":\"user_message\",\"content\":\"raw\ttab\"}\n{\"type\":\"user_message\",\"content\":\"bad \\x escape\"}\n{\"type\":\"user_message\",\"content\":\"plus\",\"n\":+1}\n{\"type\":\"user_message\",\"content\":\"dot\",\"n\":.5}\n{\"type\":\"user_message\",\"content\":\"dot end\",\"n\":1.}\n{\"type\":\"user_message\",\"content\":\"two values\"}{}\n{\"type\":\"user_message\",\"content\":\"trailing text\"} x\n{\"type\":\"user_message\",\"content\":\"short escape \\u12\"}\n{\"type\":\"user_message\",\"content\":\"valid\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 13,
+        "role": "user",
+        "content": "valid",
+        "tokens": "valid"
+      }
+    ]
+  }
+}

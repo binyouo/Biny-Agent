@@ -1,0 +1,52 @@
+{
+  "name": "tokens-ascii",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"fix the login page\"}\n{\"type\":\"user_message\",\"content\":\"a b c\"}\n{\"type\":\"user_message\",\"content\":\"x\"}\n{\"type\":\"user_message\",\"content\":\"ab\"}\n{\"type\":\"user_message\",\"content\":\"repeat repeat again repeat\"}\n{\"type\":\"user_message\",\"content\":\"path/to/file.ts and $HOME/.config -flag --long-flag key_name 3.14 v1.2.3-rc.1\"}\n{\"type\":\"user_message\",\"content\":\"a.b a/b a-b a_b a$b . / - _ $ .. //\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "fix the login page",
+        "tokens": "fix the login page"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "a b c",
+        "tokens": ""
+      },
+      {
+        "line": 3,
+        "role": "user",
+        "content": "x",
+        "tokens": ""
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "ab",
+        "tokens": "ab"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "repeat repeat again repeat",
+        "tokens": "repeat again"
+      },
+      {
+        "line": 6,
+        "role": "user",
+        "content": "path/to/file.ts and $HOME/.config -flag --long-flag key_name 3.14 v1.2.3-rc.1",
+        "tokens": "path/to/file.ts and $home/.config -flag --long-flag key_name 3.14 v1.2.3-rc.1"
+      },
+      {
+        "line": 7,
+        "role": "user",
+        "content": "a.b a/b a-b a_b a$b . / - _ $ .. //",
+        "tokens": "a.b a/b a-b a_b a$b .. //"
+      }
+    ]
+  }
+}

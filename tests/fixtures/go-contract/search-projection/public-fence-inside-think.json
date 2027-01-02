@@ -1,0 +1,22 @@
+{
+  "name": "public-fence-inside-think",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"<think>\\n```\\n</think>\\nvisible\\n```\\n<think>kept, the fence opened here</think>\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>```</think>\\n```\\n<think>kept</think>\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "\nvisible\n```\n<think>kept, the fence opened here</think>",
+        "tokens": "visible think kept the fence opened here /think"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "\n```\n<think>kept</think>",
+        "tokens": "think kept /think"
+      }
+    ]
+  }
+}

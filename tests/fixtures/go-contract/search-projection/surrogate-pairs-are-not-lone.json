@@ -1,0 +1,17 @@
+{
+  "name": "surrogate-pairs-are-not-lone",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"\\ud83d\\ude42 \\uD83D\\uDE00 \\udbff\\udfff\",\"messageId\":\"\\ud800\\udc00\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "messageId": "𐀀",
+        "role": "user",
+        "content": "🙂 😀 􏿿",
+        "tokens": ""
+      }
+    ]
+  }
+}

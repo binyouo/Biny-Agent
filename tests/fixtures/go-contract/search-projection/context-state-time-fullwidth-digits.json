@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-fullwidth-digits",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"fullwidth-digits\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"checkpoint\":{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"２０２６-01-01T00:00:00.000Z\"}}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

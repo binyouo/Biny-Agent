@@ -1,0 +1,18 @@
+{
+  "name": "refusal-order-lone-surrogate-before-path",
+  "file": {
+    "kind": "missing"
+  },
+  "path": "./a\ud800.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOENT",
+      "message": "ENOENT: no such file or directory, open '{base}/./a�.txt'"
+    }
+  },
+  "goError": "unsupported_lone_surrogate"
+}

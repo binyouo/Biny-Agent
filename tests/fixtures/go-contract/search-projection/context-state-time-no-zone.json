@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-no-zone",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"no-zone\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "no-zone",
+        "tokens": "no-zone"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}
