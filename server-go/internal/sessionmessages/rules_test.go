@@ -89,6 +89,8 @@ func TestActiveBranchShapes(t *testing.T) {
 		{"self parent", []string{user("a", "a"), user("b", "a")}, "user[1];user[2];"},
 		{"a tail into a cycle counts the whole cycle", []string{user("a", "b"), user("b", "a"), user("t", "a"), user("o", ""), selected("b", "b")}, "user[1];user[2];user[3];"},
 		{"a cycle disables narrowing", []string{user("a", "b"), user("b", "a"), user("o", ""), user("p", ""), selected("p", "p"), selected("o", "o")}, "user[4];"},
+		{"unrelated choices narrow to the last one", []string{user("a", ""), user("b", ""), user("d", ""), user("e", ""), user("z", ""), selected("a", "a"), selected("b", "b")}, "user[2];"},
+		{"a duplicate id disables narrowing", []string{user("a", ""), user("b", ""), user("d", ""), user("d", ""), user("z", ""), selected("a", "a"), selected("b", "b")}, "user[5];"},
 		{"two roots", []string{user("a", ""), user("b", ""), selected("a", "a")}, "user[1];"},
 		{"parent written after the child", []string{user("b", "a"), user("a", ""), selected("b", "b")}, "user[1];user[2];"},
 		{"audit user messages are not nodes", []string{user("a", ""), `{"type":"user_message","content":"q","messageId":"z","auditOnly":true}`}, "user[1];"},
@@ -149,6 +151,7 @@ func TestProjectionRules(t *testing.T) {
 		{"an imported result is kept in a canonical turn", []string{agent("", "", text()), call("a"), answer("a", imported)}, "agent[1];toolResult[3];"},
 
 		{"the tail batch ends at a user message", []string{agent("", "", part("x")), call("a"), user("", ""), answer("a"), answer("x")}, "agent[1];toolResult[5];toolCalls[2];user[3];toolResult[4];"},
+		{"the tail batch ends at an interruption", []string{agent("", "", part("x")), answer("x"), stopped, `{"type":"agent_message","message":{"role":"toolResult","toolCallId":"q","toolName":"t","content":[]}}`, call("a"), answer("a")}, "agent[1];toolResult[2];interrupted[3];agent[4];"},
 		{"an audit user message does not end the tail batch", []string{agent("", "", part("x")), answer("x"), `{"type":"user_message","content":"q","auditOnly":true}`, call("a"), answer("a")}, "agent[1];toolResult[2];toolCalls[4];toolResult[5];"},
 		{"a later assistant takes over the frontier", []string{agent("", "", part("x")), answer("x"), call("a"), answer("a"), agent("", "", text())}, "agent[1];toolResult[2];agent[5];"},
 		{"a tail id is forgotten after a user message", []string{agent("", "", part("x")), call("a"), user("", ""), agent("", "", text()), answer("a"), answer("x")}, "agent[1];toolResult[6];toolCalls[2];user[3];agent[4];"},
