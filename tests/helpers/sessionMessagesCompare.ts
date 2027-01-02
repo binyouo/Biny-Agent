@@ -28,15 +28,20 @@ export function expectedMessagesRefusal(bytes: Buffer, replayed: Replayed): stri
 
 /**
  * 同一次调用有两处 change：TypeScript 比较内容，相同时接受。
- * 结果先把调用标成丢弃，之后第一次出现的 tool_execution 恰好用了 TypeScript 的默认操作编号：TypeScript 接受，Go 不算这个编号。
+ * 已经出现过的调用先由结果标成丢弃，之后第一次出现的 tool_execution 恰好用了 TypeScript 的默认操作编号：TypeScript 接受，Go 不算这个编号。
  */
 function isStricter(events: readonly SessionEvent[]): boolean {
+  // 结果只对已经出现的调用起作用：更早的丢弃不算，之后的 tool_execution 是一次新的调用。
+  const known = new Set<string>();
   const executed = new Set<string>();
   const discarded = new Set<string>();
   for (const event of events) {
-    if (event.type === "tool_result" && event.toolCallId && event.executionStatus === "cancelled" && (event.result as { status?: unknown } | null | undefined)?.status === "skipped") discarded.add(event.toolCallId);
+    if (event.type === "tool_call" && !event.auditOnly && event.toolCallId) known.add(event.toolCallId);
+    if (event.type === "agent_message" && event.message.role === "assistant") for (const part of event.message.content) if (part.type === "toolCall") known.add(part.id);
+    if (event.type === "tool_result" && event.toolCallId && known.has(event.toolCallId) && event.executionStatus === "cancelled" && (event.result as { status?: unknown } | null | undefined)?.status === "skipped") discarded.add(event.toolCallId);
     if (event.type !== "tool_execution") continue;
     if (discarded.has(event.toolCallId) && !executed.has(event.toolCallId) && event.operationId === createToolOperationId("replay", event.toolCallId)) return true;
+    known.add(event.toolCallId);
     executed.add(event.toolCallId);
   }
   const changed = events.flatMap(event => event.type === "tool_execution" && event.change ? [event.toolCallId] : []);

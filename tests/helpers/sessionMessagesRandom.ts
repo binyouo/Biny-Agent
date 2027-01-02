@@ -125,7 +125,7 @@ export function randomMessages(random: Random): RandomMessages {
     turn(retried);
   }
   if (indexed && users.length && chance(random, 5)) for (let times = 1 + random(3); times > 0; times -= 1) { const user = pick(random, users); push({ type: "message_version_selected", slotId: chance(random, 6) ? "elsewhere" : user.slot, messageId: chance(random, 10) ? "gone" : user.id }); }
-  if (events.length && chance(random, 3)) for (let times = pick(random, [1, 1, 2, 4]); times > 0; times -= 1) { const how = pick(random, Object.keys(mutations)); mutations[how]!(random, events); features.add(`mutation ${how}`); }
+  if (events.length && chance(random, 3)) for (let times = pick(random, [1, 1, 2, 4]); times > 0 && events.length; times -= 1) { const how = pick(random, Object.keys(mutations)); mutations[how]!(random, events); features.add(`mutation ${how}`); }
 
   const numbered = pick(random, ["none", "all", "all", "later"]);
   const from = numbered === "none" ? Infinity : numbered === "all" ? 0 : random(events.length + 1);
