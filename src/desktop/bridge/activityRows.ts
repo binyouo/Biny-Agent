@@ -6,12 +6,12 @@ import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { userInputQuestionsSchema, userInputResponseSchema, type UserInputQuestions, type UserInputResponse } from "../../runtime/userInput.js";
 import {
   activityToolRow, formatDuration, phaseLabel, phaseThinkingSeconds, toolActivityVerb, type ActivityPhaseKind
-} from "../renderer/src/chatModel.js";
-import { reasoningExpandable, reasoningSummaryLine } from "../renderer/src/reasoningPresentation.js";
-import type { TimelineTool, TimelineToolStatus } from "../renderer/src/sessionTimeline.js";
-import { toolIcon } from "../renderer/src/toolIcon.js";
-import { activityPhases, groupSummary, phaseText, waitsForPermission, type ActivityStep } from "../renderer/src/activityGroup.js";
-import { toolResultImages } from "../renderer/src/toolImagePresentation.js";
+} from "../../presentation/chatModel.js";
+import { reasoningExpandable, reasoningSummaryLine } from "../../presentation/reasoningPresentation.js";
+import type { TimelineTool, TimelineToolStatus } from "../../presentation/sessionTimeline.js";
+import { toolIcon } from "../../presentation/toolIcon.js";
+import { activityPhases, groupSummary, phaseText, waitsForPermission, type ActivityStep } from "../../presentation/activityGroup.js";
+import { toolResultImages } from "../../presentation/toolImagePresentation.js";
 
 export interface BridgePermission {
   requestId: string;

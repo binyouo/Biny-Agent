@@ -10,7 +10,8 @@ const runtime = {} as InteractiveRuntimeHandle;
 const commands = await createHostTestStores() as unknown as CommandRuntime;
 const composition = createRuntimeHostBusinessComposition({
   getRuntime: () => runtime,
-  getCommands: () => commands,
+  services: commands,
+  persistenceRoot: "/project",
   resolveSessionRuntime: async () => runtime,
   resolveSessionCommands: async () => commands,
   createFreshRuntime: async () => { throw new Error("Missing automation cannot dispatch"); },
@@ -40,7 +41,7 @@ assert.equal(composition.hasActiveWork(), false);
     submitPrompt: () => { submitted += 1; throw new Error("Orphaned check-in must not run"); }
   } as unknown as InteractiveRuntimeHandle;
   const left = createRuntimeHostBusinessComposition({
-    getRuntime: () => idle, getCommands: () => orphan, resolveSessionRuntime: async () => idle, resolveSessionCommands: async () => orphan,
+    getRuntime: () => idle, services: orphan, persistenceRoot: orphan.persistenceRoot, resolveSessionRuntime: async () => idle, resolveSessionCommands: async () => orphan,
     createFreshRuntime: async () => idle, admitGoal: async (_sessionId, execute) => execute(), listResidentSessions: () => []
   });
   try {

@@ -31,7 +31,6 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
       e2e: ${{ steps.plan.outputs.e2e }}
       build: ${{ steps.plan.outputs.build }}
-      renderer: ${{ steps.plan.outputs.renderer }}
       mygo: ${{ steps.plan.outputs.mygo }}
       go: ${{ steps.plan.outputs.go }}
       windows: ${{ steps.plan.outputs.windows }}
@@ -192,8 +191,8 @@ jobs:
         with:
           name: ci-plan
           path: .ci
-      - name: Build CLI
-        run: pnpm build:cli
+      - name: Build CLI and desktop services
+        run: pnpm build:cli && pnpm build:desktop-main
       - name: Test built runtime end to end
         run: xvfb-run -a node scripts/run-tests.mjs --e2e --plan=.ci/plan.json
 
@@ -218,8 +217,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build desktop
-        run: pnpm build:desktop
+      - name: Build CLI
+        run: pnpm build:cli
 
       - name: Test packaged Code Mode runtime
         run: pnpm test:code-mode-package
@@ -268,57 +267,6 @@ jobs:
           BINY_GO_SERVER: ${{ github.workspace }}/out/native/biny-server
         run: node scripts/run-tests.mjs go-contract
 
-  renderer:
-    needs: [plan]
-    if: needs.plan.outputs.renderer == 'true'
-    name: Renderer UI
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.6.5
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies and Electron
-        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
-
-      - name: Install CJK screenshot fonts
-        timeout-minutes: 3
-        run: |
-          mkdir -p "$HOME/.local/share/fonts"
-          curl --fail --location --max-time 120 --retry 5 --retry-delay 3 --retry-all-errors \
-            https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf \
-            --output "$HOME/.local/share/fonts/NotoSansCJKsc-Regular.otf"
-          fc-cache -f "$HOME/.local/share/fonts"
-
-      - name: Build production-component fixture
-        env:
-          BINY_DISCLOSURE_BASE_REF: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/build-memory-disclosure-fixture.mjs
-
-      - name: Test real rendering and native keyboard input
-        run: |
-          xvfb-run -a --server-args="-screen 0 1600x2400x24" pnpm exec electron --no-sandbox scripts/memory-disclosure-browser.test.mjs
-          node -e 'const r = require("./.memory-disclosure-results/results.json"); if (!r.passed || r.variants.length !== 4 || !r.input?.events.length) process.exit(1)'
-
-      - uses: actions/upload-artifact@v7
-        if: ${{ always() }}
-        with:
-          name: memory-disclosure-renderer
-          path: .memory-disclosure-results/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-
   # 四条 macOS lane 在同一台机器上依次运行，一次运行同一时刻只占用一台 Mac。
   # 一条 lane 失败不影响其他 lane：每条 lane 的步骤只看本 lane 的前一步，最后一步把各 lane 的结论写进 outputs，Validate 按 lane 判断。
   # 步骤 id 的前缀表示所属的 lane，与 scripts/ci-test-plan.mjs 的 macLaneSteps 一致。
@@ -343,23 +291,23 @@ jobs:
         with:
           lane: macos
           native: "true"
-      # 聊天界面对拍和回放使用同一份运行时，只构建一次。
+      # 聊天画面核对和回放使用同一份运行时，只构建一次。
       - name: Build MyGo runtime
         id: mygo_build
         run: node scripts/build-mygo-beta.mjs --runtime-only
 
-      - name: Rendering comparison - Compare Electron and MyGo chat rendering
+      - name: Rendering check - Check chat rendering
         id: compare_chat
         if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         env:
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
-        run: node scripts/compare-mygo-ui.mjs
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-scenes
+        run: node scripts/check-mygo-scenes.mjs
       - uses: actions/upload-artifact@v7
         id: compare_upload
         if: always()
         with:
-          name: mygo-parity
-          path: ${{ runner.temp }}/mygo-parity
+          name: mygo-scenes
+          path: ${{ runner.temp }}/mygo-scenes
           if-no-files-found: warn
           retention-days: 7
 
@@ -391,43 +339,39 @@ jobs:
           retention-days: 7
 
       # 完整构建会重建运行时，排在使用运行时的两条 lane 之后，构建失败不影响它们。
-      - name: Desktop parity - Check desktop protocol coverage
-        id: parity_protocol
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: node scripts/audit-mygo-parity.mjs --check
-      - name: Desktop parity - Run MyGo static analysis
+      - name: Desktop build - Run MyGo static analysis
         id: parity_vet
-        if: ${{ !cancelled() && steps.parity_protocol.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: native/mygo-desktop
         run: |
           go tool mygo vet .
           go vet ./...
-      - name: Desktop parity - Check tool results and execution order in saved conversations
+      - name: Desktop build - Check tool results and execution order in saved conversations
         id: parity_timeline
         if: ${{ !cancelled() && steps.parity_vet.outcome == 'success' }}
         run: node --import tsx --test tests/message-timeline-tool-results.test.ts
-      - name: Desktop parity - Test Code Mode isolation in the macOS sandbox
+      - name: Desktop build - Test Code Mode isolation in the macOS sandbox
         id: parity_code_mode
         if: ${{ !cancelled() && steps.parity_timeline.outcome == 'success' }}
         run: |
           node scripts/run-tests.mjs code-mode-runtime
           node scripts/run-tests.mjs code-mode-timing
-      - name: Desktop parity - Build and verify MyGo Beta
+      - name: Desktop build - Build and verify the desktop app
         id: parity_build
         if: ${{ !cancelled() && steps.parity_code_mode.outcome == 'success' }}
         run: pnpm mygo:build
-      - name: Desktop parity - Compare personal routines and desktop settings
+      - name: Desktop build - Check personal routines and desktop settings
         id: parity_pages
         if: ${{ !cancelled() && steps.parity_build.outcome == 'success' }}
         env:
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity-pages
-        run: node scripts/compare-mygo-ui.mjs --pages
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-pages
+        run: node scripts/check-mygo-scenes.mjs --pages
       - uses: actions/upload-artifact@v7
         id: parity_upload
         if: always()
         with:
-          name: mygo-parity-pages
-          path: ${{ runner.temp }}/mygo-parity-pages
+          name: mygo-pages
+          path: ${{ runner.temp }}/mygo-pages
           if-no-files-found: warn
           retention-days: 7
 
@@ -528,9 +472,9 @@ jobs:
   windows_desktop:
     needs: [plan]
     if: needs.plan.outputs.windows == 'true'
-    name: Windows desktop build
+    name: Windows desktop Host
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -540,41 +484,12 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v5
-        with:
-          path: |
-            node_modules/node-pty/build
-            node_modules/.cache/biny/desktop-prepare.json
-          key: windows-electron-pty-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'scripts/prepare-desktop.mjs') }}
-      - name: Prepare Electron native dependencies
-        run: pnpm desktop:prepare
-      - name: Build Desktop and CLI
-        run: pnpm build:desktop
+      - name: Install dependencies and Electron
+        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+      - name: Build desktop services
+        run: pnpm build:desktop-main
       - name: Validate built Electron Host
         run: node scripts/run-tests.mjs desktop-host-startup-e2e
-      - uses: actions/cache@v5
-        if: needs.plan.outputs.windows_package == 'true'
-        with:
-          path: ~/AppData/Local/electron-builder/Cache
-          key: windows-electron-builder-v1-${{ hashFiles('pnpm-lock.yaml') }}
-      # PR 只核对安装程序，不压缩；ZIP 和压缩后的安装包由 main、定时和手动运行生成。
-      - name: Package Windows application
-        if: needs.plan.outputs.windows_package == 'true'
-        run: pnpm exec electron-builder --config config/electron-builder.yml --win nsis ${{ github.event_name != 'pull_request' && 'zip' || '' }} --x64 --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          ELECTRON_BUILDER_COMPRESSION_LEVEL: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      - uses: actions/upload-artifact@v7
-        if: needs.plan.outputs.windows_package == 'true'
-        with:
-          name: windows-x64
-          compression-level: 0
-          path: |
-            release/*.exe
-            release/*.zip
-          if-no-files-found: error
 
   mygo_windows:
     needs: [plan]
@@ -637,12 +552,12 @@ jobs:
         shell: bash
         env:
           BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
-        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts
+        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-everyday.test.ts tests/mygo-bridge-diagram.test.ts tests/mygo-bridge-browser-live.test.ts tests/mygo-bridge-go-backend.test.ts
 
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, go, mygo_macos, mygo_macos_retry, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
+    needs: [plan, static, test, e2e, build, go, mygo_macos, mygo_macos_retry, mygo_race, mygo_windows, mygo_windows_runtime, windows, windows_desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

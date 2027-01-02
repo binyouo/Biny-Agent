@@ -12,7 +12,7 @@ import type { AgentMessage, ModelStreamEvent } from "../src/agent/core/types.js"
 import { AgentTurnCancellationError, type AgentSessionEvent } from "../src/agent/types.js";
 import { attachmentRoot, readAttachment, saveAttachment } from "../src/attachments/store.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import { InteractiveAgentRuntime } from "../src/runtime/InteractiveAgentRuntime.js";
 import { readSessionEvents } from "../src/session/events.js";

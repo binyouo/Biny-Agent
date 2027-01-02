@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { TimelineTool } from "../src/desktop/renderer/src/sessionTimeline.js";
+import type { TimelineTool } from "../src/presentation/sessionTimeline.js";
 import { activityOf } from "../src/desktop/bridge/activityRows.js";
 import { widgetContent, patternPreview, remoteScreenDocument, widgetPreview } from "../src/desktop/bridge/embeds.js";
 

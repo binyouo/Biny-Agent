@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import type { SessionEvent } from "../src/session/events.js";
-import { appendLiveTimelineEvents, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { commandOutputPreview } from "../src/desktop/renderer/src/commandOutput.js";
+import { appendLiveTimelineEvents, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
+import { commandOutputPreview } from "../src/presentation/commandOutput.js";
 
 const base = { sessionId: "session", runId: "run", timestamp: "2026-10-22T00:00:00.000Z" };
 const user: AgentHostEvent = { ...base, type: "message.user", messageId: "user", content: "Inspect the project" };

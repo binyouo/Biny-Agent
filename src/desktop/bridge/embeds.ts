@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createWidgetDocument, readWidgetMessage } from "../../widgets/document.js";
 import { widgetSchema, WIDGET_MAX_HTML_LENGTH } from "../../widgets/widget.js";
-import { createPatternPlayerDocument } from "../renderer/src/patternPlayer.js";
-import type { TimelineTool } from "../renderer/src/sessionTimeline.js";
+import { createPatternPlayerDocument } from "../../presentation/patternPlayer.js";
+import type { TimelineTool } from "../../presentation/sessionTimeline.js";
 
 // 只读取打包时写入的静态依赖。开发模式直接使用同一份源码。
 const packaged = import.meta.url.endsWith(".js");
@@ -87,9 +87,9 @@ export async function patternPreview(code: string, dark: boolean) {
   const token = randomUUID();
   const [engineSource, playerSource, theme, styles] = await Promise.all([
     resource("strudel.js", "node_modules/@strudel/web/dist/index.js"),
-    resource("player.js", "src/desktop/renderer/src/pattern-player.js"),
-    resource("theme.css", "src/desktop/renderer/src/styles/theme.css"),
-    resource("pattern.css", "src/desktop/renderer/src/styles/markdown-pattern.css")
+    resource("player.js", "src/desktop/pages/pattern-player.js"),
+    resource("theme.css", "src/desktop/pages/styles/theme.css"),
+    resource("pattern.css", "src/desktop/pages/styles/markdown-pattern.css")
   ]);
   const document = createPatternPlayerDocument({ token, engineSource, playerSource, css: theme + "\n" + styles });
   return { document: frame(document, "pattern-state", { kind: "pattern-control", token, action: "set-code", code,

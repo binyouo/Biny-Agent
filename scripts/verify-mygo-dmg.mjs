@@ -9,7 +9,7 @@ import { BridgeClient, createSandbox } from "../tests/fixtures/mygo-bridge-clien
 
 const image = path.resolve(process.argv[2] ?? "");
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-assert.equal(path.basename(image), `biny-mygo-beta-${version}-arm64.dmg`, "安装包名称必须带当前版本和架构");
+assert.equal(path.basename(image), `Biny-${version}-arm64.dmg`, "安装包名称必须带当前版本和架构");
 const signed = Boolean(process.env.BINY_MYGO_SIGN_IDENTITY);
 // Electron 的套接字路径有长度上限，目录要短。
 const root = realpathSync(mkdtempSync("/tmp/biny-dmg-"));
@@ -50,7 +50,7 @@ try {
   // 启用 Hardened Runtime 后，签名不完整的原生模块在加载时才会失败。
   run(node, ["-e", 'for (const name of ["node-pty", "sharp", "onnxruntime-node"]) require(name); const { DatabaseSync } = require("node:sqlite"); require("sqlite-vec").load(new DatabaseSync(":memory:", { allowExtension: true }));'], { cwd: runtime });
   run(path.join(runtime, "node_modules/@vscode/ripgrep-darwin-arm64/bin/rg"), ["--version"]);
-  for (const name of ["activity-ocr", "activity-input-monitor", "activity-browser-tab", "focused-window-probe", "calendar-reader", "computer-use.app"]) {
+  for (const name of ["activity-ocr", "activity-input-monitor", "activity-browser-tab", "focused-window-probe", "calendar-reader", "computer-use.app", "biny-server"]) {
     assert.ok(existsSync(path.join(runtime, "out/native", name)), `安装包缺少 ${name}`);
   }
 

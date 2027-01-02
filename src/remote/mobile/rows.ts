@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { MessageReaction } from "../../session/reactions.js";
-import type { TimelineStep, TimelineTool } from "../../desktop/renderer/src/sessionTimeline.js";
+import type { TimelineStep, TimelineTool } from "../../presentation/sessionTimeline.js";
 import type { RemoteTimelineTurn } from "../timeline.js";
 
 export type MobilePart = { type: string } & Record<string, unknown>;

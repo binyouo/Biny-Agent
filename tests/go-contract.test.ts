@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { realpath, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { GoBackend, type GoBackendModule } from "../src/runtime/goBackend/backend.js";
 import { GoBackendClient } from "../src/runtime/goBackend/client.js";
 import { isGoGlob } from "../src/runtime/goBackend/goGlob.js";
+import { createGoWorkspaceScanner } from "../src/runtime/goBackend/workspaceScan.js";
 import { GoBackendError, goBackendMethodRevisions } from "../src/runtime/goBackend/protocol.js";
 import { projectSessionSearchBatch } from "../src/session/searchProjection.js";
 import { scanUsageContributions } from "../src/session/usageScan.js";
+import { snapshotReadableRegularFile } from "../src/tools/file/safeFileIo.js";
 import { scanWorkspace, type WorkspaceScanRequest } from "../src/workspace/workspaceScan.js";
 import { randomGlob, randomPath, seededRandom } from "./helpers/globCases.js";
 import { unmetRequirement, withReadPageCase, type ReadPageCase, type ReadPageResult } from "./helpers/readPageCases.js";
@@ -239,6 +242,22 @@ test("发送前对 glob 的判断与样例里 Go 的拒绝一致", () => {
     const { params, goError } = JSON.parse(readFileSync(path.join(directory, file), "utf8")) as WorkspaceCase;
     if (params.glob !== undefined) assert.equal(isGoGlob(params.glob), goError !== "unsupported_glob", file);
   }
+});
+
+test("workspace.snapshot：文件列表与 workspace.scan 一致，快照与 TypeScript 读到的相同", { skip: skip || process.platform === "win32" && "Go 在 Windows 上不取快照", timeout: 60_000 }, async () => {
+  await withWorkspaceTree([{ path: "a.txt", type: "file" }, { path: "目录/b c.txt", type: "file" }, { path: "z/深/d.txt", type: "file" }, { path: "link", type: "symlink", target: "a.txt" }], async root => {
+    const canonical = await realpath(root);
+    await writeFile(path.join(canonical, "a.txt"), "内容");
+    await utimes(path.join(canonical, "a.txt"), 1, 1_700_000_000.123);
+    const backend = new GoBackend({ settings: { enabled: true, modules: { usageScan: false, workspaceScan: true }, binaryPath }, onFallback: ({ reason }) => { throw new Error(reason); } });
+    try {
+      const request = { root, ignore: [], limit: 100, relativeRoot: "." };
+      const { snapshots, ...listing } = await createGoWorkspaceScanner(backend)({ ...request, snapshots: true });
+      assert.deepEqual(listing, await scanWorkspace(request));
+      assert.equal(listing.files.length, 3);
+      for (const file of listing.files) assert.deepEqual(snapshots?.get(file), await snapshotReadableRegularFile(path.join(canonical, file)), file);
+    } finally { await backend.close(); }
+  });
 });
 
 // 样例只能覆盖想得到的组合。种子固定，所以失败可以重现；大小写规则取当前系统的。

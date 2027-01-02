@@ -1,4 +1,6 @@
 import { RuntimeHostExecution } from "../../src/runtime/host/composition.js";
+import { RuntimeHostResourceRegistry } from "../../src/runtime/host/resources.js";
+import type { ProjectServices } from "../../src/runtime/ProjectServices.js";
 import { createHostTestStores } from "./hostStores.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -113,7 +115,7 @@ export async function createReplayFixture(t: TestContext) {
         await server.listen();
         await writeFile(paths.registrationPath, JSON.stringify(registration), { mode: 0o600 });
       } else {
-        const execution = new RuntimeHostExecution(server, runtime, commands, registration, async () => { throw new Error("Unexpected runtime creation"); });
+        const execution = new RuntimeHostExecution(server, commands as unknown as ProjectServices, runtime, commands, registration, async () => { throw new Error("Unexpected runtime creation"); }, { resourceRegistry: new RuntimeHostResourceRegistry() });
         Object.assign(server, { execution, lifecycle: "ready", sequenceRecovered: true });
       }
       const internals = server as unknown as ReplayInternals;

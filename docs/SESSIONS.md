@@ -78,7 +78,7 @@ biny history search "关键词"
 Desktop 支持对已发送的历史消息进行二次编辑：
 - **独立草稿保存**：编辑历史消息使用独立的临时草稿，不覆盖未发送的普通草稿；提交期间输入区暂时锁定。
 - **安全失败回退**：编辑提交失败时保留当前修改文本，便于重试；提交成功后退出编辑状态并恢复未发送的普通草稿。
-- **导航防干扰**：等待回执期间切换会话或转去编辑其他消息，旧请求不会强行切回原聊天或关闭新的编辑框；取消编辑仅退出当前视图，不撤销已提交的 Runtime 请求。实现细节见 [`App.tsx`](../src/desktop/renderer/src/App.tsx) 与 [`Composer.tsx`](../src/desktop/renderer/src/components/Composer.tsx)，回归测试见 [`message-edit-navigation-scope.test.ts`](../tests/message-edit-navigation-scope.test.ts)。
+- **导航防干扰**：等待回执期间切换会话或转去编辑其他消息，旧请求不会强行切回原聊天或关闭新的编辑框；取消编辑仅退出当前视图，不撤销已提交的 Runtime 请求。实现细节见 [`composer.go`](../native/mygo-desktop/internal/app/composer.go)，回归测试见 [`composer_test.go`](../native/mygo-desktop/internal/app/composer_test.go)。
 
 ### 运行中排队与即时补充（Steer）
 
@@ -90,7 +90,7 @@ Desktop 支持对已发送的历史消息进行二次编辑：
 
 ### 会话与项目管理
 
-- **新建任务与草稿隔离**：在顶栏切换项目时，输入区平稳切到目标项目的草稿；文本、引用与处理中的附件均保留在原项目中，切回后可继续使用。回归测试见 [`new-task-attachment-project.test.ts`](../tests/new-task-attachment-project.test.ts)。
+- **新建任务与草稿隔离**：在顶栏切换项目时，输入区平稳切到目标项目的草稿；文本、引用与处理中的附件均保留在原项目中，切回后可继续使用。回归测试见 [`composer_test.go`](../native/mygo-desktop/internal/app/composer_test.go)。
 - **会话平滑切换**：连续切换会话以最后一次选择为准，无需等待前一次读取或转场动画完成；同项目内的会话共用后台 Host，离开当前会话后正在运行的任务继续在后台执行。
 - **侧栏项目移除**：点击侧栏“移除项目”仅移除项目入口，不删除任何项目文件或历史记录。若移除当前项目，界面平滑转至后备空白页，未发送草稿不跨项目迁移。
 - **会话删除与多选**：
@@ -121,7 +121,7 @@ MyGo 里每个项目只有一个固定对话。你在里面直接说要做什么
 - **重启**：没开始的继续排队；做到一半的标成「中断了」，点「接着做」从原会话继续。
 - **以前的会话**：原来的会话都在侧栏「以前的会话」里，按项目分组，默认收起，照常打开、搜索和继续，打开时顶上有一行可以回到项目对话。项目菜单的「开始新的对话」换一个空的项目对话，旧的也收进这里，派出去的事不受影响，但旧对话里记着的「做完以后」不再自动接着派。
 
-做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去，顶上写着「由「项目」统筹」，点它回到项目对话。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts)、[`projectPreferences.ts`](../src/runtime/projectPreferences.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，概况、侧栏和右侧一栏见 [`project_lead.go`](../native/mygo-desktop/internal/app/project_lead.go) 和 [`sidebar_work.go`](../native/mygo-desktop/internal/app/sidebar_work.go)（结构和尺寸参考 Alma 的 Lead），回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。Electron 版和终端没有项目对话，照旧一个会话一件事。
+做事的会话带后台标记，不列在侧栏里，从卡片的「打开完整对话」进去，顶上写着「由「项目」统筹」，点它回到项目对话。记录在项目数据目录里，一件事一个文件，实现见 [`projectWork.ts`](../src/runtime/projectWork.ts)、[`projectPreferences.ts`](../src/runtime/projectPreferences.ts) 和 [`projectPullRequest.ts`](../src/runtime/projectPullRequest.ts)，输入框上方的处理卡片见 [`project_needs.go`](../native/mygo-desktop/internal/app/project_needs.go)，概况、侧栏和右侧一栏见 [`project_lead.go`](../native/mygo-desktop/internal/app/project_lead.go) 和 [`sidebar_work.go`](../native/mygo-desktop/internal/app/sidebar_work.go)（结构和尺寸参考 Alma 的 Lead），回归测试见 [`project-work.test.ts`](../tests/project-work.test.ts)、[`project-pull-request.test.ts`](../tests/project-pull-request.test.ts)、[`project-work-e2e.test.ts`](../tests/project-work-e2e.test.ts) 和 [`project_needs_test.go`](../native/mygo-desktop/internal/app/project_needs_test.go)。终端没有项目对话，照旧一个会话一件事。
 
 ## 终端对话（TUI 与 CLI Chat）
 
@@ -189,7 +189,7 @@ biny resume <session-id>
 
 ### 工作树隔离任务
 
-在 MyGo 的[项目对话](#项目对话mygo)里说要改什么，会自动使用独立工作树。通过 Electron 版项目菜单的“新建隔离任务”、终端中的 `/new --isolated`，或命令行的 `biny run --isolated "任务"` 均可创建独立工作树：
+在 MyGo 的[项目对话](#项目对话mygo)里说要改什么，会自动使用独立工作树。通过终端中的 `/new --isolated`，或命令行的 `biny run --isolated "任务"` 均可创建独立工作树：
 - **隔离机制**：基于当前分支已提交的 HEAD 检出独立工作树，不复制未提交的本地改动或被忽略文件。
 - **生命周期与合并**：隔离任务结束后工作树目录保留；合并与清理前须核对真实 Git 状态与 squash 源提交证据。若工作树目录被误删，系统会阻止恢复执行，需先恢复目录。子代理的临时工作树规则见 [子代理](EXTENSIONS.md#子代理)。
 

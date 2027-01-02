@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createChangeReader } from "../src/desktop/bridge/changes.js";
-import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import type { TimelineTurn } from "../src/presentation/sessionTimeline.js";
 
 test("变更按操作去重，正文增量不重建摘要，跨段字符和重复编辑保留", () => {
   const project = createChangeReader();

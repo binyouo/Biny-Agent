@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { desktopIpcClient } from "./helpers/desktopIpcClient.js";
 import { EnvironmentCredentialStore } from "../src/config/credentials.js";
 import { defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
@@ -12,7 +13,6 @@ import { DesktopAgentManager } from "../src/desktop/electron/main/DesktopAgentMa
 import { DesktopProjectService } from "../src/desktop/electron/main/DesktopProjectService.js";
 import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStore.js";
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
-import type { DesktopApi } from "../src/desktop/protocol.js";
 import { refreshSessionIndex, registerSessionBranch, updateSessionCatalogMetadata } from "../src/session/catalog.js";
 import { createSessionFile } from "../src/session/store.js";
 
@@ -36,20 +36,18 @@ test("tree-page IPC carries authoritative pins only when requested without start
   const project = await projects.createEmptyProject(path.join(root, "workspace"));
   const manager = new DesktopAgentManager(state, projects, configStore, () => undefined);
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
-  const exposed: Record<string, unknown> = {};
+  const invoke = async (channel: string, ...args: unknown[]) => {
+    const handler = handlers.get(channel); assert.ok(handler, channel); return await handler({}, ...args);
+  };
   Object.assign(globalThis, { __pinIpcElectron: {
-    contextBridge: { exposeInMainWorld(key: string, value: unknown) { exposed[key] = value; } },
     ipcMain: {
       on() {}, removeHandler(channel: string) { handlers.delete(channel); },
       handle(channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) { handlers.set(channel, handler); }
     },
-    ipcRenderer: { on() {}, invoke: async (channel: string, ...args: unknown[]) => {
-      const handler = handlers.get(channel); assert.ok(handler, channel); return await handler({}, ...args);
-    } }
   } });
   const hooks = registerHooks({ load(url, context, next) {
     return /\/electron\/index\.js$/.test(url) ? { format: "module", shortCircuit: true,
-      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu,contextBridge,ipcRenderer,webUtils}=globalThis.__pinIpcElectron;"
+      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu}=globalThis.__pinIpcElectron;"
     } : next(url, context);
   } });
   try {
@@ -65,8 +63,7 @@ test("tree-page IPC carries authoritative pins only when requested without start
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
     const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
     registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, agents: manager, projects, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
-    await import("../src/desktop/electron/preload/index.js");
-    const api = exposed.biny as DesktopApi;
+    const api = desktopIpcClient(invoke);
     const options = { parentSessionId: "parent", limit: 32, includeArchived: true };
     const plain = await api.listSessionTreePage(project.id, options);
     const withPins = await api.listSessionTreePage(project.id, { ...options, includePinnedSessions: true });

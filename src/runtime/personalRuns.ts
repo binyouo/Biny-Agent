@@ -14,13 +14,12 @@
  * Host 重启时还没结束的运行不再继续，记为中断并在主对话里说一句。
  */
 import { createHash, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord, type SessionBackground } from "../session/catalog.js";
-import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
-import { pendingPermission, runtimeIsBusy, type AgentRuntimeUpdate } from "./agentEvents.js";
+import { runtimeIsBusy, type AgentRuntimeUpdate } from "./agentEvents.js";
+import { BackgroundRecords, backgroundTaskActive, BackgroundTurns, waitingApproval, type BackgroundOutcome } from "./backgroundTask.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 import { readPersonalRunSettings } from "./personalPolicy.js";
 import { isPersonalWorkspace, personalStateDir } from "./personalMain.js";
@@ -62,43 +61,20 @@ const routineRunSchema = z.object({
   reason: z.string().max(1000).optional()
 }).strict();
 const routineRunLimit = 1_000;
-const routineRunDir = (): string => path.join(personalStateDir(), "routine-runs");
+const routineRuns = new BackgroundRecords<PersonalRoutineRun>({
+  directory: () => path.join(personalStateDir(), "routine-runs"), schema: routineRunSchema,
+  id: ({ fireId }) => createHash("sha256").update(fireId).digest("hex").slice(0, 40), time: ({ startedAt }) => startedAt
+});
 
 export async function recordPersonalRoutineRun(run: PersonalRoutineRun): Promise<void> {
   const record = routineRunSchema.parse({ ...run, persistenceRoot: path.resolve(run.persistenceRoot), reason: run.reason === undefined ? undefined : redactSecrets(run.reason).slice(0, 1000) });
-  const target = path.join(routineRunDir(), `${createHash("sha256").update(record.fireId).digest("hex").slice(0, 40)}.json`);
-  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(temporary, `${JSON.stringify(record)}\n`, { mode: 0o600, flag: "wx" });
-    await moveIntoPlace(temporary, target);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
-  const runs = await listPersonalRoutineRuns();
-  for (const old of runs.slice(routineRunLimit)) {
-    await fs.rm(path.join(routineRunDir(), `${createHash("sha256").update(old.fireId).digest("hex").slice(0, 40)}.json`), { force: true });
-  }
+  await routineRuns.write(record);
+  await routineRuns.prune(routineRunLimit);
 }
 
 /** 全部例行运行记录，最新的在前。 */
 export async function listPersonalRoutineRuns(): Promise<PersonalRoutineRun[]> {
-  let names: string[];
-  try {
-    names = await fs.readdir(routineRunDir());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  const runs = await Promise.all(names.filter(name => name.endsWith(".json")).map(async (name) => {
-    try {
-      const parsed = routineRunSchema.safeParse(JSON.parse(await fs.readFile(path.join(routineRunDir(), name), "utf8")));
-      return parsed.success ? parsed.data : undefined;
-    } catch {
-      return undefined;
-    }
-  }));
-  return runs.filter((run): run is PersonalRoutineRun => run !== undefined).sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+  return await routineRuns.list();
 }
 
 export type PersonalRunStatus = "running" | "waiting" | "completed" | "failed" | "cancelled";
@@ -150,54 +126,15 @@ const taskLimit = 8_000;
 /** 授权请求等这么久没人处理就取消这次运行。 */
 export const personalApprovalTimeoutMs = 24 * 60 * 60_000;
 
-const runDir = (): string => path.join(personalStateDir(), "runs");
-const runFile = (runId: string): string => path.join(runDir(), `${runId}.json`);
-
-async function readRun(file: string): Promise<PersonalRun | undefined> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  let value: unknown;
-  try { value = JSON.parse(raw); } catch { value = undefined; }
-  const parsed = runSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
-}
-
-async function writeRun(run: PersonalRun): Promise<void> {
-  const target = runFile(run.runId);
-  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(temporary, `${JSON.stringify(runSchema.parse(run))}\n`, { mode: 0o600, flag: "wx" });
-    await moveIntoPlace(temporary, target);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
-}
+const records = new BackgroundRecords<PersonalRun>({
+  directory: () => path.join(personalStateDir(), "runs"), schema: runSchema,
+  id: ({ runId }) => runId, owns: (id) => runIdPattern.test(id), time: ({ createdAt }) => createdAt
+});
 
 /** 全部后台运行，最新的在前。 */
 export async function listPersonalRuns(): Promise<PersonalRun[]> {
-  let names: string[];
-  try {
-    names = await fs.readdir(runDir());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  const runs = await Promise.all(names.filter(name => runIdPattern.test(name.replace(/\.json$/u, ""))).map(async name => await readRun(path.join(runDir(), name))));
-  return runs.filter((run): run is PersonalRun => run !== undefined).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  return await records.list();
 }
-
-async function pruneSettled(): Promise<void> {
-  const settled = (await listPersonalRuns()).filter(run => !isActive(run.status) && run.unsentResult === undefined);
-  for (const run of settled.slice(settledLimit)) await fs.rm(runFile(run.runId), { force: true });
-}
-
-const isActive = (status: PersonalRunStatus): boolean => status === "running" || status === "waiting";
 
 /** 写进后台会话本轮提示的说明：它是谁派来的、结论怎么交回。只进提示，不写成用户消息。 */
 function runContext(run: PersonalRun): string {
@@ -226,23 +163,18 @@ export interface PersonalRunServiceOptions {
 interface ActiveRun {
   record: PersonalRun;
   runtime: InteractiveRuntimeHandle;
-  /** 这个隐藏会话里最近一轮的 runId；停止和超时取消它。 */
-  currentRunId?: string;
+  readonly turns: BackgroundTurns;
   /** 运行刚结束时收到的追加指令，按用户不在场接着跑一轮。 */
   followups: string[];
   stopRequested?: "user" | "timeout";
   /** 已经开始收尾，之后不再改状态。 */
   done?: boolean;
-  /** 同一次运行的记录按顺序落盘，每次写当时最新的状态，避免「在等授权」盖过结束状态。 */
-  saving: Promise<void>;
   /** 有新指令或状态变化时重新判断是否收尾。 */
   poke(): void;
 }
 
-interface RunResult {
-  status: "completed" | "failed" | "cancelled";
+interface RunResult extends BackgroundOutcome {
   output?: string;
-  reason?: string;
   costUsd?: number;
 }
 
@@ -278,8 +210,7 @@ export class PersonalRunService {
   }
 
   private async persist(entry: ActiveRun): Promise<void> {
-    entry.saving = entry.saving.catch(() => undefined).then(async () => await writeRun(entry.record));
-    await entry.saving;
+    await records.save(entry.record.runId, () => entry.record);
   }
 
   /** 派出一次后台运行：新建隐藏会话，按用户不在场开始做。 */
@@ -304,15 +235,15 @@ export class PersonalRunService {
       replyTo: asked?.messageId ? { messageId: asked.messageId, text: asked.text } : undefined
     };
     await markBackgroundSession(root, sessionId, { kind: "run", sourceId: record.runId });
-    await writeRun(record);
-    const entry: ActiveRun = { record, runtime, followups: [], saving: Promise.resolve(), poke: () => undefined };
+    await records.write(record);
+    const entry: ActiveRun = { record, runtime, turns: new BackgroundTurns(), followups: [], poke: () => undefined };
     const result = this.follow(entry);
     try {
-      entry.currentRunId = runtime.submitPrompt(task, [], { continuationSource: `personal-run:${record.runId}` }, runContext(record)).runId;
+      entry.turns.runId = runtime.submitPrompt(task, [], { continuationSource: `personal-run:${record.runId}` }, runContext(record)).runId;
     } catch (error) {
       entry.stopRequested = "user";
       entry.poke();
-      await writeRun({ ...record, status: "failed", endedAt: this.timestamp(), reason: redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 1000) });
+      await records.write({ ...record, status: "failed", endedAt: this.timestamp(), reason: redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 1000) });
       throw error;
     }
     this.active.set(record.runId, entry);
@@ -344,7 +275,7 @@ export class PersonalRunService {
     if (!runIdPattern.test(runId)) throw new Error(`Unknown background run: ${runId}`);
     const entry = this.active.get(runId);
     if (!entry) {
-      const record = await readRun(runFile(runId));
+      const record = await records.read(runId);
       if (!record) throw new Error(`Unknown background run: ${runId}`);
       return record;
     }
@@ -355,7 +286,7 @@ export class PersonalRunService {
   private cancel(entry: ActiveRun, why: "user" | "timeout"): void {
     entry.stopRequested = why;
     entry.followups = [];
-    if (entry.currentRunId) entry.runtime.cancelRun(entry.currentRunId, "cancelled");
+    if (entry.turns.runId) entry.runtime.cancelRun(entry.turns.runId, "cancelled");
     entry.poke();
   }
 
@@ -365,48 +296,37 @@ export class PersonalRunService {
    */
   private follow(entry: ActiveRun): Promise<RunResult> {
     return new Promise((resolve) => {
-      const outputs = new Map<string, string>();
-      let last: (RunResult & { runId: string }) | undefined;
-      let costUsd: number | undefined;
-      let settled = false;
+      const { turns } = entry;
+      let done = false;
+      const end = (result: RunResult): void => {
+        done = true;
+        unsubscribe();
+        resolve(result);
+      };
       const check = (): void => {
-        if (settled) return;
+        if (done) return;
         const snapshot = entry.runtime.getSnapshot();
         if (entry.stopRequested && !runtimeIsBusy(snapshot)) {
-          settled = true;
-          unsubscribe();
-          resolve({ status: "cancelled", reason: last?.reason, costUsd });
+          end({ status: "cancelled", reason: turns.last?.reason, costUsd: turns.costUsd });
           return;
         }
-        if (!last || runtimeIsBusy(snapshot) || snapshot.queuedMessages?.length) return;
+        const last = turns.settled(snapshot);
+        if (!last) return;
         if (last.status === "completed" && entry.followups.length && !entry.stopRequested) {
           const next = entry.followups.splice(0).join("\n\n");
-          last = undefined;
+          turns.last = undefined;
           try {
-            entry.currentRunId = entry.runtime.submitPrompt(next, [], { continuationSource: `personal-run:${entry.record.runId}` }, runContext(entry.record)).runId;
+            turns.runId = entry.runtime.submitPrompt(next, [], { continuationSource: `personal-run:${entry.record.runId}` }, runContext(entry.record)).runId;
           } catch (error) {
-            settled = true;
-            unsubscribe();
-            resolve({ status: "failed", reason: error instanceof Error ? error.message : String(error) });
+            end({ status: "failed", reason: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
-        settled = true;
-        unsubscribe();
-        resolve({ status: last.status, reason: last.reason, output: outputs.get(last.runId), costUsd });
+        end({ ...last, output: turns.output, costUsd: turns.costUsd });
       };
       const unsubscribe = entry.runtime.subscribe((update: AgentRuntimeUpdate) => {
-        const event = update.event;
-        // 每一轮结束事件带这一轮的用量；有价格的加起来就是这次运行的费用。
-        const usage = event && "usage" in event ? event.usage : undefined;
-        if (usage && typeof usage === "object" && "costUsd" in usage && typeof usage.costUsd === "number") costUsd = (costUsd ?? 0) + usage.costUsd;
-        if (event?.type === "run.started") entry.currentRunId = event.runId;
-        else if (event?.type === "assistant.completed") outputs.set(event.runId, event.content);
-        else if (event?.type === "run.completed") last = { runId: event.runId, status: "completed" };
-        else if (event?.type === "run.failed") last = { runId: event.runId, status: "failed", reason: event.error };
-        else if (event?.type === "run.incomplete" || event?.type === "run.cancelled" || event?.type === "run.aborted") {
-          last = { runId: event.runId, status: event.type === "run.incomplete" ? "failed" : "cancelled", reason: event.reason };
-        } else if (event?.type === "run.blocked") last = { runId: event.runId, status: "failed", reason: event.summary };
+        if (update.event) turns.receive(update.event);
+        void this.noteWaiting(entry, waitingApproval(update.snapshot) !== undefined).catch((error: unknown) => warn("后台运行的状态没有写下", error));
         check();
       });
       entry.poke = check;
@@ -431,7 +351,7 @@ export class PersonalRunService {
     entry.record = finished;
     await this.persist(entry);
     await this.sendResult(finished);
-    await pruneSettled();
+    await records.prune(settledLimit, (run) => backgroundTaskActive(run) || run.unsentResult !== undefined);
   }
 
   /** 把记录里的结论送进通知队列，确认入队（或同一条早已入队）后清掉。没送成的留着，定时和下次启动时再补。 */
@@ -442,7 +362,7 @@ export class PersonalRunService {
       const queued = await enqueuePersonalNotice({ key: `run:${record.runId}`, kind: "task", title: record.title, content: record.unsentResult,
         sourceId: record.runId, replyTo: replyTo(record) }, new Date(), settings?.reportResults === false);
       if (queued === "queued") this.options.onNotice?.();
-      await writeRun({ ...record, unsentResult: undefined });
+      await records.write({ ...record, unsentResult: undefined });
     } catch (error) {
       this.hasUnsent = true;
       warn("后台运行结论没有送进通知队列，稍后重试", error);
@@ -454,7 +374,7 @@ export class PersonalRunService {
     const root = path.resolve(this.options.persistenceRoot());
     try {
       for (const record of await listPersonalRuns()) {
-        if (!isActive(record.status) && path.resolve(record.persistenceRoot) === root) await this.sendResult(record);
+        if (!backgroundTaskActive(record) && path.resolve(record.persistenceRoot) === root) await this.sendResult(record);
       }
     } catch (error) {
       this.hasUnsent = true;
@@ -462,33 +382,33 @@ export class PersonalRunService {
     }
   }
 
-  /** 记下哪些运行在等授权；等太久的取消。 */
+  /** 开始或不再等授权时马上记下，各端随即看得到。 */
+  private async noteWaiting(entry: ActiveRun, waiting: boolean): Promise<void> {
+    const { record } = entry;
+    if (entry.done || entry.stopRequested || waiting === (record.status === "waiting") || !this.active.has(record.runId)) return;
+    const now = this.timestamp();
+    entry.record = { ...record, status: waiting ? "waiting" : "running", waitingSince: waiting ? now : undefined, updatedAt: now };
+    await this.persist(entry);
+  }
+
+  /** 等授权太久的取消。 */
   private async checkWaiting(): Promise<void> {
     const now = this.options.now?.() ?? Date.now();
     for (const entry of [...this.active.values()]) {
       if (entry.stopRequested || entry.done) continue;
-      const waiting = pendingPermission(entry.runtime.getSnapshot()) !== undefined;
-      const { record } = entry;
-      if (waiting && record.status !== "waiting") {
-        entry.record = { ...record, status: "waiting", waitingSince: this.timestamp(), updatedAt: this.timestamp() };
-        await this.persist(entry);
-      } else if (!waiting && record.status === "waiting") {
-        entry.record = { ...record, status: "running", waitingSince: undefined, updatedAt: this.timestamp() };
-        await this.persist(entry);
-      } else if (waiting && record.waitingSince && now - Date.parse(record.waitingSince) >= (this.options.approvalTimeoutMs ?? personalApprovalTimeoutMs)) {
-        this.cancel(entry, "timeout");
-      }
+      await this.noteWaiting(entry, waitingApproval(entry.runtime.getSnapshot()) !== undefined);
+      const { waitingSince } = entry.record;
+      if (waitingSince && now - Date.parse(waitingSince) >= (this.options.approvalTimeoutMs ?? personalApprovalTimeoutMs)) this.cancel(entry, "timeout");
     }
   }
-
 
   /** 上次 Host 退出时属于这个项目的运行：还没结束的不再继续，告诉用户中断了；结束了但结论没送出的补送。 */
   private async recoverInterrupted(): Promise<void> {
     const root = path.resolve(this.options.persistenceRoot());
     for (const record of await listPersonalRuns()) {
-      if (!isActive(record.status) || path.resolve(record.persistenceRoot) !== root || this.active.has(record.runId)) continue;
+      if (!backgroundTaskActive(record) || path.resolve(record.persistenceRoot) !== root || this.active.has(record.runId)) continue;
       const now = this.timestamp();
-      await writeRun({ ...record, status: "failed", updatedAt: now, endedAt: now, waitingSince: undefined, reason: "Biny 重启，后台运行中断了。",
+      await records.write({ ...record, status: "failed", updatedAt: now, endedAt: now, waitingSince: undefined, reason: "Biny 重启，后台运行中断了。",
         unsentResult: `「${record.title}」做到一半 Biny 重启了，没做完。要接着做就跟我说。` });
     }
     await this.resendResults();

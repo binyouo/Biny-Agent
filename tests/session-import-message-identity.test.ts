@@ -12,7 +12,7 @@ import { activeSessionMessageIds, sessionMessageTree } from "../src/session/mess
 import { createSessionFile, ensureAgentDirs } from "../src/session/store.js";
 import { replaySessionEvents } from "../src/session/replay.js";
 import { exportSessionBundle, exportSessionClaudeCode, importSessionFile } from "../src/session/transfer.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 
 const timestamp = "2026-10-03T03:00:00Z";
 const range = { startDate: "2026-10-03", endDate: "2026-10-04", timeZone: "Asia/Shanghai" };

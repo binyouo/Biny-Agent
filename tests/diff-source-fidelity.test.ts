@@ -1,46 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import os from "node:os";
 import path from "node:path";
 import { createToolPermissionRequest } from "../src/tools/display/ToolDisplay.js";
 import { createEditFileTool } from "../src/tools/file/editFile.js";
 import { createWriteFileTool } from "../src/tools/file/writeFile.js";
 import { formatToolDiffSummary } from "../src/tui/toolDiffSummary.js";
-import { countDiffStats, parseDiffHunks } from "../src/desktop/renderer/src/sessionChanges.js";
-import { ToolPermission } from "../src/desktop/renderer/src/components/ToolActivity.js";
+import { countDiffStats, parseDiffHunks } from "../src/presentation/sessionChanges.js";
 import type { ToolExecution, RunnableToolExecution } from "../src/tools/types.js";
 import { createUnifiedDiff } from "../src/utils/diff.js";
 
 const noNewlineMarker = "\\ No newline at end of file";
-
-test("Edit approval preview renders a final-newline-only source change", async () => {
-  await withWorkspace(async (workspaceRoot) => {
-    await writeFile(path.join(workspaceRoot, "tail.txt"), "tail\n", "utf8");
-    const args = { operation: "update", path: "tail.txt", old_string: "tail\n", new_string: "tail" };
-    const request = await createToolPermissionRequest(
-      { id: "eof-edit", name: "Edit", args },
-      { workspaceRoot, ignore: [] }
-    );
-    const html = renderToStaticMarkup(createElement(ToolPermission, {
-      tool: {
-        id: "eof-edit",
-        tool: "Edit",
-        args,
-        status: "waiting",
-        updates: [],
-        permission: { requestId: "eof-edit", request, resolved: false }
-      },
-      onResolvePermission: async () => undefined
-    }));
-
-    assert.match(request.diff ?? "", /-tail[\s\S]*\+tail/u);
-    assert.ok(request.diff?.includes(noNewlineMarker));
-    assert.ok(html.includes(noNewlineMarker));
-  });
-});
 
 test("committed Edit diff remains visible in the session tool summary", async () => {
   await withWorkspace(async (workspaceRoot) => {

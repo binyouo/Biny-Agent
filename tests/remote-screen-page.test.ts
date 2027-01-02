@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { mountRemoteScreen, orderedPost, type ScreenMessage } from "../src/desktop/renderer/src/remoteClient/screenPage.js";
+import { mountRemoteScreen, orderedPost, type ScreenMessage } from "../src/desktop/pages/screenPage.js";
 
 test("画面区的操作分批按顺序交出，前一批收下后才交下一批", async () => {
   const batches: ScreenMessage[][] = [];

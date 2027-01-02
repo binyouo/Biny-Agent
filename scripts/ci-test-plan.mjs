@@ -294,7 +294,7 @@ function closure(seeds, dependents) {
 export async function createPlan(root, changedFiles, { full = false } = {}) {
   const tests = readdirSync(path.join(root, "tests")).filter(file => file.endsWith(".test.ts")).sort();
   const all = reason => ({ full: true, reasons: [reason], standard: tests.filter(file => !file.endsWith("-e2e.test.ts")),
-    e2e: tests.filter(file => file.endsWith("-e2e.test.ts")), build: true, renderer: true, mygo: true, go: true, windows: true, windowsPackage: true });
+    e2e: tests.filter(file => file.endsWith("-e2e.test.ts")), build: true, mygo: true, go: true, windows: true, windowsPackage: true });
   if (full) return all("explicit full validation");
   const changed = [...new Set(changedFiles)];
   for (const file of changed) {
@@ -302,7 +302,7 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
     if ((!sourcePath.test(file) && !testPath.test(file)) || !existsSync(path.join(root, file))) return all(`unknown, shared, or removed input: ${file}`);
   }
   const code = changed.filter(file => !documentation.test(file));
-  if (!code.length) return { full: false, reasons: ["documentation only or unchanged tree"], standard: [], e2e: [], build: false, renderer: false, mygo: false, go: false, windows: false, windowsPackage: false };
+  if (!code.length) return { full: false, reasons: ["documentation only or unchanged tree"], standard: [], e2e: [], build: false, mygo: false, go: false, windows: false, windowsPackage: false };
   const graph = await dependencyGraph(root);
   if (graph.unresolved.length) return all(`unresolved dependencies: ${graph.unresolved.slice(0, 5).join("; ")}`);
   const affected = closure(code, graph.dependents);
@@ -317,7 +317,7 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
     reasons: [...code.map(file => `changed: ${file}`), ...(sources.length ? ["include opaque file/process/dynamic consumers and all runtime E2E"] : [])],
     standard: selected.filter(file => !file.endsWith("-e2e.test.ts")),
     e2e: (sources.length ? tests : selected).filter(file => file.endsWith("-e2e.test.ts")),
-    build: sources.length > 0, renderer: affected.has("tests/fixtures/memory-disclosure/main.tsx"),
+    build: sources.length > 0,
     mygo: [...affected].some(file => file.startsWith("src/desktop/") || file.startsWith("tests/mygo-bridge-")),
     // 契约测试在 go 任务里对着真实二进制运行，它选中时该任务也要运行。
     go: selected.includes(goContractTest),
@@ -328,13 +328,13 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
 
 // MyGo macOS 任务里每条 lane 的步骤 id，按运行顺序排列。公共的准备步骤登记在用到它的每条 lane 里，它失败时这些 lane 都失败。
 export const macLaneSteps = {
-  mygo: ["checkout", "setup", "parity_protocol", "parity_vet", "parity_timeline", "parity_code_mode", "parity_build", "parity_pages", "parity_upload"],
+  mygo: ["checkout", "setup", "parity_vet", "parity_timeline", "parity_code_mode", "parity_build", "parity_pages", "parity_upload"],
   mygo_compare: ["checkout", "setup", "mygo_build", "compare_chat", "compare_upload"],
   mygo_replay: ["checkout", "setup", "mygo_build", "replay_sessions", "replay_panels", "replay_upload"],
   mygo_native: ["checkout", "setup", "native_race", "native_rest"]
 };
 const macLanes = Object.keys(macLaneSteps);
-const macLaneNames = { mygo: "Desktop parity", mygo_compare: "Rendering comparison", mygo_replay: "Packaged replay", mygo_native: "Native UI" };
+const macLaneNames = { mygo: "Desktop build", mygo_compare: "Rendering check", mygo_replay: "Packaged replay", mygo_native: "Native UI" };
 
 // 一条 lane 的每个步骤都成功才算通过，没有运行的步骤不算通过。结论里带上出问题的步骤 id。
 export function macLaneOutcomes(steps) {
@@ -369,7 +369,7 @@ export function macLaneResult(lane, needs) {
 
 export function checkResults(plan, needs) {
   const required = { plan: true, static: plan.documentationOnly !== true, test: plan.standard.length > 0, e2e: plan.e2e.length > 0,
-    build: plan.build, renderer: plan.renderer, go: plan.go === true, windows: plan.windows, windows_desktop: plan.windows,
+    build: plan.build, go: plan.go === true, windows: plan.windows, windows_desktop: plan.windows,
     ...Object.fromEntries(["mygo", "mygo_compare", "mygo_replay", "mygo_native", "mygo_race", "mygo_windows", "mygo_windows_runtime"].map(lane => [lane, plan.mygo])) };
   // 一次列出所有未通过的 lane，Mac 的几条 lane 同时失败时不用逐个重跑才看全。
   const failures = [];
@@ -455,7 +455,7 @@ async function main() {
   writeFileSync(values.output, JSON.stringify(output, null, 2) + "\n");
   console.log(JSON.stringify({ ...output, standard: output.standard.length, e2e: output.e2e.length, timings: Object.keys(timings).length }, null, 2));
   if (process.env.GITHUB_OUTPUT) {
-    const lanes = { static: !docsOnly, standard: plan.standard.length > 0, e2e: plan.e2e.length > 0, build: plan.build, renderer: plan.renderer, mygo: plan.mygo, go: plan.go, windows: plan.windows };
+    const lanes = { static: !docsOnly, standard: plan.standard.length > 0, e2e: plan.e2e.length > 0, build: plan.build, mygo: plan.mygo, go: plan.go, windows: plan.windows };
     appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(lanes).map(([key, value]) => `${key}=${value}\n`).join(""));
     // 每片同时运行 4 个文件，分片少一些，给同时进行的其他 PR 留出 runner。
     const maxShards = plan.standard.length >= 1000 ? 8 : plan.standard.length >= 400 ? 4 : 2;

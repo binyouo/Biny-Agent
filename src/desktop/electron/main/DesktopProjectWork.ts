@@ -5,11 +5,9 @@
 import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
 import { attentionKey, listProjectWork, nextRelay, projectWorkActive, watchesPullRequest, type ProjectWork } from "../../../runtime/projectWork.js";
 import type { PullRequestNote } from "../../../runtime/projectPullRequest.js";
-import { readProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
+import { ensureProjectMain, readProjectMainPointer } from "../../../runtime/projectMain.js";
+import { takeProjectHandoffs } from "../../../runtime/projectHandoff.js";
 import { readProjectPreferences, writeProjectPreferences, type ProjectPreferences } from "../../../runtime/projectPreferences.js";
-import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../../../session/catalog.js";
-import { createSessionId } from "../../../session/recorder.js";
-import { createSessionFile, ensureAgentDirs } from "../../../session/store.js";
 import { redactSecrets } from "../../../utils/secrets.js";
 
 export type ProjectWorkAction = "stop" | "accept" | "merge" | "handle";
@@ -71,6 +69,7 @@ export class DesktopProjectWork {
   }
 
   async overview(): Promise<DesktopProjectWorkSummary[]> {
+    await this.followHandoffs();
     return await Promise.all(this.projects.list().map(async ({ id: projectId }): Promise<DesktopProjectWorkSummary> => {
       try {
         const dataRoot = await this.projects.dataRoot(projectId);
@@ -110,39 +109,32 @@ export class DesktopProjectWork {
     await writeProjectPreferences(await this.projects.dataRoot(projectId), preferences);
   }
 
+  /** 个人助手刚转去活的项目：连上它的 Host，要你同意或回答的才弹得出来。 */
+  private async followHandoffs(): Promise<void> {
+    const listed = this.projects.list();
+    for (const projectId of await takeProjectHandoffs().catch(() => [])) {
+      if (listed.some(({ id }) => id === projectId)) this.connect(projectId);
+    }
+  }
+
   private recover(projectId: string, works: readonly ProjectWork[]): void {
     if (this.recovered.has(projectId) || !works.some(projectWorkActive) && !nextRelay(works) && !works.some((work) => watchesPullRequest(work))) return;
     this.recovered.add(projectId);
+    this.connect(projectId);
+  }
+
+  private connect(projectId: string): void {
     if (this.hosts.connected(projectId)) return;
     void this.hosts.connect(projectId).catch((error: unknown) => {
       this.recovered.delete(projectId);
-      console.warn("[biny] 项目里没做完的事没有恢复：", redactSecrets(error instanceof Error ? error.message : String(error)));
+      console.warn("[biny] 没有连上项目的后台：", redactSecrets(error instanceof Error ? error.message : String(error)));
     });
   }
 
   private async ensure(projectId: string, fresh: boolean): Promise<string> {
     const project = this.projects.list().find(({ id }) => id === projectId);
     if (!project) throw new Error("项目已移除。");
-    const dataRoot = await this.projects.dataRoot(projectId);
-    const current = await readProjectMainPointer(dataRoot);
-    if (current && !fresh) return current;
-    await ensureAgentDirs(dataRoot);
-    const sessionId = createSessionId();
-    // 空文件是合法的会话起点；目录记录先写好，列表和标题才能找到它。
-    await createSessionFile(dataRoot, sessionId, new Uint8Array(), {
-      beforeWrite: async () => {
-        const now = new Date().toISOString();
-        await writeSessionCatalogRecord(dataRoot, { version: 1, sessionId, rootSessionId: sessionId, title: project.name, createdAt: now, updatedAt: now });
-      }
-    });
-    await writeProjectMainPointer(dataRoot, sessionId);
-    if (current) {
-      const record = await readSessionCatalogRecord(dataRoot, current).catch(() => undefined);
-      const today = new Date();
-      // 只改没被用户改过的名字，方便在「以前的会话」里认出来。
-      if (record?.title === project.name) await updateSessionCatalogMetadata(dataRoot, current, { title: `${project.name}（到 ${today.getMonth() + 1} 月 ${today.getDate()} 日）` }).catch(() => undefined);
-    }
-    return sessionId;
+    return await ensureProjectMain(await this.projects.dataRoot(projectId), project.name, fresh);
   }
 }
 

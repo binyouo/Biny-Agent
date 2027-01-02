@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import vm from "node:vm";
-import ts from "typescript";
-import { markdownPlainText } from "../src/desktop/renderer/src/markdownPlainText.ts";
+import { markdownPlainText } from "../src/presentation/markdownPlainText.ts";
 
 const cases: readonly [string, string, string][] = [
   ["inline code preserves identifiers and operators", "`user_id = 2 * 3`", "user_id = 2 * 3"],
@@ -52,17 +49,3 @@ const cases: readonly [string, string, string][] = [
 for (const [name, input, expected] of cases) {
   test(name, () => assert.equal(markdownPlainText(input), expected));
 }
-
-test("all existing consumers use the complete local transform wrapper", () => {
-  const source = readFileSync(new URL("../src/desktop/renderer/src/components/MessageTimeline.tsx", import.meta.url), "utf8");
-  const parsed = ts.createSourceFile("MessageTimeline.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const functions = parsed.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "plainTextFromMarkdown");
-  assert.equal(functions.length, 1);
-  const compiled = ts.transpileModule(functions[0]!.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-  assert.doesNotMatch(compiled, /\b(?:import|require)\s*\(/u);
-  const wrapper = vm.runInNewContext(`${compiled}\nplainTextFromMarkdown`, { markdownPlainText }, { timeout: 1_000 }) as (content: string) => string;
-  for (const [, input, expected] of cases) assert.equal(wrapper(input), expected);
-  assert.match(source, /copyText\(plainTextFromMarkdown\(message\.text\)\)/u);
-  assert.match(source, /copyToClipboard\(kind === "markdown" \? content : plainTextFromMarkdown\(content\), \{ preserveNonBreakingSpaces: kind === "markdown" \}\)/u);
-  assert.match(source, /speak\(plainTextFromMarkdown\(content\),/u);
-});

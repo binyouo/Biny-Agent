@@ -12,7 +12,7 @@ import type { AgentHostEvent, AgentRuntimeUpdate } from "../src/runtime/agentEve
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { readSessionCatalogRecord } from "../src/session/catalog.js";
 import { SessionRecorder } from "../src/session/recorder.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 for (const status of ["completed", "incomplete", "blocked", "cancelled", "failed", "aborted"] as const) {
     for (const mode of ["foreground", "background-remembered", "background-other"] as const) {
         for (const terminal of [false, true]) {

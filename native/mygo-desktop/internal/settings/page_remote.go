@@ -61,20 +61,9 @@ type remoteHostsSnapshot struct {
 	SSHConfig []remoteHostCandidate `json:"sshConfig"`
 }
 
-type remoteDirectoryEntry struct {
-	Name        string `json:"name"`
-	IsDirectory bool   `json:"isDirectory"`
-}
-
-type remoteDirectory struct {
-	Path    string                 `json:"path"`
-	Parent  *string                `json:"parent"`
-	Entries []remoteDirectoryEntry `json:"entries"`
-}
-
 type remoteBrowse struct {
 	hostID, hostName string
-	dir              *remoteDirectory
+	dir              *desk.RemoteDirectory
 	loading          bool
 	failure          string
 }
@@ -307,7 +296,7 @@ func (r *remotePage) loadBrowse(state *remoteBrowse, path any) {
 	if path != nil {
 		args = append(args, path)
 	}
-	r.Client.Invoke(func(dir remoteDirectory, err error) {
+	r.Client.Invoke(func(dir desk.RemoteDirectory, err error) {
 		if r.browse.Peek() != state {
 			return
 		}

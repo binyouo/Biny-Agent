@@ -12,7 +12,7 @@ import path from "node:path";
 import { summarizeToolOptimizations, type ToolOptimization } from "../src/session/toolOptimization.js";
 import { findRtk, rtkCommand } from "../src/tools/shell/rtk.js";
 import { createRunCommandTool } from "../src/tools/shell/runCommand.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 
 const record: ToolOptimization = { id: "operation-a", kind: "ptc", estimator: "utf8/3", beforeTokens: 800, afterTokens: 100, savedTokens: 700, toolCalls: 2 };

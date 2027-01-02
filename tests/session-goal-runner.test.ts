@@ -127,7 +127,7 @@ async function createFixture() {
   }
   function makeRunner(): SessionGoalRunner {
     return new SessionGoalRunner({
-      getCommands: () => commands,
+      store: goals,
       resolveCommands: async (sessionId) => boundary(sessionId).commands,
       resolveRuntime: async (sessionId) => { const state = boundary(sessionId); await state.resolveGate?.promise; return state.runtime; },
       sessionExists: async sessionId => boundaries.has(sessionId),

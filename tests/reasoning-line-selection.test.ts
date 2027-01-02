@@ -4,7 +4,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-const source = readFileSync("src/desktop/renderer/src/reasoningPresentation.ts", "utf8");
+const source = readFileSync("src/presentation/reasoningPresentation.ts", "utf8");
 const parsed = ts.createSourceFile("reasoningPresentation.ts", source, ts.ScriptTarget.ES2022, true);
 const functions = new Set(["reasoningDetailText", "nonEmptyLines", "summaryLine", "reasoningSummaryLine", "reasoningExpandable"]);
 const calls = new Set([

@@ -11,11 +11,13 @@ import { SessionGoalConflictError, type SessionGoalRecord, type SessionGoalStore
 import { runtimeIsBusy } from "./agentEvents.js";
 
 export interface SessionGoalRunnerOptions {
-  getCommands(): CommandRuntime;
+  store: SessionGoalStore;
   resolveRuntime(sessionId: string): Promise<InteractiveRuntimeHandle>;
   resolveCommands(sessionId: string): Promise<CommandRuntime>;
   sessionExists?(sessionId: string): Promise<boolean>;
   canStart(): boolean;
+  /** 会话正在重建时返回 false，它的目标保持不动，等下一次检查。 */
+  isSessionAvailable?(sessionId: string): boolean;
   admit<T>(sessionId: string, execute: () => Promise<T>): Promise<T>;
   onActivity?(): void;
   onChange?(): void;
@@ -25,7 +27,6 @@ export class SessionGoalRunner {
   private stopped = true;
   private scheduled: NodeJS.Immediate | undefined;
   private unsubscribe: (() => void) | undefined;
-  private subscribedStore: SessionGoalStore | undefined;
   private readonly pending = new Map<string, Promise<void>>();
   private readonly rerun = new Set<string>();
 
@@ -34,6 +35,10 @@ export class SessionGoalRunner {
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    this.unsubscribe = this.options.store.subscribe(() => {
+      this.options.onChange?.();
+      this.requestTick();
+    });
     this.requestTick();
   }
 
@@ -43,7 +48,6 @@ export class SessionGoalRunner {
     this.scheduled = undefined;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    this.subscribedStore = undefined;
   }
 
   hasActiveWork(): boolean {
@@ -52,25 +56,17 @@ export class SessionGoalRunner {
 
   requestTick(): void {
     if (this.stopped || this.scheduled || !this.options.canStart()) return;
-    const store = this.options.getCommands().sessionGoals;
-    if (store !== this.subscribedStore) {
-      this.unsubscribe?.();
-      this.subscribedStore = store;
-      this.unsubscribe = store.subscribe(() => {
-        this.options.onChange?.();
-        this.requestTick();
-      });
-    }
     this.scheduled = setImmediate(() => {
       this.scheduled = undefined;
       if (this.stopped || !this.options.canStart()) return;
-      for (const goal of this.options.getCommands().sessionGoals.list({ status: "active" })) {
+      for (const goal of this.options.store.list({ status: "active" })) {
+        if (!this.canAdvance(goal.sessionId)) continue;
         if (this.pending.has(goal.sessionId)) {
           this.rerun.add(goal.sessionId);
           continue;
         }
         const task = this.advance(goal).catch(error => {
-          if (error instanceof SessionGoalConflictError || this.stopped || !this.options.canStart()) return;
+          if (error instanceof SessionGoalConflictError || !this.canAdvance(goal.sessionId)) return;
           this.block(goal, error instanceof Error ? error.message : String(error));
         }).finally(() => {
           this.pending.delete(goal.sessionId);
@@ -82,17 +78,21 @@ export class SessionGoalRunner {
   }
 
   private current(goal: SessionGoalRecord): SessionGoalRecord | undefined {
-    const current = this.options.getCommands().sessionGoals.get(goal.sessionId);
+    const current = this.options.store.get(goal.sessionId);
     return current?.goalId === goal.goalId && current.generation === goal.generation && current.status === "active" ? current : undefined;
   }
 
   private block(goal: SessionGoalRecord, reason: string): void {
     const current = this.current(goal);
     if (!current) return;
-    this.options.getCommands().sessionGoals.block(goal.sessionId, current, {
+    this.options.store.block(goal.sessionId, current, {
       summary: reason, requirements: [{ requirement: "安全继续目标执行", evidence: reason }]
     });
     this.options.onChange?.();
+  }
+
+  private canAdvance(sessionId: string): boolean {
+    return !this.stopped && this.options.canStart() && (this.options.isSessionAvailable?.(sessionId) ?? true);
   }
 
   private async advance(initial: SessionGoalRecord): Promise<void> {
@@ -103,20 +103,20 @@ export class SessionGoalRunner {
     const [runtime, commands] = await Promise.all([
       this.options.resolveRuntime(initial.sessionId), this.options.resolveCommands(initial.sessionId)
     ]);
-    if (this.stopped || !this.options.canStart() || runtimeIsBusy(runtime.getSnapshot())) return;
+    if (!this.canAdvance(initial.sessionId) || runtimeIsBusy(runtime.getSnapshot())) return;
     const unavailable = commands.agent.sessionGoalUnavailableReason?.();
     if (unavailable) {
       this.block(initial, unavailable);
       return;
     }
     await runtime.waitForIdle();
-    if (this.stopped || !this.options.canStart() || !this.current(initial)) return;
+    if (!this.canAdvance(initial.sessionId) || !this.current(initial)) return;
     await this.options.admit(initial.sessionId, async () => {
-      if (this.stopped || !this.options.canStart()) return;
+      if (!this.canAdvance(initial.sessionId)) return;
       const [runtime, commands] = await Promise.all([
         this.options.resolveRuntime(initial.sessionId), this.options.resolveCommands(initial.sessionId)
       ]);
-      if (this.stopped || !this.options.canStart() || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
+      if (!this.canAdvance(initial.sessionId) || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
       const goal = this.current(initial);
       if (!goal) return;
       const unavailable = commands.agent.sessionGoalUnavailableReason?.();
@@ -133,7 +133,7 @@ export class SessionGoalRunner {
           return;
         }
       }
-      if (this.stopped || !this.options.canStart() || !this.current(goal) || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
+      if (!this.canAdvance(initial.sessionId) || !this.current(goal) || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
       const source = `goal:${goal.goalId}:${goal.generation}`;
       const row = commands.runtimeAuthority.databaseHandle().prepare(`
         SELECT run_id FROM agent_runs WHERE workspace_id = ? AND session_id = ? AND continuation_source = ? ORDER BY rowid DESC LIMIT 1
@@ -201,7 +201,7 @@ export class SessionGoalRunner {
       const runId = `goal-${id}`;
       if (previous) commands.runtimeAuthority.claimContinuation(previous.runId, runId);
       const latest = this.current(goal);
-      if (!latest || this.stopped || !this.options.canStart() || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
+      if (!latest || !this.canAdvance(initial.sessionId) || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
       const lastInput = commands.runtimeAuthority.databaseHandle().prepare(`
         SELECT json_extract(payload_json, '$.input') AS input FROM agent_runs
         WHERE workspace_id = ? AND session_id = ? AND continuation_source LIKE ?

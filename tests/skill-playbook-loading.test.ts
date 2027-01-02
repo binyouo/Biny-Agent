@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createSkillResourceTool, createSkillTool, loadSkills } from "../src/extensions/skills.js";
-import { confirmedLoadedSkill } from "../src/desktop/renderer/src/loadedSkills.js";
+import { confirmedLoadedSkill } from "../src/presentation/loadedSkills.js";
 import { createReadFileTool } from "../src/tools/file/readFile.js";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-skill-playbook-")));

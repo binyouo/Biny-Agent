@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { desktopIpcClient } from "./helpers/desktopIpcClient.js";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import childProcess from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { DesktopApi } from "../src/desktop/protocol.js";
 import { desktopIpc } from "../src/desktop/protocol.js";
 import { requestBrowserRelay } from "../src/browser/relayClient.js";
 
-test("安装配对从 preload 到主进程实际生效，拒绝其他发送者、错误参数和凭据泄漏", async () => {
+test("安装配对经桌面接口实际生效，拒绝其他发送者、错误参数和凭据泄漏", async () => {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
-  const exposed: Record<string, unknown> = {};
   const host = { webContents: { mainFrame: {} } };
   let sender = { sender: host.webContents, senderFrame: host.webContents.mainFrame };
   let clipboard = "", folderError = "";
@@ -24,18 +23,17 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
   }) as typeof childProcess.execFile;
   childProcess.execFile = execute;
   syncBuiltinESMExports();
+  const invoke = async (channel: string, ...args: unknown[]) => {
+    const handler = handlers.get(channel); assert.ok(handler, channel); return await handler(sender, ...args);
+  };
   Object.assign(globalThis, { __relayIpcElectron: {
     clipboard: { writeText(value: string) { clipboard = value; } },
     shell: { openPath: async (value: string) => { folders.push(value); return folderError; } },
-    contextBridge: { exposeInMainWorld(key: string, value: unknown) { exposed[key] = value; } },
     ipcMain: { on() {}, removeHandler(channel: string) { handlers.delete(channel); }, handle(channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) { handlers.set(channel, handler); } },
-    ipcRenderer: { on() {}, invoke: async (channel: string, ...args: unknown[]) => {
-      const handler = handlers.get(channel); assert.ok(handler, channel); return await handler(sender, ...args);
-    } }
   } });
   const hooks = registerHooks({ load(url, context, next) {
     return /\/electron\/index\.js$/.test(url) ? { format: "module", shortCircuit: true,
-      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu,contextBridge,ipcRenderer,webUtils}=globalThis.__relayIpcElectron;"
+      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu}=globalThis.__relayIpcElectron;"
     } : next(url, context);
   } });
   let browser: { dispose(): Promise<void> } | undefined;
@@ -45,8 +43,7 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
     const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
     const service = new DesktopBrowserService(async () => "/unused"); browser = service;
     registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, browser: service, getWindow: () => host, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
-    await import("../src/desktop/electron/preload/index.js");
-    const api = exposed.biny as DesktopApi;
+    const api = desktopIpcClient(invoke);
     assert.deepEqual(await api.browserRelayStatus(), { running: false, connected: false, browsers: [] });
     const installed = await api.browserRelayInstall();
     assert.deepEqual(Object.keys(installed), ["extensionPath"]);
@@ -74,7 +71,7 @@ test("安装配对从 preload 到主进程实际生效，拒绝其他发送者�
     await api.browserRelaySetup(true);
     assert.ok(clipboard !== previous, "重新生成已生效");
     assert.deepEqual(await requestBrowserRelay("status"), { running: true, connected: false, browsers: [], state: "not_installed" });
-    assert.ok(!JSON.stringify(paired).includes(new URL(clipboard).searchParams.get("token")!), "preload 响应不含配对凭据");
+    assert.ok(!JSON.stringify(paired).includes(new URL(clipboard).searchParams.get("token")!), "响应不含配对凭据");
     sender = { sender: host.webContents, senderFrame: {} };
     for (const action of [() => api.browserRelayInstall(), () => api.browserRelayOpenChrome(), () => api.browserRelaySetup(true), () => api.browserRelayDisconnect()]) {
       await assert.rejects(action(), /只接受主窗口请求/);

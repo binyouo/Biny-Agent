@@ -181,20 +181,11 @@ func (h remoteHost) label() string {
 	return h.Name
 }
 
-type remoteDirectory struct {
-	Path    string `json:"path"`
-	Parent  string `json:"parent"`
-	Entries []struct {
-		Name      string `json:"name"`
-		Directory bool   `json:"isDirectory"`
-	} `json:"entries"`
-}
-
 // remoteProjectDialog 选择远程主机上的目录加为项目：可以逐级浏览，也可以直接输入路径。
 func (s *Store) remoteProjectDialog(busy *ui.Signal[bool]) {
 	hosts, loaded := ui.NewSignalFunc[[]remoteHost](nil, nil), ui.NewSignal(false)
 	host, path, failure := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
-	listing := ui.NewSignalFunc[*remoteDirectory](nil, nil)
+	listing := ui.NewSignalFunc[*desk.RemoteDirectory](nil, nil)
 	busy.Set(false)
 	browse := func(dir string) {
 		id := host.Peek()
@@ -207,7 +198,7 @@ func (s *Store) remoteProjectDialog(busy *ui.Signal[bool]) {
 		}
 		busy.Set(true)
 		failure.Set("")
-		s.client.Invoke(func(next remoteDirectory, err error) {
+		s.client.Invoke(func(next desk.RemoteDirectory, err error) {
 			if id != host.Peek() {
 				return
 			}
@@ -288,11 +279,11 @@ func (s *Store) remoteProjectDialog(busy *ui.Signal[bool]) {
 								ui.Text(label).Style(st.SingleLine(true), st.MinWidth(0))
 							})
 						}
-						if at.Parent != "" {
-							row("arrow-up", "上一级", at.Parent)
+						if at.Parent != nil {
+							row("arrow-up", "上一级", *at.Parent)
 						}
 						for _, entry := range at.Entries {
-							if entry.Directory {
+							if entry.IsDirectory {
 								row("folder", entry.Name, strings.TrimSuffix(at.Path, "/")+"/"+entry.Name)
 							}
 						}

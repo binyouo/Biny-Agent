@@ -7,8 +7,8 @@ import {
   parseDiffHunks,
   sessionChangeTotals,
   type SessionFileChange
-} from "../src/desktop/renderer/src/sessionChanges.js";
-import { buildSessionTimeline, createSessionTimelineProjector, type TimelineTool, type TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+} from "../src/presentation/sessionChanges.js";
+import { buildSessionTimeline, createSessionTimelineProjector, type TimelineTool, type TimelineTurn } from "../src/presentation/sessionTimeline.js";
 import type { SessionEvent } from "../src/session/events.js";
 
 const DIFF_A = "@@ -1,2 +1,3 @@\n-old line\n+new line\n context\n+added";
