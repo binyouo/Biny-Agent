@@ -1,0 +1,22 @@
+{
+  "name": "two-carriage-returns",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"2026-01-01T00:00:01.000Z\"}\r\r\n{\"type\":\"assistant_message\",\"content\":\"answer\",\"time\":\"2026-01-01T00:00:02.000Z\"}\r\r\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"time\":\"2026-01-01T00:00:03.000Z\"}\r\r\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": {
+      "line": 3,
+      "offset": 159,
+      "length": 109
+    },
+    "eventCount": 3,
+    "firstTime": "2026-01-01T00:00:01.000Z",
+    "lastTime": "2026-01-01T00:00:03.000Z"
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"time\":\"2026-01-01T00:00:03.000Z\"}"
+}

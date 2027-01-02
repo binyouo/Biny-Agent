@@ -1,0 +1,38 @@
+{
+  "name": "user-text-continuation",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "the task",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: the task\\n\\nPrevious attempt feedback: failed\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously. more\\n\\nOriginal objective:  the task \\n\\n\\nPrevious attempt feedback:\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: \\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Continue the same project-level task autonomously.","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: no feedback\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Continue the same project-level task autonomously.\n\nOriginal objective: no feedback","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nPrevious attempt feedback:no objective\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Continue the same project-level task autonomously.\n\nPrevious attempt feedback:no objective","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nPrevious attempt feedback:a\\n\\nOriginal objective: b\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Continue the same project-level task autonomously.\n\nPrevious attempt feedback:a\n\nOriginal objective: b","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nPrevious attempt feedback:a\\n\\nOriginal objective: b\\n\\nPrevious attempt feedback:c\"}","expected":{"hasUserMessage":true,"firstUserMessage":"b","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: a\\n\\nOriginal objective: b\\n\\nPrevious attempt feedback:c\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a\n\nOriginal objective: b","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: a\\n\\nPrevious attempt feedback:b\\n\\nPrevious attempt feedback:c\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\" Continue the same project-level task autonomously.\\n\\nOriginal objective: a\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":" Continue the same project-level task autonomously.\n\nOriginal objective: a\n\nPrevious attempt feedback:","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"continue the same project-level task autonomously.\\n\\nOriginal objective: a\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"continue the same project-level task autonomously.\n\nOriginal objective: a\n\nPrevious attempt feedback:","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective:\\n\\nPrevious attempt feedback:x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Continue the same project-level task autonomously.\n\nOriginal objective:\n\nPrevious attempt feedback:x","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective:  \\t\\r\\n\\u000b\\fa \\t\\r\\n\\u000b\\f\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective:  ﻿       　a ﻿       　\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: a\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: ​a​\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"​a​","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: ᠎a᠎\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"᠎a᠎","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: \\u0000a\\u0000\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\u0000a\u0000","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: \\u001fa\\u001f\\n\\nPrevious attempt feedback:\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\u001fa\u001f","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

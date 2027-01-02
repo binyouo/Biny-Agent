@@ -1,0 +1,17 @@
+{
+  "name": "runtime-sequence-is-not-checked",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":5}}\n{\"type\":\"assistant_message\",\"content\":\"a\",\"runtime\":{\"eventId\":\"e\",\"eventSeq\":5}}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "a",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

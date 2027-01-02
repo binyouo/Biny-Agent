@@ -1,0 +1,30 @@
+{
+  "name": "text-partial-tag-at-end",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "visible\n",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n<thi\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n<\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</thin\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n  <think\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n<thinking\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</thinking\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<thi\\nwith a newline it is kept\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<thi\nwith a newline it is kept","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n<thx\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"visible\n<thx","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\nx<thi\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"visible\nx<thi","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>a</think><thi\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think>a</think>  </\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n <　\"}"}
+    ]
+  }
+}

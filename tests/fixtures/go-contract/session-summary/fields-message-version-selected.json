@@ -1,0 +1,43 @@
+{
+  "name": "fields-message-version-selected",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\"}"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\",\"time\":\"\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"","lastTime":""}},
+      {"line":"{\"messageId\":\"\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":null,\"messageId\":\"\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"other\",\"messageId\":\"\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected \",\"messageId\":\"\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":1,\"messageId\":\"\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":[\"message_version_selected\"],\"messageId\":\"\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":null,\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":1,\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":[],\"slotId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"x\",\"slotId\":\"\"}"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\" \\n\",\"slotId\":\"\"}"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\"}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":null}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":1}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":[]}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"x\"}"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\" \\n\"}"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\",\"time\":null}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\",\"time\":1}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\",\"time\":[]}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\",\"time\":\"x\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"x","lastTime":"x"}},
+      {"line":"{\"type\":\"message_version_selected\",\"messageId\":\"\",\"slotId\":\"\",\"time\":\" \\n\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":" \n","lastTime":" \n"}}
+    ]
+  }
+}

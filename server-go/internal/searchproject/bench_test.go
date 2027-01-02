@@ -3,6 +3,7 @@ package searchproject
 import (
 	"context"
 	"fmt"
+	"github.com/binyouo/Biny-Agent/server-go/internal/sessioncore"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,7 @@ func BenchmarkParseStrictTimestamp(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ms, ok := parseStrictTimestamp(values[i%len(values)])
+		ms, ok := sessioncore.ParseStrictTimestamp(values[i%len(values)])
 		if !ok {
 			b.Fatal("rejected valid timestamp")
 		}

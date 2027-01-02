@@ -1,0 +1,10 @@
+{
+  "name": "timestamp-loose-and-rejected",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"not a time\",\"type\":\"context_checkpoint\",\"reason\":\"threshold\"}\n"
+    }
+  ],
+  "goError": "unsupported_timestamp_format",
+  "error": "Invalid session event at line 2"
+}

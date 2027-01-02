@@ -26,8 +26,8 @@ export function expectedGoRefusal(bytes: Buffer): string | undefined {
   return undefined;
 }
 
-/** text 已经是合法的 JSON。按原文判断，被后面的重复键覆盖掉的内容也算。 */
-function lineRefusal(text: string, parsed: unknown): string | undefined {
+/** 按原文判断的四种原因。text 已经是合法的 JSON；被后面的重复键覆盖掉的内容也算。session.summary 用同一套规则。 */
+export function jsonTextRefusal(text: string): string | undefined {
   let depth = 0;
   let maxDepth = 0;
   let lone = false;
@@ -58,7 +58,12 @@ function lineRefusal(text: string, parsed: unknown): string | undefined {
   if (lone) return "unsupported_lone_surrogate";
   if (maxDepth > 9_996) return "unsupported_nesting_depth";
   if (proto) return "unsupported_proto_key";
-  if (notation) return "unsupported_number_notation";
+  return notation ? "unsupported_number_notation" : undefined;
+}
+
+function lineRefusal(text: string, parsed: unknown): string | undefined {
+  const reason = jsonTextRefusal(text);
+  if (reason) return reason;
   if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && Object.hasOwn(parsed, "contextState")) {
     const { type } = parsed as { type?: unknown };
     if ((type === "user_message" || type === "assistant_message") && hasLooseTime(parsed.contextState)) return "unsupported_timestamp_format";
@@ -89,7 +94,7 @@ const markup = [
 ];
 const lineBreaks = ["\n", "\n", "\n", "", " ", "\r\n", " \t\r\n", "\u00a0", "\r", "\n\u2003", "\n\u000b", "\n\u000c ", "\n\u2000\u200a"];
 
-function randomContent(random: Random): string {
+export function randomContent(random: Random): string {
   if (chance(random, 12)) return pick(random, ["", " ", "\ufeff", "\u0085", "\n", "\u00a0\u3000", "\u200b", "<think>", "<", "<biny_notification>x"]);
   if (chance(random, 300)) return pick(random, ["x", "ab", "中", "中文", "a中"]).repeat(1 + random(3_000));
   const tagged = chance(random, 3);
@@ -102,7 +107,7 @@ function randomContent(random: Random): string {
 }
 
 /** 多数时候是 JSON.stringify 的写法，有时把码元逐个写成 \uXXXX。 */
-function jsonString(random: Random, value: string): string {
+export function jsonString(random: Random, value: string): string {
   if (!chance(random, 6)) return JSON.stringify(value);
   let text = "";
   for (let index = 0; index < value.length; index += 1) {
@@ -145,7 +150,7 @@ const exponentPart = (random: Random, value: number) => `${pick(random, ["e", "E
  * within 为真时留在 Go 接受的范围里（指数之前不超过 100 个数字字符，指数的绝对值不超过 999），并经常贴着边界；
  * 为假时一定超出范围。
  */
-function sameValue(random: Random, digits: string, within: boolean): string {
+export function sameValue(random: Random, digits: string, within: boolean): string {
   const room = 100 - digits.length;
   const pad = within ? pick(random, [0, 1, 2, 17, room - 1, room, room]) : pick(random, [room + 1, room + 1, room + 1, 150, 801 - digits.length, 1_000, 5_000]);
   switch (random(4)) {

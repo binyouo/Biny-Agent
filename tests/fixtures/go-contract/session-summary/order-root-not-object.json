@@ -1,0 +1,10 @@
+{
+  "name": "order-root-not-object",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n\"\\ud800\"\n"
+    }
+  ],
+  "goError": "unsupported_lone_surrogate",
+  "error": "Invalid session event at line 2"
+}

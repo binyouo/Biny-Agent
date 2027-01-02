@@ -1,0 +1,17 @@
+{
+  "name": "queued-receipt-with-import-source",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"receipt\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"},\"importSource\":{\"format\":\"codex\",\"record\":1}}\n{\"type\":\"user_message\",\"content\":\"real\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "real",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

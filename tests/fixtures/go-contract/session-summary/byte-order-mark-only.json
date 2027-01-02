@@ -1,0 +1,10 @@
+{
+  "name": "byte-order-mark-only",
+  "content": [
+    {
+      "text": "﻿\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 1"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "file-without-read-permission",
+  "file": {
+    "kind": "regular",
+    "mode": 0
+  },
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"answer\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n"
+    }
+  ],
+  "requires": [
+    "unprivileged"
+  ],
+  "goError": "unsupported_file_access",
+  "error": "EACCES"
+}

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/binyouo/Biny-Agent/server-go/internal/protocol"
+	"github.com/binyouo/Biny-Agent/server-go/internal/sessioncore"
 )
 
 type searchFixtureInput struct {
@@ -107,11 +108,11 @@ func decodeStrictJSON(t *testing.T, label string, raw []byte) any {
 	if !utf8.Valid(raw) {
 		t.Fatalf("%s is not valid UTF-8", label)
 	}
-	analysis := analyzeJSON(string(raw))
-	if !analysis.valid {
+	analysis := sessioncore.AnalyzeJSON(string(raw))
+	if !analysis.Valid {
 		t.Fatalf("%s is not valid JSON", label)
 	}
-	if analysis.loneSurrogate {
+	if analysis.LoneSurrogate {
 		t.Fatalf("%s contains a lone surrogate escape; refusing silent replacement", label)
 	}
 	var value any

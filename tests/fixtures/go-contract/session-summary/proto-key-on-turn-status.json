@@ -1,0 +1,23 @@
+{
+  "name": "proto-key-on-turn-status",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"__proto__\":{\"summary\":\"s\"}}\n"
+    }
+  ],
+  "goError": "unsupported_proto_key",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": {
+      "line": 2,
+      "offset": 39,
+      "length": 101
+    },
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1,\"__proto__\":{\"summary\":\"s\"}}"
+}

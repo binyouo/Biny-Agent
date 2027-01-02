@@ -1,0 +1,11 @@
+{
+  "name": "directory-sessions-other-inode-and-file-missing",
+  "file": {
+    "kind": "missing"
+  },
+  "params": {
+    "directories.sessions.ino": "18446744073709551615"
+  },
+  "goError": "unsupported_file_binding",
+  "error": "Session not found: {session}"
+}

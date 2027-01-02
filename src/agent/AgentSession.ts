@@ -212,6 +212,8 @@ export interface AgentSessionOptions {
   releaseSessionResources?: () => Promise<void>;
   /** 会话搜索索引的每批行交给它计算，见 SessionSearchBatchProjector；没有时由索引自己计算。 */
   projectSearchBatch?: import("../session/searchProjection.js").SessionSearchBatchProjector;
+  /** 会话列表、父会话说明和索引刷新需要摘要时交给它，见 SessionFileSummarizer；没有时在本进程内逐行解析。 */
+  summarizeSessionFile?: import("../session/events.js").SessionFileSummarizer;
   /** 每个回合按编辑模式重建 Read 时交给它，见 ToolContext.readPage；没有时 Read 在本进程内读。 */
   readPage?: import("../tools/types.js").ReadPageProvider;
   modelManager?: ModelManager;
@@ -744,7 +746,7 @@ export class AgentSession {
       const parentSessionId = cached.parentSessionId;
       const [parent, summary] = await Promise.all([
         readSessionCatalogRecord(this.persistenceRoot(), parentSessionId),
-        readSessionSummary(this.persistenceRoot(), parentSessionId)
+        readSessionSummary(this.persistenceRoot(), parentSessionId, this.options.summarizeSessionFile)
       ]);
       const lines = [
         "PARENT THREAD — This conversation was forked from an earlier Biny session.",
@@ -1420,7 +1422,8 @@ export class AgentSession {
           this.persistenceRoot(),
           this.recorder.sessionId,
           { personalization },
-          expectedRevision
+          expectedRevision,
+          { summarizeFile: this.options.summarizeSessionFile }
         );
       }
       return (await this.readPersonalizationState()).state;
@@ -3824,7 +3827,7 @@ export class AgentSession {
   }
 
   async listSessions(): Promise<SessionSummary[]> {
-    return await listSessionSummaries(this.persistenceRoot());
+    return await listSessionSummaries(this.persistenceRoot(), true, undefined, this.options.summarizeSessionFile);
   }
 
   async contextStatus(): Promise<ContextStatus> {
@@ -4192,7 +4195,7 @@ export class AgentSession {
       const model = this.toolModel();
       if (!model) return;
       await recorder.flush();
-      const title = await generateSessionTitle(this.persistenceRoot(), recorder.sessionId, model, this.titleAbort.signal);
+      const title = await generateSessionTitle(this.persistenceRoot(), recorder.sessionId, model, this.titleAbort.signal, this.options.summarizeSessionFile);
       if (title) this.options.onTitleGenerated?.(recorder.sessionId, title);
     })().catch(() => undefined).finally(() => {
       this.titleTask = undefined;

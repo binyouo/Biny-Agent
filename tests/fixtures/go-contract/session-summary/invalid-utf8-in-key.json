@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-in-key",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"a\",\"k"
+    },
+    {
+      "base64": "wIA="
+    },
+    {
+      "text": "\":1}\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "a",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "steps-around-safe-integer",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": {
+      "line": 2,
+      "offset": 39,
+      "length": 84
+    },
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740990}","turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740990}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740990,\"importSource\":{\"format\":\"claude\",\"record\":1}}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":130},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740990,\"importSource\":{\"format\":\"claude\",\"record\":1}}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991}","turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991,\"importSource\":{\"format\":\"claude\",\"record\":1}}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":130},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991,\"importSource\":{\"format\":\"claude\",\"record\":1}}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991.4}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":86},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991.4,\"importSource\":{\"format\":\"claude\",\"record\":1}}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":132},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991,\"importSource\":{\"format\":\"claude\",\"record\":1}}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991.5}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":86},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740992}","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740991.5,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740992}","turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740992}","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740992,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740993}","turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740992}","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":9007199254740993,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":1e300}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":73},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":1e+300}","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":1e300,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":-0}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":70},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":-0,\"importSource\":{\"format\":\"claude\",\"record\":1}}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":116},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0,\"importSource\":{\"format\":\"claude\",\"record\":1}}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":69},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0,\"importSource\":{\"format\":\"claude\",\"record\":1}}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"","lastTurnStatus":{"line":2,"offset":39,"length":115},"eventCount":2,"firstTime":null,"lastTime":null},"turnStatus":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0,\"importSource\":{\"format\":\"claude\",\"record\":1}}"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":-1}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":-1,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0.5}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":0.5,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":1e999}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"},
+      {"line":"{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"\",\"steps\":1e999,\"importSource\":{\"format\":\"claude\",\"record\":1}}","error":"Invalid session event at line 2","goError":"unsupported_invalid_event"}
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "line-with-only-tab",
+  "content": [
+    {
+      "text": "\t\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 1"
+}

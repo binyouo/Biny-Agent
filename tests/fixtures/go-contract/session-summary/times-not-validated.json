@@ -1,0 +1,24 @@
+{
+  "name": "times-not-validated",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "{\"type\":\"assistant_message\",\"content\":\"answer\"}\n",
+    "lines": [
+      {"line":"{\"type\":\"error\",\"message\":\"m\",\"contextState\":{\"lastCompactedAt\":\"1\"},\"createdAt\":\"1\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"x\",\"createdAt\":\"1\",\"metadata\":{\"contextState\":{\"lastCompactedAt\":\"1\"}}}"},
+      {"line":"{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"type\":\"context_checkpoint\",\"reason\":\"threshold\",\"evidence\":[{\"field\":\"goal\",\"itemIndex\":0,\"references\":[{\"kind\":\"message\",\"checkpointCreatedAt\":\"1\"}]}]}"},
+      {"line":"{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"type\":\"context_checkpoint\",\"reason\":\"threshold\",\"lastCompactedAt\":\"1\",\"time\":\"1\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"answer","lastTurnStatus":null,"eventCount":3,"firstTime":"1","lastTime":"1"}},
+      {"line":"{\"summary\":\"\",\"firstKeptMessageIndex\":0,\"tokensBefore\":0,\"compactedMessages\":0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"type\":\"context_checkpoint\",\"reason\":\"threshold\",\"parentCreatedAt\":\"1\",\"parentCreatedAt\":\"2026-01-01T00:00:00.000Z\"}"},
+      {"line":"{\"type\":\"model_request\",\"metrics\":{\"requestId\":\"\",\"provider\":\"\",\"modelId\":\"\",\"startedAt\":\"1\",\"durationMs\":0,\"attempts\":[],\"eventCount\":0,\"requestContext\":{\"promptEpochCreatedAt\":\"1\"}}}"}
+    ]
+  }
+}

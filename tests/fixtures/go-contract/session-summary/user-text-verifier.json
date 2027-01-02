@@ -1,0 +1,33 @@
+{
+  "name": "user-text-verifier",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "objective",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"objective\\n\\nThis is a verifier-driven task. rest\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"objective \\n\\t\\n\\nThis is a verifier-driven task.\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\n\nThis is a verifier-driven task.","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\\n\\nThis is a verifier-driven task.again\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\n\nThis is a verifier-driven task.again\n\nThis is a verifier-driven task.","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"a\\n\\nThis is a verifier-driven task.b\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"objective\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"objective\nThis is a verifier-driven task.","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"a\\n\\nThis is a verifier-driven task\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a\n\nThis is a verifier-driven task","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"Continue the same project-level task autonomously.\\n\\nOriginal objective: x\\n\\nPrevious attempt feedback:y\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"Continue the same project-level task autonomously.\n\nOriginal objective: x\n\nPrevious attempt feedback:y","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\" \\t\\r\\n\\u000b\\fa \\t\\r\\n\\u000b\\f\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":" \t\r\n\u000b\fa","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\" ﻿       　a ﻿       　\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":" ﻿       　a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"a\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"a","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"​a​\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"​a​","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"᠎a᠎\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"᠎a᠎","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\\u0000a\\u0000\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\u0000a\u0000","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"user_message\",\"content\":\"\\u001fa\\u001f\\n\\nThis is a verifier-driven task.\"}","expected":{"hasUserMessage":true,"firstUserMessage":"\u001fa\u001f","lastAssistantMessage":"","lastTurnStatus":null,"eventCount":1,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

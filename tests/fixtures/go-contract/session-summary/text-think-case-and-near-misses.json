@@ -1,0 +1,24 @@
+{
+  "name": "text-think-case-and-near-misses",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "<Think>kept</Think>",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<Think>kept</Think>\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<THINKING>kept</THINKING>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<THINKING>kept</THINKING>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think >kept</think >\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<think >kept</think >","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"< think>kept\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"< think>kept","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<thinks>kept</thinks>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<thinks>kept</thinks>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<think/>kept\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<think/>kept","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

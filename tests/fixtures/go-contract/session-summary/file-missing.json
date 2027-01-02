@@ -1,0 +1,8 @@
+{
+  "name": "file-missing",
+  "file": {
+    "kind": "missing"
+  },
+  "goError": "unsupported_file_access",
+  "error": "Session not found: {session}"
+}
