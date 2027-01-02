@@ -1,4 +1,4 @@
-package sessionsummary
+package sessionfile
 
 import (
 	"crypto/sha256"
