@@ -296,7 +296,7 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 			st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Fade(kit.Hover, 0.5))),
 			kit.FocusRing, kit.Colors(kit.Quick),
 		).Children(func() {
-			ui.Text(label).Style(kit.Font(11.5), kit.Tabular, st.NoWrap(true))
+			ui.Text(label).Style(kit.Font(12), kit.Tabular, st.NoWrap(true))
 		})
 	})
 }

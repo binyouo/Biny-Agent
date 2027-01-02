@@ -52,10 +52,21 @@ func TestStatusBannerActions(t *testing.T) {
 	r.want("打开其他项目")
 
 	r.backend.set("retryRuntime", params{"workspace": testWorkspace(sessionOne)})
-	r.state("s1", func(state *SessionState) { state.Recovery = &Recovery{CanContinue: true} })
+	r.state("s1", func(state *SessionState) { state.Recovery = &Recovery{CanContinue: true, Paused: true} })
 	r.store.mergeWorkspace(testWorkspace(sessionOne))
 	r.settle()
 	r.want("任务已暂停")
 	r.want("继续")
 	r.want("打开其他项目")
+
+	r.state("s1", func(state *SessionState) {
+		state.Recovery = &Recovery{CanContinue: true, Message: "上次任务已中断"}
+	})
+	r.settle()
+	if r.has("任务已暂停") || r.has("上次任务已中断") {
+		t.Fatalf("a failed turn must not be reported as paused: %q", r.Texts())
+	}
+	r.state("s1", func(state *SessionState) { state.Recovery = &Recovery{Message: "无法安全恢复"} })
+	r.settle()
+	r.want("上次任务没有完成", "无法安全恢复")
 }

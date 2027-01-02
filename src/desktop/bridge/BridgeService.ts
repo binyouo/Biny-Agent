@@ -422,6 +422,7 @@ export class BridgeService {
     const view = this.views.get(key);
     if (view) {
       if (event) view.receive(event);
+      if (activeRun(update.snapshot)) view.dropRecovery();
       if (shouldRefreshPlan(event)) {
         this.outbox.publish(`plan:${key}`, () => ({ type: "plan", projectId, sessionId }));
       }
@@ -512,6 +513,7 @@ export class BridgeService {
       }
       this.titles.set(key, document.session.title);
       const complete = view.completeLoad(document);
+      if (!complete || activeRun(this.snapshots.get(key))) view.dropRecovery();
       this.publishView(view);
       if (complete) return;
       await new Promise((resolve) => setTimeout(resolve, settledReloadDelayMs));
@@ -574,7 +576,7 @@ export class BridgeService {
     this.outbox.publish(`session:${key}`, () => view.loaded ? this.sessionState(view, key) : undefined);
     this.outbox.publish(`timeline:${key}`, () => {
       const readOnly = this.agents.sessionIssue(view.projectId, view.sessionId).writerConflict !== undefined;
-      const recovery = view.current?.recovery;
+      const recovery = view.recovery;
       const resumable = recovery?.canContinue && !recovery.paused && !readOnly && !view.rewriting && !runtimeIsBusy(this.snapshots.get(key)) && !this.usesExternalAgent(view, key);
       return view.frame({ run: this.runState(key), readOnly, resume: resumable ? recovery.message : undefined }, queuedMessageIds(this.snapshots.get(key)));
     });
@@ -639,7 +641,7 @@ export class BridgeService {
       usage: formatContextUsage(resolveSessionContextUsage({
         sessionId: view.sessionId, document, runtimeInfo: snapshot?.info, models: this.models.get(view.projectId) ?? [], liveBudget: this.budgets.get(key)
       })),
-      recovery: runtimeIsBusy(snapshot) ? undefined : document?.recovery,
+      recovery: runtimeIsBusy(snapshot) ? undefined : view.recovery,
       conflict: writerConflict,
       runtimeError: runtimeError && { ...runtimeError, message: redactSecrets(runtimeError.message) },
       checkout: view.checkout

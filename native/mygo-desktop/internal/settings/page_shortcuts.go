@@ -111,9 +111,9 @@ func (c *Center) shortcutRow(action kit.KeyAction) {
 	}
 	warn := func() bool { return clash() != "" || action.Global && kit.GlobalKeyError.Get() != "" }
 	spot(action.Label, line(func() {
-		ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
+		ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
 			ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
-				ui.Text(action.Label).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+				ui.Text(action.Label).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Regular), st.TextColor(kit.Text))
 				ui.Show(func() bool { return kit.Customized(id) }, func() { pill("自定义", "") })
 			})
 			ui.Show(func() bool { return detail() != "" }, func() {

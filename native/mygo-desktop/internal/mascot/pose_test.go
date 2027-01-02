@@ -77,18 +77,18 @@ func TestReactions(t *testing.T) {
 	check(first == still.frame(State{}, 25, 0.03, true), "减弱动态效果时画面仍在变")
 }
 
-func TestStateText(t *testing.T) {
+func TestStateStatus(t *testing.T) {
 	for _, item := range []struct {
 		state State
 		want  string
 	}{
-		{State{}, "Biny"},
-		{State{"awake", "idle", "happy"}, "Biny"},
-		{State{"tired", "work", "calm"}, "Biny，有点累 · 在干活"},
-		{State{"sleeping", "work", "calm"}, "Biny，睡着 · 后台在跑"},
-		{State{"awake", "listen", "calm"}, "Biny，在听"},
+		{State{}, ""},
+		{State{"awake", "idle", "happy"}, ""},
+		{State{"tired", "work", "calm"}, "有点累 · 在干活"},
+		{State{"sleeping", "work", "calm"}, "睡着 · 后台在跑"},
+		{State{"awake", "listen", "calm"}, "在听"},
 	} {
-		if got := item.state.Text(); got != item.want {
+		if got := item.state.Status(); got != item.want {
 			t.Errorf("%+v 显示为 %q，应为 %q", item.state, got, item.want)
 		}
 	}

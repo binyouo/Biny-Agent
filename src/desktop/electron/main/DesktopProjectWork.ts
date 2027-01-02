@@ -1,13 +1,15 @@
 /**
- * 项目对话和项目里的事（MyGo）：每个项目一个固定对话，第一次进入时建好；进展直接读项目数据目录里的记录，
+ * 项目对话和项目里的事（MyGo）：你手动新建项目时建好它的固定对话，打开目录不会自动建；进展直接读项目数据目录里的记录，
  * 补充要求、停下、收下和合并交给这个项目的 Host。
  */
+import { promises as fs } from "node:fs";
 import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
 import { attentionKey, listProjectWork, nextRelay, projectWorkActive, watchesPullRequest, type ProjectWork } from "../../../runtime/projectWork.js";
 import type { PullRequestNote } from "../../../runtime/projectPullRequest.js";
-import { ensureProjectMain, readProjectMainPointer } from "../../../runtime/projectMain.js";
+import { ensureProjectMain, readProjectMain, readProjectMainPointer, removeProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
 import { takeProjectHandoffs } from "../../../runtime/projectHandoff.js";
 import { readProjectPreferences, writeProjectPreferences, type ProjectPreferences } from "../../../runtime/projectPreferences.js";
+import { sessionFilePath } from "../../../session/store.js";
 import { redactSecrets } from "../../../utils/secrets.js";
 
 export type ProjectWorkAction = "stop" | "accept" | "merge" | "handle";
@@ -15,6 +17,9 @@ export type ProjectWorkAction = "stop" | "accept" | "merge" | "handle";
 /** 侧栏里一个项目那一行要显示的内容。 */
 export interface DesktopProjectWorkSummary {
   projectId: string;
+  /** 项目的名字；没有就是还没新建成项目，只是一个目录。 */
+  name?: string;
+  pinned?: boolean;
   mainSessionId?: string;
   /** 正在做和排队的。 */
   working: number;
@@ -38,6 +43,7 @@ export interface DesktopProjectWorkItem extends Omit<ProjectWork, "pending" | "p
 interface Projects {
   list(): readonly Pick<DesktopProject, "id" | "name" | "path">[];
   dataRoot(projectId: string): Promise<string>;
+  deleteSession(projectId: string, sessionId: string): Promise<void>;
 }
 
 interface Hosts {
@@ -59,10 +65,67 @@ export class DesktopProjectWork {
 
   constructor(private readonly projects: Projects, private readonly hosts: Hosts) {}
 
-  /** 这个项目的对话；fresh 时另起一个，原来那个改名留在「以前的会话」里。 */
+  /** 这个项目的对话；fresh 时另起一个，原来那个改名留在目录的会话里。还没新建成项目的目录会报错，不会顺手建一个。 */
   main(projectId: string, fresh = false): Promise<{ projectId: string; sessionId: string }> {
+    return this.queue(projectId, async () => {
+      if (!await readProjectMain(await this.projects.dataRoot(projectId))) throw new Error("这个目录还没有新建项目。");
+      return await this.ensure(projectId, fresh);
+    });
+  }
+
+  /** 把一个目录新建成项目，默认置顶。已经建过的直接打开，名字不变。 */
+  create(projectId: string, name: string): Promise<{ projectId: string; sessionId: string }> {
+    return this.queue(projectId, async () => await this.ensure(projectId, false, name));
+  }
+
+  async update(projectId: string, change: { name?: string; pinned?: boolean }): Promise<void> {
+    await this.queue(projectId, async () => {
+      const dataRoot = await this.projects.dataRoot(projectId);
+      const current = await readProjectMain(dataRoot);
+      if (!current) throw new Error("这个项目已经移除。");
+      const { sessionId, ...details } = current;
+      await writeProjectMainPointer(dataRoot, sessionId, { ...details, ...change });
+      return sessionId;
+    });
+  }
+
+  /** 只移除项目：目录、文件和会话都留着，说过话的项目对话变回目录里的普通会话。 */
+  async remove(projectId: string): Promise<void> {
+    await this.queue(projectId, async () => {
+      const dataRoot = await this.projects.dataRoot(projectId);
+      if ((await listProjectWork(dataRoot)).some(projectWorkActive)) throw new Error("项目里还有事没做完，先停下再移除。");
+      await this.discard(projectId, dataRoot);
+      return "";
+    });
+  }
+
+  /**
+   * 早先打开目录就会自动建项目对话。没用过的清掉，用过的留成项目，免得正在做的事没了去处。
+   * 这种记录没有名字；只在 2026-12-27 至 2027-01-02 的开发版里产生过，MyGo 版首次发布后可以移除。
+   */
+  async migrate(): Promise<void> {
+    await Promise.all(this.projects.list().map(async ({ id, name }) => {
+      try {
+        const dataRoot = await this.projects.dataRoot(id);
+        const main = await readProjectMain(dataRoot);
+        if (!main || main.name) return;
+        if (!await sessionSize(dataRoot, main.sessionId) && !(await listProjectWork(dataRoot)).length) await this.discard(id, dataRoot);
+        else await writeProjectMainPointer(dataRoot, main.sessionId, { name: name.slice(0, 120), pinned: true });
+      } catch (error) {
+        console.warn("[biny] 旧的项目对话没有整理：", redactSecrets(error instanceof Error ? error.message : String(error)));
+      }
+    }));
+  }
+
+  private async discard(projectId: string, dataRoot: string): Promise<void> {
+    const main = await readProjectMain(dataRoot);
+    await removeProjectMainPointer(dataRoot);
+    if (main && await sessionSize(dataRoot, main.sessionId) === 0) await this.projects.deleteSession(projectId, main.sessionId);
+  }
+
+  private queue(projectId: string, run: () => Promise<string>): Promise<{ projectId: string; sessionId: string }> {
     const previous = this.pending.get(projectId) ?? Promise.resolve("");
-    const next = previous.catch(() => "").then(async () => await this.ensure(projectId, fresh));
+    const next = previous.catch(() => "").then(run);
     this.pending.set(projectId, next);
     void next.catch(() => undefined).finally(() => { if (this.pending.get(projectId) === next) this.pending.delete(projectId); });
     return next.then((sessionId) => ({ projectId, sessionId }));
@@ -70,12 +133,14 @@ export class DesktopProjectWork {
 
   async overview(): Promise<DesktopProjectWorkSummary[]> {
     await this.followHandoffs();
-    return await Promise.all(this.projects.list().map(async ({ id: projectId }): Promise<DesktopProjectWorkSummary> => {
+    return await Promise.all(this.projects.list().map(async ({ id: projectId, name }): Promise<DesktopProjectWorkSummary> => {
       try {
         const dataRoot = await this.projects.dataRoot(projectId);
+        const main = await readProjectMain(dataRoot);
+        if (!main) return { projectId, working: 0, attention: 0, needs: [], open: [] };
         const [mainSessionId, works] = await Promise.all([readProjectMainPointer(dataRoot), listProjectWork(dataRoot)]);
         this.recover(projectId, works);
-        return { projectId, mainSessionId, ...summarize(works) };
+        return { projectId, name: main.name ?? name, pinned: main.pinned ?? true, mainSessionId, ...summarize(works) };
       } catch {
         // 一个项目的磁盘没接上，不影响其它项目。
         return { projectId, working: 0, attention: 0, needs: [], open: [] };
@@ -131,10 +196,20 @@ export class DesktopProjectWork {
     });
   }
 
-  private async ensure(projectId: string, fresh: boolean): Promise<string> {
+  private async ensure(projectId: string, fresh: boolean, newName?: string): Promise<string> {
     const project = this.projects.list().find(({ id }) => id === projectId);
     if (!project) throw new Error("项目已移除。");
-    return await ensureProjectMain(await this.projects.dataRoot(projectId), project.name, fresh);
+    return await ensureProjectMain(await this.projects.dataRoot(projectId), newName ?? project.name.slice(0, 120), fresh);
+  }
+}
+
+/** 会话文件的大小，已经删掉的为 undefined；还没说过话的是 0。 */
+async function sessionSize(dataRoot: string, sessionId: string): Promise<number | undefined> {
+  try {
+    return (await fs.stat(sessionFilePath(dataRoot, sessionId))).size;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 }
 

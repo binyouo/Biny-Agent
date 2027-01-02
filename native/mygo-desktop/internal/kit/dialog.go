@@ -70,5 +70,5 @@ var FieldRingWithin = st.FocusWithin(FieldGlow)
 // FieldStyle 是单行输入框：高 27，浅色下透明底只靠描边区分，深色下带一层淡底。
 var FieldStyle = st.Of(
 	st.Width(st.Fill), st.MinHeight(27), st.Padding(4, 10), st.Radius(7), st.BorderWidth(1), st.BorderColor(Border), st.Background(FieldFill), st.TextColor(Text),
-	Font(12.5), st.LineHeight(1.4), st.PlaceholderColor(Fade(Tertiary, 0.6)), FieldRing, st.Disabled(st.Opacity(0.5)), Colors(Quick),
+	Font(13), st.LineHeight(1.4), st.PlaceholderColor(Fade(Tertiary, 0.6)), FieldRing, st.Disabled(st.Opacity(0.5)), Colors(Quick),
 )

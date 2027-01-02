@@ -139,7 +139,7 @@ func (v *timelineView) scriptCode(value, language, label, copyLabel string, chil
 		if label == "调用结果" {
 			title = "RESULT"
 		}
-		ui.Text(title).Style(kit.Font(10), st.FontWeight(st.Medium), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
+		ui.Text(title).Style(kit.Font(11), st.FontWeight(st.Medium), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 	}
 	failed := label == "脚本错误"
 	v.s.toolCodeBlock(toolCodeOpts{Text: value, Language: language, GroupLabel: label, CopyLabel: copyLabel, MaxHeight: limit, IsError: failed, Wrap: failed})

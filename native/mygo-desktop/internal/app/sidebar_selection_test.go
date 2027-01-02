@@ -80,7 +80,6 @@ func TestSidebarSessionHighlight(t *testing.T) {
 	r := newRig(t, 800, 600)
 	longSession := desk.Session{ID: "s2", ProjectID: "p1", Title: "整理 demo 现在的实现方案", UpdatedAt: "2026-04-01T11:55:00Z"}
 	r.ready(sessionOne, longSession)
-	r.store.side.history.Set(true)
 	r.open("s1", 1)
 	row := func(title string) ui.Rect {
 		t.Helper()
@@ -170,7 +169,6 @@ func TestSidebarSessionHighlight(t *testing.T) {
 func TestSidebarGroundFollowsPress(t *testing.T) {
 	r := newRig(t, 800, 600)
 	r.ready(sessionOne, desk.Session{ID: "s2", ProjectID: "p1", Title: "会话二", UpdatedAt: "2026-04-01T11:55:00Z"})
-	r.store.side.history.Set(true)
 	r.open("s1", 1)
 	r.SetDark(false)
 	ground := func(title string) color.RGBA {
@@ -210,7 +208,6 @@ func TestSidebarGroundFollowsPress(t *testing.T) {
 func TestSidebarTitleStaysVisibleOnSwitch(t *testing.T) {
 	r := newRig(t, 800, 600)
 	r.ready(sessionOne, desk.Session{ID: "s2", ProjectID: "p1", Title: "会话二", UpdatedAt: "2026-04-01T11:55:00Z"})
-	r.store.side.history.Set(true)
 	r.open("s1", 1)
 	bounds := func(title string) ui.Rect {
 		t.Helper()
@@ -248,5 +245,22 @@ func TestSidebarTitleStaysVisibleOnSwitch(t *testing.T) {
 		}
 		r.click("会话一")
 		r.Advance(time.Second)
+	}
+}
+
+// 收起的分区写明里面有几项，重启后仍然收着。
+func TestSidebarSectionsStayFolded(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready(sessionOne, sessionTwo)
+	r.click("目录")
+	r.Advance(time.Second)
+	r.settle()
+	r.shot("sidebar-folded")
+	if again := newSidebar(r.store); !again.folded.PeekHas("projects") || again.folded.PeekHas("pinned") {
+		t.Fatal("重启后没有恢复原来的展开状态")
+	}
+	r.click("目录")
+	if newSidebar(r.store).folded.PeekHas("projects") {
+		t.Fatal("展开后仍记着收起")
 	}
 }

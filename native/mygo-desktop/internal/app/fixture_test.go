@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -298,12 +299,13 @@ func TestChatFixture(t *testing.T) {
 			// 操作栏末尾还有发送时间，宽度随文字变化，只量五个按钮。
 			const pitch = msgToolSize + 3
 			boxes["toolbar"] = ui.Rect{X: buttons.X, Y: buttons.Y, W: 4*pitch + msgToolSize, H: msgToolSize}
+			// 对话列宽按字数算，位置带小数，累加后允许半个像素以内的误差。
 			left := buttons.X
 			for _, label := range []string{"添加回应", "复制回复", "朗读回复", "重新生成", "回复操作"} {
 				found := false
 				for _, node := range r.AccessAll() {
 					b := node.Bounds
-					if node.Name == label && !node.Offscreen && b.X == left && b.Y == buttons.Y && b.W == msgToolSize && b.H == msgToolSize {
+					if node.Name == label && !node.Offscreen && math.Abs(float64(b.X-left)) < 0.5 && b.Y == buttons.Y && math.Abs(float64(b.W-msgToolSize)) < 0.5 && b.H == msgToolSize {
 						found = true
 						break
 					}

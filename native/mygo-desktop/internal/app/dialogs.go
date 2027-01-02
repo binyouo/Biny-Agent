@@ -22,14 +22,17 @@ type dialogs struct {
 	rename              *ui.Signal[renameTarget]
 	preferences         *ui.Signal[projectTarget]
 	newProject, project *ui.Signal[bool]
+	// createProject 是顶部「项目」打开的新建窗口；newProject 只是新建一个空目录。
+	createProject *ui.Signal[bool]
 }
 
 func newDialogs() *dialogs {
-	return &dialogs{date: ui.NewSignal(reference{}), sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), preferences: ui.NewSignal(projectTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
+	return &dialogs{date: ui.NewSignal(reference{}), sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), preferences: ui.NewSignal(projectTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false), createProject: ui.NewSignal(false)}
 }
 
 func (d *dialogs) showNewProject()    { d.newProject.Set(true) }
 func (d *dialogs) showRemoteProject() { d.project.Set(true) }
+func (d *dialogs) showCreateProject() { d.createProject.Set(true) }
 
 func (s *Store) dialogViews() {
 	s.projects.dialog()
@@ -39,13 +42,18 @@ func (s *Store) dialogViews() {
 	kit.DialogFor(s.dialogs.rename, 440, renameTitle, s.renameDialog)
 	kit.DialogFor(s.dialogs.preferences, 520, projectTarget.title, s.projectPreferencesDialog)
 	creating, opening := ui.NewSignal(false), ui.NewSignal(false)
-	kit.Dialog(s.dialogs.newProject, 440, "新建项目", creating.Get, func() { s.newProjectDialog(creating) })
+	kit.Dialog(s.dialogs.newProject, 440, "新建空目录", creating.Get, func() { s.newProjectDialog(creating) })
+	saving := ui.NewSignal(false)
+	kit.Dialog(s.dialogs.createProject, 440, "新建项目", saving.Get, func() { s.createProjectDialog(saving) })
 	kit.Dialog(s.dialogs.project, 520, "打开远程文件夹", opening.Get, func() { s.remoteProjectDialog(opening) })
 }
 
 func renameTitle(target renameTarget) string {
-	if target.Kind == "project" {
+	switch target.Kind {
+	case "work":
 		return "重命名项目"
+	case "project":
+		return "重命名目录"
 	}
 	return "重命名会话"
 }
@@ -68,6 +76,10 @@ func (s *Store) renameDialog(target renameTarget, dismiss func()) {
 		}
 		saving.Set(true)
 		failure.Set("")
+		if target.Kind == "work" {
+			s.work.update(target.Ref.ProjectID, params{"name": name}, done)
+			return
+		}
 		if target.Kind == "project" {
 			s.client.Invoke(func(project desk.Project, err error) {
 				if err == nil {
@@ -144,7 +156,7 @@ func (s *Store) newProjectDialog(creating *ui.Signal[bool]) {
 		}, "createEmptyProject", url)
 	}
 	ui.Column().Style(st.Padding(22, 24, 18, 24), st.Gap(16)).Children(func() {
-		projectHeader("folder", "新建项目", "在本地创建一个新的文件夹作为 Biny 工作区")
+		projectHeader("folder", "新建空目录", "在本地创建一个新的文件夹作为 Biny 工作区")
 		hintText("点击下方按钮选择保存位置并输入文件夹名称即可创建。").Style(st.MarginTop(-10))
 		ui.Column().Children(func() {
 			ui.ButtonBase().Label("可选：关联项目网站图标").Expanded(more).FocusRing(false).OnClick(func() { more.Set(!more.Peek()) }).Style(st.Gap(6), st.Align(st.Center), st.AlignSelf(st.Start), kit.FocusRing).Children(func() {

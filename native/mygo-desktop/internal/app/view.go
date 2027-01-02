@@ -43,11 +43,6 @@ func (s *Store) View() {
 			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
 			s.mainColumn()
 			s.work.rail()
-			ui.DynamicOn(s.personal.Get, func(p *personalUI) {
-				if p != nil {
-					p.rail()
-				}
-			})
 			s.panels.View()
 		})
 		s.side.view()
@@ -236,11 +231,11 @@ func (s *Store) failedView() {
 	ui.Column().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(10), st.Padding(24)).Children(func() {
 		kit.Icon("circle-alert", 22).Style(st.TextColor(kit.Red))
 		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, func() {
-			ui.Text("后台没有启动").Style(kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text("后台没有启动").Style(kit.Font(16), st.FontWeight(st.Semibold))
 			ui.Text(s.phaseError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
 			kit.PrimaryButton("重新启动", s.client.Retry)
 		}, func() {
-			ui.Text("无法读取设置和项目").Style(kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text("无法读取设置和项目").Style(kit.Font(16), st.FontWeight(st.Semibold))
 			ui.Text(s.bootError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
 			kit.PrimaryButton("重试", s.bootstrap)
 		})
@@ -350,7 +345,7 @@ func (s *Store) sessionLimitBanner() {
 							return "接近上限后可能无法继续，请在个人助手设置中新建主对话。"
 						}
 						if s.viewingProjectMain() {
-							return "接近上限后可能无法继续，建议开始新的对话。项目里的事都还在，这段对话会收进「以前的会话」。"
+							return "接近上限后可能无法继续，建议开始新的对话。项目里的事都还在，这段对话会收进「目录」里。"
 						}
 						return "接近上限后可能无法继续，越大打开和回放越慢，建议分叉出新会话继续。"
 					}).Style(kit.Font(11), st.TextColor(kit.Secondary))

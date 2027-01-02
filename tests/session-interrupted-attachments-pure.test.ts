@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { isPartialReply } from "../src/session/partialReply.js";
 import { withMessageSentAt } from "../src/agent/modelMessages.js";
 
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -45,6 +46,7 @@ const reads: string[] = [];
 let supportChecks = 0;
 const api = runInNewContext(compiled.outputText, {
   withMessageSentAt,
+  isPartialReply,
   readAttachmentFromRoot: async (root: string, reference: { path: string }) => {
     assert.equal(root, "inert-attachment-root");
     reads.push(reference.path);

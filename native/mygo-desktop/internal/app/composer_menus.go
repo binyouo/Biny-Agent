@@ -233,7 +233,7 @@ func (v *composerView) thinkingMenu(current string) {
 	model, _, _ := v.s.currentModel()
 	ui.Column().Style(st.Width(st.Fill), st.Gap(2), st.Padding(10, 14, 9, 14), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
 		ui.Text("推理").Style(kit.Font(13), st.FontWeight(st.Medium))
-		ui.Text("思考得越深，回答越慢").Style(kit.Font(11.5), st.TextColor(kit.Tertiary))
+		ui.Text("思考得越深，回答越慢").Style(kit.Font(12), st.TextColor(kit.Tertiary))
 	})
 	active := ui.NewSignal("")
 	rows := ui.Column().Role(ui.RoleMenu).Label("选择推理强度").Style(st.Width(st.Fill), st.Padding(5))
@@ -264,7 +264,7 @@ func (v *composerView) thinkingMenu(current string) {
 				})
 				ui.Column().Style(kit.Grow).Children(func() {
 					ui.Text(thinkingLabel(level)).Style(kit.Font(13), st.LineHeight(1.5), st.FontWeight(st.Medium))
-					ui.Text(thinkingLevels[level][1]).Style(kit.Font(11.5), st.LineHeight(1.4), st.TextColor(kit.Tertiary))
+					ui.Text(thinkingLevels[level][1]).Style(kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Tertiary))
 				})
 			})
 			items = append(items, row)
@@ -294,7 +294,7 @@ func (v *composerView) fastSwitch(divided bool) {
 	row.Children(func() {
 		ui.Column().Style(kit.Grow).Children(func() {
 			ui.Text("快速").Style(kit.Font(13), st.LineHeight(1.5), st.FontWeight(st.Medium))
-			ui.Text(func() string { return firstOf(v.fastBlocked(), "使用优先服务档位") }).Style(kit.Font(11.5), st.LineHeight(1.4), st.TextColor(kit.Tertiary))
+			ui.Text(func() string { return firstOf(v.fastBlocked(), "使用优先服务档位") }).Style(kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Tertiary))
 		})
 		kit.SmallSwitch(v.fastMode, "快速", func() { v.setFastMode(!ui.Untrack(v.fastMode)) }).Disabled(func() bool { return v.fastBlocked() != "" }).Style(st.Disabled(st.Opacity(0.5)))
 	})

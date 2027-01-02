@@ -92,16 +92,16 @@ func TestProjectWorkNestsInTheSidebar(t *testing.T) {
 	r.clickSide("展开项目里的事，3 件，2 件等你")
 	r.Advance(time.Second)
 	// 点项目本身，回到没有选中任何一件的对话。
-	r.clickSide("示例项目")
+	r.clickSide("账本改版")
 	r.wantNo("交给「")
 
-	// 从旧会话里点过来，也直接看到那件事。
+	// 从目录的会话里点过来，也直接看到那件事。
 	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
 	r.timeline("s1", 1, 1, params{"reset": true, "rows": demoRows()})
 	r.Advance(time.Second)
 	r.settle()
-	r.want("以前的会话，回到「示例项目」的对话")
-	r.shot("lead-old-session")
+	// 目录里的普通会话不归项目管。
+	r.wantNo("由「账本改版」统筹")
 	r.clickSide("补上导入失败的提示，等你定")
 	r.timeline("main", 2, 1, params{"reset": true, "rows": []any{workRow("a", "登录按钮改成深蓝")}})
 	r.settle()
@@ -136,14 +136,14 @@ func TestProjectSidebarCapsLongLists(t *testing.T) {
 // 项目上面先说正在发生的：等你的和在做的，写明是哪个项目；正在看的那件不列，都没有时整段不显示。
 func TestSidebarStatusSection(t *testing.T) {
 	r := projectRig(t, 1480, 920)
-	r.clickSide("示例项目：补上导入失败的提示，等你定")
+	r.clickSide("账本改版：补上导入失败的提示，等你定")
 	r.want("交给「补上导入失败的提示」")
-	if r.sideHas("示例项目：补上导入失败的提示，等你定") || !r.sideHas("示例项目：登录按钮改成深蓝，在做") {
+	if r.sideHas("账本改版：补上导入失败的提示，等你定") || !r.sideHas("账本改版：登录按钮改成深蓝，在做") {
 		t.Fatal("正在看的那件不该再列在上面")
 	}
 	r.clickSide("在做")
 	r.Advance(time.Second)
-	if r.sideHas("示例项目：登录按钮改成深蓝，在做") || !newSidebar(r.store).foldedStatus.PeekHas("running") {
+	if r.sideHas("账本改版：登录按钮改成深蓝，在做") || !newSidebar(r.store).folded.PeekHas("running") {
 		t.Fatal("没有收起或没有记住")
 	}
 	r.updateWork()

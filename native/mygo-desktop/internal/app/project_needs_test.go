@@ -166,7 +166,7 @@ func TestProjectNeedsRemindOnce(t *testing.T) {
 	var open func()
 	r.store.platform.Notify = func(title, body string, _ bool, fn func()) { sent, open = append(sent, title+"｜"+body), fn }
 	needs := func(list ...params) {
-		r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "mainSessionId": "main", "attention": len(list), "needs": list}})
+		r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "name": "账本改版", "pinned": true, "mainSessionId": "main", "attention": len(list), "needs": list}})
 		r.store.work.refresh()
 		r.settle()
 	}
@@ -176,11 +176,11 @@ func TestProjectNeedsRemindOnce(t *testing.T) {
 	export := need(exportNeed, "work-bbbbbbbb", "导出文件名带上日期", "review")
 	needs(export)
 	needs(export)
-	if len(sent) != 1 || sent[0] != "示例项目｜做完了，等你看：导出文件名带上日期" {
+	if len(sent) != 1 || sent[0] != "账本改版｜做完了，等你看：导出文件名带上日期" {
 		t.Fatalf("同一次只提醒一回：%q", sent)
 	}
 	needs(export, need(importNeed, "work-dddddddd", "补上导入失败的提示", "waiting"), need("g1", "work-gggggggg", "升级依赖", "failed"))
-	if len(sent) != 2 || sent[1] != "示例项目｜2 件事等你处理：补上导入失败的提示、升级依赖" {
+	if len(sent) != 2 || sent[1] != "账本改版｜2 件事等你处理：补上导入失败的提示、升级依赖" {
 		t.Fatalf("同时来的几件合成一条：%q", sent)
 	}
 
@@ -188,7 +188,7 @@ func TestProjectNeedsRemindOnce(t *testing.T) {
 	commented["pr"] = "comments"
 	last := open
 	needs(commented)
-	if len(sent) != 3 || sent[2] != "示例项目｜PR 有新评论：导出文件名带上日期" {
+	if len(sent) != 3 || sent[2] != "账本改版｜PR 有新评论：导出文件名带上日期" {
 		t.Fatalf("PR 上的事要说清楚：%q", sent)
 	}
 	open = last

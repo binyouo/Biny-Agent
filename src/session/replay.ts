@@ -1,5 +1,6 @@
 import { sessionMessageMetadataForIds } from "./messageTree.js";
 import path from "node:path";
+import { isPartialReply } from "./partialReply.js";
 import { withMessageSentAt } from "../agent/modelMessages.js";
 import { resolveRetryScope, retryProjectionEvents, type RetryOrigin } from "./retryOrigin.js";
 import { parseFileChange, type CommittedFileChange } from "../tools/file/fileChange.js";
@@ -479,7 +480,7 @@ function canonicalCheckpointPath(
         : (event.type === "tool_call" ? callNodes : resultNodes).get(event.toolCallId);
       if (canonical !== undefined && nodes[canonical]!.eventIndex > index) auditWeights[canonical]! += 1;
     }
-    if (event.type === "assistant_message" && !event.auditOnly && (event.content || event.reasoningContent)) {
+    if (event.type === "assistant_message" && !event.auditOnly && !isPartialReply(event) && (event.content || event.reasoningContent)) {
       const canonical = event.messageId === undefined ? undefined : byId.get(event.messageId);
       if (canonical === undefined || nodes[canonical]!.message.role !== "assistant" || nodes[canonical]!.eventIndex >= index) return undefined;
     }
@@ -1004,7 +1005,7 @@ function projectSessionConversation(
     }
 
     if (event.type === "assistant_message") {
-      if (canonicalTurn) continue;
+      if (canonicalTurn || isPartialReply(event)) continue;
       flushPendingCalls();
       appendRecoveredResultsForOpenCalls();
       resetPendingCalls();

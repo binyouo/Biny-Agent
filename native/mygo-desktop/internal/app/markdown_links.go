@@ -48,7 +48,7 @@ func (s *Store) chatFileCard(name string) {
 			ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinWidth(0)).Children(func() {
 				ui.Text(display).Style(kit.Font(12), st.FontWeight(st.Medium), st.SingleLine(true), st.MinWidth(0))
 				if location != "" {
-					ui.Text(location).Style(kit.Font(10), st.Padding(1, 5), st.Radius(4), st.Background(kit.BorderSubtle), st.TextColor(kit.Tertiary), st.NoShrink(true))
+					ui.Text(location).Style(kit.Font(11), st.Padding(1, 5), st.Radius(4), st.Background(kit.BorderSubtle), st.TextColor(kit.Tertiary), st.NoShrink(true))
 				}
 			})
 			if dir != "" {

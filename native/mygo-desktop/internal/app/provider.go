@@ -56,7 +56,7 @@ func (s *Store) newSettings() *settings.Center {
 		OpenProject:         func() { main(s.OpenProject) },
 		OpenSession:         func(ref desk.SessionRef) { main(func() { s.OpenSession(ref) }) },
 		OpenSessionByID:     func(id string) { main(func() { s.openBinyLink("biny://session/?s=" + url.QueryEscape(id)) }) },
-		OpenWorkspace:       func(workspace desk.Workspace) { main(func() { s.openAdopted(workspace) }) },
+		OpenWorkspace:       func(workspace desk.Workspace) { main(func() { s.adoptWorkspace(workspace) }) },
 		PersonalMainChanged: func(ref desk.SessionRef) { s.personalMain.Set(ref) },
 		CapabilitiesChanged: func(_, project string) {
 			if project == "" || project == s.project.Peek() {

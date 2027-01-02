@@ -20,21 +20,14 @@ var (
 	}
 )
 
-// Text 是名字加一句状态；醒着又没事时只有名字。
-func (s State) Text() string {
-	text := "Biny"
+// Status 是一句状态，醒着又没事时为空。
+func (s State) Status() string {
 	vital, act := vitalText[s.Vital], actText[s.Act]
 	if s.Vital == "sleeping" && s.Act == "work" {
 		act = "后台在跑"
 	}
-	if vital != "" {
-		text += "，" + vital
+	if vital != "" && act != "" {
+		return vital + " · " + act
 	}
-	if act != "" {
-		if vital != "" {
-			return text + " · " + act
-		}
-		text += "，" + act
-	}
-	return text
+	return vital + act
 }

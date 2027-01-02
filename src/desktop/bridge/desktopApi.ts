@@ -30,6 +30,7 @@ import { PersonalPresenceService } from "./personalPresence.js";
 import { projectPreferencesSchema } from "../../runtime/projectPreferences.js";
 import { writeHandoffProjects } from "../../runtime/projectHandoff.js";
 import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
+import { readProjectMain } from "../../runtime/projectMain.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
 import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
@@ -256,7 +257,8 @@ export class BridgeDesktopApi {
     serve("personalPresenceSeen", async () => { presence.acknowledge(); });
     const projectWork = new DesktopProjectWork({
       list: () => state.projects().filter((project) => project.path !== personal.workspacePath),
-      dataRoot: async (projectId) => await projects.dataRoot(projects.requireProject(projectId))
+      dataRoot: async (projectId) => await projects.dataRoot(projects.requireProject(projectId)),
+      deleteSession: async (projectId, sessionId) => { await projects.deleteSession(projects.requireProject(projectId), sessionId); }
     }, {
       connected: (projectId) => agents.residentProjectIds().includes(projectId),
       connect: async (projectId) => { await agents.connectRuntime(projectId); },
@@ -268,14 +270,25 @@ export class BridgeDesktopApi {
       },
       models: async (projectId) => await agents.projectModels(projectId)
     });
+    // 要在界面读取会话列表之前整理好。
+    await projectWork.migrate();
+    const projectNameSchema = z.string().trim().min(1).max(120);
     const projectIdOf = (value: unknown): string => projects.requireProject(z.string().min(1).parse(value)).id;
     const workIdOf = (value: unknown): string => z.string().regex(/^work-[a-f0-9]{8}$/u).parse(value);
     serve("projectMain", async (_event, projectId, fresh) => await projectWork.main(projectIdOf(projectId), fresh === true));
+    serve("projectMainCreate", async (_event, projectId, name) => await projectWork.create(projectIdOf(projectId), projectNameSchema.parse(name)));
+    serve("projectMainUpdate", async (_event, projectId, change) => {
+      await projectWork.update(projectIdOf(projectId), z.object({ name: projectNameSchema.optional(), pinned: z.boolean().optional() }).strict().parse(change));
+    });
+    serve("projectMainRemove", async (_event, projectId) => { await projectWork.remove(projectIdOf(projectId)); });
     serve("projectWork", async (_event, projectId) => await projectWork.work(projectIdOf(projectId)));
-    // 侧栏每次读概况时顺带更新主对话能看到的项目列表；读不到数据目录的项目这次不列。
+    // 侧栏每次读概况时顺带更新主对话能看到的项目列表。只列新建过的；读不到数据目录的这次不列。
     const publishProjects = async (): Promise<void> => {
       const listed = await Promise.all(state.projects().filter((project) => !project.missing && project.path !== personal.workspacePath).map(async (project) =>
-        await projects.dataRoot(project).then((dataRoot) => ({ id: project.id, name: project.name, path: project.path, dataRoot, attachmentRoot: projects.attachmentsRoot(project) }), () => undefined)));
+        await projects.dataRoot(project).then(async (dataRoot) => {
+          const main = await readProjectMain(dataRoot);
+          return main && { id: project.id, name: main.name ?? project.name, path: project.path, dataRoot, attachmentRoot: projects.attachmentsRoot(project) };
+        }).catch(() => undefined)));
       await writeHandoffProjects(listed.filter((project) => project !== undefined));
     };
     const warnHandoff = (error: unknown): void => console.warn("[biny] 个人助手能看到的项目列表没有更新：", redactSecrets(error instanceof Error ? error.message : String(error)));

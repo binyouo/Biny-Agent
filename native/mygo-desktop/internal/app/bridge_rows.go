@@ -50,8 +50,8 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			Suppressed bool
 		}
 		Outcome *struct {
-			Text, Retry string
-			CanContinue bool
+			Text, Retry           string
+			CanContinue, Settings bool
 		}
 		Task *struct {
 			ID, TaskRunID, Title, Status, StatusLabel, Name, Color, Recorded, Failure string
@@ -146,7 +146,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		r.Text, r.Orb, r.Following, r.Suppressed = s.Label, s.Orb, s.Following, s.Suppressed
 	}
 	if o := wire.Outcome; o != nil {
-		r.Text, r.Tone, r.MessageID, r.CanRetry, r.CanContinue = o.Text, "warning", o.Retry, o.Retry != "", o.CanContinue
+		r.Text, r.Tone, r.MessageID, r.CanRetry, r.CanContinue, r.Settings = o.Text, "warning", o.Retry, o.Retry != "", o.CanContinue, o.Settings
 	}
 	if t := wire.Task; t != nil {
 		r.Title, r.Text, r.Permission = t.Title, strings.TrimSpace(t.Name+" "+t.StatusLabel), t.Permission

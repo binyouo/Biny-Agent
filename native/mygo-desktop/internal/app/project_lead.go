@@ -183,19 +183,15 @@ func (w *projectWork) reveal(project, workID string) {
 	}
 }
 
-// banner 在做事的会话和旧会话顶上写明它属于哪个项目对话，点它回去。
+// banner 在做事的会话顶上写明它属于哪个项目对话，点它回去。
 func (w *projectWork) banner() {
 	s := w.s
 	text := func() string {
-		at := desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}
-		project, listed := s.catalog.project(at.ProjectID)
-		switch {
-		case at.SessionID == "" || !listed || project.Name == "" || s.isPersonalViewing() || s.isProjectMain(at):
+		project := w.overview.Get()[s.project.Get()].Name
+		if project == "" || w.ofSession(s.session.Get()) == nil {
 			return ""
-		case w.ofSession(at.SessionID) != nil:
-			return "由「" + project.Name + "」统筹"
 		}
-		return "以前的会话，回到「" + project.Name + "」的对话"
+		return "由「" + project + "」统筹"
 	}
 	ui.Show(func() bool { return text() != "" }, func() {
 		ui.ButtonBase().Label(text).FocusRing(false).OnClick(func() { s.OpenProjectMain(s.project.Peek(), false) }).Style(

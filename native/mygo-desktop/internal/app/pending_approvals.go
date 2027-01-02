@@ -26,9 +26,16 @@ func (s *Store) pendingApprovalItems() []pendingApproval {
 		return nil
 	}
 	here := desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}
+	// 主对话里能直接批准的后台运行已经列在输入框上方，不再重复提示。
+	listed := map[desk.SessionRef]bool{}
+	if p := s.personal.Get(); p != nil {
+		for _, item := range p.approvals() {
+			listed[desk.SessionRef{ProjectID: item.ProjectID, SessionID: item.SessionID}] = true
+		}
+	}
 	var items []pendingApproval
 	for _, session := range s.catalog.sessions.Get() {
-		if session.Status != "waiting_permission" || (session.ProjectID == here.ProjectID && session.ID == here.SessionID) {
+		if session.Status != "waiting_permission" || (session.ProjectID == here.ProjectID && session.ID == here.SessionID) || listed[session.Ref()] {
 			continue
 		}
 		project, _ := s.catalog.project(session.ProjectID)

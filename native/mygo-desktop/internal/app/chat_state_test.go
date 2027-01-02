@@ -43,7 +43,8 @@ func TestStartupReadFailureCanRetry(t *testing.T) {
 	r.click("重试")
 	r.answer("bootstrap", 1, r.backend.results["bootstrap"], nil)
 	r.wantNo("无法读取设置和项目")
-	r.showPast()
+	r.store.side.openProjects.Add("p1")
+	r.settle()
 	r.want("会话一")
 }
 

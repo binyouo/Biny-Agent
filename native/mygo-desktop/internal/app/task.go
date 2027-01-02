@@ -338,7 +338,7 @@ func (t *taskCard) messages() {
 			kit.Reveal(open.Get, func() {
 				ui.For(func() []TaskMessage { return t.view.Get().Messages }, func(m TaskMessage) TaskMessage { return m }, func(m TaskMessage) {
 					ui.Column().Style(st.Padding(8, 0, 8, 18), st.Gap(4)).Children(func() {
-						ui.Text(m.Label).Style(kit.Font(10), st.LineHeight(1.4), st.TextColor(kit.Secondary))
+						ui.Text(m.Label).Style(kit.Font(11), st.LineHeight(1.4), st.TextColor(kit.Secondary))
 						t.markdown(m.Text)
 					})
 				})

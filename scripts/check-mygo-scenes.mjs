@@ -158,17 +158,14 @@ async function finish(name, dir, report) {
   return sections;
 }
 
-// 使用同一组模拟响应渲染个人助手的例行任务和两个设置页。
+// 使用同一组模拟响应渲染两个设置页。
 async function checkPages() {
   const fixture = path.join(tmp, "pages.json");
   writeFileSync(fixture, JSON.stringify(cases[0]));
-  execFileSync("go", ["test", "./internal/app", "./internal/settings", "-run", "^Test(Routines|SettingsPage)Fixture$", "-count=1"], {
+  execFileSync("go", ["test", "./internal/settings", "-run", "^TestSettingsPageFixture$", "-count=1"], {
     cwd: project, stdio: "inherit", env: { ...process.env, BINY_MYGO_PAGE_FIXTURE: fixture, BINY_MYGO_SHOTS: tmp }
   });
-  const sections = ["personal-plan", "personal-runs"].map((name) => {
-    cpSync(path.join(tmp, name + ".png"), path.join(output, name + ".png"));
-    return `<section><h2>个人助手</h2><a href="${name}.png"><img src="${name}.png" alt="${name}"></a></section>`;
-  });
+  const sections = [];
   for (const { name } of cases) {
     const dir = path.join(output, name);
     cpSync(path.join(tmp, "settings-" + name + "-dark-new.png"), path.join(dir, "mygo.png"));

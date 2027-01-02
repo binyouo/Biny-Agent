@@ -14,7 +14,9 @@ export const bridgeDesktopIpc = {
   ...desktopIpc,
   remotePairingQRCode: "mygo:remote:pairing-qr",
   personalPresence: "mygo:personal:presence", personalPresenceSeen: "mygo:personal:presence-seen",
-  projectMain: "mygo:project:main", projectWork: "mygo:project:work", projectWorkOverview: "mygo:project:work-overview",
+  projectMain: "mygo:project:main", projectMainCreate: "mygo:project:main-create",
+  projectMainUpdate: "mygo:project:main-update", projectMainRemove: "mygo:project:main-remove",
+  projectWork: "mygo:project:work", projectWorkOverview: "mygo:project:work-overview",
   projectWorkMessage: "mygo:project:work-message", projectWorkAct: "mygo:project:work-act",
   projectPreferences: "mygo:project:preferences", projectPreferencesSave: "mygo:project:preferences-save",
   computerStatus: computerIpc.status, computerEnable: computerIpc.enable, computerControl: computerIpc.control,
@@ -33,6 +35,9 @@ export interface NativeRequests {
   personalPresence(): Promise<PersonalPresence>;
   personalPresenceSeen(): Promise<void>;
   projectMain(projectId: string, fresh?: boolean): ReturnType<DesktopProjectWork["main"]>;
+  projectMainCreate(projectId: string, name: string): ReturnType<DesktopProjectWork["create"]>;
+  projectMainUpdate(projectId: string, change: { name?: string; pinned?: boolean }): Promise<void>;
+  projectMainRemove(projectId: string): Promise<void>;
   projectWork(projectId: string): ReturnType<DesktopProjectWork["work"]>;
   projectWorkOverview(): ReturnType<DesktopProjectWork["overview"]>;
   projectWorkMessage(projectId: string, workId: string, text: string, attachments?: DesktopAttachment[]): Promise<void>;

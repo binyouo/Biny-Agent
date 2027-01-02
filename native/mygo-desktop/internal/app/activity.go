@@ -248,7 +248,7 @@ func (v *timelineView) activity(row *Row) {
 						st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(5), st.Width(st.Fill), st.MinHeight(stepSize), st.PaddingLeft(railInset),
 						st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, kit.Colors(120*time.Millisecond), kit.Unfold,
 					).Children(func() {
-						kit.Roll(label, kit.Font(12.5), kit.Tabular)
+						kit.Roll(label, kit.Font(13), kit.Tabular)
 						kit.Icon("chevrons-up-down", 12)
 					})
 				})

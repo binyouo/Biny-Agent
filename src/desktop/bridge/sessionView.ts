@@ -57,6 +57,8 @@ export class BridgeSessionView {
   private queued: readonly string[] = [];
   /** 独立工作树会话的代码目录，在项目目录里执行时没有。 */
   checkout: string | undefined;
+  /** 上次没有做完的任务，只在读取历史时没有任务运行才可信。 */
+  recovery: DesktopSessionDocument["recovery"];
 
   constructor(readonly projectId: string, readonly sessionId: string, readonly view: number, private readonly pagedFromCheckpoint: boolean) {}
 
@@ -72,6 +74,7 @@ export class BridgeSessionView {
     // 两边顺序一致：快照里最后一条已含事件之前的内容，要么已包含，要么已被同一工具的新参数取代。
     const missed = held.slice(held.findLastIndex((event) => included.has(event)) + 1);
     this.document = document;
+    this.recovery = document.recovery;
     this.live = liveTimelineEvents(document.liveEvents);
     this.incoming = missed;
     return !held.some((event) => isTerminalRunEvent(event));
@@ -87,6 +90,11 @@ export class BridgeSessionView {
 
   get current(): DesktopSessionDocument | undefined {
     return this.document;
+  }
+
+  /** 任务运行时，磁盘上未完成的回合不代表中断。丢掉这个判断，回合结束后重读再定。 */
+  dropRecovery(): void {
+    this.recovery = undefined;
   }
 
   receive(event: AgentHostEvent): void {

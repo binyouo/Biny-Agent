@@ -99,7 +99,7 @@ func refreshButton(label string, run func(), busy func() bool) {
 
 var card = st.Of(st.Width(st.Fill), st.Radius(12), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle))
 
-// rows 是用细线分隔的一组设置行。
+// rows 是一组设置行，行与行之间只靠留白分开。
 func rows(content func()) ui.Element {
 	return ui.Column().Style(card, st.Overflow(st.Clip)).Children(content)
 }
@@ -109,24 +109,16 @@ func form(content func()) ui.Element {
 	return ui.Column().Style(card, pad(12, 20), st.Gap(px(12))).Children(content)
 }
 
-// rule 是行与行之间的细线。第一行的细线在卡片外面，会被裁掉。
-func rule() {
-	ui.Box().Style(st.Position(st.Absolute), st.Top(-1), st.Left(20), st.Right(0), st.Height(1), st.Background(kit.BorderSubtle)).IgnoreInput(true)
-}
-
 // line 是设置行的外框，内容由调用方填写。
 func line(content func()) ui.Element {
 	return ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(20)),
-		st.Padding(func() st.Edges { return st.Pad(kit.Dense(12)*kit.Scale(), 20*kit.Scale()) }), st.MinHeight(func() float32 { return kit.Dense(48) * kit.Scale() })).Children(func() {
-		rule()
-		content()
-	})
+		st.Padding(func() st.Edges { return st.Pad(kit.Dense(12)*kit.Scale(), 20*kit.Scale()) }), st.MinHeight(func() float32 { return kit.Dense(48) * kit.Scale() })).Children(content)
 }
 
 // labels 是设置行左侧的名称和说明，说明为空时不占位置。
 func labels[L, D ui.StringValue](label L, detail D) {
-	ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
-		ui.Text(label).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+	ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
+		ui.Text(label).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Regular), st.TextColor(kit.Text))
 		note(detail)
 	})
 }
@@ -287,7 +279,7 @@ func buttonStyle(k kind) st.Attr {
 // buttonIcon 是文字按钮里图标的边长。
 const buttonIcon = 13
 
-var buttonText = st.Of(st.NoWrap(true), kit.Font(12.5), st.FontWeight(st.Medium), st.LineHeight(1.4))
+var buttonText = st.Of(st.NoWrap(true), kit.Font(13), st.FontWeight(st.Medium), st.LineHeight(1.4))
 
 // button 是设置里的动作按钮。
 func button[L ui.StringValue](label L, k kind, run func()) ui.Element {
@@ -342,7 +334,7 @@ var headerAlign = st.Margin(0, -10)
 // commandBar 显示一条可在终端执行的命令，右侧复制。
 func commandBar(command, label string, copy func(), disabled func() bool) {
 	ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.Padding(4, 5, 4, 11), st.Radius(8), st.Background(kit.Code), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
-		ui.Text(command).Selectable().Style(kit.Grow, kit.Font(11.5), kit.Mono, st.LineHeight(1.5), st.TextColor(kit.Secondary))
+		ui.Text(command).Selectable().Style(kit.Grow, kit.Font(12), kit.Mono, st.LineHeight(1.5), st.TextColor(kit.Secondary))
 		squareButton("copy", label, quiet, copy).Disabled(disabled)
 	})
 }
@@ -355,7 +347,7 @@ func roundButton[L ui.StringValue](icon string, label L, run func()) ui.Element 
 // fieldBase 是输入框：高 27、圆角 7、一圈细描边，浅色下透明底，获得焦点时描边换成石墨色并在内侧铺一圈淡光晕。
 var fieldBase = st.Of(
 	st.MinHeight(atLeast(27)), st.MaxWidth(st.Percent(100)), pad(4, 10), st.Radius(7), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.FieldFill),
-	st.TextColor(kit.Text), kit.Font(12.5), st.LineHeight(1.4), st.Disabled(st.Opacity(0.5)), colors(fast),
+	st.TextColor(kit.Text), kit.Font(13), st.LineHeight(1.4), st.Disabled(st.Opacity(0.5)), colors(fast),
 )
 
 var fieldRing = kit.FieldGlow
@@ -366,7 +358,7 @@ var hintColor = kit.Fade(kit.Tertiary, 0.6)
 // pickBase 是下拉框的触发按钮：与输入框同高，没有描边，浅灰底，悬停时加深一级、文字转深。
 var pickBase = st.Of(
 	st.MinHeight(atLeast(27)), st.MaxWidth(st.Percent(100)), st.Padding(0, 6, 0, 9), st.Radius(7), st.Background(kit.Soft), st.TextColor(kit.Secondary),
-	kit.Font(12.5), st.LineHeight(1.4), st.Hover(st.Background(kit.Selected), st.TextColor(kit.Text)),
+	kit.Font(13), st.LineHeight(1.4), st.Hover(st.Background(kit.Selected), st.TextColor(kit.Text)),
 	st.Pressed(st.Scale(0.98)), st.Disabled(st.Opacity(0.5)), colors(fast),
 )
 
@@ -618,7 +610,7 @@ func codeBar(text string) {
 		return
 	}
 	ui.Row().Style(st.Width(st.Fill), st.Padding(7, 11), st.Radius(8), st.Background(kit.Code)).Children(func() {
-		ui.Text(text).Selectable().Style(kit.Grow, kit.Font(11.5), kit.Mono, st.LineHeight(1.45), st.SingleLine(true), st.TextColor(kit.Secondary))
+		ui.Text(text).Selectable().Style(kit.Grow, kit.Font(12), kit.Mono, st.LineHeight(1.45), st.SingleLine(true), st.TextColor(kit.Secondary))
 	})
 }
 
@@ -639,7 +631,7 @@ var pillTones = map[string][2]st.Color{"ok": {kit.Green, kit.GreenBg}, "warn": {
 func pill(text, tone string) ui.Element {
 	colors := pillTones[tone]
 	return ui.Row().Style(st.NoShrink(true), st.Height(18), st.Align(st.Center), st.Padding(0, 7), st.Radius(999), st.Background(colors[1])).Children(func() {
-		ui.Text(text).Style(kit.Font(10), st.FontWeight(st.Semibold), st.NoWrap(true), st.TextColor(colors[0]))
+		ui.Text(text).Style(kit.Font(11), st.FontWeight(st.Semibold), st.NoWrap(true), st.TextColor(colors[0]))
 	})
 }
 

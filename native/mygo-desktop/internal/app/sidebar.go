@@ -20,10 +20,9 @@ const (
 	// reflowWindow 内的列表变化播放位移动画，其余刷新直接到位。
 	reflowWindow   = 1500 * time.Millisecond
 	sortPreference = "biny:sidebar:project-sort"
-	// openWorkPreference 记住展开了哪些项目。
+	// openWorkPreference 记住展开了哪些项目，foldedPreference 记住收起了哪些分区。
 	openWorkPreference = "biny:sidebar:open-work"
-	// foldedStatusPreference 记住「等你处理」和「在做」收起了哪一段。
-	foldedStatusPreference = "biny:sidebar:folded-status"
+	foldedPreference   = "biny:sidebar:folded"
 	// listSettleTime 略长于 kit.Collapse 的展开动画。列表高度稳定后再滚动，否则只能滚到旧的底部。
 	listSettleTime = 260 * time.Millisecond
 )
@@ -50,14 +49,12 @@ type sidebar struct {
 	s      *Store
 	layout sidebarLayout
 
-	sort   *ui.Signal[string]
-	pinned *ui.Signal[bool]
-	// history 是「以前的会话」，平时收起；openProjects 是其中展开的项目。
-	history      *ui.Signal[bool]
+	sort *ui.Signal[string]
+	// folded 是收起的分区，键见 sections；openProjects 是展开的目录。
+	folded       *ui.Set[string]
 	openProjects *ui.Set[string]
 	// openWorks 是手动展开了的项目，下面列着没了结的事；平时收着，展开后记住。
 	openWorks    *ui.Set[string]
-	foldedStatus *ui.Set[string]
 	openSessions *ui.Set[desk.SessionRef]
 	showAll      *ui.Set[string]
 	selecting    *ui.Signal[bool]
@@ -80,10 +77,10 @@ func newSidebar(s *Store) *sidebar {
 	if sort != "recent" {
 		sort = "manual"
 	}
+	saved := func(preference string) *ui.Set[string] { return ui.NewSet(strings.Fields(s.prefs.Get(preference))...) }
 	return &sidebar{
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
-		pinned: ui.NewSignal(true), history: ui.NewSignal(false),
-		openProjects: ui.NewSet[string](), openWorks: ui.NewSet(strings.Fields(s.prefs.Get(openWorkPreference))...), foldedStatus: ui.NewSet(strings.Fields(s.prefs.Get(foldedStatusPreference))...), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
+		folded: saved(foldedPreference), openProjects: ui.NewSet[string](), openWorks: saved(openWorkPreference), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
 		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),
@@ -139,7 +136,7 @@ func (d *sidebar) buildTree() *sideTree {
 	}
 	var shown []desk.Session
 	for _, session := range c.sessions.Get() {
-		// 项目对话由项目那一行打开，不再单独列出。
+		// 项目对话由项目那一行打开，不列进目录。
 		if session.ProjectID == personal && personal != "" || d.s.isProjectMain(session.Ref()) || session.IsBackground() && !session.Pinned || deletions[session.Ref()] == deleteHidden {
 			continue
 		}
@@ -165,7 +162,32 @@ func (d *sidebar) buildTree() *sideTree {
 	return tree
 }
 
-// section 是一个分区里的项目。
+// currentDirectory 是要自动展开的目录：正在看里面的会话，或在它的新任务页。
+// 项目和它的目录是同一个编号，看项目对话和它派出的事时不展开目录。
+func (d *sidebar) currentDirectory() string {
+	at := d.s.active()
+	if at.SessionID == "" {
+		return at.ProjectID
+	}
+	// 读到项目之前分不清是不是项目对话，先不展开。
+	if _, listed := d.tree.Get().sessions[at]; !listed || !d.s.work.known.Get() {
+		return ""
+	}
+	return at.ProjectID
+}
+
+// projectRow 是侧栏里项目那一行的定位标记，与同一个目录的行区分开。
+const projectRow = "@project"
+
+// workProjects 是手动新建的项目，pinned 区分是否置顶。
+func (d *sidebar) workProjects(pinned bool) []string {
+	overview := d.s.work.overview.Get()
+	return slices.DeleteFunc(slices.Clone(d.tree.Get().order), func(id string) bool {
+		return overview[id].Name == "" || overview[id].Pinned != pinned
+	})
+}
+
+// section 是一个分区里的目录。
 func (d *sidebar) section(pinned bool) []string {
 	tree := d.tree.Get()
 	var ids []string
@@ -175,12 +197,6 @@ func (d *sidebar) section(pinned bool) []string {
 		}
 	}
 	return ids
-}
-
-// past 是有旧会话的项目。
-func (d *sidebar) past() []string {
-	tree := d.tree.Get()
-	return slices.DeleteFunc(slices.Clone(tree.order), func(id string) bool { return len(tree.roots[id]) == 0 && !d.canLoadRoots(id) })
 }
 
 // canLoadRoots 表示项目还有没读到的一级会话。
@@ -203,7 +219,7 @@ func (d *sidebar) canLoadRoots(projectID string) bool {
 	return count >= sessionPageSize
 }
 
-// reveal 展开侧栏和分区，把当前位置滚到可见处：旧会话在「以前的会话」里，其余都是项目那一行。
+// reveal 展开侧栏、分区和目录，把当前会话滚到可见处。新任务还没有会话，滚到目录；项目对话和它派出的事滚到项目。
 func (d *sidebar) reveal(ref desk.SessionRef) {
 	tree, id := ui.Untrack(d.tree.Get), ref.ProjectID
 	project, ok := tree.projects[id]
@@ -213,7 +229,23 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 	if l := &d.layout; l.collapsed.Peek() && l.phase.Peek() != peekPinning {
 		l.toggle()
 	}
-	wait := time.Duration(0)
+	if ui.Untrack(func() bool { return d.s.inProject(ref) }) {
+		section := "created"
+		if d.s.work.overview.Peek()[id].Pinned {
+			section = "pinned"
+		}
+		d.point(desk.SessionRef{ProjectID: id, SessionID: projectRow}, d.unfold(section))
+		return
+	}
+	section := "projects"
+	if project.Pinned {
+		section = "pinned"
+	}
+	wait := d.unfold(section)
+	if !d.openProjects.Has(id) {
+		wait = listSettleTime
+	}
+	d.openProjects.Add(id)
 	// 子会话要逐级展开父会话，排在后面的一级会话要先显示全部。
 	root := ref
 	for depth := 0; depth < len(tree.sessions); depth++ {
@@ -227,26 +259,27 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 		}
 		root = parent
 	}
-	var section *ui.Signal[bool] // 所在的分组；没有置顶的项目不在分组里
-	if project.Pinned {
-		section = d.pinned
-	}
-	if at := slices.Index(tree.roots[id], root); at < 0 {
+	switch at := slices.Index(tree.roots[id], root); {
+	case at < 0:
 		ref.SessionID = ""
-	} else {
-		section = d.history
-		if !d.openProjects.Has(id) || at >= projectSessionLimit && !d.showAll.Has(id) {
-			wait = listSettleTime
-		}
-		d.openProjects.Add(id)
-		if at >= projectSessionLimit {
-			d.showAll.Add(id)
-		}
-	}
-	if section != nil && !section.Peek() {
+	case at >= projectSessionLimit && !d.showAll.Has(id):
+		d.showAll.Add(id)
 		wait = listSettleTime
-		section.Set(true)
 	}
+	d.point(ref, wait)
+}
+
+// unfold 展开一个分区，返回要等它撑开多久。
+func (d *sidebar) unfold(section string) time.Duration {
+	if !ui.Untrack(func() bool { return d.folded.Has(section) }) {
+		return 0
+	}
+	d.remember(d.folded, foldedPreference, section)
+	return listSettleTime
+}
+
+// point 等列表高度稳定后指向一行，由 scrollTo 滚过去。
+func (d *sidebar) point(ref desk.SessionRef, wait time.Duration) {
 	stop(&d.unreveal)
 	d.revealed.Set(desk.SessionRef{})
 	d.unreveal = d.layout.after(wait, func() {

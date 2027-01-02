@@ -75,7 +75,7 @@ func (p *providers) createDialog() {
 					ui.Text(func() string { return apiFormat(format.Get()).Description }).Style(hint)
 				})
 			})
-			ui.Text("创建后可获取或手动添加模型。").Style(kit.Font(10.5), st.TextColor(kit.Tertiary))
+			ui.Text("创建后可获取或手动添加模型。").Style(kit.Font(11), st.TextColor(kit.Tertiary))
 		})
 		detailFooter(func() {
 			button("取消", secondary, close).Disabled(busy)
@@ -323,7 +323,7 @@ func (p *providers) optionsDialog(alias string) {
 					ui.Box().Style(st.Width(st.Fill), st.Columns(st.RepeatAutoFit(st.Fr(1).Min(182))), st.GapY(8), st.GapX(16)).Children(func() {
 						for i, level := range thinkingLevels {
 							ui.Row().Style(st.MinWidth(0), st.Align(st.Center), st.Gap(10)).Children(func() {
-								ui.Text(level.label).Style(st.Width(56), st.NoShrink(true), kit.Font(10.5), st.TextColor(kit.Secondary))
+								ui.Text(level.label).Style(st.Width(56), st.NoShrink(true), kit.Font(11), st.TextColor(kit.Secondary))
 								entry(level.label, thinkingHint(model, level.value), func(f *modelProfile) *string { return &f.thinking[i] }).Style(kit.Grow)
 							})
 						}

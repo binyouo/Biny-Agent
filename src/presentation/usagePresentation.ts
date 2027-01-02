@@ -1,3 +1,4 @@
+import { isPartialReply } from "../session/partialReply.js";
 import type { ModelChoice } from "../llm/ModelRegistry.js";
 import type { InteractiveRuntimeSnapshot } from "../runtime/agentEvents.js";
 import type { ContextTokenBreakdown, SessionContextUsage } from "../session/metadata.js";
@@ -31,7 +32,7 @@ export function resolveSessionContextUsage({ sessionId, document, runtimeInfo, m
     const event = events[index]!;
     if (event.type === "context_checkpoint") checkpoint ??= event;
     if ((event.type === "assistant_message" || event.type === "user_message") && !event.auditOnly) {
-      if (event.type === "assistant_message") assistant ??= event;
+      if (event.type === "assistant_message" && !isPartialReply(event)) assistant ??= event;
       if (event.contextState !== undefined) {
         persisted = event;
         break;

@@ -423,7 +423,7 @@ func (m *memories) search() {
 var (
 	chip       = st.Of(st.MinHeight(px(20)), st.Align(st.Center), st.Gap(4), st.Padding(1, 6), st.Radius(5), st.BorderWidth(1), st.BorderColor(kit.Border), st.TextColor(kit.Tertiary))
 	chipButton = st.Of(st.Direction(st.Horizontal), chip, st.Hover(st.TextColor(kit.Text), st.Background(actionBg)), st.Disabled(st.Opacity(0.5)), focusOutline, colors(fast))
-	chipText   = st.Of(st.NoWrap(true), kit.Font(11.5), st.LineHeight(1.4))
+	chipText   = st.Of(st.NoWrap(true), kit.Font(12), st.LineHeight(1.4))
 )
 
 // durabilityLook 返回记忆期限的图标、名称和说明。

@@ -193,25 +193,10 @@ func (d *sidebar) viewing(project, id string) bool {
 func (d *sidebar) statusSection() {
 	part := func(key, label string, needs bool) {
 		rows := func() []statusRow { return d.statusRows(needs) }
-		folded := func() bool { return d.foldedStatus.Has(key) }
 		ui.Show(func() bool { return len(rows()) > 0 }, func() {
-			ui.Column().Role(ui.RoleGroup).Label(label).Style(st.Width(st.Fill), st.NoShrink(true), st.PaddingBottom(statusSpacing), d.reflow()).Children(func() {
-				ui.ButtonBase().Group().Label(label).Expanded(func() bool { return !folded() }).FocusRing(false).OnClick(func() { d.remember(d.foldedStatus, foldedStatusPreference, key) }).Style(
-					st.Direction(st.Horizontal), listEdge, st.Height(statusHeight), st.NoShrink(true), st.Padding(0, 8), st.Gap(6), st.Align(st.Center), st.Justify(st.Start), st.Radius(rowRadius), kit.Font(11), st.LineHeight(1.43), st.TextColor(kit.Tertiary), kit.FocusRing,
-				).Children(func() {
-					ui.Text(label).Style(st.NoWrap(true), st.FontWeight(st.Medium))
-					ui.Show(folded, func() {
-						ui.Text(func() string { return strconv.Itoa(len(rows())) }).Style(kit.Tabular)
-					})
-					ui.Spacer()
-					ui.Box().Style(st.NoShrink(true), st.Opacity(0), st.When(folded, st.Opacity(1)), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(func() {
-						kit.Chevron90(func() bool { return !folded() }, 11)
-					})
-				})
-				kit.Reveal(func() bool { return !folded() }, func() {
-					ui.Column().Style(st.Width(st.Fill), st.Padding(0, 8, 0, 6.5)).Children(func() {
-						ui.For(rows, func(row statusRow) string { return row.Project + "/" + row.Need.WorkID }, d.statusRow)
-					})
+			d.group(label, key, func() int { return len(rows()) }, nil, func() {
+				ui.Column().Style(st.Width(st.Fill), st.Padding(0, 8, 0, 6.5)).Children(func() {
+					ui.For(rows, func(row statusRow) string { return row.Project + "/" + row.Need.WorkID }, d.statusRow)
 				})
 			})
 		})
@@ -221,7 +206,7 @@ func (d *sidebar) statusSection() {
 }
 
 func (d *sidebar) statusRow(row statusRow) {
-	project := func() string { return d.tree.Get().projects[row.Project].Name }
+	project := func() string { return d.s.work.overview.Get()[row.Project].Name }
 	item := func() workItem {
 		for _, need := range d.openWork(row.Project) {
 			if need.WorkID == row.Need.WorkID {

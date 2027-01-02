@@ -246,7 +246,7 @@ func (m *memories) archived() {
 				ui.Row().Role(ui.RoleGroup).Label(e.Content).Style(entryBox).Children(func() {
 					ui.Column().Style(kit.Grow, st.Gap(7)).Children(func() {
 						ui.Text(e.Content).Selectable().Style(st.LineHeight(1.5))
-						ui.Text(func() string { return m.archiveNote(e) }).Style(kit.Font(10), st.TextColor(kit.Tertiary))
+						ui.Text(func() string { return m.archiveNote(e) }).Style(kit.Font(11), st.TextColor(kit.Tertiary))
 					})
 					button("恢复", secondary, func() { m.restore(e) }).Disabled(m.busy)
 				})
