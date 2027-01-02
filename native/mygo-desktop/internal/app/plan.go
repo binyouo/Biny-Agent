@@ -230,6 +230,10 @@ func (s *Store) planBars() {
 		goal := projection.Goal
 		showGoal := goal != nil && goal.SessionID == session && goal.Status != "completed"
 		todos := projection.Todos
+		if s.viewingMain() {
+			// 主对话不列步骤，正在做什么由输入框上方的一行说明。
+			todos = nil
+		}
 		if !showGoal && len(todos) == 0 && plan == nil {
 			return
 		}

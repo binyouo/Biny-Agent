@@ -43,11 +43,6 @@ func (s *Store) View() {
 			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
 			s.mainColumn()
 			s.work.rail()
-			ui.DynamicOn(s.personal.Get, func(p *personalUI) {
-				if p != nil {
-					p.rail()
-				}
-			})
 			s.panels.View()
 		})
 		s.side.view()

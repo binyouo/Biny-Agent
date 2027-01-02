@@ -43,7 +43,7 @@ func (s *Store) titleBar() {
 	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight), st.Align(st.Center), st.PaddingTop(10), st.PaddingLeft(lead), st.PaddingRight(trail)).Children(func() {
 		ui.DynamicOn(s.personal.Get, func(p *personalUI) {
 			if p != nil {
-				p.title()
+				ui.Text("Biny").Role(ui.RoleHeading).Style(kit.Font(kit.SizeBody), st.FontWeight(st.Semibold), st.NoWrap(true))
 				return
 			}
 			s.breadcrumb()

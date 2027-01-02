@@ -33,17 +33,18 @@ type timelineView struct {
 	s           *Store
 	list        *ui.ListElement[*Row, string]
 	md          *markdown.Options
+	stream      *ui.Memo[stream]
 }
 
 func (s *Store) timelineView() {
-	view := &timelineView{s: s, hovered: ui.NewSignal[*Row](nil), activeQuote: ui.NewSignal[*selectionQuote](nil)}
+	view := &timelineView{s: s, hovered: ui.NewSignal[*Row](nil), activeQuote: ui.NewSignal[*selectionQuote](nil), stream: ui.NewMemoFunc(s.stream, stream.equal)}
 	ui.ZStack().Style(st.Grow(1), st.MinHeight(0), st.Width(st.Fill)).Children(func() {
 		// 字号、字体、代码字体或数学公式开关变化时重建正文样式；切换会话时重建列表，让新会话从末尾开始显示。
 		ui.DynamicOn(func() string {
 			return fmt.Sprintf("%s|%v|%s|%s|%t", s.session.Get(), kit.FontSize.Get(), kit.FontFamily.Get(), kit.CodeFont.Get(), s.dollarMath.Get())
 		}, func(string) {
 			view.md = s.markdownOptions(kit.ProseSize(kit.FontSize.Peek()))
-			view.list = ui.List(s.rows, func(row *Row) string { return row.Key }, func(row *Row, _ ui.ListRow) { view.row(row) }).
+			view.list = ui.List(func() []*Row { return view.stream.Get().rows }, func(row *Row) string { return row.Key }, func(row *Row, _ ui.ListRow) { view.row(row) }).
 				RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Vertical))).
 				EstimatedRowHeight(72).FollowEnd().Label("对话")
 			view.list.Style(st.Width(st.Fill), st.Height(st.Fill), st.PaddingTop(8), st.PaddingBottom(32), st.PaddingRight(s.railInset))
@@ -67,7 +68,7 @@ func (s *Store) timelineView() {
 				if !view.list.Valid() || s.referenceTarget.Peek() != target.sourceLocation || s.nav != target.nav {
 					return
 				}
-				for i, current := range s.rows.Peek() {
+				for i, current := range ui.Untrack(view.stream.Get).rows {
 					if current == target.row {
 						view.list.ScrollTo(i, st.Center)
 						c.After(2400*time.Millisecond, func() {
@@ -165,9 +166,16 @@ func (v *timelineView) row(row *Row) {
 	}
 	container.Children(func() {
 		// 入口放在首行内部而不是单独一行：列表以顶部的行为锚点，补入历史后正在读的消息留在原处。
-		ui.Show(func() bool { rows := v.s.rows.Get(); return v.s.hasEarlier.Get() && len(rows) > 0 && rows[0] == row }, func() {
+		ui.Show(func() bool {
+			rows := v.stream.Get().rows
+			return v.s.hasEarlier.Get() && len(rows) > 0 && rows[0] == row
+		}, func() {
 			ui.Row().Style(st.Justify(st.Center), st.Padding(2, 0)).Children(func() { kit.Button("显示更早的消息", v.s.ShowEarlier).Disabled(v.s.earlierBusy.Get) })
 		})
+		plain := ui.Untrack(v.s.viewingMain)
+		if plain {
+			v.stamp(row)
+		}
 		switch row.Kind {
 		case "user":
 			v.user(row)
@@ -178,11 +186,17 @@ func (v *timelineView) row(row *Row) {
 		case "activity":
 			scoped := *v
 			scoped.scope.turn = row.data.Peek().Turn
-			scoped.activity(row)
+			if plain {
+				scoped.quietActivity(row)
+			} else {
+				scoped.activity(row)
+			}
 		case "permission":
 			v.permission(row)
 		case "task":
-			v.s.taskCard(row, nil)
+			if !plain {
+				v.s.taskCard(row, nil)
+			}
 			v.permission(row)
 		case "work":
 			if row.data.Peek().WorkFollowUp {
@@ -426,6 +440,9 @@ func (v *timelineView) selectionQuoteBar() {
 // 它不随操作栏淡出：图标配上文字，单独一个图标放在末尾容易被忽略。
 func (v *timelineView) bulkToggle(row *Row) {
 	s := v.s
+	if ui.Untrack(s.viewingMain) {
+		return
+	}
 	members := func(rows []*Row, turn string) []*Row {
 		var activities []*Row
 		for _, other := range rows {
@@ -1186,14 +1203,17 @@ func (v *timelineView) footer(row *Row) {
 	s := v.s
 	ui.Column().Group().Style(st.Gap(8), st.PaddingBottom(14), st.When(func() bool { return row.data.Get().Notice }, st.PaddingBottom(0))).Children(func() {
 		ui.Dynamic(func() {
-			if files := row.data.Get().Files; len(files) > 0 {
+			if files := row.data.Get().Files; len(files) > 0 && !s.viewingMain() {
 				v.fileGroup(row, files)
 			}
 		})
 		if row.Kind == "files" {
 			return
 		}
-		ui.Show(func() bool { text, before := s.workedFor(row.data.Get().Turn); return text != "" && before == "" }, func() {
+		ui.Show(func() bool {
+			text, before := s.workedFor(row.data.Get().Turn)
+			return text != "" && before == "" && !s.viewingMain()
+		}, func() {
 			workedDivider(func() string { text, _ := s.workedFor(row.data.Get().Turn); return text })
 		})
 		menuOpen, reactionsOpen, memories := ui.NewSignal(false), ui.NewSignal(false), newHoverMenu()
@@ -1386,43 +1406,45 @@ func (v *timelineView) assistant(row *Row) {
 	ui.Show(func() bool { return v.s.streaming.Get() || row.done.Get() }, func() {
 		ui.Show(func() bool {
 			text, before := v.s.workedFor(row.data.Get().Turn)
-			return text != "" && before == row.Key
+			return text != "" && before == row.Key && !v.s.viewingMain()
 		}, func() {
 			workedDivider(func() string { text, _ := v.s.workedFor(row.data.Get().Turn); return text })
 		})
 		raw := ui.NewSignal(false)
 		v.selectableMessage(row, false, func() {
-			ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
-				display := ui.NewMemo(func() string {
-					text := strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄")
-					if row.done.Get() {
-						return groupHTML(text)
-					}
-					return text
-				})
-				body := v.s.newChatDoc()
-				ui.DynamicOn(row.done.Get, func(done bool) {
-					opts := v.streamOptions(row)
-					show := func(o *markdown.Options) {
-						markdown.Stream(display, row.done, o).ContextMenu(func(m *ui.Menu) {
-							m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
-							m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-							m.EditItems()
-						})
-					}
-					if done {
-						body.document(opts, show)
-					} else {
-						body.stream(opts, func() bool { return !row.done.Get() }, show)
-					}
-				})
-			}, func() {
-				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.625)).ContextMenu(func(m *ui.Menu) {
-					if v.s.renderMarkdown.Peek() {
-						m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
-					}
-					m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-					m.EditItems()
+			v.bubble(row, func() {
+				ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
+					display := ui.NewMemo(func() string {
+						text := strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄")
+						if row.done.Get() {
+							return groupHTML(text)
+						}
+						return text
+					})
+					body := v.s.newChatDoc()
+					ui.DynamicOn(row.done.Get, func(done bool) {
+						opts := v.streamOptions(row)
+						show := func(o *markdown.Options) {
+							markdown.Stream(display, row.done, o).ContextMenu(func(m *ui.Menu) {
+								m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
+								m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
+								m.EditItems()
+							})
+						}
+						if done {
+							body.document(opts, show)
+						} else {
+							body.stream(opts, func() bool { return !row.done.Get() }, show)
+						}
+					})
+				}, func() {
+					ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.625)).ContextMenu(func(m *ui.Menu) {
+						if v.s.renderMarkdown.Peek() {
+							m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
+						}
+						m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
+						m.EditItems()
+					})
 				})
 			})
 		}).Role(ui.RoleGroup).Label("回复正文")

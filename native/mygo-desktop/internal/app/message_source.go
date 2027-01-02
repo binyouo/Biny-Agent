@@ -12,7 +12,7 @@ import (
 var sourceIcons = map[string]string{"routine": "calendar-clock", "schedule": "calendar-clock", "heartbeat": "bell", "task": "layers", "message": "message", "check": "check"}
 
 // source 是没有用户消息的一轮的开头：小图标表示类别，后面是哪一件事和时间，紧贴着正文。
-// 例行任务和后台运行可以点开，到「例行任务」页看它的安排和运行记录。
+// 例行任务和后台运行可以点开，看它的安排或那次运行。主对话另有居中的时间，这里不重复。
 func (v *timelineView) source(row *Row) {
 	data := row.data.Get
 	name := func() string { return firstOf(data().Tip, row.text.Get()) }
@@ -25,7 +25,9 @@ func (v *timelineView) source(row *Row) {
 			kit.IconOf(func() string { return firstOf(sourceIcons[data().Source], "calendar-clock") }, 12)
 		})
 		ui.Text(row.text).Style(kit.Font(12), st.LineHeight(1.4), st.FontWeight(st.Medium), st.TextColor(kit.Secondary), st.MinWidth(0), st.SingleLine(true))
-		ui.Text(func() string { return clockTime(data().Time) }).Style(kit.Font(11), kit.Tabular, st.LineHeight(1.4), st.TextColor(kit.Tertiary), st.NoShrink(true), st.NoWrap(true))
+		if !ui.Untrack(v.s.viewingMain) {
+			ui.Text(func() string { return clockTime(data().Time) }).Style(kit.Font(11), kit.Tabular, st.LineHeight(1.4), st.TextColor(kit.Tertiary), st.NoShrink(true), st.NoWrap(true))
+		}
 		if hint != nil {
 			hint()
 		}

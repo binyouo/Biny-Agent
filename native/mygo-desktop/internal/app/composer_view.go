@@ -48,6 +48,11 @@ func (s *Store) composerArea(hero func() bool) {
 			s.pendingApprovalsBanner()
 			s.statusBanner()
 			s.planBars()
+			ui.DynamicOn(s.personal.Get, func(p *personalUI) {
+				if p != nil {
+					p.dock()
+				}
+			})
 			ui.Dynamic(func() { s.composer(s.composerKey()).compactionBar() })
 			ui.Show(func() bool {
 				state := s.state.Get()

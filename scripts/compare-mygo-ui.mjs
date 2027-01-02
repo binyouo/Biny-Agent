@@ -242,17 +242,12 @@ function checkReport() {
 async function comparePages() {
   const fixture = path.join(tmp, "pages.json");
   writeFileSync(fixture, JSON.stringify(cases[0]));
-  execFileSync("go", ["test", "./internal/app", "./internal/settings", "-run", "^Test(Routines|SettingsPage)Fixture$", "-count=1"], {
+  execFileSync("go", ["test", "./internal/settings", "-run", "^TestSettingsPageFixture$", "-count=1"], {
     cwd: path.join(root, "native/mygo-desktop"),
     stdio: "inherit",
     env: { ...process.env, BINY_MYGO_PAGE_FIXTURE: fixture, BINY_MYGO_SHOTS: tmp }
   });
-  // MyGo 的个人助手把例行任务放在对话右侧，没有对应的 Electron 页面，由原生测试核对内容，这里只留截图。
-  const personal = ["personal-plan", "personal-runs"].map((name) => {
-    cpSync(path.join(tmp, name + ".png"), path.join(output, name + ".png"));
-    return `<a href="${name}.png"><img src="${name}.png" alt="MyGo ${name}"></a>`;
-  });
-  const html = [`<section><h2>个人助手 · 只有 MyGo</h2><div>${personal.join("")}</div></section>`];
+  const html = [];
   for (const { name } of cases) {
     const title = { history: "Computer History", computer: "Computer Use" }[name];
     const dir = path.join(output, name);
