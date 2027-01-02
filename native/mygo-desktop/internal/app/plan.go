@@ -178,7 +178,48 @@ func (s *Store) mutateRuntime(operation string, payload params, done func(error)
 	}, "runtimeMutation", project, operation, payload)
 }
 
+// planFollow 让长列表跟着当前步骤走。内容每次更新都会重建，滚动位置留在这里。
+type planFollow struct {
+	scroll *ui.ScrollState
+	// at 是上一次滚到的步骤，换了步骤才再滚，不打断你翻看。
+	at    string
+	hover bool
+}
+
+// followAhead 是当前步骤之后一起露出来的步骤数。
+const followAhead = 2
+
+// bring 判断要不要滚到 step。指针停在列表上时先不动，移开后下一次更新再跟上。
+func (f *planFollow) bring(step string) bool {
+	if step == "" || step == f.at || f.at != "" && f.hover {
+		return false
+	}
+	f.at = step
+	return true
+}
+
+// follow 在 i 是当前步骤 at 或它后面第 followAhead 步时把 row 滚进来。
+func follow(row ui.Element, i, at, last int) {
+	if i == at || i == min(at+followAhead, last) {
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+	}
+}
+
+// list 是卡片里的步骤列表，标题不跟着滚。
+func (f *planFollow) list(gap float32, content func()) {
+	size := ui.Current().Size()
+	ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(func() float32 { return min(max(size.Get().Height*0.32, 96), 300) }), st.Gap(gap)).
+		TrackScroll(f.scroll).OnHover(func(in bool) { f.hover = in }).Children(content)
+}
+
 func (s *Store) planBars() {
+	todo, steps := &planFollow{scroll: ui.NewScrollState()}, &planFollow{scroll: ui.NewScrollState()}
+	ui.Watch(s.session.Get, func(_, _ string) {
+		for _, f := range []*planFollow{todo, steps} {
+			f.at, f.hover = "", false
+			f.scroll.ScrollTo(0, 0)
+		}
+	})
 	ui.Dynamic(func() {
 		projection := s.plan.Get()
 		session := s.session.Get()
@@ -188,7 +229,8 @@ func (s *Store) planBars() {
 		plan := activePlan(projection.Plans)
 		goal := projection.Goal
 		showGoal := goal != nil && goal.SessionID == session && goal.Status != "completed"
-		if !showGoal && len(projection.Todos) == 0 && plan == nil {
+		todos := projection.Todos
+		if !showGoal && len(todos) == 0 && plan == nil {
 			return
 		}
 		busy := s.planBusy.Get()
@@ -197,11 +239,11 @@ func (s *Store) planBars() {
 			if showGoal {
 				s.goalBar(goal, busy)
 			}
-			if len(projection.Todos) > 0 {
-				s.todoBar(projection.Todos)
+			if len(todos) > 0 {
+				s.todoBar(todos, todo)
 			}
 			if plan != nil {
-				s.planBar(*plan, busy)
+				s.planBar(*plan, busy, steps)
 			}
 		})
 	})
@@ -306,15 +348,15 @@ func iconButton(icon, label string, disabled bool, run func()) ui.Element {
 	).Children(func() { kit.Icon(icon, 14) })
 }
 
-func (s *Store) todoBar(todos []TodoItem) {
-	completed := 0
+func (s *Store) todoBar(todos []TodoItem, f *planFollow) {
+	completed, at := 0, -1
 	var current string
-	for _, todo := range todos {
+	for i, todo := range todos {
 		if todo.Status == "completed" {
 			completed++
 		}
-		if todo.Status == "in_progress" && current == "" {
-			current = todo.Content
+		if todo.Status == "in_progress" && at < 0 {
+			current, at = todo.Content, i
 		}
 	}
 	allCompleted := completed == len(todos)
@@ -328,16 +370,21 @@ func (s *Store) todoBar(todos []TodoItem) {
 	for _, todo := range todos {
 		key += todo.Content + "\n"
 	}
-	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft)).Children(func() {
+	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Gap(4), st.Radius(10), st.Background(kit.Soft)).Children(func() {
 		open := s.progressHeading("任务进度", key, allCompleted, func(func() bool) {
 			kit.Icon("list-todo", 14).Style(st.TextColor(kit.Secondary))
 			ui.Text(summary).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true))
 			ui.Text(fmt.Sprintf("%d/%d", completed, len(todos))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
 		})
 		kit.Reveal(open, func() {
-			ui.Column().Style(st.Width(st.Fill), st.Gap(4), st.PaddingTop(4)).Children(func() {
-				for _, todo := range todos {
-					ui.Row().Style(st.Width(st.Fill), st.Gap(6), st.PaddingLeft(2)).Children(func() {
+			f.list(4, func() {
+				bring := f.bring(current)
+				for i, todo := range todos {
+					row := ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(6), st.PaddingLeft(2))
+					if bring {
+						follow(row, i, at, len(todos)-1)
+					}
+					row.Children(func() {
 						color := kit.Text
 						ui.Row().Style(st.Height(17), st.NoShrink(true), st.Align(st.Center)).Children(func() {
 							switch todo.Status {
@@ -586,7 +633,7 @@ func presentPlan(plan Plan) planDisplay {
 	return result
 }
 
-func (s *Store) planBar(plan Plan, busy bool) {
+func (s *Store) planBar(plan Plan, busy bool, f *planFollow) {
 	view := presentPlan(plan)
 	title := firstOf(strings.TrimSpace(plan.Objective), "执行计划")
 	doing := view.active
@@ -641,9 +688,15 @@ func (s *Store) planBar(plan Plan, busy bool) {
 			})
 		}
 		kit.Reveal(open, func() {
-			ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
-				for _, task := range view.tasks {
-					ui.Column().Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
+			f.list(6, func() {
+				at := slices.IndexFunc(view.tasks, func(task planTaskGroup) bool { return task.status == "in_progress" })
+				bring := at >= 0 && f.bring(view.tasks[at].key)
+				for i, task := range view.tasks {
+					group := ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(2))
+					if bring {
+						follow(group, i, at, len(view.tasks)-1)
+					}
+					group.Children(func() {
 						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.PaddingLeft(2)).Children(func() {
 							mark(task.status, 12)
 							ui.Text(task.title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(task.title)

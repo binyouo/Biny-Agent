@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -153,6 +154,52 @@ func TestFinishedTodosCanBeReopened(t *testing.T) {
 	r.wantNo("整理需求")
 	r.click("任务进度")
 	r.want("整理需求", "写测试")
+}
+
+// 步骤多时列表在卡片里滚动，跟着当前步骤走，翻看时不抢。
+func TestLongTodosFollowCurrentStep(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready(sessionOne)
+	r.open("s1", 1)
+	step := func(i int) string { return fmt.Sprintf("第 %d 步", i+1) }
+	show := func(current int) {
+		todos := make([]TodoItem, 60)
+		for i := range todos {
+			todos[i] = TodoItem{Content: step(i), Status: "pending"}
+			if i < current {
+				todos[i].Status = "completed"
+			} else if i == current {
+				todos[i].Status = "in_progress"
+			}
+		}
+		showPlan(r, PlanProjection{Todos: todos})
+		r.Advance(time.Second)
+		r.settle()
+	}
+	inside := func(i int) bool {
+		list := r.bounds("会话进度")
+		row, ok := r.Find(step(i))
+		if !ok {
+			t.Fatalf("没有找到%s", step(i))
+		}
+		return row.Y >= list.Y && row.Y+row.H <= list.Y+list.H+1
+	}
+	show(40)
+	r.shot("todos-follow")
+	if !inside(42) || inside(2) || r.bounds("任务进度").Y < r.bounds("会话进度").Y {
+		t.Fatal("没有滚到当前步骤")
+	}
+	show(50)
+	if !inside(52) {
+		t.Fatal("换步骤后没有跟上")
+	}
+	list := r.bounds("会话进度")
+	r.MoveTo(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2})
+	r.settle()
+	show(5)
+	if inside(7) {
+		t.Fatal("正在翻看时被滚走了")
+	}
 }
 
 func TestGoalEditDialog(t *testing.T) {
