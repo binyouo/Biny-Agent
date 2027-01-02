@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,8 +20,9 @@ const (
 	// reflowWindow 内的列表变化播放位移动画，其余刷新直接到位。
 	reflowWindow   = 1500 * time.Millisecond
 	sortPreference = "biny:sidebar:project-sort"
-	// foldPreference 加分区名，记住收起了哪些分区。
-	foldPreference = "biny:sidebar:folded:"
+	// openWorkPreference 记住展开了哪些项目，foldedPreference 记住收起了哪些分区。
+	openWorkPreference = "biny:sidebar:open-work"
+	foldedPreference   = "biny:sidebar:folded"
 	// listSettleTime 略长于 kit.Collapse 的展开动画。列表高度稳定后再滚动，否则只能滚到旧的底部。
 	listSettleTime = 260 * time.Millisecond
 )
@@ -48,21 +50,23 @@ type sidebar struct {
 	layout sidebarLayout
 
 	sort *ui.Signal[string]
-	// created 是取消了置顶的项目，projects 是目录，dialogue 是目录已不在列表里的会话。
-	pinned, created, projects, dialogue *ui.Signal[bool]
-	openProjects                        *ui.Set[string]
-	openSessions                        *ui.Set[desk.SessionRef]
-	showAll                             *ui.Set[string]
-	selecting                           *ui.Signal[bool]
-	selected                            *ui.Set[desk.SessionRef]
-	pressed                             *ui.Signal[desk.SessionRef]
-	deletions                           *ui.Signal[map[desk.SessionRef]deletion]
-	deleteError                         *ui.Signal[string]
-	dragging                            *ui.Signal[string]
-	drop                                *ui.Signal[dropMark]
-	armed                               *ui.Signal[bool]
-	disarm                              func()
-	tree                                *ui.Memo[*sideTree]
+	// folded 是收起的分区，键见 sections；openProjects 是展开的目录。
+	folded       *ui.Set[string]
+	openProjects *ui.Set[string]
+	// openWorks 是手动展开了的项目，下面列着没了结的事；平时收着，展开后记住。
+	openWorks    *ui.Set[string]
+	openSessions *ui.Set[desk.SessionRef]
+	showAll      *ui.Set[string]
+	selecting    *ui.Signal[bool]
+	selected     *ui.Set[desk.SessionRef]
+	pressed      *ui.Signal[desk.SessionRef]
+	deletions    *ui.Signal[map[desk.SessionRef]deletion]
+	deleteError  *ui.Signal[string]
+	dragging     *ui.Signal[string]
+	drop         *ui.Signal[dropMark]
+	armed        *ui.Signal[bool]
+	disarm       func()
+	tree         *ui.Memo[*sideTree]
 	// revealed 是标题栏要求滚到可见处的行，会话为空时指项目。
 	revealed *ui.Signal[desk.SessionRef]
 	unreveal func()
@@ -73,21 +77,14 @@ func newSidebar(s *Store) *sidebar {
 	if sort != "recent" {
 		sort = "manual"
 	}
-	unfolded := func(section string) *ui.Signal[bool] { return ui.NewSignal(!s.prefs.Bool(foldPreference + section)) }
+	saved := func(preference string) *ui.Set[string] { return ui.NewSet(strings.Fields(s.prefs.Get(preference))...) }
 	return &sidebar{
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
-		pinned: unfolded("pinned"), created: unfolded("created"), projects: unfolded("projects"), dialogue: unfolded("dialogue"),
-		openProjects: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
+		folded: saved(foldedPreference), openProjects: ui.NewSet[string](), openWorks: saved(openWorkPreference), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
 		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),
 	}
-}
-
-// fold 展开或收起一个分区，下次启动仍然如此。
-func (d *sidebar) fold(section string, open *ui.Signal[bool]) {
-	open.Set(!open.Peek())
-	d.s.prefs.SetBool(foldPreference+section, !open.Peek())
 }
 
 func (d *sidebar) setSort(sort string) {
@@ -219,26 +216,21 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 		l.toggle()
 	}
 	if ui.Untrack(func() bool { return d.s.inProject(ref) }) {
-		section := d.created
+		section := "created"
 		if d.s.work.overview.Peek()[id].Pinned {
-			section = d.pinned
+			section = "pinned"
 		}
-		wait := time.Duration(0)
-		if !section.Peek() {
-			wait = listSettleTime
-		}
-		section.Set(true)
-		d.point(desk.SessionRef{ProjectID: id, SessionID: projectRow}, wait)
+		d.point(desk.SessionRef{ProjectID: id, SessionID: projectRow}, d.unfold(section))
 		return
 	}
-	section, wait := d.projects, time.Duration(0)
+	section := "projects"
 	if project.Pinned {
-		section = d.pinned
+		section = "pinned"
 	}
-	if !section.Peek() || !d.openProjects.Has(id) {
+	wait := d.unfold(section)
+	if !d.openProjects.Has(id) {
 		wait = listSettleTime
 	}
-	section.Set(true)
 	d.openProjects.Add(id)
 	// 子会话要逐级展开父会话，排在后面的一级会话要先显示全部。
 	root := ref
@@ -261,6 +253,15 @@ func (d *sidebar) reveal(ref desk.SessionRef) {
 		wait = listSettleTime
 	}
 	d.point(ref, wait)
+}
+
+// unfold 展开一个分区，返回要等它撑开多久。
+func (d *sidebar) unfold(section string) time.Duration {
+	if !ui.Untrack(func() bool { return d.folded.Has(section) }) {
+		return 0
+	}
+	d.remember(d.folded, foldedPreference, section)
+	return listSettleTime
 }
 
 // point 等列表高度稳定后指向一行，由 scrollTo 滚过去。

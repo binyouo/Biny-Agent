@@ -1,0 +1,9 @@
+{
+  "name": "non-object-roots",
+  "input": {
+    "text": "[{\"type\":\"user_message\",\"content\":\"inside an array\"}]\n\"user_message\"\n1\ntrue\nnull\n{}\n"
+  },
+  "expected": {
+    "rows": []
+  }
+}

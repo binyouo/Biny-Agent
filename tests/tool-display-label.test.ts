@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { executionToolLabel } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { executionToolLabel } from "../src/presentation/sessionTimeline.js";
 assert.equal(executionToolLabel("mcp_Context7_resolve-library-id"), "MCP 工具");
 assert.equal(executionToolLabel("mcp_Context7_get-library-docs"), "MCP 工具");
 assert.equal(executionToolLabel("mcp_my_server_find_items"), "MCP 工具");

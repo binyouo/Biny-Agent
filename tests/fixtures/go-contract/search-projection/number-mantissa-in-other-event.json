@@ -1,0 +1,17 @@
+{
+  "name": "number-mantissa-in-other-event",
+  "input": {
+    "text": "{\"type\":\"tool_result\",\"tool\":\"t\",\"result\":[99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999]}\n{\"type\":\"user_message\",\"content\":\"after\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}

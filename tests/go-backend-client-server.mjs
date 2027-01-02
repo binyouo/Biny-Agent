@@ -1,7 +1,11 @@
 // 协议 v1 的假服务端，行为对照 server-go。用法：node 本文件 '<JSON 选项>'
 // usageScan：提供 usage.scan 方法，{ hang } 不回应，{ refuse: { text, code } } 对含有 text 的输入返回错误码，{ result } 原样返回，缺省返回一条带输入字节数的用量。
-// workspaceScan：提供 workspace.scan 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回空结果。requestsFile：每收到一个业务请求追加一行。
+// workspaceScan：提供 workspace.scan 和 workspace.snapshot 方法，后者缺省每个快照都是 null，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回空结果。requestsFile：每收到一个业务请求追加一行。
+// searchProject：提供 search.project 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回，缺省返回没有行的结果。请求同样记入 requestsFile（只记字节数）。
+// readPage：提供 read.page 方法，{ hang } 不回应，{ error } 返回错误码，{ result } 原样返回（有 generate 时 content 换成生成的），缺省返回空页。请求同样记入 requestsFile。
 // revisions：握手返回的修订号，缺省与客户端一致，null 表示不返回这个字段。
+// test.reply：按 params.as 回应。none 不回应；held 先扣住；refusal 以 unsupported_lone_surrogate 拒绝；deadline 立即回 deadline_exceeded；缺省成功。
+// test.release：把扣住的请求都以 deadline_exceeded 回掉，再回自己的成功。这些回复一定先于它自己的回复到达。
 // markerFile：启动即追加一行 pid，用来确认是否起过子进程。handshake：mismatch | lateMismatch | reject | emptyId | silent | exit，缺省为成功。
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -13,9 +17,10 @@ if (options.handshake === "exit") {
   process.exit(3);
 }
 
-const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan"] : [])];
+const methods = ["cancel", "debug.sleep", "hello", "ping", "shutdown", "test.badFrame", "test.crash", "test.echo", "test.emptyId", "test.env", "test.hang", "test.release", "test.reply", "test.seen", "test.unknownCode", ...(options.usageScan ? ["usage.scan"] : []), ...(options.workspaceScan ? ["workspace.scan", "workspace.snapshot"] : []), ...(options.searchProject ? ["search.project"] : []), ...(options.readPage ? ["read.page"] : [])];
 const inflight = new Map();
 const seen = [];
+const held = [];
 let handshaked = false;
 let buffer = Buffer.alloc(0);
 
@@ -50,7 +55,7 @@ function hello(id, params) {
   }
   if (params.protocolVersion !== 1 || typeof params.clientVersion !== "string") return fail(id, "protocol_version_mismatch", "unsupported", () => process.exit(1));
   handshaked = true;
-  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1 } });
+  succeed(id, { protocolVersion: options.replyVersion ?? 1, serverVersion: "fake", methods, revisions: options.revisions === null ? undefined : options.revisions ?? { "usage.scan": 1, "workspace.scan": 1, "workspace.snapshot": 1, "search.project": 2, "read.page": 1 } });
 }
 
 function finish(id, reply) {
@@ -79,6 +84,15 @@ function handle({ id, method, params, deadlineMs }) {
     case "test.echo": return succeed(id, params);
     case "test.seen": return succeed(id, { seen });
     case "test.hang": return;
+    case "test.reply":
+      if (params.as === "none") return;
+      if (params.as === "held") return void held.push(id);
+      if (params.as === "refusal") return fail(id, "unsupported_lone_surrogate", "input is not supported");
+      if (params.as === "deadline") return fail(id, "deadline_exceeded", "request deadline exceeded");
+      return succeed(id, {});
+    case "test.release":
+      for (const target of held.splice(0)) fail(target, "deadline_exceeded", "request deadline exceeded");
+      return succeed(id, {});
     case "usage.scan": {
       if (options.usageScan.hang) return;
       const content = Buffer.from(params.contentBase64, "base64");
@@ -87,11 +101,27 @@ function handle({ id, method, params, deadlineMs }) {
       const bytes = content.length;
       return succeed(id, options.usageScan.result ?? { contributions: [{ usage: [{ model: "from-go", inputTokens: bytes, totalTokens: bytes }] }], invalidLines: 0 });
     }
+    case "workspace.snapshot":
     case "workspace.scan": {
-      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ params, deadlineMs })}\n`);
+      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ method, params, deadlineMs })}\n`);
       const { hang, error, result } = options.workspaceScan;
       if (hang) return;
-      return error ? fail(id, error, "/secret/path should stay out of the log") : succeed(id, result ?? { files: [], skippedDirectories: [] });
+      return error ? fail(id, error, "/secret/path should stay out of the log") : succeed(id, { ...(method === "workspace.snapshot" ? { snapshots: (result?.files ?? []).map(() => null) } : {}), ...result ?? { files: [], skippedDirectories: [] } });
+    }
+    case "search.project": {
+      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ bytes: Buffer.from(params.contentBase64, "base64").length, deadlineMs })}\n`);
+      const { hang, error, result } = options.searchProject;
+      if (hang) return;
+      return error ? fail(id, error, "session text should stay out of the log") : succeed(id, result ?? { rows: [] });
+    }
+    case "read.page": {
+      if (options.requestsFile) appendFileSync(options.requestsFile, `${JSON.stringify({ params, deadlineMs })}\n`);
+      const { hang, error, result, generate } = options.readPage;
+      if (hang) return;
+      if (error) return fail(id, error, "/secret/path should stay out of the output");
+      // 大的 content 放不进命令行参数，在这里生成：generate.lines 行，每行 generate.width 个 y。
+      const content = generate && Array.from({ length: generate.lines }, () => "y".repeat(generate.width)).join("\n");
+      return succeed(id, generate ? { ...result, content } : result ?? { content: "", lines: 0, hasMore: false });
     }
     case "test.env": return succeed(id, { names: Object.keys(process.env) });
     case "test.crash": return process.exit(7);

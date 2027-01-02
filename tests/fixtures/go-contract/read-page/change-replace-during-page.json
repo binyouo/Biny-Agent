@@ -1,0 +1,25 @@
+{
+  "name": "change-replace-during-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "change": {
+    "atLine": 1,
+    "action": "replace"
+  },
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_file_binding"
+}

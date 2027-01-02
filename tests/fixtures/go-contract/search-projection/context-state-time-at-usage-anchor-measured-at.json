@@ -1,0 +1,23 @@
+{
+  "name": "context-state-time-at-usage-anchor-measured-at",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.measuredAt\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00Z\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "usageAnchor.measuredAt",
+        "tokens": "usageanchor.measuredat"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

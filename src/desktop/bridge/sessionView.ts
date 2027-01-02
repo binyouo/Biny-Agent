@@ -4,9 +4,9 @@ import type { TaskInspection, TaskInspectionOptions } from "../../runtime/TaskCo
 import { messageMemories, type MessageMemories } from "../../session/messageMemories.js";
 import { messageReactions, type MessageReaction } from "../../session/reactions.js";
 import type { SessionEvent } from "../../session/recorder.js";
-import { appendLiveTimelineEvents, checkpointPageStart, createSessionTimelineProjector, liveTimelineEvents, type TimelineTool, type TimelineTurn } from "../renderer/src/sessionTimeline.js";
+import { appendLiveTimelineEvents, checkpointPageStart, createSessionTimelineProjector, liveTimelineEvents, type TimelineTool, type TimelineTurn } from "../../presentation/sessionTimeline.js";
 import type { DesktopSessionDocument } from "../protocol.js";
-import { subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
+import { subagentTaskRunId } from "../../presentation/subagentPresentation.js";
 import { BridgeTaskTranscript } from "./taskView.js";
 import { BridgeTimelineFrames, type BridgeTimelineFrame } from "./timelineFrames.js";
 import { attachmentViews, timelineTurnKey, turnText, type BridgeAttachment, type BridgeTimelineContext } from "./timelineRows.js";

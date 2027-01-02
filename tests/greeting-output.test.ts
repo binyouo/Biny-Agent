@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { publicAssistantMessage } from "../src/session/publicMessage.js";
-import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 const raw = "hey~ what's up?\n\n</think>\n\nPrivate analysis that must not appear";
 assert.equal(publicAssistantMessage(raw).trim(), "hey~ what's up?");

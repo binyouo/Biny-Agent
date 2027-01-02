@@ -180,7 +180,7 @@ func (m *memories) embeddingModel() {
 	}
 	// run 执行下载或重建，进行中可以取消。gen 防止取消后的旧回执再弹出错误提示。
 	gen := 0
-	run := func(name, done, problem, method string, args ...any) {
+	run := func(name, done, problem, method string, extra ...any) {
 		if !m.index.start(name) {
 			return
 		}
@@ -203,9 +203,9 @@ func (m *memories) embeddingModel() {
 			failed.Set("")
 			m.embedding.use(status)
 			m.notify("记忆", done, false)
-		}, method, append([]any{project}, args...)...)
+		}, method, append([]any{project}, extra...)...)
 	}
-	stop := func(idle, problem, method string, args ...any) {
+	stop := func(idle, problem, method string, extra ...any) {
 		gen++
 		m.Client.Invoke(func(result doc, err error) {
 			m.index.finish(nil)
@@ -224,7 +224,7 @@ func (m *memories) embeddingModel() {
 				idle = "已取消"
 			}
 			m.notify("记忆", idle, false)
-		}, method, append([]any{project}, args...)...)
+		}, method, append([]any{project}, extra...)...)
 	}
 	rebuild := func() {
 		run("rebuild", "嵌入向量重建完成！", "嵌入向量重建失败，请重试。", "rebuildMemoryEmbeddingIndex")

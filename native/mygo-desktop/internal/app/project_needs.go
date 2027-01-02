@@ -218,26 +218,11 @@ func (n *workNeeds) dock() {
 			return
 		}
 		at := slices.IndexFunc(w.items.Peek(), func(item workItem) bool { return item.Key == key })
+		// 先放着的那些由下面的概况写明，从右侧一栏里处理。
 		if key == "" || at < 0 {
-			n.waiting()
 			return
 		}
 		n.card(w.items.Peek()[at].WorkID)
-	})
-}
-
-// waiting 是你先放着的那些，全部放着时只留一行。
-func (n *workNeeds) waiting() {
-	count := func() int { return len(n.open()) }
-	ui.Show(func() bool { return count() > 0 }, func() {
-		label := func() string { return "还有 " + strconv.Itoa(count()) + " 件事等你" }
-		ui.ButtonBase().Label(label).FocusRing(false).OnClick(func() { n.later.Clear() }).Style(
-			st.Direction(st.Horizontal), st.AlignSelf(st.Start), st.Align(st.Center), st.Gap(6), st.Height(26), st.Padding(0, 8), st.Radius(8), kit.Font(12), st.TextColor(kit.Tertiary),
-			st.Hover(st.Background(kit.HoverTint), st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
-		).Children(func() {
-			ui.Box().AccessHidden(true).Style(st.Size(6), st.Radius(3), st.Background(kit.Amber))
-			ui.Text(label).Style(st.NoWrap(true))
-		})
 	})
 }
 
@@ -254,7 +239,7 @@ func (n *workNeeds) card(id string) {
 	})
 	ui.Column().Role(ui.RoleGroup).Label("等你处理").Style(cardStyle, st.Gap(10)).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-			workMark(item)
+			workDot(item, 7, 0)
 			ui.ButtonBase().Label(func() string { return "展开 " + item().Title }).Tooltip("看经过和完整结果").FocusRing(false).OnClick(func() { w.toggle(id) }).Style(
 				kit.Grow, st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Height(26), st.Padding(0, 6), st.Margin(0, -6), st.Radius(7), st.Hover(st.Background(kit.HoverTint)), kit.FocusRing, hoverFade,
 			).Children(func() {

@@ -195,6 +195,7 @@ func (s *Store) mainColumn() {
 			s.markContent(content)
 			content.Children(func() {
 				s.sessionLimitBanner()
+				s.work.banner()
 				ui.Show(s.hero, s.heroView, func() { ui.Show(s.emptyChat, s.emptyView, s.timelineView) })
 				s.composerArea(s.hero)
 			})

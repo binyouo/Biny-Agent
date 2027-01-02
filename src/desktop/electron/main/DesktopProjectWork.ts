@@ -6,11 +6,10 @@ import { promises as fs } from "node:fs";
 import type { DesktopAttachment, DesktopProject } from "../../protocol.js";
 import { attentionKey, listProjectWork, nextRelay, projectWorkActive, watchesPullRequest, type ProjectWork } from "../../../runtime/projectWork.js";
 import type { PullRequestNote } from "../../../runtime/projectPullRequest.js";
-import { readProjectMain, readProjectMainPointer, removeProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
+import { ensureProjectMain, readProjectMain, readProjectMainPointer, removeProjectMainPointer, writeProjectMainPointer } from "../../../runtime/projectMain.js";
+import { takeProjectHandoffs } from "../../../runtime/projectHandoff.js";
 import { readProjectPreferences, writeProjectPreferences, type ProjectPreferences } from "../../../runtime/projectPreferences.js";
-import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../../../session/catalog.js";
-import { createSessionId } from "../../../session/recorder.js";
-import { createSessionFile, ensureAgentDirs, sessionFilePath } from "../../../session/store.js";
+import { sessionFilePath } from "../../../session/store.js";
 import { redactSecrets } from "../../../utils/secrets.js";
 
 export type ProjectWorkAction = "stop" | "accept" | "merge" | "handle";
@@ -30,6 +29,8 @@ export interface DesktopProjectWorkSummary {
   line?: string;
   /** 每件停在你这里的事；key 不变就是同一次，界面据此只提醒一回。 */
   needs: Array<{ key: string; workId: string; title: string; status: ProjectWork["status"]; pr?: PullRequestNote["kind"] }>;
+  /** 还没了结的事，等你处理的在前，侧栏列在项目下面。 */
+  open: Array<{ workId: string; title: string; status: ProjectWork["status"]; pr?: PullRequestNote["kind"] }>;
 }
 
 /** 界面看到的一件事。 */
@@ -100,7 +101,7 @@ export class DesktopProjectWork {
 
   /**
    * 早先打开目录就会自动建项目对话。没用过的清掉，用过的留成项目，免得正在做的事没了去处。
-   * 这种记录没有名字；只在 2026-12-27 至 2027-01-01 的开发版里产生过，MyGo 版首次发布后可以移除。
+   * 这种记录没有名字；只在 2026-12-27 至 2027-01-02 的开发版里产生过，MyGo 版首次发布后可以移除。
    */
   async migrate(): Promise<void> {
     await Promise.all(this.projects.list().map(async ({ id, name }) => {
@@ -131,17 +132,18 @@ export class DesktopProjectWork {
   }
 
   async overview(): Promise<DesktopProjectWorkSummary[]> {
+    await this.followHandoffs();
     return await Promise.all(this.projects.list().map(async ({ id: projectId, name }): Promise<DesktopProjectWorkSummary> => {
       try {
         const dataRoot = await this.projects.dataRoot(projectId);
         const main = await readProjectMain(dataRoot);
-        if (!main) return { projectId, working: 0, attention: 0, needs: [] };
+        if (!main) return { projectId, working: 0, attention: 0, needs: [], open: [] };
         const [mainSessionId, works] = await Promise.all([readProjectMainPointer(dataRoot), listProjectWork(dataRoot)]);
         this.recover(projectId, works);
         return { projectId, name: main.name ?? name, pinned: main.pinned ?? true, mainSessionId, ...summarize(works) };
       } catch {
         // 一个项目的磁盘没接上，不影响其它项目。
-        return { projectId, working: 0, attention: 0, needs: [] };
+        return { projectId, working: 0, attention: 0, needs: [], open: [] };
       }
     }));
   }
@@ -172,40 +174,32 @@ export class DesktopProjectWork {
     await writeProjectPreferences(await this.projects.dataRoot(projectId), preferences);
   }
 
+  /** 个人助手刚转去活的项目：连上它的 Host，要你同意或回答的才弹得出来。 */
+  private async followHandoffs(): Promise<void> {
+    const listed = this.projects.list();
+    for (const projectId of await takeProjectHandoffs().catch(() => [])) {
+      if (listed.some(({ id }) => id === projectId)) this.connect(projectId);
+    }
+  }
+
   private recover(projectId: string, works: readonly ProjectWork[]): void {
     if (this.recovered.has(projectId) || !works.some(projectWorkActive) && !nextRelay(works) && !works.some((work) => watchesPullRequest(work))) return;
     this.recovered.add(projectId);
+    this.connect(projectId);
+  }
+
+  private connect(projectId: string): void {
     if (this.hosts.connected(projectId)) return;
     void this.hosts.connect(projectId).catch((error: unknown) => {
       this.recovered.delete(projectId);
-      console.warn("[biny] 项目里没做完的事没有恢复：", redactSecrets(error instanceof Error ? error.message : String(error)));
+      console.warn("[biny] 没有连上项目的后台：", redactSecrets(error instanceof Error ? error.message : String(error)));
     });
   }
 
   private async ensure(projectId: string, fresh: boolean, newName?: string): Promise<string> {
     const project = this.projects.list().find(({ id }) => id === projectId);
     if (!project) throw new Error("项目已移除。");
-    const dataRoot = await this.projects.dataRoot(projectId);
-    const [saved, current] = await Promise.all([readProjectMain(dataRoot), readProjectMainPointer(dataRoot)]);
-    if (current && !fresh) return current;
-    const name = saved?.name ?? newName ?? project.name.slice(0, 120);
-    await ensureAgentDirs(dataRoot);
-    const sessionId = createSessionId();
-    // 空文件是合法的会话起点；目录记录先写好，列表和标题才能找到它。
-    await createSessionFile(dataRoot, sessionId, new Uint8Array(), {
-      beforeWrite: async () => {
-        const now = new Date().toISOString();
-        await writeSessionCatalogRecord(dataRoot, { version: 1, sessionId, rootSessionId: sessionId, title: name, createdAt: now, updatedAt: now });
-      }
-    });
-    await writeProjectMainPointer(dataRoot, sessionId, { name, pinned: saved?.pinned ?? true });
-    if (current) {
-      const record = await readSessionCatalogRecord(dataRoot, current).catch(() => undefined);
-      const today = new Date();
-      // 只改没被用户改过的名字，方便在目录的会话里认出来。
-      if (record?.title === name) await updateSessionCatalogMetadata(dataRoot, current, { title: `${name}（到 ${today.getMonth() + 1} 月 ${today.getDate()} 日）` }).catch(() => undefined);
-    }
-    return sessionId;
+    return await ensureProjectMain(await this.projects.dataRoot(projectId), newName ?? project.name.slice(0, 120), fresh);
   }
 }
 
@@ -219,10 +213,14 @@ async function sessionSize(dataRoot: string, sessionId: string): Promise<number 
   }
 }
 
-export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWorkSummary, "working" | "attention" | "line" | "needs"> {
-  const working = works.filter(projectWorkActive).filter(({ status }) => status !== "waiting");
+export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWorkSummary, "working" | "attention" | "line" | "needs" | "open"> {
   const attention = attentionOrder.flatMap((status) => works.filter((work) => work.status === status));
+  const working = (["running", "queued"] as const).flatMap((status) => works.filter((work) => work.status === status));
   const [first] = attention;
-  const line = first ? `${attentionText[first.status] ?? ""}：${first.title}` : working[0] && `在做：${working.find(({ status }) => status === "running")?.title ?? working[0].title}`;
-  return { working: working.length, attention: attention.length, line, needs: attention.map((work) => ({ key: attentionKey(work)!, workId: work.workId, title: work.title, status: work.status, ...work.pr?.note ? { pr: work.pr.note.kind } : {} })) };
+  const line = first ? `${attentionText[first.status] ?? ""}：${first.title}` : working[0] && `在做：${working[0].title}`;
+  const brief = (work: ProjectWork) => ({ workId: work.workId, title: work.title, status: work.status, ...work.pr?.note ? { pr: work.pr.note.kind } : {} });
+  return {
+    working: working.length, attention: attention.length, line,
+    needs: attention.map((work) => ({ key: attentionKey(work)!, ...brief(work) })), open: [...attention, ...working].map(brief)
+  };
 }

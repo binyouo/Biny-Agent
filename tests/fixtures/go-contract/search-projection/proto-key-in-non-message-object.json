@@ -1,0 +1,17 @@
+{
+  "name": "proto-key-in-non-message-object",
+  "input": {
+    "text": "{\"__proto__\":{\"type\":\"user_message\",\"content\":\"x\"}}\n{\"type\":\"user_message\",\"content\":\"after\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "after",
+        "tokens": "after"
+      }
+    ]
+  },
+  "goError": "unsupported_proto_key"
+}

@@ -19,17 +19,6 @@ func TestIconsParse(t *testing.T) {
 	}
 }
 
-// 应用图标由脚本从正式素材复制，内容不同说明忘了重新生成。
-func TestAppIconMatchesSource(t *testing.T) {
-	want, err := os.ReadFile("../../../../src/desktop/renderer/src/assets/app-icon.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := assets.ReadFile("assets/app-icon.png"); !bytes.Equal(got, want) {
-		t.Error("应用图标与正式素材不同，请运行 scripts/generate-mygo-icons.mjs")
-	}
-}
-
 func shot(t *testing.T, tester *ui.Tester, name string) {
 	dir := os.Getenv("BINY_MYGO_SHOTS")
 	if dir == "" {

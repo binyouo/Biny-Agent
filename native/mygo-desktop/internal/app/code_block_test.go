@@ -34,7 +34,7 @@ func TestResolveCodeLanguage(t *testing.T) {
 
 func TestCommandDetailCodeBlocks(t *testing.T) {
 	r := executionRig(t)
-	command := "cd ~/CodingAgent/biny && sed -n 270,330p src/desktop/renderer/src/components/Workspace.tsx"
+	command := "cd ~/CodingAgent/biny && sed -n 270,330p src/desktop/electron/main/DesktopAgentManager.ts"
 	var lines []string
 	for i := 1; i <= 33; i++ {
 		lines = append(lines, fmt.Sprintf("output-line-%02d", i))

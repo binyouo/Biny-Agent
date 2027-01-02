@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { interactiveShellInvocation } from "../../../tools/shell/shell.js";
 import { launchDetached } from "../../../utils/launchDetached.js";
-import type { BrowserWindow, IpcMain, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from "electron";
+import type { BrowserWindow, IpcMainInvokeEvent, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from "electron";
 import { z } from "zod";
 import { localEmbeddingModelIds } from "../../../llm/embedding/types.js";
 import type { DesktopThreadBriefService } from "./DesktopThreadBriefService.js";
@@ -29,7 +29,7 @@ import {
 } from "./settingsSaveInputSchema.js";
 import { clampFontSize } from "../../fontPreference.js";
 import type { DesktopActiveView, DesktopBootstrap, DesktopRemoteHostsSnapshot, DesktopQuickChatSettings, DesktopSettingsCloseResponse, DesktopSettingsDraftState, DesktopSettingsSaveInput, DesktopSystemSettingsPane, DesktopThemePreference } from "../../protocol.js";
-import { desktopIpc } from "../../protocol.js";
+import { desktopIpc, type DesktopRequestChannel, type DesktopListener } from "../../protocol.js";
 import type { RemoteHostService } from "../../../remoteHosts/service.js";
 import { parseSshTarget } from "../../../remoteHosts/sshConfig.js";
 import { ensureRemoteWorkspace } from "../../../remoteHosts/workspace.js";
@@ -50,7 +50,6 @@ import type { DesktopPreviewService } from "./DesktopPreviewService.js";
 import { StaticPreviewServer } from "./StaticPreviewServer.js";
 import { fetchSiteIconDataUrl } from "./siteIcon.js";
 import { QuickChatContextService } from "./QuickChatContextService.js";
-import type { QuickChatWindowController } from "./quickChatWindow.js";
 import { runtimeMutationStartsWork } from "./settingsRuntimeGate.js";
 import { sessionExportBaseName } from "../../../session/transfer.js";
 import { activitySettingsPatchSchema } from "../../../activity/settings.js";
@@ -68,7 +67,7 @@ import { createTemporalModelExtractor } from "../../../session/temporalModelExtr
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
 import type { DesktopPersonalService } from "./DesktopPersonalService.js";
-import type { DesktopShell } from "./desktopShell.js";
+import type { DesktopShell, QuickChatWindowController } from "./desktopShell.js";
 import type { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
 
 interface IpcContext {
@@ -263,19 +262,18 @@ function settingsSaveRequiresIdleRuntime(input: DesktopSettingsSaveInput): boole
 
 export function registerDesktopIpc(context: IpcContext): void {
   const { dialog, ipc: ipcMain, nativeTheme, shell, systemPreferences } = context.host;
-  const handle = (channel: string, listener: Parameters<IpcMain["handle"]>[1]): void => {
+  const handle = <Channel extends DesktopRequestChannel>(channel: Channel, listener: DesktopListener<Channel, IpcMainInvokeEvent>): void => {
     ipcMain.removeHandler(channel);
     ipcMain.handle(channel, listener);
   };
   const referenceIndexRequests = new Map<string, AbortController>();
   const settings = context.settings;
-  const handleRecoveryGated = (
-    channel: string,
-    listener: Parameters<IpcMain["handle"]>[1]
-  ): void => {
-    handle(channel, async (event, ...args) => context.applicationImports.withRuntimeAdmission(async () => {
+  const handleRecoveryGated = <Channel extends DesktopRequestChannel>(channel: Channel, listener: DesktopListener<Channel, IpcMainInvokeEvent>): void => {
+    // 泛型通道下编译器推不出参数和返回值，这里转交的就是同一个通道的处理函数。
+    const listen = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<never>;
+    handle(channel, async (event, ...args: unknown[]) => context.applicationImports.withRuntimeAdmission(async () => {
       await settings.assertRuntimeReady();
-      return await listener(event, ...args);
+      return await listen(event, ...args);
     }));
   };
   handle(desktopIpc.bootstrap, async () => await context.bootstrap());

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 
 type ToolEvent = Extract<SessionEvent, { type: "tool_call" | "tool_result" }>;

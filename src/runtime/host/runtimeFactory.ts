@@ -23,7 +23,10 @@ export function createRuntimeHostFactory(
     try {
       await initialize?.(host);
       if (options?.heldQueue) host.runtime.restoreHeldQueue(options.heldQueue);
-      if (sessionId !== undefined && !options?.fresh) await host.runtime.resumeSession(sessionId);
+      if (sessionId !== undefined && !options?.fresh) {
+        await host.commands.runtimeAuthority.reconcileSession(sessionId);
+        await host.runtime.resumeSession(sessionId);
+      }
       return host;
     } catch (error) {
       try {

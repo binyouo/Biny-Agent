@@ -1,4 +1,4 @@
-// Package kit 是原生界面的视觉层：颜色、字号、图标和各页面共用的控件，取值与 renderer/src/styles 一致。
+// Package kit 是原生界面的视觉层：颜色、字号、图标和各页面共用的控件，沙盒页面的取值在 src/desktop/pages/styles/theme.css。
 package kit
 
 import (
@@ -81,7 +81,12 @@ var (
 	GreenBg      = st.RGBA(0, 188, 125, 0.10)
 	Red          = pair("#c10007", "#ff6467")
 	RedBg        = st.RGBA(251, 44, 54, 0.10)
-	Amber        = pair("#a65f00", "#ffb900")
+	// Work 开头的是项目里一件事的状态，取自 Alma 的 Lead，只作小面积提示。
+	WorkRunning = pair("#476a8c", "#82a3c4")
+	WorkNeeds   = pair("#a36b4f", "#bf927c")
+	WorkDone    = pair("#4d7c66", "#7ba791")
+	WorkFailed  = pair("#a35c56", "#b17d78")
+	Amber       = pair("#a65f00", "#ffb900")
 	// Running 是正在执行的那一步的圆点，比提醒用的 Amber 柔和。
 	Running         = pair("#c08a4e", "#d9ae7c")
 	AmberBg         = st.RGBA(254, 154, 0, 0.10)

@@ -204,7 +204,7 @@ func (t *modelTest) run(configuration doc) {
 	t.start("testModelConfiguration", t.c.draft.project, configuration)
 }
 
-func (t *modelTest) start(op string, args ...any) {
+func (t *modelTest) start(method string, args ...any) {
 	if t.running.Peek() {
 		return
 	}
@@ -220,7 +220,7 @@ func (t *modelTest) start(op string, args ...any) {
 			result = doc{"ok": false, "message": err.Error()}
 		}
 		t.last.Set(result)
-	}, op, args...)
+	}, method, args...)
 }
 
 func (t *modelTest) button(label string, disabled func() bool, run func()) ui.Element {

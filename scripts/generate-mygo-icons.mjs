@@ -1,21 +1,19 @@
-// 从 Icon.tsx 的名称表和已安装的 lucide-react 生成原生界面的图标表，并复制应用图标，两种界面因此使用同一套素材。
+// 从 src/presentation/icons.ts 的名称表和已安装的 lucide-react 生成原生界面的图标表。
 // 用法：node scripts/generate-mygo-icons.mjs
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const source = readFileSync(path.join(root, "src/desktop/renderer/src/components/Icon.tsx"), "utf8");
-const table = source.slice(source.indexOf("const ICONS = {"), source.indexOf("} satisfies"));
-const names = [...table.matchAll(/^\s+"?([a-z-]+)"?: (\w+),?$/gmu)].map(([, name, glyph]) => ({ name, glyph }));
+const source = readFileSync(path.join(root, "src/presentation/icons.ts"), "utf8");
+const names = [...source.matchAll(/^\s+"?([a-z-]+)"?: "(\w+)",?$/gmu)].map(([, name, glyph]) => ({ name, glyph }));
 const require = createRequire(path.join(root, "package.json"));
 const library = path.dirname(path.dirname(require.resolve("lucide-react")));
 const lucide = await import(pathToFileURL(path.join(library, "esm/lucide-react.mjs")).href).catch(() => import(pathToFileURL(path.join(library, "esm/lucide-react.js")).href));
 const { createElement } = await import(pathToFileURL(require.resolve("react")).href).then((module) => module.default ?? module);
 const { renderToStaticMarkup } = await import(pathToFileURL(require.resolve("react-dom/server")).href).then((module) => module.default ?? module);
-// 与 Icon.tsx 的 FILLED 一致。
-const filled = new Set([...source.match(/FILLED = new Set<IconName>\(\[([^\]]*)\]/u)[1].matchAll(/"([a-z-]+)"/gu)].map(([, name]) => name));
+const filled = new Set(["play", "pause", "stop"]);
 const { version } = JSON.parse(readFileSync(path.join(library, "../package.json"), "utf8"));
 
 // 只有原生界面使用的图形。输入区的两个按钮线条更粗，和正文字重相称。
@@ -24,7 +22,7 @@ names.push(
   { name: "keyboard", glyph: "Keyboard" }, { name: "palette", glyph: "Palette" }, { name: "rotate-ccw", glyph: "RotateCcw" },
   { name: "chevrons-up-down", glyph: "ChevronsUpDown" }, { name: "chevrons-down-up", glyph: "ChevronsDownUp" },
   { name: "infinity", glyph: "Infinity" }, { name: "star", glyph: "Star" }, { name: "star-filled", glyph: "Star", fill: "currentColor" },
-  { name: "circle-slash", glyph: "CircleSlash" }
+  { name: "circle-slash", glyph: "CircleSlash" }, { name: "folder-plus", glyph: "FolderPlus" }, { name: "chevron-left", glyph: "ChevronLeft" }
 );
 
 const rows = names.map(({ name, glyph, strokeWidth = 1.75, fill = filled.has(name) ? "currentColor" : "none" }) => {
@@ -42,5 +40,3 @@ ${rows.join("\n")}
 }
 `);
 console.log(`${names.length} 个图标`);
-
-copyFileSync(path.join(root, "src/desktop/renderer/src/assets/app-icon.png"), path.join(root, "native/mygo-desktop/internal/kit/assets/app-icon.png"));

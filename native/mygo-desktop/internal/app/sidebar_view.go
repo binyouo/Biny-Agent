@@ -31,12 +31,7 @@ func (d *sidebar) reflow() st.Attr {
 func (d *sidebar) view() {
 	l := &d.layout
 	d.tree = ui.NewMemoFunc(d.buildTree, func(_, _ *sideTree) bool { return false })
-	ui.Watch(func() string {
-		if at := d.s.active(); !d.s.inProject(at) {
-			return at.ProjectID
-		}
-		return ""
-	}, func(id, _ string) {
+	ui.Watch(func() string { return d.s.active().ProjectID }, func(id, _ string) {
 		if id != "" {
 			d.openProjects.Add(id)
 		}
@@ -76,21 +71,15 @@ func (d *sidebar) card() {
 		st.Width(func() float32 { return l.width.Get() - 20 }), st.Height(st.Fill), st.NoShrink(true), st.MarginLeft(10), st.Overflow(st.Clip),
 		st.Radius(16), st.BorderWidth(1), st.BorderColor(kit.SidebarBorder), st.Background(kit.Sidebar), st.Shadow(st.BoxShadow{Y: 8, Blur: 28, Spread: -10, Color: kit.ShadowSidebar}),
 	).Children(func() {
-		ui.Box().DragWindow().Style(st.Height(41), st.Width(st.Fill), st.NoShrink(true), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.SidebarBorder), st.Background(kit.SidebarTopTint))
+		ui.Box().DragWindow().Style(st.Height(39), st.Width(st.Fill), st.NoShrink(true))
 		ui.Show(d.selecting, d.selectionBar)
 		ui.Show(func() bool { return d.deleteError.Get() != "" }, func() {
 			ui.Text(d.deleteError).Role(ui.RoleAlert).Style(st.Padding(6, 10), st.TextColor(kit.Red), kit.Font(12))
 		})
 		// 列表比卡片内侧宽 2，右侧的数字和按钮与顶部按钮对齐。
-		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Width(func() float32 { return l.width.Get() - 20 }), st.Padding(14, 0, 12, 0)).Children(d.sections)
-		ui.Row().Style(st.Height(46), st.NoShrink(true), st.Width(st.Fill), st.Align(st.Center), st.Padding(6, 8), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.SidebarBorder)).Children(func() {
-			ui.ButtonBase().Label("设置").FocusRing(false).OnClick(func() { d.s.OpenSettings("") }).Style(
-				st.Grow(1), st.Height(32), st.Justify(st.Start), st.Align(st.Center), st.Gap(8), st.Padding(0, 8), st.Radius(8), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary),
-				st.Hover(st.TextColor(kit.Text)), st.Pressed(st.Scale(0.98)), kit.FocusRing, kit.Interactive(hoverTime),
-			).Children(func() {
-				kit.Icon("settings", 16)
-				ui.Text("设置").Style(st.NoWrap(true))
-			})
+		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Width(func() float32 { return l.width.Get() - 20 }), st.Padding(3.25, 0, 11.4, 0)).Children(d.sections)
+		ui.Row().Style(st.NoShrink(true), st.Width(st.Fill), st.Align(st.Center), st.Padding(9.75, 8, 6.5, 6.5)).Children(func() {
+			kit.IconButton("settings", 26, 15, "设置", func() { d.s.OpenSettings("") }).Style(st.Radius(7))
 		})
 	})
 }
@@ -114,36 +103,58 @@ func countOr0(count int) string { return firstOf(countLabel(count, false), "0") 
 func (d *sidebar) sections() {
 	d.personalRow()
 	d.nav()
-	ui.Show(func() bool {
-		return len(d.workProjects(true)) > 0 || len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0
-	}, func() {
-		count := func() int { return len(d.workProjects(true)) + len(d.tree.Get().pinned) + len(d.section(true)) }
-		d.sectionView("已置顶", "pinned", d.pinned, count, nil, func() {
-			d.workList(true)
-			d.sessionList(func() []desk.SessionRef { return d.tree.Get().pinned }, true, false)
-			d.projectList("pinned")
+	d.statusSection()
+	pinned := func() int { return len(d.workProjects(true)) + len(d.tree.Get().pinned) + len(d.section(true)) }
+	ui.Show(func() bool { return pinned() > 0 }, func() {
+		d.group("已置顶", "pinned", pinned, nil, func() {
+			ui.For(func() []string { return d.workProjects(true) }, workKey, d.projectItem)
+			d.sessionList(func() []desk.SessionRef { return d.tree.Get().pinned }, true)
+			d.directoryList("pinned")
 		})
 	})
-	ui.Show(func() bool { return len(d.workProjects(false)) > 0 }, func() {
-		d.sectionView("项目", "created", d.created, func() int { return len(d.workProjects(false)) }, nil, func() { d.workList(false) })
+	created := func() int { return len(d.workProjects(false)) }
+	ui.Show(func() bool { return created() > 0 }, func() {
+		d.group("项目", "created", created, nil, func() { ui.For(func() []string { return d.workProjects(false) }, workKey, d.projectItem) })
 	})
-	d.sectionView("目录", "projects", d.projects, func() int { return len(d.section(false)) }, d.projectActions, func() {
-		d.projectList("projects")
+	d.group("目录", "projects", func() int { return len(d.section(false)) }, d.directoryActions, func() {
+		d.directoryList("projects")
 		ui.Show(func() bool { return len(d.section(false)) == 0 }, func() {
 			emptyRow(func() string {
 				if len(d.tree.Get().order) == 0 {
 					return "暂无目录，点击 + 添加"
 				}
 				return "所有目录已置顶"
-			})
+			}).Style(listEdge)
 		})
 	})
-	ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
-		d.sectionView("对话", "dialogue", d.dialogue, func() int { return len(d.tree.Get().loose) }, nil, func() {
-			d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
+	loose := func() []desk.SessionRef { return d.tree.Get().loose }
+	ui.Show(func() bool { return len(loose()) > 0 }, func() {
+		d.group("对话", "dialogue", func() int { return len(loose()) }, nil, func() {
+			ui.Column().Style(st.Width(st.Fill), st.Padding(0, 8, 0, 6.5)).Children(func() { d.collapsibleList("", dialogueSessionLimit, loose) })
 		})
 	})
 }
+
+// 侧栏的尺寸照 Alma：每一行都落在同一套竖线上，箭头中线在 10.5，图标从 24 起，名字从 47 起，行尾留 8。
+const (
+	headHeight     = 30
+	headRadius     = 7
+	rowHeight      = 28
+	rowRadius      = 6
+	arrowColumn    = 22
+	iconColumn     = 16
+	rowInset       = 16
+	guideX         = 10
+	sectionHeight  = 22
+	sectionSpacing = 6
+)
+
+var (
+	headText = st.Of(st.SingleLine(true), st.MinWidth(0), kit.Font(13), st.LineHeight(1.4), st.TextColor(kit.Text))
+	rowText  = st.Of(st.SingleLine(true), st.MinWidth(0), kit.Font(12.5), st.LineHeight(1.3))
+	// listEdge 是列表两侧的留白，左边比右边窄一点，行尾和顶部按钮对齐。
+	listEdge = st.Margin(0, 8, 0, 6.5)
+)
 
 // personalRow 是个人助手的入口：小头像在左，名字和它现在的状态在右。
 func (d *sidebar) personalRow() {
@@ -169,74 +180,81 @@ func (d *sidebar) nav() {
 	s := d.s
 	item := func(icon, text, label string, run func()) {
 		ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(
-			st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(10), st.Padding(0, 8), st.Radius(8), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary),
+			st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(headHeight) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(10), st.Padding(0, 8), st.Radius(headRadius), kit.Font(13), st.TextColor(kit.Secondary),
 			st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), kit.FocusRing, kit.Interactive(hoverTime),
 		).Children(func() {
 			kit.Icon(icon, 16)
 			ui.Text(text).Style(st.NoWrap(true))
 		})
 	}
-	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(1), st.Padding(0, 8), st.MarginTop(12)).Children(func() {
+	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(1), st.Padding(0, 8), st.Margin(8, 0, 10, 0)).Children(func() {
 		item("compose", "新建", "新建任务", s.NewTopLevelTask)
 		item("search", "搜索", "搜索", s.OpenSearch)
 		item("layers", "项目", "新建项目", s.dialogs.showCreateProject)
 	})
 }
 
-func emptyRow(text func() string) ui.Element {
-	return ui.Text(text).Style(st.MinHeight(30), st.Margin(0, 8), st.Padding(5, 8), st.TextColor(kit.Secondary), kit.Font(12))
+func headArrow(open func() bool) {
+	ui.Box().Style(st.Width(arrowColumn), st.NoShrink(true), st.PaddingLeft(4.5), st.TextColor(kit.Fade(kit.Tertiary, 0.8))).Children(func() { kit.Chevron90(open, 12) })
 }
 
-// sectionView 是一个可以收起的分区，收起后标题旁写明里面有几项。
-func (d *sidebar) sectionView(label, key string, open *ui.Signal[bool], count func() int, actions func(), content func()) {
-	ui.Column().Role(ui.RoleGroup).Label(label).Style(st.Width(st.Fill), st.NoShrink(true), st.MarginTop(14), d.reflow()).Children(func() {
-		ui.Row().Group().Style(st.MinHeight(26), st.Align(st.Center), st.Gap(2), st.Margin(0, 6)).Children(func() {
-			ui.ButtonBase().Group().Label(label).Expanded(open).FocusRing(false).OnClick(func() { d.fold(key, open) }).Style(
-				kit.Grow, st.Height(26), st.Justify(st.Start), st.Align(st.Center), st.Gap(5), st.Padding(0, 10), st.Radius(8), kit.Font(kit.SizeCaption), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
+func guide() {
+	ui.Box().AccessHidden(true).Style(st.Position(st.Absolute), st.Left(guideX), st.Top(0), st.Bottom(9), st.Width(1), st.Background(kit.SidebarBorder))
+}
+
+// group 是能收起的一个分区，收起后标题旁写明里面有几项，下次启动仍然收着。actions 是标题右端的按钮。
+func (d *sidebar) group(label, key string, count func() int, actions, content func()) {
+	open := func() bool { return !d.folded.Has(key) }
+	ui.Column().Role(ui.RoleGroup).Label(label).Style(st.Width(st.Fill), st.NoShrink(true), st.PaddingBottom(sectionSpacing), d.reflow()).Children(func() {
+		ui.Row().Group().Style(listEdge, st.Height(sectionHeight), st.NoShrink(true), st.Align(st.Center), st.Gap(2)).Children(func() {
+			ui.ButtonBase().Label(label).Expanded(open).FocusRing(false).OnClick(func() { d.remember(d.folded, foldedPreference, key) }).Style(
+				st.Direction(st.Horizontal), kit.Grow, st.Height(st.Fill), st.Padding(0, 8), st.Gap(6), st.Align(st.Center), st.Justify(st.Start), st.Radius(rowRadius), kit.Font(11), st.LineHeight(1.43), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
 			).Children(func() {
-				ui.Text(label).Style(st.NoWrap(true))
-				ui.Show(func() bool { return !open.Get() && count() > 0 }, func() {
-					ui.Text(func() string { return countLabel(count(), false) }).Style(kit.Tabular, st.FontWeight(st.Regular))
+				ui.Text(label).Style(st.NoWrap(true), st.FontWeight(st.Medium))
+				ui.Show(func() bool { return !open() && count() > 0 }, func() {
+					ui.Text(func() string { return countLabel(count(), false) }).Style(kit.Tabular)
 				})
-				ui.Box().Style(st.Size(15), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Opacity(0), st.TextColor(kit.Secondary), st.Rotate(-90),
-					st.When(open, st.Opacity(1), st.Rotate(0)), st.GroupHover(st.Opacity(1)), turn).Children(func() { kit.Icon("chevron", 14) })
+				ui.Box().Style(st.NoShrink(true), st.Opacity(0), st.When(func() bool { return !open() }, st.Opacity(1)), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(func() {
+					kit.Chevron90(open, 11)
+				})
 			})
 			if actions != nil {
-				ui.Row().Style(st.Align(st.Center), st.Gap(1), st.Opacity(0.65), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(actions)
+				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(1), st.Opacity(0.65), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(actions)
 			}
 		})
 		// 收起时不挂载：看不见的标题不该参与隐私截图的打码，旧会话多时也不用全部建出来。
-		kit.Reveal(open.Get, content)
+		kit.Reveal(open, content)
 	})
 }
 
-// turn 是箭头转向的过渡。
-var turn = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: rowTime, Ease: kit.EaseHover}, Opacity: true, Pose: true, Colors: true})
-
-func (d *sidebar) projectActions() {
+func (d *sidebar) directoryActions() {
 	sorting, creating := ui.NewSignal(false), ui.NewSignal(false)
-	kit.DropMenu(kit.IconButton("more", 24, 14, "目录排序", nil), sorting, kit.MenuOption{Label: "目录排序菜单", Width: 180}, func(m *kit.Menu) {
+	kit.DropMenu(kit.IconButton("more", 20, 12, "目录排序", nil), sorting, kit.MenuOption{Label: "目录排序菜单", Width: 180}, func(m *kit.Menu) {
 		m.Heading("排序方式")
 		for _, item := range [][2]string{{"recent", "最近打开"}, {"manual", "手动排序"}} {
 			m.Choice(item[1], d.sort.Peek() == item[0], func() { d.setSort(item[0]) })
 		}
 	})
-	kit.DropMenu(kit.IconButton("add", 24, 14, "添加目录", nil), creating, kit.MenuOption{Label: "添加目录菜单"}, func(m *kit.Menu) {
+	kit.DropMenu(kit.IconButton("add", 20, 12, "添加目录", nil), creating, kit.MenuOption{Label: "添加目录菜单"}, func(m *kit.Menu) {
 		m.Item("add", "新建空目录", d.s.dialogs.showNewProject)
 		m.Item("folder", "使用现有文件夹", d.s.OpenProject)
 		m.Item("globe", "远程主机上的文件夹", d.s.dialogs.showRemoteProject)
 	})
 }
 
-func (d *sidebar) projectList(section string) {
-	ui.For(func() []string { return d.section(section == "pinned") }, func(id string) string { return id }, func(id string) { d.projectGroup(id, section) })
+func emptyRow(text func() string) ui.Element {
+	return ui.Text(text).Style(st.MinHeight(24), st.Padding(3.25, 8), st.TextColor(kit.Tertiary), kit.Font(11), st.LineHeight(1.43))
 }
 
-// projectGroup 是一个目录和其中的会话，可以拖动换位置。
-func (d *sidebar) projectGroup(id, section string) {
-	project := ui.NewMemo(func() desk.Project { return d.tree.Get().projects[id] })
+func (d *sidebar) directoryList(section string) {
+	ui.For(func() []string { return d.section(section == "pinned") }, func(id string) string { return id }, func(id string) { d.directoryItem(id, section) })
+}
+
+// directoryItem 是一个目录和其中的会话，可以拖动换位置。
+func (d *sidebar) directoryItem(id, section string) {
 	open := func() bool { return d.openProjects.Has(id) }
 	roots := func() []desk.SessionRef { return d.tree.Get().roots[id] }
+	project := ui.NewMemo(func() desk.Project { return d.tree.Get().projects[id] })
 	mark := func(after bool) func() bool {
 		return func() bool { return d.drop.Get() == dropMark{ID: id, After: after} }
 	}
@@ -250,7 +268,7 @@ func (d *sidebar) projectGroup(id, section string) {
 	}
 	var group ui.Element
 	below := func(at ui.Point) bool { box := group.Bounds(); return at.Y >= box.Y+box.H/2 }
-	group = ui.Column().Style(st.Width(st.Fill), st.Padding(1, 8), st.NoShrink(true), st.When(func() bool { return d.dragging.Get() == id }, st.Opacity(0.45)), d.reflow()).
+	group = ui.Column().Style(st.Width(st.Fill), st.Padding(0, 8, 2, 6.5), st.NoShrink(true), st.When(func() bool { return d.dragging.Get() == id }, st.Opacity(0.45)), d.reflow()).
 		OnDragMove(func(v draggedProject, at ui.Point) {
 			if v.Section == section && v.ID != id {
 				d.drop.Set(dropMark{ID: id, After: below(at)})
@@ -270,9 +288,9 @@ func (d *sidebar) projectGroup(id, section string) {
 	group.Children(func() {
 		d.directoryRow(project, section, open)
 		kit.Reveal(open, func() {
-			ui.Box().Style(st.Position(st.Absolute), st.Left(15.5), st.Top(2), st.Bottom(4), st.Width(1), st.Background(kit.SidebarBorder))
+			guide()
 			ui.Show(func() bool { return len(roots()) == 0 && !d.canLoadRoots(id) }, func() {
-				emptyRow(func() string { return "没有聊天" }).Style(st.MarginLeft(24))
+				emptyRow(func() string { return "没有聊天" }).Style(st.MarginLeft(rowInset))
 			}, func() { d.collapsibleList(id, projectSessionLimit, roots) })
 		})
 		line(false)
@@ -283,9 +301,12 @@ func (d *sidebar) projectGroup(id, section string) {
 func (d *sidebar) directoryRow(project *ui.Memo[desk.Project], section string, open func() bool) {
 	s, id := d.s, project.Peek().ID
 	menu := ui.NewSignal(false)
+	name := func() string { return project.Get().Name }
 	active := func() bool { at := s.active(); return at.ProjectID == id && at.SessionID == "" }
-	lit := st.Of(st.GroupHover(st.TextColor(kit.Text)), st.When(active, st.TextColor(kit.Text)), hoverFade)
-	row := ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(8))
+	row := ui.Row().Group().Style(
+		st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(headHeight) }), st.Align(st.Center), st.Radius(headRadius),
+		st.Hover(st.Background(kit.Hover)), st.When(active, st.Background(sessionTint), st.Hover(st.Background(sessionTint))), st.When(menu, st.Background(kit.Hover)), kit.Interactive(hoverTime),
+	)
 	d.scrollTo(row, desk.SessionRef{ProjectID: id})
 	row.Drag(draggedProject{id, section}).OnDragging(func(on bool) {
 		if on {
@@ -296,100 +317,105 @@ func (d *sidebar) directoryRow(project *ui.Memo[desk.Project], section string, o
 		d.dragging.Set("")
 		d.drop.Set(dropMark{})
 	}).Children(func() {
-		ui.ButtonBase().Label(func() string { return project.Get().Name }).Expanded(open).FocusRing(false).
-			OnClick(func() { d.openProjects.Toggle(id) }).Style(
-			kit.Grow, st.Height(func() float32 { return kit.Dense(32) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
-			st.GroupHover(st.PaddingRight(58)), st.GroupFocusWithin(st.PaddingRight(58)), st.When(menu, st.PaddingRight(58)), lit, kit.FocusRing,
+		ui.ButtonBase().Label(name).Expanded(open).FocusRing(false).OnClick(func() { d.openProjects.Toggle(id) }).Style(
+			st.Direction(st.Horizontal), kit.Grow, st.MinWidth(0), st.Height(st.Fill), st.Align(st.Center), st.Justify(st.Start), st.Padding(0, 8, 0, 0), st.Radius(headRadius), st.Overflow(st.Clip), kit.FocusRing,
+			st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50)), st.When(menu, st.PaddingRight(50)),
 		).Children(func() {
-			ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
-				if bitmap := dataImage(icon); bitmap != nil {
-					ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(16), st.NoShrink(true)).AccessHidden(true)
-					return
-				}
-				kit.IconOf(func() string {
-					if open() {
-						return "folder-open"
+			headArrow(open)
+			ui.Box().Style(st.Size(iconColumn), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Margin(0, 7, 0, 2), st.TextColor(kit.Fade(kit.Tertiary, 0.85))).Children(func() {
+				ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
+					if bitmap := dataImage(icon); bitmap != nil {
+						ui.Image(func() ui.ImageSource { return bitmap }).AccessHidden(true).Style(fill(), st.Radius(3.25))
+						return
 					}
-					return "folder"
-				}, 16)
+					kit.IconOf(func() string {
+						if open() {
+							return "folder-open"
+						}
+						return "folder"
+					}, 13)
+				})
 			})
-			ui.Text(func() string { return project.Get().Name }).Style(st.SingleLine(true), st.MinWidth(0))
-			ui.Box().Style(st.Size(12), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Tertiary), st.Rotate(-90), st.When(open, st.Rotate(0), st.Opacity(0)),
-				st.GroupHover(st.Opacity(1), st.TextColor(kit.Secondary)), st.GroupFocusWithin(st.Opacity(1)), st.When(active, st.TextColor(kit.Secondary)), turn).Children(func() { kit.Icon("chevron", 12) })
-			ui.Spacer()
-			ui.Show(func() bool { return project.Get().Missing }, func() {
-				ui.Box().Label("路径不可用").Tooltip("路径不可用").Style(st.Size(5), st.Radius(2.5), st.NoShrink(true), st.Background(kit.Red))
-			})
+			ui.Text(name).Style(headText, kit.Grow)
+			ui.Show(func() bool { return project.Get().Missing }, missingDot)
 			count := func() string { return countLabel(len(d.tree.Get().roots[id]), d.canLoadRoots(id)) }
-			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), kit.Font(kit.SizeCaption), st.FontWeight(st.Regular), st.FontFeatures("tnum"),
+			ui.Text(count).Label(func() string { return count() + " 个会话" }).Style(st.NoShrink(true), st.MarginLeft(6), st.TextColor(kit.Tertiary), kit.Font(11), kit.Tabular,
 				st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade)
 		})
-		ui.Row().Style(st.Position(st.Absolute), st.Top(4), st.Right(4), st.Align(st.Center), st.Gap(1), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
-			kit.IconButton("compose", 24, 14, "新建任务 "+project.Peek().Name, func() { s.NewTask(id, false, false) }).Tooltip("新建任务")
-			more := kit.IconButton("more", 24, 14, project.Peek().Name+" 目录操作", nil).Tooltip("目录操作")
-			kit.DropMenu(more, menu, kit.MenuOption{Label: "目录操作菜单"}, func(m *kit.Menu) { d.projectMenu(m, project.Peek()) })
+		rowActions(menu, func() {
+			kit.IconButton("compose", 20, 12, "新建任务 "+project.Peek().Name, func() { s.NewTask(id, false, false) }).Tooltip("新建任务").Style(st.Radius(5))
+			more := kit.IconButton("more", 20, 12, project.Peek().Name+" 目录操作", nil).Tooltip("目录操作").Style(st.Radius(5))
+			kit.DropMenu(more, menu, kit.MenuOption{Label: "目录操作菜单"}, func(m *kit.Menu) { d.directoryMenu(m, project.Peek()) })
 		})
 	})
 }
 
-func (d *sidebar) workList(pinned bool) {
-	ui.Column().Style(st.Width(st.Fill), st.Gap(1), st.Padding(1, 8)).Children(func() {
-		ui.For(func() []string { return d.workProjects(pinned) }, func(id string) string { return id }, d.workRow)
-	})
+func missingDot() {
+	ui.Box().Label("路径不可用").Tooltip("路径不可用").Style(st.Size(6), st.MarginLeft(6), st.Radius(3), st.NoShrink(true), st.Background(kit.Red))
 }
 
-// workRow 是一个手动新建的项目，点开就是它的对话。
-func (d *sidebar) workRow(id string) {
+// rowActions 是行右端的按钮，悬停、键盘聚焦或菜单打开时出现。
+func rowActions(menu *ui.Signal[bool], content func()) {
+	ui.Row().Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Right(4), st.Align(st.Center), st.Gap(1), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(content)
+}
+
+// projectItem 是一个手动新建的项目：点开就是它的对话，箭头展开没了结的事。
+func (d *sidebar) projectItem(id string) {
 	s := d.s
 	project := ui.NewMemo(func() desk.Project { return d.tree.Get().projects[id] })
 	menu := ui.NewSignal(false)
 	work := func() projectSummary { return s.work.overview.Get()[id] }
 	name := func() string { return work().Name }
-	active := func() bool { at := s.active(); return at.ProjectID == id && s.inProject(at) }
-	row := ui.Row().Group().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), d.reflow())
-	d.scrollTo(row, desk.SessionRef{ProjectID: id, SessionID: projectRow})
-	row.Children(func() {
-		ui.ButtonBase().Label(name).AccessSelected(active).FocusRing(false).OnClick(func() { s.OpenProjectMain(id, false) }).Style(
-			kit.Grow, st.MinHeight(func() float32 { return kit.Dense(34) }), st.Justify(st.Start), st.Align(st.Center), st.Gap(9), st.Padding(4, 8), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary),
-			st.Hover(st.Background(kit.Hover)), st.When(active, st.Background(sessionTint), st.Hover(st.Background(sessionTint))), kit.FocusRing, kit.Interactive(hoverTime),
-		).Children(func() {
-			d.projectTile(project, name, active)
-			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
-				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeSidebar), st.LineHeight(1.35), st.FontWeight(st.Medium), st.When(active, st.TextColor(kit.Text)), st.GroupHover(st.TextColor(kit.Text)), hoverFade)
-				ui.Show(func() bool { return work().Line != "" }, func() {
-					s.markTitle(ui.Text(func() string { return work().Line }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(12), st.LineHeight(1.3), st.TextColor(kit.Tertiary)).TooltipTruncated())
+	active := func() bool {
+		at := s.active()
+		return at.ProjectID == id && s.inProject(at) && d.shownWork(id) == ""
+	}
+	open := func() {
+		if s.work.scope == id {
+			s.work.selected.Set("")
+		}
+		s.OpenProjectMain(id, false)
+	}
+	closed := func() bool { return !d.openWorks.Has(id) }
+	ui.Column().Style(st.Width(st.Fill), st.Padding(0, 8, 2, 6.5), st.NoShrink(true), d.reflow()).Children(func() {
+		row := ui.Row().Group().Style(
+			st.Width(st.Fill), st.Height(func() float32 { return kit.Dense(headHeight) }), st.Align(st.Center), st.Radius(headRadius),
+			st.Hover(st.Background(kit.Hover)), st.When(active, st.Background(sessionTint), st.Hover(st.Background(sessionTint))), st.When(menu, st.Background(kit.Hover)), kit.Interactive(hoverTime),
+		)
+		d.scrollTo(row, desk.SessionRef{ProjectID: id, SessionID: projectRow})
+		row.Children(func() {
+			d.workFold(id)
+			ui.ButtonBase().Label(name).AccessSelected(active).FocusRing(false).OnClick(open).Style(
+				st.Direction(st.Horizontal), kit.Grow, st.MinWidth(0), st.Height(st.Fill), st.Align(st.Center), st.Justify(st.Start), st.Padding(0, 8, 0, 2), st.Radius(headRadius), kit.FocusRing,
+			).Children(func() {
+				projectTile(project, name)
+				ui.Text(name).Style(headText, kit.Grow)
+				ui.Show(func() bool { return project.Get().Missing }, missingDot)
+				// 展开后每件事自己标状态，这里只在收起时说。
+				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade).Children(func() {
+					ui.Show(func() bool { return closed() && work().Attention > 0 }, func() {
+						ui.Box().AccessHidden(true).Style(st.Size(6), st.MarginLeft(6), st.Radius(3), st.NoShrink(true), st.Background(kit.WorkNeeds))
+					})
+					ui.Show(func() bool { return closed() && work().Working > 0 }, func() { kit.WorkingIndicator(false).AccessHidden(true) })
 				})
 			})
-			ui.Show(func() bool { return project.Get().Missing }, func() {
-				ui.Box().Label("路径不可用").Tooltip("路径不可用").Style(st.Size(5), st.Radius(2.5), st.NoShrink(true), st.Background(kit.Red))
-			})
-			ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade).Children(func() {
-				ui.Show(func() bool { return work().Attention > 0 }, func() {
-					count := func() string { return countLabel(work().Attention, false) }
-					ui.Text(count).Label(func() string { return count() + " 件事等你处理" }).Style(
-						st.MinWidth(18), st.Height(18), st.Padding(0, 5), st.Radius(9), st.TextAlign(st.Center), st.FixedLineHeight(func() float32 { return 18 }),
-						st.Background(kit.AmberBg), st.TextColor(kit.Amber), kit.Font(11), st.FontWeight(st.Semibold), kit.Tabular)
-				}, func() {
-					ui.Show(func() bool { return work().Working > 0 }, func() { kit.WorkingIndicator(false) })
-				})
+			rowActions(menu, func() {
+				more := kit.IconButton("more", 20, 12, "项目操作", nil).Label(func() string { return name() + " 项目操作" }).Tooltip("项目操作").Style(st.Radius(5))
+				kit.DropMenu(more, menu, kit.MenuOption{Label: "项目操作菜单"}, func(m *kit.Menu) { d.projectMenu(m, project.Peek(), s.work.overview.Peek()[id]) })
 			})
 		})
-		ui.Row().Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Right(6), st.Align(st.Center), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
-			more := kit.IconButton("more", 24, 14, "项目操作", nil).Label(func() string { return name() + " 项目操作" }).Tooltip("项目操作")
-			kit.DropMenu(more, menu, kit.MenuOption{Label: "项目操作菜单"}, func(m *kit.Menu) { d.workMenu(m, project.Peek(), s.work.overview.Peek()[id]) })
-		})
+		d.projectWorks(id)
 	})
 }
 
-// projectTile 是项目自己的图标，没有时用名称的首字。
-func (d *sidebar) projectTile(project *ui.Memo[desk.Project], name func() string, active func() bool) {
+// projectTile 是项目自己的图标，没有时用名称的首字，和目录的文件夹区分开。
+func projectTile(project *ui.Memo[desk.Project], name func() string) {
 	ui.Box().AccessHidden(true).Style(
-		st.Size(20), st.NoShrink(true), st.Radius(6), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft), st.TextColor(kit.Secondary),
-		st.When(active, st.TextColor(kit.Text)), kit.Colors(kit.Quick),
+		st.Size(iconColumn), st.MarginRight(7), st.NoShrink(true), st.Radius(4), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft), st.TextColor(kit.Secondary),
 	).Children(func() {
 		ui.DynamicOn(func() string { return project.Get().IconDataURL }, func(icon string) {
 			if bitmap := dataImage(icon); bitmap != nil {
-				ui.Image(func() ui.ImageSource { return bitmap }).Style(st.Size(14))
+				ui.Image(func() ui.ImageSource { return bitmap }).Style(fill(), st.Radius(3.25))
 				return
 			}
 			ui.Text(func() string {
@@ -397,12 +423,12 @@ func (d *sidebar) projectTile(project *ui.Memo[desk.Project], name func() string
 					return strings.ToUpper(string(letter))
 				}
 				return ""
-			}).Style(kit.Font(11), st.FontWeight(st.Semibold), st.LineHeight(1))
+			}).Style(kit.Font(10), st.FontWeight(st.Semibold), st.LineHeight(1))
 		})
 	})
 }
 
-func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project) {
+func (d *sidebar) directoryMenu(m *kit.Menu, project desk.Project) {
 	s, id := d.s, project.ID
 	pin := "置顶目录"
 	if project.Pinned {
@@ -421,7 +447,7 @@ func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project) {
 	m.Danger("trash", "移除目录", func() { s.RemoveProject(id) }).Tooltip("仅从侧栏移除，不会删除本地文件")
 }
 
-func (d *sidebar) workMenu(m *kit.Menu, project desk.Project, work projectSummary) {
+func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project, work projectSummary) {
 	s, id := d.s, project.ID
 	pin := "置顶项目"
 	if work.Pinned {
@@ -449,13 +475,13 @@ func (d *sidebar) collapsibleList(project string, limit int, roots func() []desk
 			return refs[:limit]
 		}
 		return refs
-	}, false, project != "")
+	}, false)
 	ui.Show(func() bool { return more() && (expanded() || !many()) }, func() {
 		root := d.s.catalog.root(project)
 		ui.Show(func() bool { return root.Get().Failed }, func() {
 			emptyRow(func() string { return "加载失败，请重试。" }).Role(ui.RoleAlert)
 		})
-		d.expandButton(project != "", func() { ui.Text("加载更早会话") }).Label("加载更早会话").Busy(func() bool { return root.Get().Loading }).
+		d.expandButton(func() { ui.Text("加载更早会话") }).Label("加载更早会话").Busy(func() bool { return root.Get().Loading }).
 			Disabled(func() bool { return root.Get().Loading }).OnClick(func() { d.s.catalog.LoadMore(project) })
 	})
 	ui.Show(many, func() {
@@ -465,28 +491,24 @@ func (d *sidebar) collapsibleList(project string, limit int, roots func() []desk
 			}
 			return "显示全部 · 还有 " + countLabel(len(roots())-limit, more()) + " 条"
 		}
-		d.expandButton(project != "", func() {
-			kit.Chevron180(expanded, 12)
+		d.expandButton(func() {
+			kit.Chevron180(expanded, 10)
 			ui.Text(label).Style(st.SingleLine(true), st.MinWidth(0))
 		}).Label(label).Expanded(expanded).OnClick(func() { d.showAll.Toggle(project) })
 	})
 }
 
-func (d *sidebar) expandButton(inProject bool, content func()) ui.Element {
-	left := float32(16)
-	if inProject {
-		left = 8
-	}
-	return ui.ButtonBase().FocusRing(false).Style(st.MinHeight(26), st.Margin(0, 8, 2, left), st.Padding(0, 8, 0, 24), st.Gap(3), st.Radius(8), st.Justify(st.Start), st.Align(st.Center), st.NoShrink(true),
-		st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, d.reflow()).Children(content)
+func (d *sidebar) expandButton(content func()) ui.Element {
+	return ui.ButtonBase().FocusRing(false).Style(st.Direction(st.Horizontal), st.Height(24), st.Margin(0, 0, 2, rowInset), st.Padding(0, 8), st.Gap(5), st.Radius(rowRadius), st.Justify(st.Start), st.Align(st.Center), st.NoShrink(true),
+		kit.Font(11), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, d.reflow()).Children(content)
 }
 
-func (d *sidebar) sessionList(refs func() []desk.SessionRef, flat, indented bool) {
-	left := float32(16)
-	if indented {
-		left = 8
+func (d *sidebar) sessionList(refs func() []desk.SessionRef, flat bool) {
+	list := ui.Column().Style(st.Width(st.Fill), st.Gap(1), st.PaddingBottom(2))
+	if flat {
+		list.Style(st.Padding(0, 8, 2, 6.5))
 	}
-	ui.Column().Style(st.Width(st.Fill), st.Gap(2), st.Padding(2, 8, 2, left)).Children(func() {
+	list.Children(func() {
 		ui.For(refs, sameRef, func(ref desk.SessionRef) { d.sessionNode(ref, flat) })
 	})
 }
@@ -503,7 +525,7 @@ func (d *sidebar) sessionNode(ref desk.SessionRef, flat bool) {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(2), st.Padding(1, 0)).Children(func() {
 				ui.For(func() []desk.SessionRef { return d.tree.Get().children[ref] }, sameRef, func(child desk.SessionRef) { d.sessionNode(child, false) })
 				ui.Show(func() bool { return d.s.catalog.child(ref).Get().Cursor != "" }, func() {
-					d.expandButton(true, func() { ui.Text("显示更多") }).Label("显示更多").Style(st.Margin(0)).OnClick(func() { d.s.catalog.LoadChildren(ref) })
+					d.expandButton(func() { ui.Text("显示更多") }).Label("显示更多").Style(st.Margin(0)).OnClick(func() { d.s.catalog.LoadChildren(ref) })
 				})
 			})
 		}).Style(st.Margin(-1, 0))
@@ -582,7 +604,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 			case d.pressed.Peek() == ref:
 				d.pressed.Set(desk.SessionRef{})
 			}
-		}).Style(kit.Grow, st.MinHeight(func() float32 { return kit.Dense(31) }), st.Padding(func() st.Edges { return st.Pad(kit.Dense(4), 8) }), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
+		}).Style(kit.Grow, st.MinHeight(func() float32 { return kit.Dense(rowHeight) }), st.Padding(func() st.Edges { return st.Pad(kit.Dense(3), 8) }), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
 			// 悬停不换底色，只让右侧操作出现并照亮鼠标附近的标题；底色由 sessionGround 绘制。
 			st.When(deletable, st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50))),
 			st.When(func() bool { return menu.Get() && !grounded() }, st.Background(sessionTint)), hoverFade,
@@ -604,7 +626,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 						ui.Box().Label("未读").Style(st.Size(6), st.Radius(3), st.NoShrink(true), st.Background(kit.Accent))
 					}
 				})
-				text := ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), st.Shrink(1), kit.Font(kit.SizeSidebar),
+				text := ui.Text(title).Style(rowText, st.Shrink(1),
 					// 常态颜色必须写明：只靠继承时，颜色过渡会先淡到透明再跳回来。
 					st.TextColor(kit.Secondary), st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), hoverFade)
 				s.markTitle(text)
@@ -621,7 +643,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 				}
 				full := func() string { return fullTime(session.Get().UpdatedAt) }
 				ui.Text(func() string { s.clock.Get(); return sessionAge(session.Get().UpdatedAt, time.Now()) }).Label(func() string { return "上次活动：" + full() }).Tooltip(full).Style(
-					st.SingleLine(true), st.NoShrink(true), st.MaxWidth(kit.Scaled(55)), st.LineHeight(1), kit.Font(kit.SizeCaption), st.FontFeatures("tnum"), st.TextColor(kit.Tertiary),
+					st.SingleLine(true), st.NoShrink(true), st.MaxWidth(kit.Scaled(55)), st.LineHeight(1), kit.Font(11), st.FontFeatures("tnum"), st.TextColor(kit.Tertiary),
 					st.When(deletable, st.GroupHover(st.Opacity(0), st.Width(0), st.Overflow(st.Clip)), st.GroupFocusWithin(st.Opacity(0), st.Width(0), st.Overflow(st.Clip))))
 			})
 		})

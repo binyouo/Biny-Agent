@@ -1,0 +1,20 @@
+{
+  "name": "line-separator-start-after-end",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": " "
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "",
+    "lines": 0,
+    "hasMore": false
+  }
+}

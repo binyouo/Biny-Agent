@@ -18,14 +18,14 @@ import { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
 import { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
 import { DesktopSettingsTransaction } from "../electron/main/DesktopSettingsTransaction.js";
 import { DesktopStateStore } from "../electron/main/DesktopStateStore.js";
-import { hasContextStatus, shouldRefreshPlan } from "../renderer/src/app/desktopState.js";
-import { formatContextUsage, resolveSessionContextUsage } from "../renderer/src/usagePresentation.js";
+import { hasContextStatus, shouldRefreshPlan } from "../../presentation/desktopState.js";
+import { formatContextUsage, resolveSessionContextUsage } from "../../presentation/usagePresentation.js";
 import type { SessionContextUsage } from "../../session/metadata.js";
 import { createSessionId, type SessionEvent } from "../../session/recorder.js";
 import type {
   DesktopBootstrap, DesktopModelConfigurationInput, DesktopSkillCatalogEntry, DesktopSkillSettings, DesktopToolCatalogEntry, DesktopWorkspaceSnapshot
 } from "../protocol.js";
-import { buildSessionTimeline } from "../renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../../presentation/sessionTimeline.js";
 import { composerCatalog } from "./composerCatalog.js";
 import { BridgeDesktopApi } from "./desktopApi.js";
 import { BridgeDraftStore } from "./draftStore.js";
@@ -46,8 +46,8 @@ import type { BridgeAttachment, BridgeRunState } from "./timelineRows.js";
 import { turnTrace } from "./turnTrace.js";
 import { readSessionCatalogRecord } from "../../session/catalog.js";
 import { BridgeWindowPort } from "./windowPort.js";
-import { PRIVACY_PREVIEW_PRESETS, previewPrivacyMask } from "../renderer/src/components/settings/privacyPreview.js";
-import { providerAliasFor, providerCatalog } from "../renderer/src/providerCatalog.js";
+import { PRIVACY_PREVIEW_PRESETS, previewPrivacyMask } from "../../presentation/privacyPreview.js";
+import { providerAliasFor, providerCatalog } from "../../presentation/providerCatalog.js";
 
 type Handlers = { [Operation in BridgeOperation]: (input: BridgeInput<Operation>) => Promise<unknown> };
 

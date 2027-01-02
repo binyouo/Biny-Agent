@@ -109,6 +109,18 @@ export function createReadFileTool(context: ToolContext, hashline = false): Tool
           }
           const startLine = args.startLine ?? 1;
           const lineCount = args.lineCount ?? defaultLineCount;
+          // 给不出可用的页时返回 undefined，下面的原有路径重读，报错文案只来自原有路径。
+          const page = await context.readPage?.({ path: absolutePath, startLine, lineCount }, signal);
+          if (page) {
+            const content = hashline && page.lines > 0
+              ? page.content.split("\n").map((line, index) => formatHashlineLine(line, startLine + index)).join("\n")
+              : page.content;
+            // 加了前缀的页超过上限时不采用，由原有路径抛出原来的文案。
+            if (Buffer.byteLength(content, "utf8") <= maxReadPageBytes) {
+              const endLine = startLine + page.lines - 1;
+              return { path: args.path, content, startLine, endLine, hasMore: page.hasMore, nextStartLine: page.hasMore ? endLine + 1 : undefined };
+            }
+          }
           const formattedLines: string[] = [];
           let pageBytes = 0;
           const { hasRemaining: hasMore } = await visitBoundUtf8Lines(absolutePath, (line, lineNumber) => {

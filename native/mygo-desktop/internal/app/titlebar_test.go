@@ -32,13 +32,13 @@ func TestBreadcrumbRevealsProjectInSidebar(t *testing.T) {
 	r.shot("breadcrumb")
 
 	d.openProjects.Delete("p1")
-	d.projects.Set(false)
+	d.folded.Add("projects")
 	d.layout.toggle()
 	r.Advance(time.Second)
 	r.click("在侧栏中显示 示例项目")
 	r.Advance(400 * time.Millisecond)
-	if d.layout.collapsed.Peek() || !d.projects.Peek() || !d.openProjects.Has("p1") || d.revealed.Peek() != r.store.here() {
-		t.Fatalf("没有在侧栏找到会话：收起=%t 分区=%t 项目=%t 目标=%v", d.layout.collapsed.Peek(), d.projects.Peek(), d.openProjects.Has("p1"), d.revealed.Peek())
+	if d.layout.collapsed.Peek() || d.folded.PeekHas("projects") || !d.openProjects.Has("p1") || d.revealed.Peek() != r.store.here() {
+		t.Fatalf("没有在侧栏找到会话：收起=%t 分区收起=%t 项目=%t 目标=%v", d.layout.collapsed.Peek(), d.folded.PeekHas("projects"), d.openProjects.Has("p1"), d.revealed.Peek())
 	}
 	r.Advance(200 * time.Millisecond)
 	r.shot("breadcrumb-revealed")

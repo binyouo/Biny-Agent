@@ -1,0 +1,17 @@
+{
+  "name": "number-mantissa-over-limit-integer",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"n\":10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}

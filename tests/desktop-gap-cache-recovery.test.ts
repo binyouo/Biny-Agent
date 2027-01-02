@@ -11,7 +11,7 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import type { AgentHostEvent, AgentRuntimeUpdate } from "../src/runtime/agentEvents.js";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { SessionRecorder } from "../src/session/recorder.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 
 for (const idle of [true, false]) {
   test(`snapshot-only ${idle ? "idle restores persisted answer" : "running retains live answer"}`, async t => {

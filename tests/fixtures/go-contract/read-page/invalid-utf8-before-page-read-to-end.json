@@ -1,0 +1,27 @@
+{
+  "name": "invalid-utf8-before-page-read-to-end",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a"
+      },
+      {
+        "base64": "/w=="
+      },
+      {
+        "text": "\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "b\nc",
+    "lines": 2,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

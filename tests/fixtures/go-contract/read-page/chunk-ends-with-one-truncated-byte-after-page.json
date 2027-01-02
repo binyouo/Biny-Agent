@@ -1,0 +1,30 @@
+{
+  "name": "chunk-ends-with-one-truncated-byte-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65534
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "base64": "5A=="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 65534,
+    "contentSha256": "1265966699021c10242be59432f53bbecb504ed1ab4514da1b5163d5daaab488",
+    "lines": 1,
+    "hasMore": true
+  }
+}

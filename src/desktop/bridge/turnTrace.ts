@@ -1,5 +1,5 @@
-import { finishReasonTone, type FinishReasonTone } from "../renderer/src/chatModel.js";
-import { executionToolLabel, type TimelineTurn } from "../renderer/src/sessionTimeline.js";
+import { finishReasonTone, type FinishReasonTone } from "../../presentation/chatModel.js";
+import { executionToolLabel, type TimelineTurn } from "../../presentation/sessionTimeline.js";
 
 export interface BridgeTrace {
   model: string;

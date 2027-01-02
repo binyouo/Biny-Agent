@@ -1,0 +1,40 @@
+{
+  "name": "public-fence-indentation",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\" ```\\n<think>kept</think>\\n   ```\\n<think>hidden</think>out\"}\n{\"type\":\"assistant_message\",\"content\":\"    ```\\n<think>hidden</think>four spaces is not a fence\"}\n{\"type\":\"assistant_message\",\"content\":\"\\t```\\n<think>hidden</think>a tab is not fence indentation\"}\n{\"type\":\"assistant_message\",\"content\":\"``\\n<think>hidden</think>two backticks\"}\n{\"type\":\"assistant_message\",\"content\":\"a```\\n<think>hidden</think>not at line start\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": " ```\n<think>kept</think>\n   ```\nout",
+        "tokens": "think kept /think out"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "    ```\nfour spaces is not a fence",
+        "tokens": "four spaces is not fence"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "\t```\na tab is not fence indentation",
+        "tokens": "tab is not fence indentation"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "``\ntwo backticks",
+        "tokens": "two backticks"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "a```\nnot at line start",
+        "tokens": "not at line start"
+      }
+    ]
+  }
+}

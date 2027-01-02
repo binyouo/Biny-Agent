@@ -147,13 +147,13 @@ func TestProjectNeedsLaterAndFailures(t *testing.T) {
 	r.click("稍后")
 	r.want("推送到远端")
 	r.click("稍后")
-	r.want("还有 3 件事等你")
+	// 全部先放着，概况里仍写着几件等你，从右侧一栏里处理。
 	r.wantNo("稍后")
-	r.click("还有 3 件事等你")
-	r.want("推送到远端")
+	r.wantNo("推送到远端")
+	r.click("项目里的事：3 件事 · 3 件等你")
 
 	// 直接说别的：展开这件事，下一句话交给它，同样的按钮不出现两次。
-	r.click("展开 补上导入失败的提示")
+	r.click("查看 补上导入失败的提示")
 	r.want("交给「补上导入失败的提示」", "允许一次")
 	r.wantNo("稍后")
 	r.Advance(time.Second)

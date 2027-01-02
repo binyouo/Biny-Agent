@@ -1,4 +1,4 @@
-// 构建可独立运行的 Biny 桌面版。产物只写入 out/mygo，不影响 Electron 版的 out/main、out/renderer 和 dist。
+// 构建可独立运行的 Biny 桌面版。产物只写入 out/mygo。
 // 用法：node scripts/build-mygo-beta.mjs [--runtime-only | --dmg | --installer]
 // 运行时含本机架构的原生模块，macOS 版和 Windows 版各自在对应系统上构建。
 // --installer 用于 Windows，额外生成 out/mygo/release/*-setup-*.exe，不签名。
@@ -53,7 +53,7 @@ function importedPackages(directory) {
     if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
     const source = readFileSync(path.join(entry.parentPath, entry.name), "utf8");
     for (const [, specifier] of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire(?:\.resolve)?\(\s*)["']([^"'./][^"']*)["']/gu)) {
-      // tsc 也会输出由类型引用带入的 Electron 窗口模块。共享模式由单独的 Electron 辅助程序提供内置模块。
+      // electron 模块由单独的 Electron 辅助程序提供。
       if (specifier.startsWith("node:") || specifier === "electron") continue;
       const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
       if (existsSync(path.join(root, "node_modules", name, "package.json"))) names.add(name);
@@ -150,8 +150,8 @@ function bundleNode() {
   chmodSync(target, 0o755);
 }
 
-// 保留 Electron 的 app 名称、框架软链接和许可证。safeStorage、实例锁与
-// Agent 浏览器沿用原版实现，启动不再读取桌面注册文件里的可执行路径。
+// Electron 只作无界面的后台运行时：提供 safeStorage、实例锁和 Agent 浏览器。
+// 保留它的 app 名称、框架软链接和许可证。
 function bundleHelper() {
   const source = path.join(root, "node_modules/electron");
   const dist = path.join(source, "dist");
@@ -191,6 +191,8 @@ async function buildRuntime() {
     }
     run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);
   }
+  // Go 后端在运行时里的位置与源码检出相同，见 src/runtime/goBackend/backend.ts 的 resolveBinary。
+  run(process.execPath, ["scripts/build-go.mjs", "out/mygo/runtime/out/native"]);
   const rtk = path.join(root, "out/rtk", process.arch);
   if (existsSync(rtk)) cpSync(rtk, path.join(runtime, "out/rtk", process.arch), { recursive: true });
   const { name, version, type, license } = manifest(root);
@@ -202,32 +204,31 @@ async function buildRuntime() {
   mkdirSync(shared, { recursive: true });
   writeFileSync(path.join(shared, "package.json"), JSON.stringify({ name: "Biny", version, type, main: "main.mjs" }));
   writeFileSync(path.join(shared, "main.mjs"), 'import "../dist/desktop/bridge/shared.js";\n');
-  // 沙盒图表页使用原版组件。只构建这个入口，不写 Electron 应用产物。
+  // 沙盒图表页在后台的隐藏页面里渲染。
   const { build } = await import("vite");
-  const { default: react } = await import("@vitejs/plugin-react");
-  const renderer = path.join(root, "src/desktop/renderer");
+  const pages = path.join(root, "src/desktop/pages");
   await build({
-    configFile: false, root: renderer, base: "./", plugins: [react()], logLevel: "warn",
+    configFile: false, root: pages, base: "./", logLevel: "warn",
     build: {
       outDir: path.join(shared, "out/renderer"), emptyOutDir: true, reportCompressedSize: false,
-      rollupOptions: { input: path.join(renderer, "mygo-diagram.html") }
+      rollupOptions: { input: path.join(pages, "mygo-diagram.html") }
     }
   });
   // 远程窗口的画面区整页内联，打成一个脚本。
   await build({
-    configFile: false, root: renderer, publicDir: false, logLevel: "warn",
+    configFile: false, root: pages, publicDir: false, logLevel: "warn",
     build: {
       outDir: path.join(runtime, "embeds"), emptyOutDir: false, reportCompressedSize: false,
-      lib: { entry: path.join(renderer, "src/remoteClient/screenPage.ts"), formats: ["iife"], name: "binyRemoteScreen", fileName: () => "remote-screen.js" }
+      lib: { entry: path.join(pages, "screenPage.ts"), formats: ["iife"], name: "binyRemoteScreen", fileName: () => "remote-screen.js" }
     }
   });
   await compiled;
   for (const [file, source] of Object.entries({
     "morphdom.js": "node_modules/morphdom/dist/morphdom-umd.min.js",
     "strudel.js": "node_modules/@strudel/web/dist/index.js",
-    "player.js": "src/desktop/renderer/src/pattern-player.js",
-    "theme.css": "src/desktop/renderer/src/styles/theme.css",
-    "pattern.css": "src/desktop/renderer/src/styles/markdown-pattern.css"
+    "player.js": "src/desktop/pages/pattern-player.js",
+    "theme.css": "src/desktop/pages/styles/theme.css",
+    "pattern.css": "src/desktop/pages/styles/markdown-pattern.css"
   })) cpSync(path.join(root, source), path.join(runtime, "embeds", file));
   // Code Mode 按平台名查找 Bun，扫描不到；安装依赖时只会装上本机对应的那个包。
   const bun = Object.keys(manifest(root).optionalDependencies).filter((name) => name.startsWith("@oven/bun-") && existsSync(path.join(root, "node_modules", name)));
@@ -266,7 +267,7 @@ function buildWindows() {
     const release = path.join(output, "release");
     removeTree(release);
     mkdirSync(release, { recursive: true });
-    cpSync(path.join(directory, setup), path.join(release, `biny-mygo-beta-setup-${manifest(root).version}-${arch}.exe`));
+    cpSync(path.join(directory, setup), path.join(release, `Biny-setup-${manifest(root).version}-${arch}.exe`));
   }
   console.log(`\n${path.join(directory, `${appName}.exe`)}`);
 }
@@ -291,11 +292,10 @@ function buildApp() {
     const image = files.find((file) => file.endsWith(".dmg"));
     if (!image) throw new Error("没有找到构建出的磁盘映像。");
     if (identity !== "-") notarize(path.join(output, "app", image));
-    // 发布流程仍同时上传 Electron 版的 Biny-*.dmg，这里沿用原来的文件名，避免互相覆盖。
     const release = path.join(output, "release");
     removeTree(release);
     mkdirSync(release, { recursive: true });
-    run("ditto", [path.join(output, "app", image), path.join(release, `biny-mygo-beta-${manifest(root).version}-${process.arch}.dmg`)]);
+    run("ditto", [path.join(output, "app", image), path.join(release, `Biny-${manifest(root).version}-${process.arch}.dmg`)]);
   }
   console.log(`\n${target}`);
 }

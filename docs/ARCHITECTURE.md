@@ -10,7 +10,7 @@ Biny 遵循「本地优先（Local-first）」与「记忆优先（Memory-first�
 
 ```mermaid
 flowchart LR
-    Desktop[Desktop 桌面端] --> IPC[Electron 主进程 IPC]
+    Desktop[Desktop 桌面端] --> IPC[桌面适配器]
     IPC --> Host[Runtime Host]
     Terminal[TUI / CLI chat] --> Host
     Host --> Runtime[InteractiveAgentRuntime]
@@ -29,13 +29,16 @@ flowchart LR
 - **初始化与就绪门禁**：Host 启动后发布 `initializing` 状态，客户端调用 `waitForReady()` 等待事件与快照同步就绪（最长 60 秒），防止把新消息发送给未准备好的环境。
 - **Host 生命周期管理**：
   * 同项目下的会话共用同一个 Host，初始化时自动复用已有进程。
+  * 存储、任务、定时任务、任务图、目标、心跳和活动库连接归 Host 所有，每个项目只打开一份（`ProjectServices`）。会话只借用，打开、重建或关闭任何会话都不影响它们；Host 关闭时最后释放。
+  * 任何会话都能关闭。关掉默认会话时，Host 先换上一条新的默认会话，再收尾旧的。
   * 最后一个交互客户端断开后，若无在途任务或保活工作，Host 在 30 秒空闲宽限期后自动安全退出。
 
 ## 目录与职责划分
 
 | 核心目录 | 实际职责与设计边界 |
 | --- | --- |
-| [`src/desktop/`](../src/desktop/) | Electron 主进程、渲染层、本地 IPC 通信与 macOS 原生窗口集成。 |
+| [`src/desktop/`](../src/desktop/) | 桌面端后台：MyGo 适配器（`bridge/`）、后台服务（`electron/main/`）和图表等沙盒页面（`pages/`）。界面在 [`native/mygo-desktop/`](../native/mygo-desktop/)。 |
+| [`src/presentation/`](../src/presentation/) | 桌面适配器、手机远程和终端共用的展示投影，不依赖平台接口。 |
 | [`src/tui/`](../src/tui/) | 终端交互界面：键盘导航、Thinking 状态动效与事件流渲染（基于 Pi-TUI，无 React/Ink）。 |
 | [`src/cli/`](../src/cli/) | 命令行参数解析、子命令路由与无界面批处理执行入口。 |
 | [`src/agent/`](../src/agent/) | Agent 核心循环：上下文组装、提示词工程、大模型调用与工具编排。 |
@@ -46,6 +49,8 @@ flowchart LR
 | [`src/permission/`](../src/permission/) | 工具执行准入、路径检查、敏感拦截与交互审批决策。 |
 | [`src/computer/`](../src/computer/) | macOS 原生应用观察与控制：Accessibility 树遍历、局部事件模拟与画中画镜像。 |
 
+* **回合扩展**：陪伴情绪、个人助手与项目对话的角色规则、食谱提示等业务放在 [`src/runtime/turnExtensions/`](../src/runtime/turnExtensions/)，通过 [`TurnExtension`](../src/agent/turnExtension.ts) 的钩子接入回合开始、每次模型请求、工具执行前、回合完成与会话关闭。新业务从这里接入，不写进 `AgentSession`。
+* **核心模块方向**：`permission < tools < llm < session < agent < runtime`，低层不在运行时依赖高层；已有例外列在 [`scripts/boundary-exceptions.json`](../scripts/boundary-exceptions.json)，由 `pnpm check:boundaries` 检查。
 * **展示与事实分离**：前端界面负责呈现与交互适配，不将自身的临时视觉状态作为落盘事实；核心业务逻辑均归属于可独立单测的核心模块。
 
 ## 状态保存
@@ -60,7 +65,23 @@ flowchart LR
 | **全局与项目配置** | `config.json` 与 `.biny/settings.json`；凭据正文存放于系统 Keychain 或独立安全存储。 |
 
 - **界面偏好事务**：桌面端外观偏好（主题、字体）由 `DesktopStateStore` 串行更新并持久化，回归测试见 [desktop-state-preference-publication.test.ts](../tests/desktop-state-preference-publication.test.ts)。
+- **数据库表结构升级**：项目 `runtime.sqlite` 和全局 `agent.sqlite` 的记忆表各有版本号，打开旧库时逐步升级到当前版本。全部步骤在一个事务内完成，任一步失败都保持原样。基线（运行库 16、记忆库 6）之前的版本和更新版本 Biny 写过的库会拒绝打开，不改动内容。改表结构时，在 [runtimeSchema.ts](../src/runtime/runtimeSchema.ts) 或 [memorySchema.ts](../src/agent/context/memorySchema.ts) 末尾追加一步，不改基线建表语句和已发布的步骤；新库也按“基线加步骤”建立。[schema-upgrade.test.ts](../tests/schema-upgrade.test.ts) 用 v0.1.3 的表结构核对升级结果。
 - **存储路径约定**：全局配置默认保存在 `~/.config/biny/`，项目运行时数据存放在 `~/.biny/agent/`，详细配置见 [模型与配置](CONFIGURATION.md)。
+
+## 后台任务的分工
+
+后台工作按三层划分，新功能接到已有的层上，不另建一套状态：
+
+| 层 | 回答什么 | 现有实现 |
+| --- | --- | --- |
+| **触发** | 什么时候开始 | 定时任务（`AutomationScheduler`）、心跳、会话目标的续跑（`SessionGoalRunner`）、你在对话里说的话 |
+| **任务** | 一件事现在到哪了、在等谁、结果是什么 | 隐藏会话里的任务：个人助手的后台运行（`personalRuns.ts`）和项目里的事（`projectWork.ts`），共用 `backgroundTask.ts`；会话内派出的子任务和依赖图节点：`TaskRunStore` |
+| **执行** | 某一轮跑成什么样 | `RuntimeAuthority` 里的 Run 与检查点 |
+
+- `GoalGraphStore` 只管任务之间的先后，节点的执行结果记在它的 TaskRun 上。
+- 隐藏会话里的任务只有三种还在进行的状态：排队（`queued`）、在做（`running`）、等你（`waiting`）。结局、等授权的判断和落盘顺序在 `backgroundTask.ts` 里只有一份。
+- 重启后怎么办由产品规则决定，不强求一致：后台运行记为没做完并告诉你，项目里的事标成中断、可以接着做。
+- 跨项目的工作由主对话所在的 Host 交给目标项目的 Host（`projectHandoff.ts`），不经过桌面端。
 
 ## 恢复与外部副作用处理
 

@@ -1,4 +1,4 @@
-// Both renderers read these synthetic records. No real scheduled jobs, desktop events or permissions.
+// Synthetic records for the rendering checks. No real scheduled jobs, desktop events or permissions.
 export function pages(base, snapshot) {
   const activity = { ...snapshot.activity, enabled: true };
   const answers = {

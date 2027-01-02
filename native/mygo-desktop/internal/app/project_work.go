@@ -28,6 +28,8 @@ type projectSummary struct {
 	Pinned                               bool
 	Working, Attention                   int
 	Needs                                []workNeed
+	// Open 是还没了结的事，列在侧栏的项目下面。
+	Open []workNeed
 }
 
 // workNeed 是停在你这里的一件事；Key 不变就是同一次，只提醒一回。
@@ -120,10 +122,13 @@ func (w workItem) state() string {
 		}
 		return "在做"
 	case "waiting":
-		if w.Question != nil && w.Approval == nil {
+		switch {
+		case w.Approval != nil:
+			return "等你同意"
+		case w.Question != nil:
 			return "等你选"
 		}
-		return "等你同意"
+		return "等你定"
 	case "review":
 		if w.note() != "" {
 			return "PR " + prNotes[w.PR.Note.Kind]
@@ -174,6 +179,10 @@ type projectWork struct {
 	scope string
 	// selected 是右侧展开的那件事，输入框里的话直接交给它。
 	selected *ui.Signal[string]
+	// panel 表示右侧列出项目里的事；选中一件时不看它。
+	panel *ui.Signal[bool]
+	// wanted 是从侧栏点进另一个项目时要展开的那件事。
+	wanted   desk.SessionRef
 	failure  *ui.Signal[string]
 	acting   *ui.Signal[bool]
 	needs    *workNeeds
@@ -187,7 +196,7 @@ func newProjectWork(s *Store) *projectWork {
 		s:        s,
 		overview: ui.NewSignalFunc(map[string]projectSummary{}, func(a, b map[string]projectSummary) bool { return reflect.DeepEqual(a, b) }),
 		items:    ui.NewSignalFunc[[]workItem](nil, func(a, b []workItem) bool { return reflect.DeepEqual(a, b) }),
-		selected: ui.NewSignal(""), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {},
+		selected: ui.NewSignal(""), panel: ui.NewSignal(false), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {},
 	}
 	w.needs = newWorkNeeds(w)
 	return w
@@ -219,6 +228,10 @@ func (w *projectWork) mount() {
 			w.scope = project
 			w.items.Set(nil)
 			w.selected.Set("")
+			if w.wanted.ProjectID == project {
+				w.selected.Set(w.wanted.SessionID)
+			}
+			w.wanted = desk.SessionRef{}
 			w.failure.Set("")
 		}
 		w.refresh()
@@ -433,7 +446,7 @@ func (w *projectWork) create(id, name string, done func(error)) {
 				}
 				summary.MainSessionID = main.SessionID
 			})
-			s.side.pinned.Set(true)
+			s.side.unfold("pinned")
 			s.OpenProjectMain(id, false)
 			w.refresh()
 		}

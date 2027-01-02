@@ -59,7 +59,8 @@ function fixture(busy = false) {
     admission: { assertAdmission: () => undefined },
     assertRequestAdmission: () => undefined,
     ensureSessionWriter: async () => undefined,
-    trackCompletion: () => undefined
+    trackCompletion: () => undefined,
+    publishSnapshot: () => undefined
   });
   const execution = Object.assign(Object.create(RuntimeHostExecution.prototype) as object, {
     host: server, oneShotSessions: new Map(),

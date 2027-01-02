@@ -1,0 +1,32 @@
+{
+  "name": "chunk-boundary-completes-sequence-next-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65534
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "base64": "5Lit"
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "中",
+    "lines": 1,
+    "hasMore": false
+  }
+}

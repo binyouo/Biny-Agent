@@ -1,0 +1,20 @@
+{
+  "name": "nul-byte-only",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "\u0000"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "\u0000",
+    "lines": 1,
+    "hasMore": false
+  }
+}

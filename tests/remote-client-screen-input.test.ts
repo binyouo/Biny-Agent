@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyInput, pictureRatio, pictureView, wheelScroll, type KeyPress } from "../src/desktop/renderer/src/remoteClient/screenInput.js";
+import { keyInput, pictureRatio, pictureView, wheelScroll, type KeyPress } from "../src/desktop/pages/screenInput.js";
 
 test("a point in the remote window maps to the picture inside its letterbox, and drags clamp to the edge", () => {
   // 1600×900 放进 800×600：缩到 800×450，上下各留 75 像素黑边。

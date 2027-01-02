@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-truncated-byte-is-last-line",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "ok\n"
+      },
+      {
+        "base64": "5A=="
+      }
+    ]
+  },
+  "params": {
+    "startLine": 2,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "�",
+    "lines": 1,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

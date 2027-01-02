@@ -1,0 +1,27 @@
+{
+  "name": "chunk-boundary-splits-crlf",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 65535
+      },
+      {
+        "text": "\r\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "contentBytes": 65537,
+    "contentSha256": "2ea8618fb46b67ff0486151f3f0a52780bf10a64bfd054a577a415d9ec2557b9",
+    "lines": 2,
+    "hasMore": false
+  }
+}

@@ -151,7 +151,7 @@ async function run(options: FaultOptions = {}) {
     currentModel: () => undefined,
     pendingMemoryTasks: memoryTasks,
     getEmbeddingRuntime: async () => false,
-    enqueueRecipeSuggestions: async () => undefined,
+    turnExtensions: { turnCompleted: () => undefined },
     pendingSkillExtraction: Promise.resolve(),
     enqueueSkillExtraction: async () => undefined,
     recordError: (error: unknown) => calls.push(`error:${error}`)

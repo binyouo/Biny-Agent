@@ -1,0 +1,17 @@
+{
+  "name": "file-missing",
+  "file": {
+    "kind": "missing"
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOENT",
+      "message": "ENOENT: no such file or directory, open '{base}/file.txt'"
+    }
+  },
+  "goError": "unsupported_file_access"
+}

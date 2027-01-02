@@ -1,0 +1,18 @@
+{
+  "name": "file-root-directory",
+  "file": {
+    "kind": "missing"
+  },
+  "path": "/",
+  "withoutBase": true,
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_file_binding"
+}

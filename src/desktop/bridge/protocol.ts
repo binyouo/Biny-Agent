@@ -3,7 +3,7 @@ import { z } from "zod";
 import { agentCapabilitySelectionSchema } from "../../agent/capabilitySelection.js";
 import { userInputResponseSchema } from "../../runtime/userInput.js";
 import { chatPersonalizationSchema } from "../electron/main/settingsSaveInputSchema.js";
-import { bridgeDesktopIpc as desktopIpc } from "./nativeIpc.js";
+import { isBridgeMethod } from "./nativeIpc.js";
 
 /** 两端必须一致；不一致时界面提示重新安装，不猜测字段含义。 */
 export const bridgeProtocolVersion = 2;
@@ -41,7 +41,7 @@ export const bridgeOperations = {
   "tasks.pause": z.object({}).default({}),
   "shutdown": z.object({}).default({}),
   // 桌面接口按名称调用，参数顺序与 DesktopApi 相同，由同一份处理函数校验。
-  "desktop": z.object({ method: z.string().refine((value): value is keyof typeof desktopIpc => Object.hasOwn(desktopIpc, value), "未知的桌面接口。"), args: z.array(z.unknown()).max(12).default([]) }),
+  "desktop": z.object({ method: z.string().refine(isBridgeMethod, "未知的桌面接口。"), args: z.array(z.unknown()).max(12).default([]) }),
   "window.reply": z.object({ id, result: z.unknown().optional(), error: z.string().max(4_000).optional() }),
   "window.appearance": z.object({ dark: z.boolean() }),
   // window 指明由哪个窗口打开。每个窗口同时只看一个会话，省略时是主窗口。

@@ -1,0 +1,9 @@
+{
+  "name": "context-state-on-receipt",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"},\"contextState\":null}\n{\"type\":\"user_message\",\"content\":\"user\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"},\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[\"\"],\"autoCompacted\":true},\"compactedMessages\":0}}\n"
+  },
+  "expected": {
+    "rows": []
+  }
+}

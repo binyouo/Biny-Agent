@@ -1,20 +1,18 @@
-# MyGo 日常替代审计
+# MyGo 功能审计
 
-2026-12-23，macOS arm64。对照同一份代码里的 Electron 主进程、preload、React 界面和 MyGo 版，不代表已发布版本。
+2026-12-23，macOS arm64，逐项对照当时的 Electron 界面整理。React 界面和 Electron 窗口随后已移除，MyGo 是唯一的桌面界面；文中的「原版」都指移除前的那套界面，保留这些对照是为了说明行为依据和有意的差异。
 
-**结论**　已有默认档案的用户可以退出 Electron 主应用后，单独用 MyGo 试跑本地项目、对话、工具审批、终端、Git 提交、项目预览、扩展管理、跨应用导入、远程主机与基础远程配对；原版界面上的入口在 MyGo 里都有对应的原生界面，已知差异见[与原版的差异](#与原版的差异)。快速对话、全局快捷键、菜单栏图标、通知、终端接力、远程客户端窗口、窗口截图和手机看电脑画面还没有在真机上点过，验收之前建议保留原版。
+**结论**　本地项目、对话、工具审批、终端、Git 提交、项目预览、扩展管理、跨应用导入、远程主机与基础远程配对都可以在 MyGo 里完成，已知差异见[与原版的差异](#与原版的差异)。快速对话、全局快捷键、菜单栏图标、通知、终端接力、远程客户端窗口、窗口截图和手机看电脑画面还没有在真机上点过。
 
 ## 三项优先工作
 
 | 目标 | 本次改动和验证 | 仍需留意 |
 | --- | --- | --- |
-| 共用数据，避免意外执行 | 默认桌面档案复用原版项目、会话、配置、加密存储和锁。冷启动与打开历史只连接已有 Host。重复选择相同会话、未改动的草稿避免重复写盘。临时 HOME 下第二个实例返回 73，强制结束后可重开。停止测试 Host 后重新读取同一会话和工具目录，配置文件逐字节相同，模型请求没有增加，也没有新建 Host | 读取历史不等于整个档案只读。已有 Host 可继续执行任务。发送、改模型及需要运行时的操作仍可启动原有调度。原版的配置事务恢复和明文凭据迁移仍有效。此前观察到的 Magpie 和 MCP 配置差异未定位到唯一写入方，未再次用个人档案复现 |
+| 共用数据，避免意外执行 | 默认桌面档案复用已有项目、会话、配置、加密存储和锁。冷启动与打开历史只连接已有 Host。重复选择相同会话、未改动的草稿避免重复写盘。临时 HOME 下第二个实例返回 73，强制结束后可重开。停止测试 Host 后重新读取同一会话和工具目录，配置文件逐字节相同，模型请求没有增加，也没有新建 Host | 读取历史不等于整个档案只读。已有 Host 可继续执行任务。发送、改模型及需要运行时的操作仍可启动原有调度。原版的配置事务恢复和明文凭据迁移仍有效。此前观察到的 Magpie 和 MCP 配置差异未定位到唯一写入方，未再次用个人档案复现 |
 | 完成常用聊天操作 | 补上回复版本切换、会话分支、回应、纯文本复制、用量及执行详情。分离重试 ID 和持久化回复 ID，防止连点。按偏好控制流式显示、思考、Markdown、单美元符号解析和链接。只更新发生变化的行。会话包导出后重新导入能独立打开。项目图片、音视频、Mermaid/信息图、表格复制导出和变更差异已有界面测试 | 分支复制整个会话，不能从任意历史位置截断分叉。音乐播放和长会话的整窗性能需实机验证 |
 | 独立安装运行 | 包内提供 Node、Electron 辅助进程、Host 和记忆服务入口，不依赖开发目录或已安装的 Biny。故意让旧版登记指向不存在的文件后，启动、读取记忆状态和本地模型发送仍可用，原登记内容未变 | 共享模式仍使用 Electron 的 safeStorage、实例锁和 Agent 浏览器。发布流程会生成 DMG，配置 Apple 证书后使用 Developer ID 签名并公证；目前没有证书，只实际构建过临时签名的安装包。没有在全新机器验证原版 Keychain 授权和在线登录 |
 
 ## 核对方法
-
-[完整协议清单](MYGO_IPC_AUDIT.md) 覆盖 `src/desktop/protocol.ts` 的全部桌面通道，数量和分类见清单开头。通道包含通知、配置和窗口操作，一个功能可能涉及多个通道。未检出也可能是内部复用，不以此推算完成率。额外检查了 `src/desktop/renderer/src/components`、`quickchat`、`remoteClient`、`threadBrief`、`src/desktop/bridge` 和 Go 生产代码，覆盖无独立 IPC 的渲染、输入和菜单。
 
 下表的“实测”指自动化跑通所列路径，可能使用模拟模型、假钥匙串或测试窗口。“界面”指 Go 组件测试或真实适配器驱动的无窗界面。“源码”仅确认存在入口。“部分”和“缺失”以影响使用的缺口为准。Go 文件线索相对于 `native/mygo-desktop/internal`。
 
@@ -86,7 +84,6 @@ Apple M4 上对同一份 `BenchmarkTimelineAppend` 运行三次，每次 200 ms�
 从仓库根目录运行以下命令。共享测试在临时 HOME 内使用故意失效的原版登记，端到端测试使用本地模型。界面演练 `TestLiveTour` 还需要已填充的沙箱和会话 ID，默认跳过。
 
 ```sh
-node scripts/audit-mygo-parity.mjs --check
 CC=/usr/bin/clang pnpm mygo:build
 codesign --verify --deep --strict 'out/mygo/Biny.app'
 BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge
@@ -100,7 +97,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 
 有意不同的部分：
 
-- 侧栏顶部是「新建」「搜索」「项目」三个入口，侧栏收起后搜索和新建移到标题栏。「项目」手动新建[项目对话](SESSIONS.md#项目对话mygo)，建好后默认置顶：由它分派要做的事，进展显示成卡片，右侧列出等你处理的事。原版的项目分组改叫「目录」，展开、新建会话和菜单不变。
+- 侧栏从上到下是 Biny、「新建」「搜索」「项目」三个入口、等你处理、在做、已置顶、项目、目录和对话；侧栏收起后搜索和新建移到标题栏。「项目」手动新建[项目对话](SESSIONS.md#项目对话mygo)，建好后默认置顶：由它分派要做的事，进展显示成卡片，输入框上方有一行概况，点开在右侧列出来；箭头展开没了结的事。原版的项目分组改叫「目录」，展开、新建会话和菜单不变。
 - 标题栏改为「项目 / 会话」，在项目对话里只写项目名。消息列默认每行 46 个汉字，默认字号下宽 736px（「外观」里可选 40 字、58 字或全宽），随字号缩放；正文和输入框 16px。
 - 外观另行设计：强调色为蓝色，只用于链接、焦点和进行中的状态；主要按钮、发送、开关和勾选用不带色相的石墨色，文字按钮全应用同一形状（高 27、圆角 6、无描边和阴影）；用户气泡是卡片底色，一轮的总用时以分隔线画在收尾正文之前；浮层是半透明玻璃，开关和按压带弹簧回弹。
 - 联网图片、视频封面和信息图图标点按后才加载。
@@ -122,17 +119,16 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 
 ## 自动检查
 
-- macOS CI 用相同事件现场渲染 Electron 和 MyGo，检查普通对话、深色思考、窄屏工具调用、长提问和四阶段执行、数学公式、日期引用、重复定位、后台结论、脚本折叠与展开、交互卡片，以及子代理成功和失败各三种状态，共二十二组截图。交互卡片使用生产组件与原生 WebKit 的内容区截图，单独检查标题、进度和按钮。宿主按钮另用交互测试覆盖。内容、标题、折叠状态和控件是否存在与 Electron 核对。消息列宽、正文字号、标题栏和输入区有意不同，版面以 `tests/fixtures/mygo-ui/layout.json` 里确认过的 MyGo 结果为准：控件偏差超过 3px，或与 Electron 的像素差偏离确认值超过 2 个百分点都会失败；用户气泡左侧和宽度允许 12px，右边缘须与正文对齐。有意改版后先看截图，再运行 `node scripts/compare-mygo-ui.mjs --update`（设置页另加 `--pages`）更新。
-- `--pages` 对比 Computer History 和 Computer Use 设置页。个人助手在 MyGo 里没有例行任务页，不参与对比。
-- CI 构建并验签应用，使用模拟模型和隔离钥匙串回放落盘会话，检查引用、版本切换、工具输出及检查器，运行终端和 Go 竞态测试。下载 `mygo-parity` 后打开 `index.html`，可以并排查看两端截图、测量结果和原生引用操作。
+- macOS CI 用固定的事件现场渲染 MyGo，检查普通对话、深色思考、窄屏工具调用、长提问和四阶段执行、数学公式、日期引用、重复定位、后台结论、脚本折叠与展开、交互卡片，以及子代理成功和失败各三种状态。交互卡片使用原生 WebKit 的内容区截图，单独检查标题、进度和按钮。宿主按钮另用交互测试覆盖。版面和活动标题以 `tests/fixtures/mygo-ui/layout.json` 里确认过的结果为准：控件偏差超过 3px 会失败；用户气泡左侧和宽度允许 12px，右边缘须与正文对齐。有意改版后先看截图，再运行 `node scripts/check-mygo-scenes.mjs --update`（设置页另加 `--pages`）更新。
+- `--pages` 检查 Computer History 和 Computer Use 设置页。
+- CI 构建并验签应用，使用模拟模型和隔离钥匙串回放落盘会话，检查引用、版本切换、工具输出及检查器，运行终端和 Go 竞态测试。下载 `mygo-scenes` 后打开 `index.html`，可以查看截图和核对结果。
 
 复验命令（在仓库根目录运行，本机 `PATH` 的 `clang` 不可用时加 `CC=/usr/bin/clang`）：
 
 ```sh
-node scripts/audit-mygo-parity.mjs --check
-export CC=/usr/bin/clang BINY_MYGO_SHOTS="$PWD/out/mygo/parity"
-node scripts/compare-mygo-ui.mjs
-node scripts/compare-mygo-ui.mjs --pages
+export CC=/usr/bin/clang BINY_MYGO_SHOTS="$PWD/out/mygo/scenes"
+node scripts/check-mygo-scenes.mjs
+node scripts/check-mygo-scenes.mjs --pages
 pnpm mygo:build
 export BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/runtime"
 BINY_MYGO_TEST_UI=1 node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts

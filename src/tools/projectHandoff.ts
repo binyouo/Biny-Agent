@@ -12,7 +12,7 @@ const schema = z.object({
 type ProjectHandoffArgs = z.infer<typeof schema>;
 
 /** 只在个人助手主对话里提供：把项目里的活交给那个项目的对话。界面按返回的 projectId 显示入口。 */
-export function createProjectHandoffTool(): Tool<ProjectHandoffArgs, unknown> {
+export function createProjectHandoffTool(configDir?: string): Tool<ProjectHandoffArgs, unknown> {
   return {
     name: projectHandoffToolName,
     exposure: "model-only",
@@ -31,7 +31,7 @@ export function createProjectHandoffTool(): Tool<ProjectHandoffArgs, unknown> {
       return {
         accesses: ToolAccesses.none(), approvalRule: projectHandoffToolName, retrySafety: "unsafe",
         display: { kind: "generic", summary: `交给 ${args.project}`, detail: args.message },
-        execute: async (context) => await handOffToProject(args.project, args.message, { signal: context.signal })
+        execute: async (context) => await handOffToProject(args.project, args.message, { signal: context.signal, configDir })
       };
     }
   };

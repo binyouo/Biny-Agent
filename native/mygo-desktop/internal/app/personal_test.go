@@ -50,6 +50,8 @@ func TestPersonalBubbles(t *testing.T) {
 	r.Advance(time.Second)
 	r.shot("personal-chat")
 	r.want("任务输入", "Biny")
+	// 主对话借用某个目录时，不当成那里的项目派出的事。
+	r.wantNo("由「示例项目」统筹")
 	for _, label := range []string{"今日", "例行任务", "思考与工具调用", "展开活动", "展开全部"} {
 		r.wantNo(label)
 	}

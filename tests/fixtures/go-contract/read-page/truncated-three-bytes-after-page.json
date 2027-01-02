@@ -1,0 +1,23 @@
+{
+  "name": "truncated-three-bytes-after-page",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "ok\n"
+      },
+      {
+        "base64": "8J+Y"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "content": "ok",
+    "lines": 1,
+    "hasMore": true
+  }
+}

@@ -8,6 +8,8 @@ import { BridgeSessionView } from "../src/desktop/bridge/sessionView.js";
 import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
 import { DesktopProjectWork, summarize } from "../src/desktop/electron/main/DesktopProjectWork.js";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
+import { personalStateDir } from "../src/runtime/personalMain.js";
+import { takeProjectHandoffs } from "../src/runtime/projectHandoff.js";
 import { readProjectMain, readProjectMainPointer, writeProjectMainPointer } from "../src/runtime/projectMain.js";
 import { projectWorkNextInput, projectWorkSummaryInput, type ProjectWork } from "../src/runtime/projectWork.js";
 import { readSessionCatalogRecord } from "../src/session/catalog.js";
@@ -114,17 +116,22 @@ test("the overview says what needs the user first, and resumes a project with un
   const [project, unavailable] = await service.overview();
   assert.deepEqual({ ...project, mainSessionId: undefined }, { projectId: "p1", name: "账本改版", pinned: true, mainSessionId: undefined, working: 2, attention: 2, line: "等你定：事d", needs: [
     { key: "work-dddddddd:waiting:p1", workId: "work-dddddddd", title: "事d", status: "waiting" }, { key: "work-cccccccc:review:", workId: "work-cccccccc", title: "事c", status: "review" }
+  ], open: [
+    { workId: "work-dddddddd", title: "事d", status: "waiting" }, { workId: "work-cccccccc", title: "事c", status: "review" },
+    { workId: "work-aaaaaaaa", title: "事a", status: "running" }, { workId: "work-bbbbbbbb", title: "事b", status: "queued" }
   ] });
-  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0, needs: [] });
+  assert.deepEqual(unavailable, { projectId: "gone", working: 0, attention: 0, needs: [], open: [] });
   await service.overview();
   assert.deepEqual(connects, ["p1"]);
   const { items } = await service.work("p1");
   assert.ok(items.every((item) => !("pending" in item)));
   assert.deepEqual(items.filter((item) => item.approval).map((item) => [item.workId, item.key]), [["work-dddddddd", "work-dddddddd:waiting:p1"]]);
-  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [] });
+  assert.deepEqual(summarize([work("a", "queued"), work("b", "running"), work("c", "done")]), { working: 2, attention: 0, line: "在做：事b", needs: [], open: [
+    { workId: "work-bbbbbbbb", title: "事b", status: "running" }, { workId: "work-aaaaaaaa", title: "事a", status: "queued" }
+  ] });
   const pr = { url: "https://github.com/acme/app/pull/7", number: 7, state: "open" as const, fixes: 0, seenAt: "2026-01-01T00:00:00.000Z", changedAt: "2026-01-01T00:00:00.000Z", note: { kind: "comments" as const, text: "改个名字" } };
   assert.equal(summarize([{ ...work("a", "review"), pr }]).needs[0]?.pr, "comments");
-  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [] });
+  assert.deepEqual(summarize([work("c", "done"), work("d", "cancelled")]), { working: 0, attention: 0, line: undefined, needs: [], open: [] });
 });
 
 test("a next step that was not arranged before Biny quit brings the project back up", async (t) => {
@@ -137,6 +144,18 @@ test("a next step that was not arranged before Biny quit brings the project back
   assert.deepEqual(connects, ["p1"]);
   const { items } = await service.work("p1");
   assert.equal(items[0]?.then, "再改");
+});
+
+test("a project that was just handed work is connected once, so its questions can surface", async (t) => {
+  const { service, connects } = await fixture(t);
+  await takeProjectHandoffs();
+  const marks = path.join(personalStateDir(), "handoffs");
+  await mkdir(marks, { recursive: true });
+  await writeFile(path.join(marks, "a.json"), JSON.stringify({ projectId: "p1" }));
+  await writeFile(path.join(marks, "b.json"), JSON.stringify({ projectId: "removed" }));
+  await service.overview();
+  await service.overview();
+  assert.deepEqual(connects, ["p1"]);
 });
 
 test("dispatched work becomes a card in the project conversation; follow-ups name the work they went to", () => {

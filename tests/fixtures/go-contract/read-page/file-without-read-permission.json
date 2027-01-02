@@ -1,0 +1,26 @@
+{
+  "name": "file-without-read-permission",
+  "file": {
+    "kind": "regular",
+    "mode": 0,
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "requires": [
+    "unprivileged"
+  ],
+  "expected": {
+    "error": {
+      "code": "EACCES",
+      "message": "EACCES: permission denied, open '{base}/file.txt'"
+    }
+  },
+  "goError": "unsupported_file_access"
+}

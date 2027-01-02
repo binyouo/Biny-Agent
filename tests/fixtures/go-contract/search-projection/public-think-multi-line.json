@@ -1,0 +1,34 @@
+{
+  "name": "public-think-multi-line",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"<think>\\nhidden\\nmore hidden\\n</think>\\nvisible\\n\"}\n{\"type\":\"assistant_message\",\"content\":\"<thinking>\\nhidden\\n</thinking>visible on the closing line\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>one</think>first\\n<think>two\\n</think>second\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>a\\rb</think>carriage return is not a line break\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "\nvisible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "visible on the closing line",
+        "tokens": "visible on the closing line"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "first\nsecond",
+        "tokens": "first second"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "carriage return is not a line break",
+        "tokens": "carriage return is not line break"
+      }
+    ]
+  }
+}

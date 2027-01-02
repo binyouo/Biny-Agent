@@ -1,0 +1,172 @@
+{
+  "name": "context-state-fields-usage-anchor-valid",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"usageAnchor.fixedFingerprint valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.fixedFingerprint valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.messageFingerprints valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.messageFingerprints[] valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.messageFingerprints[] valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.messageFingerprints[] valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.inputTokens valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.inputTokens valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":-0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.inputTokens valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0.0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.inputTokens valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":1,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.inputTokens valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":1.0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.inputTokens valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":1e0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.inputTokens valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":1e-400,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.inputTokens valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":-1e-400,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.inputTokens valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0.5,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.inputTokens valid 9\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":4.9e-324,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.inputTokens valid 10\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":9007199254740992,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.inputTokens valid 11\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":1.7976931348623157e308,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.measuredAt valid 0\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.measuredAt valid 1\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-12-31T23:59:59.999Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.measuredAt valid 2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"0000-01-01T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.measuredAt valid 3\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"9999-12-31T23:59:59.999Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.measuredAt valid 4\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2024-02-29T12:30:45.678Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.measuredAt valid 5\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2000-02-29T00:00:00.001Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.measuredAt valid 6\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"0000-02-29T00:00:00.000Z\"}}}\n{\"type\":\"user_message\",\"content\":\"usageAnchor.measuredAt valid 7\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-02-28T09:08:07.060Z\"}}}\n{\"type\":\"assistant_message\",\"content\":\"usageAnchor.measuredAt valid 8\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"usageAnchor\":{\"fixedFingerprint\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"messageFingerprints\":[],\"inputTokens\":0,\"measuredAt\":\"2026-04-30T10:20:30.400Z\"}}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "usageAnchor.fixedFingerprint valid 0",
+        "tokens": "usageanchor.fixedfingerprint valid"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "usageAnchor.fixedFingerprint valid 1",
+        "tokens": "usageanchor.fixedfingerprint valid"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "usageAnchor.messageFingerprints valid 0",
+        "tokens": "usageanchor.messagefingerprints valid"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "usageAnchor.messageFingerprints[] valid 0",
+        "tokens": "usageanchor.messagefingerprints valid"
+      },
+      {
+        "line": 5,
+        "role": "user",
+        "content": "usageAnchor.messageFingerprints[] valid 1",
+        "tokens": "usageanchor.messagefingerprints valid"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "usageAnchor.messageFingerprints[] valid 2",
+        "tokens": "usageanchor.messagefingerprints valid"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "usageAnchor.inputTokens valid 0",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 8,
+        "role": "user",
+        "content": "usageAnchor.inputTokens valid 1",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "usageAnchor.inputTokens valid 2",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 10,
+        "role": "user",
+        "content": "usageAnchor.inputTokens valid 3",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 11,
+        "role": "assistant",
+        "content": "usageAnchor.inputTokens valid 4",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 12,
+        "role": "user",
+        "content": "usageAnchor.inputTokens valid 5",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 13,
+        "role": "assistant",
+        "content": "usageAnchor.inputTokens valid 6",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 14,
+        "role": "user",
+        "content": "usageAnchor.inputTokens valid 7",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 15,
+        "role": "assistant",
+        "content": "usageAnchor.inputTokens valid 8",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 16,
+        "role": "user",
+        "content": "usageAnchor.inputTokens valid 9",
+        "tokens": "usageanchor.inputtokens valid"
+      },
+      {
+        "line": 17,
+        "role": "assistant",
+        "content": "usageAnchor.inputTokens valid 10",
+        "tokens": "usageanchor.inputtokens valid 10"
+      },
+      {
+        "line": 18,
+        "role": "user",
+        "content": "usageAnchor.inputTokens valid 11",
+        "tokens": "usageanchor.inputtokens valid 11"
+      },
+      {
+        "line": 19,
+        "role": "assistant",
+        "content": "usageAnchor.measuredAt valid 0",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 20,
+        "role": "user",
+        "content": "usageAnchor.measuredAt valid 1",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 21,
+        "role": "assistant",
+        "content": "usageAnchor.measuredAt valid 2",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 22,
+        "role": "user",
+        "content": "usageAnchor.measuredAt valid 3",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 23,
+        "role": "assistant",
+        "content": "usageAnchor.measuredAt valid 4",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 24,
+        "role": "user",
+        "content": "usageAnchor.measuredAt valid 5",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 25,
+        "role": "assistant",
+        "content": "usageAnchor.measuredAt valid 6",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 26,
+        "role": "user",
+        "content": "usageAnchor.measuredAt valid 7",
+        "tokens": "usageanchor.measuredat valid"
+      },
+      {
+        "line": 27,
+        "role": "assistant",
+        "content": "usageAnchor.measuredAt valid 8",
+        "tokens": "usageanchor.measuredat valid"
+      }
+    ]
+  }
+}

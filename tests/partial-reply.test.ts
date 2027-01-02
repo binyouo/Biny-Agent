@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canContinueTurn, describeModelFailure, turnOutcome } from "../src/desktop/renderer/src/chatModel.js";
-import { buildSessionTimeline, type TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { canContinueTurn, describeModelFailure, turnOutcome } from "../src/presentation/chatModel.js";
+import { buildSessionTimeline, type TimelineTurn } from "../src/presentation/sessionTimeline.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 import { replaySessionEvents } from "../src/session/replay.js";
 

@@ -1,0 +1,20 @@
+{
+  "name": "crlf-then-cr-at-end-of-file",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "a\r\nb\r"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\nb\r",
+    "lines": 2,
+    "hasMore": false
+  }
+}

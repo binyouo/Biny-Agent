@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { createInspectorSessionProjector } from "../renderer/src/app/inspectorSessionProjection.js";
-import type { SessionFileChange } from "../renderer/src/sessionChanges.js";
-import type { TimelineTurn } from "../renderer/src/sessionTimeline.js";
+import { createInspectorSessionProjector } from "../../presentation/inspectorSessionProjection.js";
+import type { SessionFileChange } from "../../presentation/sessionChanges.js";
+import type { TimelineTurn } from "../../presentation/sessionTimeline.js";
 
 // 只推送文件摘要。长差异在展开后分段读，旧版本永远不能拼接到新版本上。
 export function createChangeReader() {

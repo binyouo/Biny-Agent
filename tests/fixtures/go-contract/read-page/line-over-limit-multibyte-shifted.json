@@ -1,0 +1,30 @@
+{
+  "name": "line-over-limit-multibyte-shifted",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "ab"
+      },
+      {
+        "repeat": {
+          "text": "中"
+        },
+        "count": 349525
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "error": {
+      "message": "File contains a line exceeding the 1048576-byte streamed line limit."
+    }
+  },
+  "goError": "unsupported_line_length"
+}

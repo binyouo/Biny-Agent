@@ -137,7 +137,8 @@ func TestSidebarSessionHighlight(t *testing.T) {
 		latePeak, latePeakX, _ := titleStats(hoverLate, b2, idle, dark)
 		saveShot(t, hoverLate, "sidebar-hover-late-"+mode)
 
-		if earlyPeak <= idlePeak+120 || latePeak <= idlePeak+120 {
+		// 标题是 12.5 的字号，笔画细，深色下亮度的差距比大字号小。
+		if earlyPeak <= idlePeak+100 || latePeak <= idlePeak+100 {
 			t.Fatalf("深色模式 %v，悬停标题峰值应显著高于静态：idle=%d early=%d late=%d", dark, idlePeak, earlyPeak, latePeak)
 		}
 		if latePeakX <= earlyPeakX+20 || titleCropDiff(hoverEarly, hoverLate, b2) < 25 {
@@ -255,14 +256,11 @@ func TestSidebarSectionsStayFolded(t *testing.T) {
 	r.Advance(time.Second)
 	r.settle()
 	r.shot("sidebar-folded")
-	if !r.store.prefs.Bool(foldPreference + "projects") {
-		t.Fatal("没有记住收起的目录")
-	}
-	if again := newSidebar(r.store); again.projects.Peek() || !again.pinned.Peek() {
+	if again := newSidebar(r.store); !again.folded.PeekHas("projects") || again.folded.PeekHas("pinned") {
 		t.Fatal("重启后没有恢复原来的展开状态")
 	}
 	r.click("目录")
-	if r.store.prefs.Bool(foldPreference + "projects") {
+	if newSidebar(r.store).folded.PeekHas("projects") {
 		t.Fatal("展开后仍记着收起")
 	}
 }

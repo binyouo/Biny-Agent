@@ -17,7 +17,6 @@
  * 状态由 Host 里各会话的运行事件推着走，所以你点进某件事的会话自己接着聊，卡片也会跟着变。
  */
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { AgentAttachment, AttachmentReference } from "../attachments/store.js";
@@ -25,9 +24,9 @@ import { readSessionEvents } from "../session/events.js";
 import { publicAssistantMessage, publicUserMessage } from "../session/publicMessage.js";
 import { agentDir, sessionFilePath } from "../session/store.js";
 import { updateSessionCatalogMetadata } from "../session/catalog.js";
-import { moveIntoPlace } from "../utils/fs.js";
 import { redactSecrets } from "../utils/secrets.js";
-import { isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot } from "./agentEvents.js";
+import { isTerminalRunEvent, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot } from "./agentEvents.js";
+import { BackgroundRecords, backgroundTaskActive, BackgroundTurns, waitingApproval, type BackgroundOutcome } from "./backgroundTask.js";
 import { WorktreeBaseBranchMismatchError, WorktreeDirtyError, WorktreeMergeConflictError } from "./host/worktree.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 import type { PersonalToolDecision } from "./personalPolicy.js";
@@ -96,8 +95,11 @@ const batchLimit = 20;
 /** 已经了结的只留最近这些；还等你处理的不受上限影响。 */
 const settledLimit = 300;
 
-const workDir = (persistenceRoot: string): string => path.join(agentDir(persistenceRoot), "work");
-export const projectWorkActive = (work: Pick<ProjectWork, "status">): boolean => work.status === "queued" || work.status === "running" || work.status === "waiting";
+const recordsIn = (persistenceRoot: () => string): BackgroundRecords<ProjectWork> => new BackgroundRecords({
+  directory: () => path.join(agentDir(persistenceRoot()), "work"), schema: workSchema,
+  id: ({ workId }) => workId, owns: (id) => workIdPattern.test(id), time: ({ createdAt }) => createdAt
+});
+export const projectWorkActive = (work: Pick<ProjectWork, "status">): boolean => backgroundTaskActive(work);
 /** 停在你这里的事，以及这一次停下的编号：同一次只提醒一回，处理过又停下算新的一次。 */
 export function attentionKey(work: ProjectWork): string | undefined {
   if (work.status !== "waiting" && work.status !== "review" && work.status !== "failed" && work.status !== "interrupted") return undefined;
@@ -130,34 +132,7 @@ const line = (text: string, limit: number): string => clip(redactSecrets(text).r
 
 /** 项目里的全部事，新的在前。读不了的单条记录跳过。 */
 export async function listProjectWork(persistenceRoot: string): Promise<ProjectWork[]> {
-  let names: string[];
-  try {
-    names = await fs.readdir(workDir(persistenceRoot));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  const works = await Promise.all(names.filter(name => workIdPattern.test(name.replace(/\.json$/u, ""))).map(async (name) => {
-    try {
-      const parsed = workSchema.safeParse(JSON.parse(await fs.readFile(path.join(workDir(persistenceRoot), name), "utf8")));
-      return parsed.success ? parsed.data : undefined;
-    } catch {
-      return undefined;
-    }
-  }));
-  return works.filter((work): work is ProjectWork => work !== undefined).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-}
-
-async function writeWork(persistenceRoot: string, work: ProjectWork): Promise<void> {
-  const target = path.join(workDir(persistenceRoot), `${work.workId}.json`);
-  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(temporary, `${JSON.stringify(workSchema.parse(work))}\n`, { mode: 0o600, flag: "wx" });
-    await moveIntoPlace(temporary, target);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
+  return await recordsIn(() => persistenceRoot).list();
 }
 
 export interface ProjectWorkRuntime {
@@ -207,10 +182,7 @@ export interface Relay {
 
 interface Entry {
   work: ProjectWork;
-  runId?: string;
-  /** 这一轮的结局；会话空闲且没有排队消息时据此收尾。 */
-  last?: { status: "completed" | "failed" | "cancelled"; reason?: string };
-  output?: string;
+  readonly turns: BackgroundTurns;
   /** 正在跑的开 PR 的命令。 */
   opening?: string;
   /** 下次读 PR 的时间，和连着几次没读到。 */
@@ -226,7 +198,6 @@ interface Entry {
   changed?: boolean;
   /** 正在检查；里面是检查之前的回复，检查没跑成时照旧用它。 */
   checking?: { output?: string };
-  saving: Promise<void>;
   progressTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -241,7 +212,11 @@ export class ProjectWorkService {
   private pullRequestTimer: ReturnType<typeof setInterval> | undefined;
   private reading = false;
 
-  constructor(private readonly options: ProjectWorkServiceOptions) {}
+  private readonly records: BackgroundRecords<ProjectWork>;
+
+  constructor(private readonly options: ProjectWorkServiceOptions) {
+    this.records = recordsIn(options.persistenceRoot);
+  }
 
   start(): void {
     if (!this.stopped) return;
@@ -298,7 +273,7 @@ export class ProjectWorkService {
       requests: [{ text: clip(redactSecrets(asked?.text || task), 1_900), at: now, ...fileNames(files) }], pending: task,
       pendingFiles: files.length ? files : undefined, batch: asked?.id, then: thenText(input.then), model, createdAt: now, updatedAt: now
     };
-    const entry: Entry = { work, toCheck: true, saving: Promise.resolve() };
+    const entry: Entry = { work, toCheck: true, turns: new BackgroundTurns() };
     this.entries.set(work.workId, entry);
     await this.save(entry);
     this.pump();
@@ -364,7 +339,7 @@ export class ProjectWorkService {
     // 你说了话，这一轮就是你要的：做完照常给你看，检查重新有三次机会。
     this.update(entry, { fixing: undefined, pr: entry.work.pr && { ...entry.work.pr, fixes: 0 } });
     const { status, question, sessionId } = entry.work;
-    if ((status === "running" || status === "waiting") && entry.runId && !entry.stopRequested) {
+    if ((status === "running" || status === "waiting") && entry.turns.runId && !entry.stopRequested) {
       try {
         // 正在做：插进当前回合，来不及插的由运行时排成下一轮。刚好结束时会抛错，改为接着再开一轮。
         const { attachments, missing } = await this.loadFiles(files);
@@ -406,13 +381,13 @@ export class ProjectWorkService {
     if (entry.work.status === "queued") this.settle(entry, { status: "cancelled" });
     else {
       entry.stopRequested = true;
-      if (entry.runId) {
+      if (entry.turns.runId) {
         const runtime = await this.live(entry);
-        runtime.cancelRun(entry.runId, "cancelled");
+        runtime.cancelRun(entry.turns.runId, "cancelled");
         this.check(entry, runtime.getSnapshot());
       }
     }
-    await entry.saving;
+    await this.records.flush(workId);
     return { ...entry.work };
   }
 
@@ -454,10 +429,9 @@ export class ProjectWorkService {
     if (!entry) return;
     const event = update.event;
     if (event) this.receive(entry, event);
-    const permission = pendingPermission(update.snapshot);
     const { status, question } = entry.work;
-    const waiting = permission ? { id: permission.requestId, text: permission.request.reason ?? permission.request.title ?? permission.request.tool }
-      : question && { id: question.toolCallId, text: question.input.questions[0]!.question };
+    const waiting = waitingApproval(update.snapshot)
+      ?? (question && { id: question.toolCallId, text: question.input.questions[0]!.question });
     if (waiting && (status === "running" || status === "waiting") && entry.work.waitingFor !== waiting.id) {
       this.update(entry, { status: "waiting", waitingFor: waiting.id, progress: line(waiting.text, 280) });
       void this.save(entry);
@@ -469,10 +443,8 @@ export class ProjectWorkService {
   }
 
   private receive(entry: Entry, event: AgentHostEvent): void {
+    entry.turns.receive(event);
     if (event.type === "run.started") {
-      entry.runId = event.runId;
-      entry.last = undefined;
-      entry.output = undefined;
       if (entry.work.status !== "running") {
         this.update(entry, { status: "running", ...idle, reason: undefined, endedAt: undefined });
         void this.save(entry);
@@ -495,21 +467,14 @@ export class ProjectWorkService {
         this.update(entry, { pr: opened, mergedAt: undefined });
         void this.save(entry);
       }
-    } else if (event.type === "assistant.completed") {
-      entry.output = event.content;
-    } else if (isTerminalRunEvent(event)) {
-      if (entry.work.question) this.update(entry, { question: undefined });
-      entry.last = event.type === "run.completed" ? { status: "completed" }
-        : event.type === "run.cancelled" || event.type === "run.aborted" ? { status: "cancelled", reason: event.reason }
-          : { status: "failed", reason: event.type === "run.failed" ? event.error : event.type === "run.blocked" ? event.summary : event.reason };
-    }
+    } else if (isTerminalRunEvent(event) && entry.work.question) this.update(entry, { question: undefined });
   }
 
   /** 会话空闲、没有排队消息时收尾；期间又补充了要求的，接着再开一轮。 */
   private check(entry: Entry, snapshot: InteractiveRuntimeSnapshot): void {
-    if (!entry.last || runtimeIsBusy(snapshot) || snapshot.queuedMessages?.length) return;
-    const last = entry.last;
-    entry.last = undefined;
+    const last = entry.turns.settled(snapshot);
+    if (!last) return;
+    entry.turns.last = undefined;
     // Host 正在退出：留着「在做」，下次启动时标成中断，而不是当成你让它停的。
     if (this.stopped && last.status !== "completed" && !entry.stopRequested) return;
     // 停下时会清掉没交出去的内容，所以这里还有的都是之后又补充的。
@@ -517,7 +482,7 @@ export class ProjectWorkService {
       this.update(entry, { status: "queued", ...idle });
       entry.followUp = true;
       entry.stopRequested = undefined;
-      entry.runId = undefined;
+      entry.turns.runId = undefined;
       entry.checking = undefined;
       void this.save(entry);
       this.pump();
@@ -529,7 +494,7 @@ export class ProjectWorkService {
     }
     if (entry.checking && last.status === "failed" && !entry.stopRequested) {
       // 事情已经做完，只是检查没跑成。
-      entry.output = entry.checking.output;
+      entry.turns.output = entry.checking.output;
       this.settle(entry, { status: "completed" });
       return;
     }
@@ -539,9 +504,9 @@ export class ProjectWorkService {
   /** 给你看之前，让它在同一个会话里对照要求检查一遍，漏掉的当场补上。每次交代只检查一遍。 */
   private async verify(entry: Entry): Promise<void> {
     const { workId } = entry.work;
-    const output = entry.output;
+    const output = entry.turns.output;
     entry.toCheck = undefined;
-    entry.runId = undefined;
+    entry.turns.runId = undefined;
     entry.checking = { output };
     this.update(entry, { progress: checkingText });
     void this.save(entry);
@@ -550,17 +515,17 @@ export class ProjectWorkService {
       if (entry.stopRequested) { this.settle(entry, { status: "cancelled" }); return; }
       // 你正好在这个会话里开始说话：等那一轮结束再收尾。
       if (runtimeIsBusy(runtime.getSnapshot())) { entry.checking = undefined; return; }
-      entry.runId = runtime.submitPrompt(projectWorkCheckInput, [], { continuationSource: `${projectWorkCheckSource}${workId}`, allowUserInput: true }, checkContext(entry.work)).runId;
+      entry.turns.runId = runtime.submitPrompt(projectWorkCheckInput, [], { continuationSource: `${projectWorkCheckSource}${workId}`, allowUserInput: true }, checkContext(entry.work)).runId;
     } catch (error) {
       warn(`「${entry.work.title}」没有检查`, error);
-      entry.output = output;
+      entry.turns.output = output;
       this.settle(entry, { status: "completed" });
     }
   }
 
-  private settle(entry: Entry, last: NonNullable<Entry["last"]>): void {
+  private settle(entry: Entry, last: BackgroundOutcome): void {
     const now = this.timestamp();
-    const output = publicAssistantMessage(entry.output ?? "").trim();
+    const output = publicAssistantMessage(entry.turns.output ?? "").trim();
     const { fixing, pr } = entry.work;
     // 刚推送完 GitHub 可能还没换到新的提交，等一会儿再读，免得当成没修好。
     entry.readAt = fixing ? (this.options.now?.() ?? Date.now()) + 10_000 : undefined;
@@ -574,7 +539,7 @@ export class ProjectWorkService {
       result: output ? clip(redactSecrets(output), 8_000) : last.status === "completed" ? undefined : entry.work.result,
       reason: last.status === "completed" || !last.reason ? undefined : clip(redactSecrets(last.reason), 900)
     });
-    entry.runId = undefined;
+    entry.turns.runId = undefined;
     entry.stopRequested = undefined;
     entry.followUp = undefined;
     entry.checking = undefined;
@@ -621,11 +586,11 @@ export class ProjectWorkService {
         await runtime.steer(text, attachments, { continuationSource: source(workId) });
         this.update(entry, taken);
       } else {
-        entry.last = undefined;
+        entry.turns.last = undefined;
         entry.changed = undefined;
         this.update(entry, taken);
         const { fixing, pr } = entry.work;
-        entry.runId = fixing && pr
+        entry.turns.runId = fixing && pr
           ? runtime.submitPrompt(projectWorkFixInput, [], { continuationSource: `${projectWorkFixSource}${workId}`, allowUserInput: true }, `${workContext(entry.work)}\n\n${fixChecksContext(pr)}`).runId
           : runtime.submitPrompt(text, attachments, { continuationSource: source(workId), allowUserInput: true }, workContext(entry.work)).runId;
         // 评论已经交过去了。
@@ -795,7 +760,7 @@ export class ProjectWorkService {
   private async load(): Promise<void> {
     for (const work of await listProjectWork(this.options.persistenceRoot())) {
       if (this.entries.has(work.workId)) continue;
-      const entry: Entry = { work, toCheck: work.status === "queued", saving: Promise.resolve() };
+      const entry: Entry = { work, toCheck: work.status === "queued", turns: new BackgroundTurns() };
       this.entries.set(work.workId, entry);
       if (work.sessionId) this.bySession.set(work.sessionId, entry);
       if (work.fixing) {
@@ -841,9 +806,8 @@ export class ProjectWorkService {
 
   /** 同一件事按顺序落盘，每次写当时最新的状态。 */
   private save(entry: Entry): Promise<void> {
-    entry.saving = entry.saving.then(async () => await writeWork(this.options.persistenceRoot(), entry.work))
+    return this.records.save(entry.work.workId, () => entry.work)
       .catch((error: unknown) => warn(`「${entry.work.title}」的记录没有写下`, error));
-    return entry.saving;
   }
 
   private async prune(): Promise<void> {
@@ -851,7 +815,7 @@ export class ProjectWorkService {
     for (const { workId, sessionId } of settled.slice(settledLimit)) {
       this.entries.delete(workId);
       if (sessionId) this.bySession.delete(sessionId);
-      await fs.rm(path.join(workDir(this.options.persistenceRoot()), `${workId}.json`), { force: true });
+      await this.records.remove(workId);
     }
   }
 

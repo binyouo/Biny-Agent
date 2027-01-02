@@ -121,6 +121,8 @@ export interface AgentRuntimeContext {
   recorder: SessionRecorder;
   contextMemory?: ContextMemory;
   toolRegistry: ToolRegistry;
+  /** 按编辑模式重建 Read 时交给它，见 ToolContext.readPage。 */
+  readPage?: import("../tools/types.js").ReadPageProvider;
   prepareToolDiscovery?: (query?: string, signal?: AbortSignal) => Promise<{ pending: string[]; timedOut: boolean }>;
   permissionManager?: PermissionManager;
   confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
