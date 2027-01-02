@@ -6,9 +6,13 @@ import { createToolOperationId } from "../../src/tools/types.js";
 import { maxMessagesNesting, type LocatedPage } from "./sessionMessagesReference.js";
 import { expectedSummaryRefusal } from "./sessionSummaryRefusal.js";
 
-export type Replayed = { replay: SessionReplay } | { error: string };
+/** events 是文件里的顺序；replay.events 里恢复的结果已经移到调用后面。 */
+export type Replayed = { replay: SessionReplay; events: readonly SessionEvent[] } | { error: string };
 export function replayBytes(bytes: Buffer): Replayed {
-  try { return { replay: replaySessionEvents(parseSessionEvents(bytes.toString("utf8")), { includeCompactedMessages: true }) }; } catch (error) { return { error: (error as Error).message }; }
+  try {
+    const events = parseSessionEvents(bytes.toString("utf8"));
+    return { replay: replaySessionEvents(events, { includeCompactedMessages: true }), events };
+  } catch (error) { return { error: (error as Error).message }; }
 }
 
 /**
@@ -18,7 +22,7 @@ export function replayBytes(bytes: Buffer): Replayed {
 export function expectedMessagesRefusal(bytes: Buffer, replayed: Replayed): string | undefined {
   const byFile = expectedSummaryRefusal(bytes, maxMessagesNesting);
   if (byFile) return byFile;
-  if ("error" in replayed || isStricter(replayed.replay.events)) return "unsupported_invalid_history";
+  if ("error" in replayed || isStricter(replayed.events)) return "unsupported_invalid_history";
   return replayed.replay.recoveredToolResults.length ? "unsupported_open_tool_call" : undefined;
 }
 
