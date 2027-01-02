@@ -190,7 +190,7 @@ func (w *projectWork) banner() {
 		at := desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}
 		project, listed := s.catalog.project(at.ProjectID)
 		switch {
-		case at.SessionID == "" || !listed || project.Name == "" || s.isPersonalProject(at.ProjectID) || s.isProjectMain(at):
+		case at.SessionID == "" || !listed || project.Name == "" || s.isPersonalViewing() || s.isProjectMain(at):
 			return ""
 		case w.ofSession(at.SessionID) != nil:
 			return "由「" + project.Name + "」统筹"
