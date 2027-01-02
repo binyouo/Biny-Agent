@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
+import { installedVersion } from "../../utils/installation.js";
 import { moveIntoPlace } from "../../utils/fs.js";
 import { redactSecrets } from "../../utils/redaction.js";
 import { localIpcEndpoint, secureLocalIpcEndpoint } from "../../utils/localIpc.js";
@@ -158,6 +159,16 @@ export function runtimeHostLaunchPlan(
   }
   if (process.versions.electron !== undefined) env.ELECTRON_RUN_AS_NODE = "1";
   return { executable: environment.execPath, args: [...nodeArgs, ...hostArgs], env };
+}
+
+/** 按这些参数启动的 Host 会是哪个版本；借桌面版启动又读不出它的版本时返回 unknown，调用方不据此替换。 */
+export function runtimeHostLaunchVersion(options: Pick<RuntimeHostSpawnOptions, "configDir" | "electronAppPath">): string {
+  const configDir = options.configDir ?? globalConfigDir();
+  if (options.electronAppPath !== undefined || process.versions.electron !== undefined || !existsSync(path.join(configDir, "credentials.enc"))) return installedVersion();
+  try {
+    const { version } = asRecord(JSON.parse(readFileSync(path.join(desktopApplicationLaunch(configDir).appPath, "package.json"), "utf8")));
+    return typeof version === "string" ? version : "unknown";
+  } catch { return "unknown"; }
 }
 
 export interface DesktopLaunch {
@@ -348,6 +359,7 @@ export async function readRegistration(paths: RuntimeHostPaths): Promise<HostReg
     ) return undefined;
     return {
       protocolVersion: registration.protocolVersion as number,
+      appVersion: typeof registration.appVersion === "string" ? registration.appVersion : undefined,
       endpoint: paths.endpoint,
       registrationPath: paths.registrationPath,
       lockPath: paths.lockPath,

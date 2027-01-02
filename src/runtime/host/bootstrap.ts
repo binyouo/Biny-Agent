@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
+import { installedVersion } from "../../utils/installation.js";
 import type { InteractiveAgentHost } from "../InteractiveAgentRuntime.js";
 import { issueRuntimeHostAccessCredential } from "./credentials.js";
 import { acquireHostLock, ensureRuntimeHostDirectory, removeRegistration, removeSocketIfStale, runtimeHostPaths, writeRegistration } from "./lifecycle.js";
@@ -21,6 +22,7 @@ export async function startRuntimeHost(
   const token = issueRuntimeHostAccessCredential().secret;
   const registration: HostRegistration = {
     protocolVersion,
+    appVersion: installedVersion(),
     endpoint: paths.endpoint,
     registrationPath: paths.registrationPath,
     lockPath: paths.lockPath,

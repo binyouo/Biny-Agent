@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { GoBackendConfig } from "../../config/schema.js";
+import { installedVersion, installRoot } from "../../utils/installation.js";
 import { GoBackendClient } from "./client.js";
 import type { GoBackendFallback } from "./fallbackLog.js";
 import { GoBackendError, type GoBackendFailureReason } from "./protocol.js";
@@ -168,22 +168,4 @@ function resolveBinary(root: string, configured?: string): string {
   const file = path.resolve(root, configured ?? `out/native/biny-server${process.platform === "win32" ? ".exe" : ""}`);
   if (!statSync(file, { throwIfNoEntry: false })?.isFile()) throw new GoBackendError("binary_not_found", `Go backend binary not found: ${file}`);
   return file;
-}
-
-/** 源码、dist 和打包后的 out/main 离根目录的层数不同，因此向上找最近的 package.json。 */
-function installRoot(): string {
-  const start = path.dirname(fileURLToPath(import.meta.url));
-  for (let directory = start; ; directory = path.dirname(directory)) {
-    if (existsSync(path.join(directory, "package.json"))) return directory;
-    if (directory === path.dirname(directory)) return start;
-  }
-}
-
-function installedVersion(): string {
-  try {
-    const { version } = JSON.parse(readFileSync(path.join(installRoot(), "package.json"), "utf8")) as { version?: unknown };
-    return typeof version === "string" ? version : "unknown";
-  } catch {
-    return "unknown";
-  }
 }

@@ -180,6 +180,8 @@ import { perfNow, recordPerfPhase } from "../../../observability/perfTiming.js";
 interface ManagedRuntime {
   runtime: RuntimeHostClient;
   host?: RuntimeHostServer;
+  /** 预热时连上的 Host 已经检查过版本；同时到来的操作等同一次。 */
+  ownerCurrent?: Promise<void>;
   unsubscribe(): void;
 }
 
@@ -2872,7 +2874,38 @@ export class DesktopAgentManager {
   private async ensureRuntime(projectId: string): Promise<ManagedRuntime> {
     const managed = await this.getRuntime(projectId, true);
     if (!managed) throw new Error("Runtime Host initialization did not produce a client.");
+    if (this.detachedHostAppPath === undefined || managed.host) return managed;
+    // 预热只连接、不启动，可能连着升级前的 Host；真正要用时再换掉。
+    managed.ownerCurrent ??= (async () => {
+      const project = this.projects.requireProject(projectId);
+      await managed.runtime.keepOwnerCurrent(this.hostSpawnOptions(project));
+    })();
+    try { await managed.ownerCurrent; }
+    catch (error) { managed.ownerCurrent = undefined; throw error; }
     return managed;
+  }
+
+  /** 后台作为独立进程启动时用的安装位置；测试和没有安装包时在本进程里跑。 */
+  private get detachedHostAppPath(): string | undefined {
+    return this.configStore.supportsDetachedRuntimeHost === false ? undefined : this.runtimeHostAppPath;
+  }
+
+  private hostConfigDir(): string {
+    const configPath = this.configStore.configPath?.();
+    return configPath === undefined ? globalConfigDir() : path.dirname(configPath);
+  }
+
+  private hostSpawnOptions(project: DesktopProject) {
+    return {
+      lifecycleMode: "ephemeral" as const,
+      idleGraceMs: DESKTOP_HOST_IDLE_GRACE_MS,
+      workspaceRoot: project.path,
+      configDir: this.hostConfigDir(),
+      attachmentRoot: this.projects.attachmentsRoot(project),
+      electronAppPath: this.detachedHostAppPath,
+      sessionId: undefined,
+      resumeInterrupted: false
+    };
   }
 
   async attachRemoteClient(projectId: string): Promise<{ workspaceRoot: string; client: RuntimeHostClient }> {
@@ -2951,22 +2984,12 @@ export class DesktopAgentManager {
     let runtime: RuntimeHostClient | undefined;
     let host: RuntimeHostServer | undefined;
     let attached: RuntimeHostClient | undefined;
-    const supportsDetachedRuntimeHost = this.configStore.supportsDetachedRuntimeHost !== false
-      && this.runtimeHostAppPath !== undefined;
-    const configPath = this.configStore.configPath?.();
-    const configDir = configPath === undefined ? globalConfigDir() : path.dirname(configPath);
+    const configDir = this.hostConfigDir();
     let published = false;
     try {
-      if (allowSpawn && supportsDetachedRuntimeHost) {
+      if (allowSpawn && this.detachedHostAppPath !== undefined) {
         const connected = await connectOrSpawnRuntimeHostWithOwnership(persistenceRoot, {
-          lifecycleMode: "ephemeral",
-          idleGraceMs: DESKTOP_HOST_IDLE_GRACE_MS,
-          workspaceRoot: project.path,
-          configDir,
-          attachmentRoot: this.projects.attachmentsRoot(project),
-          electronAppPath: this.runtimeHostAppPath,
-          sessionId: undefined,
-          resumeInterrupted: false,
+          ...this.hostSpawnOptions(project),
           clientId: `desktop-${process.pid}`,
           surface: "desktop",
           keepAlive: this.activeProjectId === projectId,

@@ -27,6 +27,8 @@ export interface RuntimeHostSessionSummary {
 
 export interface HostRegistration {
   protocolVersion: number;
+  /** 启动这个 Host 的 Biny 版本；0.1.3 及更早的没有写。 */
+  appVersion?: string;
   endpoint: string;
   registrationPath: string;
   lockPath: string;

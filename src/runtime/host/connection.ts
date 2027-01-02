@@ -48,7 +48,14 @@ export async function connectRuntimeHost(
       spawnOptions: options.spawnOptions,
       environmentTakeover: !identityMatches
     });
-    if (identityMatches) return client;
+    if (identityMatches) {
+      // 命令行常由 Host 自己的会话调用，只有桌面端和终端界面负责换掉旧版本的 Host。
+      if (options.spawnOptions && options.surface !== "cli" && options.surface !== undefined) {
+        try { await client.keepOwnerCurrent(); }
+        catch (error) { await client.close().catch(() => undefined); throw error; }
+      }
+      return client;
+    }
     try {
       await client.restartOwner();
       return client;
