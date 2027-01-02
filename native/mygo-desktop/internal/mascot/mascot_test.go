@@ -57,7 +57,7 @@ func TestExpressions(t *testing.T) {
 	}
 	states["sleeping-work"] = State{Vital: "sleeping", Act: "work"}
 	// 大图只在留截图时画，平时用接近侧栏的大小。
-	size := float32(80)
+	size := float32(44)
 	if os.Getenv("BINY_MYGO_SHOTS") != "" {
 		size = 240
 	}

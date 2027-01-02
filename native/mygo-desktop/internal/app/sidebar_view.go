@@ -112,16 +112,7 @@ func (d *sidebar) selectionBar() {
 func countOr0(count int) string { return firstOf(countLabel(count, false), "0") }
 
 func (d *sidebar) sections() {
-	s := d.s
-	biny := mascot.New(s.mascotState, s.pointer)
-	open := func() { biny.Tap(); s.OpenPersonal() }
-	ui.ButtonBase().Label("Biny").Tooltip(func() string { return s.mascotState().Text() }).AccessSelected(d.personalActive).FocusRing(false).OnClick(open).Style(
-		st.Size(80), st.NoShrink(true), st.AlignSelf(st.Center), st.Margin(4, 0, 0, 0), st.Padding(4), st.Radius(40),
-		st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.SidebarBorder}), st.Hover(st.Shadow(st.BoxShadow{Spread: 1, Inset: true, Color: kit.Border})),
-		st.Pressed(st.Scale(0.96)),
-		st.When(d.personalActive, st.Shadow(st.BoxShadow{Spread: 1.5, Inset: true, Color: kit.Secondary})), kit.FocusRing, kit.Interactive(kit.Quick),
-	).Children(func() { biny.View() })
-
+	d.personalRow()
 	d.nav()
 	ui.Show(func() bool {
 		return len(d.workProjects(true)) > 0 || len(d.tree.Get().pinned) > 0 || len(d.section(true)) > 0
@@ -150,6 +141,25 @@ func (d *sidebar) sections() {
 	ui.Show(func() bool { return len(d.tree.Get().loose) > 0 }, func() {
 		d.sectionView("对话", "dialogue", d.dialogue, func() int { return len(d.tree.Get().loose) }, nil, func() {
 			d.collapsibleList("", dialogueSessionLimit, func() []desk.SessionRef { return d.tree.Get().loose })
+		})
+	})
+}
+
+// personalRow 是个人助手的入口：小头像在左，名字和它现在的状态在右。
+func (d *sidebar) personalRow() {
+	s := d.s
+	biny := mascot.New(s.mascotState, s.pointer)
+	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(0, 8)).Children(func() {
+		ui.ButtonBase().Label("Biny").AccessSelected(d.personalActive).FocusRing(false).OnClick(func() { biny.Tap(); s.OpenPersonal() }).Style(
+			st.Width(st.Fill), st.Justify(st.Start), st.Align(st.Center), st.Gap(10), st.Padding(6, 8), st.Radius(10),
+			st.Hover(st.Background(kit.Hover)), st.When(d.personalActive, st.Background(sessionTint), st.Hover(st.Background(sessionTint))), kit.FocusRing, kit.Interactive(hoverTime),
+		).Children(func() {
+			ui.Box().Style(st.Size(44), st.NoShrink(true), st.Radius(22), st.Shadow(st.BoxShadow{Spread: 1, Color: kit.Border})).Children(func() { biny.View() })
+			ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
+				ui.Text("Biny").Style(st.SingleLine(true), kit.Font(kit.SizeBody), st.LineHeight(1.35), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
+				// 没事时写明这是谁，状态来去时这一行不跳动。
+				ui.Text(func() string { return firstOf(s.mascotState().Status(), "个人助手") }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(12), st.LineHeight(1.3), st.TextColor(kit.Tertiary))
+			})
 		})
 	})
 }
