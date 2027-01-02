@@ -744,6 +744,8 @@ export class RuntimeHostExecution {
             readFastMode(payload.fastMode)
           );
           this.host.trackCompletion(submitted);
+          // 消息要先落盘才有运行事件。先告诉客户端已经在运行，它收到回执就打开会话时才不会当成找不到。
+          this.host.publishSnapshot(runtime);
           return { accepted: true, sessionId: runtime.getSnapshot().info.sessionId, revision: runtime.getSnapshot().revision,
             result: { runId: submitted.runId, messageId: submitted.messageId } };
         } catch (error) {
