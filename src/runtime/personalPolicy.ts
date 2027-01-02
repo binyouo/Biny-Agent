@@ -162,10 +162,34 @@ const shellSend = new RegExp([
 ].join("|"), "iu");
 const shellWeb = /\b(?:curl|wget)\b/iu;
 const shellBrowser = /\bbiny\s+(?:browser|iab|cu|computer)\b/iu;
-const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu|computer)\s+(?:[\w-]+\s+)?(?:act|action|sequence|click|fill|type|press|select|drag|eval|cdp|cua|submit)\b|\bbiny\s+iab\s+(?:dom|locator)-action\b/iu;
+const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu|computer)\s+(?:[\w-]+\s+)?(?:act|action|sequence|click|fill|type|press|select|drag|eval|cdp|cua|submit)\b|\bbiny\s+iab\s+dom-action\b|\bbiny\s+iab\s+locator\b[\s\S]*\bm\\?["']?\s*:\s*\\?["'](?:click|dblclick|fill|type|press|check|uncheck|selectOption)\b/iu;
 /** 按编号或坐标点击的命令：编号里看不出按钮写着什么，要另外写明名称。 */
 const shellRefClick = /\bbiny\s+(?:browser\s+click|cu\s+click)\b/iu;
-const shellJsonClick = /\bbiny\s+(?:iab\s+(?:dom-action|cua)|computer\s+(?:action|sequence))\b[\s\S]*click/iu;
+const shellJsonInput = /\bbiny\s+(?:iab\s+(?:dom-action|cua)|computer\s+(?:action|sequence))\b/iu;
+/** 会把引号里的文字当命令执行的写法。 */
+const nestedShell = /(?:^|[\s/])(?:(?:ba|z|da|k)?sh|eval|ssh|xargs)\s/u;
+
+/**
+ * 按引号外的分隔符拆成一条条命令。code 去掉了带空格的引号内容，提交说明或搜索词里提到命令名时不会当成在执行；
+ * 引号里的文字也会执行时（bash -c、$(...)）保留原文。
+ */
+function shellCommands(source: string): Array<{ text: string; code: string }> {
+  const commands: Array<{ text: string; code: string }> = [];
+  let text = "", code = "";
+  const finish = (): void => {
+    if (nestedShell.test(code) || /\$\(|`/u.test(text)) commands.push(...text.split(/[;&|\n]+/u).map(part => ({ text: part, code: part })));
+    else commands.push({ text, code });
+    text = code = "";
+  };
+  for (const [token] of source.replace(/\\\r?\n/gu, " ").matchAll(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[;&|\n]+|[\s\S]/gu)) {
+    if (/^[;&|\n]/u.test(token)) { finish(); continue; }
+    text += token;
+    if (token.length < 2 || token.startsWith("\\")) code += token;
+    else if (!/\s/u.test(token)) code += token.slice(1, -1);
+  }
+  finish();
+  return commands;
+}
 
 /** 点击没有写明按钮名称，判断不出是不是付款。 */
 function unnamedClick(toolName: string, args: unknown): boolean {
@@ -176,8 +200,8 @@ function unnamedClick(toolName: string, args: unknown): boolean {
   if (toolName === "ComputerAction") return !named && (args.action === "click" || args.action === "perform_secondary_action");
   if (toolName === "ComputerSequence") return Array.isArray(args.actions) && args.actions.some(step => unnamedClick("ComputerAction", step));
   if (toolName !== "Bash" || typeof args.command !== "string") return false;
-  return args.command.split(/[;&|\n]+/u).some(part => shellRefClick.test(part) && !/--element[\s=]/u.test(part))
-    || shellJsonClick.test(args.command) && !/element\\?["']?\s*:/u.test(args.command);
+  return shellCommands(args.command).some(({ text, code }) => shellRefClick.test(code) && !/--element[\s=]/u.test(code)
+    || shellJsonInput.test(code) && /click/iu.test(text) && !/element\\?["']?\s*:/u.test(text));
 }
 
 /** 一次工具调用涉及哪些类别；不涉及任何类别的调用不受个人助手设置影响。 */

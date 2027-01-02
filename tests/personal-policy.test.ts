@@ -39,6 +39,8 @@ const cases: Array<{ name: string; tool: string; capability?: string; args: unkn
   { name: "driving the browser from the shell", tool: "Bash", args: { command: "biny iab screenshot" }, expected: ["files", "browser"] },
   { name: "buying through the browser CLI", tool: "Bash", args: { command: "biny iab click 'button.buy-now' # Buy now" }, expected: ["files", "browser", "spend"] },
   { name: "buying by ref through the browser CLI", tool: "Bash", args: { command: "biny browser click e12 --element 'Confirm and pay'" }, expected: ["files", "browser", "spend"] },
+  { name: "buying by name through the built-in browser CLI", tool: "Bash", args: { command: `biny iab locator '{"steps":[{"m":"getByRole","role":"button","name":"Buy now"}],"action":{"m":"click"}}'` }, expected: ["files", "browser", "spend"] },
+  { name: "only reading a checkout button through the browser CLI", tool: "Bash", args: { command: `biny iab locator '{"steps":[{"m":"getByText","text":"Buy now"}],"action":{"m":"count"}}'` }, expected: ["files", "browser"] },
   { name: "buying by ref in the built-in browser", tool: "BrowserDOMAction", args: { snapshotId: "s", ref: "e3", element: "Place order", action: { m: "click" } }, expected: ["browser", "spend"] },
   { name: "a goal update", tool: "GoalUpdate", args: {}, expected: [] }
 ];
@@ -68,6 +70,9 @@ test("a click by ref or position has to name its button, or whether it pays stay
   const unnamed: Array<[string, unknown]> = [
     ["Bash", { command: "biny browser click e12" }],
     ["Bash", { command: "biny browser click e1 --element Next && biny browser click e2" }],
+    ["Bash", { command: "bash -c 'biny browser click e2'" }],
+    ["Bash", { command: 'echo "$(biny browser click e2)"' }],
+    ["Bash", { command: "biny 'browser' \"click\" e2" }],
     ["Bash", { command: "biny cu click e3 --pid 1" }],
     ["Bash", { command: `biny iab dom-action '{"snapshotId":"s","ref":"e3","action":{"m":"click"}}'` }],
     ["BrowserDOMAction", { snapshotId: "s", ref: "e3", action: { m: "click" } }],
@@ -83,6 +88,9 @@ test("a click by ref or position has to name its button, or whether it pays stay
   }
   const named: Array<[string, unknown]> = [
     ["Bash", { command: "biny browser click e12 --element 'Next page'" }],
+    ["Bash", { command: "biny browser click 'a[href=\"?p=1&q=2\"]' --element 'Next page'" }],
+    ["Bash", { command: "biny browser click e12 \\\n  --element 'Save & continue'" }],
+    ["Bash", { command: "git commit -m 'Explain biny browser click e12'" }],
     ["Bash", { command: `biny iab dom-action '{"snapshotId":"s","ref":"e3","element":"Next","action":{"m":"click"}}'` }],
     ["Bash", { command: "biny browser type e5 hello" }],
     ["BrowserDOMAction", { snapshotId: "s", ref: "e3", element: "Next", action: { m: "click" } }],
