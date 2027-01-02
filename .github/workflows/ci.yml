@@ -17,6 +17,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # 只有每日定时和手动运行生成与发布一致的压缩包，压缩一次要 5 到 8 分钟。
+  FULL_PACKAGE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+
 jobs:
   plan:
     name: Test impact plan
@@ -123,7 +127,7 @@ jobs:
         run: pnpm lint
 
       - name: Test CI selection, runner, model metadata and release policy
-        run: node --test scripts/build-project.test.mjs scripts/ci-test-plan.test.mjs scripts/run-tests.test.mjs scripts/sync-model-metadata.test.mjs scripts/release-desktop.test.mjs
+        run: node --test scripts/build-project.test.mjs scripts/run-go-tests.test.mjs scripts/ci-test-plan.test.mjs scripts/run-tests.test.mjs scripts/sync-model-metadata.test.mjs scripts/release-desktop.test.mjs
 
   test:
     needs: [plan]
@@ -291,10 +295,14 @@ jobs:
         with:
           lane: macos
           native: "true"
-      # 聊天画面核对和回放使用同一份运行时，只构建一次。
+      # 聊天画面核对和回放使用同一份运行时，只构建一次。后面的步骤会逐次调用 go test，构建时顺便编译好，到时直接用缓存。
       - name: Build MyGo runtime
         id: mygo_build
-        run: node scripts/build-mygo-beta.mjs --runtime-only
+        run: |
+          (cd native/mygo-desktop && go test -mod=readonly -run '^$' . ./internal/app && go test -mod=readonly -race -run '^$' ./internal/panels) &
+          tests=$!
+          node scripts/build-mygo-beta.mjs --runtime-only
+          wait "$tests"
 
       - name: Rendering check - Check chat rendering
         id: compare_chat
@@ -379,13 +387,11 @@ jobs:
       - name: Native UI - Test settings and windows with race detection
         id: native_race
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        working-directory: native/mygo-desktop
-        run: go test -mod=readonly -race -p 1 -count=1 . ./internal/settings
+        run: node scripts/run-go-tests.mjs --race --jobs=3 . ./internal/settings
       - name: Native UI - Test the remaining packages on macOS
         id: native_rest
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        working-directory: native/mygo-desktop
-        run: go test -mod=readonly -p 1 -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+        run: node scripts/run-go-tests.mjs --jobs=3 $(cd native/mygo-desktop && go list ./internal/... | grep -vE '/internal/(panels|settings)$')
 
       - name: Report the result of each lane
         id: lanes
@@ -410,9 +416,13 @@ jobs:
   mygo_race:
     needs: [plan]
     if: needs.plan.outputs.mygo == 'true'
-    name: MyGo race detection
+    name: MyGo race detection (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-mygo
@@ -426,8 +436,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends fontconfig fonts-dejavu-core fonts-wqy-zenhei
       - name: Test shared packages with race detection
-        working-directory: native/mygo-desktop
-        run: go test -mod=readonly -race -count=1 $(go list ./internal/... | grep -vE '/internal/(panels|settings)$')
+        run: node scripts/run-go-tests.mjs --race --jobs=4 --shard=${{ matrix.shard }}/${{ strategy.job-total }} $(cd native/mygo-desktop && go list ./internal/... | grep -vE '/internal/(panels|settings)$')
 
   windows:
     needs: [plan]
@@ -504,9 +513,9 @@ jobs:
       - uses: ./.github/actions/setup-mygo
         with:
           lane: windows-package
-      # PR 的安装包不压缩，安装、启动和卸载照常核对；main、定时和手动运行仍用发布时的 LZMA。
+      # PR 和 push 的安装包不压缩，安装、启动和卸载照常核对；每日定时和手动运行仍用发布时的 LZMA。
       - name: Skip installer compression
-        if: github.event_name == 'pull_request'
+        if: env.FULL_PACKAGE != 'true'
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nsis"

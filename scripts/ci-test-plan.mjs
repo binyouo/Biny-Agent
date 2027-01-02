@@ -54,17 +54,37 @@ export function successfulAncestor(root, runs, head, branch, currentRunId) {
   return undefined;
 }
 
-export async function resolveComparison(root, eventName, event, env = process.env, fetchRuns = async branch => {
-  const url = `${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}&status=success&per_page=100`;
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: "application/vnd.github+json" },
-    signal: AbortSignal.timeout(20_000)
-  });
-  if (!response.ok) throw new Error(`Actions API returned ${response.status}`);
-  const body = await response.json();
+// 没分到 Mac 而由重试顶上的任务会让整次运行显示失败，是否验证通过以 Validate 为准。
+// 测试耗时只看测试分片，其他任务失败不影响。
+export function judgeRun(run, jobs) {
+  const tests = jobs.filter(job => /^Tests \(/u.test(job.name));
+  return {
+    ...run,
+    conclusion: run.conclusion === "failure" && jobs.some(job => job.name === "Validate" && job.conclusion === "success") ? "success" : run.conclusion,
+    timed: tests.length > 1 && tests.every(job => job.conclusion === "success")
+  };
+}
+
+async function fetchMainRuns(env, branch) {
+  const request = async query => {
+    const response = await fetch(`${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/actions/${query}`, {
+      headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(20_000)
+    });
+    if (!response.ok) throw new Error(`Actions API returned ${response.status}`);
+    return response.json();
+  };
+  const body = await request(`workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}&status=completed&per_page=100`);
   if (!Array.isArray(body.workflow_runs)) throw new Error("Actions API omitted workflow_runs");
-  return body.workflow_runs;
-}) {
+  // 只细看最近几次，更早的失败运行照旧不作基线。读不到任务列表时也按原来的结论处理。
+  return Promise.all(body.workflow_runs.map(async (run, index) => {
+    if (index >= 10 || run.event === "pull_request") return run;
+    try { return judgeRun(run, (await request(`runs/${run.id}/jobs?per_page=100`)).jobs); }
+    catch { return run; }
+  }));
+}
+
+export async function resolveComparison(root, eventName, event, env = process.env, fetchRuns = branch => fetchMainRuns(env, branch)) {
   const head = git(root, "rev-parse", "HEAD");
   const full = ["schedule", "workflow_dispatch"].includes(eventName);
   let branch = env.GITHUB_REF_NAME;
@@ -96,8 +116,11 @@ export async function resolveComparison(root, eventName, event, env = process.en
   try {
     const runs = await fetchRuns(branch);
     const baseline = successfulAncestor(root, runs.filter(run => full || run.head_sha !== head), ancestorHead, branch, env.GITHUB_RUN_ID);
-    if (prBase) return { head, base: prBase, runId: baseline?.runId, reason: "PR changes against the current base in the merge result" };
-    return baseline ? { head, base: baseline.sha, runId: baseline.runId, full,
+    // 测试耗时取最近一次测试全部通过的运行，不要求其他任务也通过。
+    const timed = runs.find(run => run.timed && run.head_branch === branch && run.event !== "pull_request" && String(run.id) !== String(env.GITHUB_RUN_ID));
+    const runId = timed?.id ?? baseline?.runId;
+    if (prBase) return { head, base: prBase, runId, reason: "PR changes against the current base in the merge result" };
+    return baseline ? { head, base: baseline.sha, runId, full,
       reason: full ? "scheduled or manual full validation" : undefined }
       : { head, reason: "no successful ancestor available" };
   } catch (error) {

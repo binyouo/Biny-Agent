@@ -88,7 +88,7 @@ node scripts/ci-test-plan.mjs --full
 
 Windows 兼容测试和构建后的 Host 验证在源码变更、选中 Windows lane 执行的测试或全量验证时运行；无关的纯测试变更不启动 Windows 构建。类型检查统一在静态门禁执行，Windows 不重复运行。MyGo 受影响时另有 `MyGo Windows package` 任务构建安装程序，并实际安装、启动、卸载一遍；全量验证时上传安装包 `windows-mygo-x64`，不随 Release 公开发布。已压缩的安装包上传时不再重复压缩。测试运行器、计划器及模型元数据的前置回归在静态任务运行一次，不在四个分片重复。
 
-为缩短等待，平台检查拆成互不等待的任务，各自构建所需的内容。Windows 上构建后的后台 Host 由 `Windows desktop Host` 检查。PR 的 MyGo 安装包不压缩，main、定时和手动运行使用与发布相同的 LZMA；打包后的运行时由 `MyGo Windows runtime` 另行试用。macOS 的四条 lane（聊天画面核对、回放打包后的会话、构建并核对应用（含设置页）、原生界面测试）在 `MyGo macOS` 一个任务里依次运行，一次运行同一时刻只占用一台 Mac。一条 lane 失败后其余 lane 照常运行；步骤名以所属 lane 开头，任务末尾汇总各 lane 的结论和失败的步骤，`Validate` 按 lane 判断。设置页、面板和主窗口在 macOS 上做竞态检测；其余包在 macOS 上普通运行一次，竞态检测由 Linux 上的 `MyGo race detection` 完成。原生辅助程序按源码、构建脚本和系统镜像缓存。GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被取消；这类任务自动重新排队一次，`Validate` 等重试结束后才给出结论。真实失败和运行超时不会自动重跑。
+为缩短等待，平台检查拆成互不等待的任务，各自构建所需的内容。Windows 上构建后的后台 Host 由 `Windows desktop Host` 检查。PR 和 main 的 push 生成的 MyGo 安装包不压缩，每日定时和手动运行使用与发布相同的 LZMA；打包后的运行时由 `MyGo Windows runtime` 另行试用。macOS 的四条 lane（聊天画面核对、回放打包后的会话、构建并核对应用（含设置页）、原生界面测试）在 `MyGo macOS` 一个任务里依次运行，一次运行同一时刻只占用一台 Mac。一条 lane 失败后其余 lane 照常运行；步骤名以所属 lane 开头，任务末尾汇总各 lane 的结论和失败的步骤，`Validate` 按 lane 判断。设置页、面板和主窗口在 macOS 上做竞态检测；其余包在 macOS 上普通运行一次，竞态检测由 Linux 上的 `MyGo race detection` 完成。`scripts/run-go-tests.mjs` 先编译各包，再把同一个包的测试分给几个进程同时运行，每个测试恰好运行一次。原生辅助程序按源码、构建脚本和系统镜像缓存。GitHub 的 Mac 紧张时，任务排队约 15 分钟仍分不到机器就会被取消；这类任务自动重新排队一次，`Validate` 等重试结束后才给出结论。真实失败和运行超时不会自动重跑。
 
 `pnpm test:runner` 验证影响选择、累计比较基准、全量回退、门禁、分片覆盖、失败传播和进程目录隔离，并在隔离夹具中实际执行选中测试与全量测试，确认两者都捕获注入的运行行为与文件输入错误。当前选择器对动态读取采取保守范围；受影响测试通过不等于所有未运行的行为都已验证。
 

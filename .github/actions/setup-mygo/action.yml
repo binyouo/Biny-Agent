@@ -28,7 +28,7 @@ runs:
         path: |
           ${{ steps.go.outputs.modules }}
           ${{ steps.go.outputs.build }}
-        key: mygo-go-v1-${{ inputs.lane }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/mygo-desktop/go.mod', 'native/mygo-desktop/go.sum') }}
+        key: mygo-go-v2-${{ inputs.lane }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/mygo-desktop/go.mod', 'native/mygo-desktop/go.sum') }}
     - uses: pnpm/action-setup@v6
       if: inputs.node == 'true'
       with:

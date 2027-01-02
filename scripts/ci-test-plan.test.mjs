@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { changedFilesBetween, checkResults, createPlan, macLaneOutcomes, macLaneSteps, resolveComparison, documentationOnly } from "./ci-test-plan.mjs";
+import { changedFilesBetween, checkResults, createPlan, judgeRun, macLaneOutcomes, macLaneSteps, resolveComparison, documentationOnly } from "./ci-test-plan.mjs";
 
 function fixture(t, extra = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "biny-ci-plan-"));
@@ -536,6 +536,20 @@ test("missing history, wrong-branch success, rewritten history and API failure r
   assert.equal(diverged.base, undefined);
 });
 
+test("Validate decides whether a run is a baseline, and timings only need passing test shards", async t => {
+  const { root, base, cancelled } = history(t);
+  const job = (name, conclusion) => ({ name, conclusion });
+  const run = (id, head_sha, jobs, event = "push") => judgeRun({ id, head_sha, head_branch: "main", event, conclusion: "failure" }, jobs);
+  const tests = [job("Tests (1/2)", "success"), job("Tests (2/2)", "success")];
+  const retried = run(1, base, [...tests, job("MyGo macOS", "cancelled"), job("MyGo macOS (retry)", "success"), job("Validate", "success")]);
+  const unassigned = run(2, cancelled, [...tests, job("MyGo macOS", "cancelled"), job("Validate", "failure")]);
+  const broken = run(3, cancelled, [tests[0], job("Tests (2/2)", "failure"), job("Validate", "failure")]);
+  assert.deepEqual([retried, unassigned, broken].map(item => [item.conclusion, item.timed]), [["success", true], ["failure", true], ["failure", false]]);
+  const comparison = await resolveComparison(root, "push", {}, { GITHUB_REF_NAME: "main" }, async () => [broken, unassigned, retried]);
+  assert.equal(comparison.base, base);
+  assert.equal(comparison.runId, 2);
+});
+
 test("manual and scheduled runs force full while retaining timing history", async t => {
   const { root, base } = history(t);
   for (const event of ["workflow_dispatch", "schedule"]) {
@@ -780,14 +794,18 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
     assert.ok(`${item.env.BINY_MYGO_SHOTS}/`.startsWith(`${upload.with.path}/`), item.id);
   }
   // 每个包都在 macOS 上运行，也都做一次竞态检测；两处排除的包必须在别处单独列出。
-  const rest = "$(go list ./internal/... | grep -vE '/internal/(panels|settings)$')";
-  assert.match(step(inLane("mygo_native", "./internal/settings")).run, /-race .* \. \.\/internal\/settings$/u);
-  assert.ok(step(inLane("mygo_native", rest)).run.startsWith("go test "));
-  assert.match(race.steps[running(race, rest)].run, /-race/u);
+  const rest = "$(cd native/mygo-desktop && go list ./internal/... | grep -vE '/internal/(panels|settings)$')";
+  assert.match(step(inLane("mygo_native", "./internal/settings")).run, /^node scripts\/run-go-tests\.mjs --race .* \. \.\/internal\/settings$/u);
+  assert.match(step(inLane("mygo_native", rest)).run, /^node scripts\/run-go-tests\.mjs --jobs=3 /u);
+  assert.match(race.steps[running(race, rest)].run, /^node scripts\/run-go-tests\.mjs --race /u);
+  assert.ok(race.steps[running(race, rest)].run.includes("--shard=${{ matrix.shard }}/${{ strategy.job-total }}"));
+  assert.deepEqual(race.strategy.matrix.shard, [1, 2]);
+  assert.equal(race.strategy["fail-fast"], false);
   const setup = workflow.jobs.mygo_windows;
   const packaged = setup.steps.findIndex(step => step.run === "node scripts/build-mygo-beta.mjs --installer");
   assert.ok(packaged >= 0 && setup.steps[packaged + 1].run.startsWith("node scripts/verify-mygo-setup.mjs"));
-  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress")).if, "github.event_name == 'pull_request'", "main and releases keep the shipped compression");
+  assert.equal(setup.steps.find(step => step.run?.includes("SetCompress")).if, "env.FULL_PACKAGE != 'true'", "daily and manual runs keep the shipped compression");
+  assert.equal(workflow.env.FULL_PACKAGE, "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}");
   const everyday = workflow.jobs.mygo_windows_runtime.steps.find(step => step.run?.includes("tests/mygo-bridge-everyday.test.ts"));
   assert.equal(everyday.if, afterBuild);
   assert.ok(everyday.env.BINY_MYGO_TEST_RUNTIME);
