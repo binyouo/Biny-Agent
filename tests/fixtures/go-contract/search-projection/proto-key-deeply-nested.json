@@ -1,0 +1,17 @@
+{
+  "name": "proto-key-deeply-nested",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"assistant\",\"usage\":{\"a\":[{\"b\":{\"__proto__\":null}}]}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      }
+    ]
+  },
+  "goError": "unsupported_proto_key"
+}

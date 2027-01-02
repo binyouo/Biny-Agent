@@ -1,0 +1,28 @@
+{
+  "name": "public-think-not-at-line-start",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"text <think>kept</think> more\"}\n{\"type\":\"assistant_message\",\"content\":\"a<thinking>kept</thinking>\"}\n{\"type\":\"assistant_message\",\"content\":\"- <think>kept</think>\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "text <think>kept</think> more",
+        "tokens": "text think kept /think more"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "a<thinking>kept</thinking>",
+        "tokens": "thinking kept /thinking"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "- <think>kept</think>",
+        "tokens": "think kept /think"
+      }
+    ]
+  }
+}

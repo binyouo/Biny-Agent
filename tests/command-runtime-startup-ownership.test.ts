@@ -116,7 +116,7 @@ function observeCleanup(t: TestContext, closes: string[], throwView = false, fai
   }
 }
 
-const views = ["automation", "graphs", "goals", "capabilities", "communication", "tasks", "authority"];
+const views = ["communication", "automation", "graphs", "goals", "capabilities", "tasks", "authority"];
 for (const throwView of [false, true]) {
   await test(`early managed-process initialization failure drains acquired owners (cleanup throws: ${throwView})`, async (t) => {
     const f = await fixture(t);

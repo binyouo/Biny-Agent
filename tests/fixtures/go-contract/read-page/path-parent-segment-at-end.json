@@ -1,0 +1,23 @@
+{
+  "name": "path-parent-segment-at-end",
+  "file": {
+    "kind": "parent-symlink",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "real/file.txt/..",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "code": "ENOTDIR",
+      "message": "ENOTDIR: not a directory, open '{base}/real/file.txt/..'"
+    }
+  },
+  "goError": "unsupported_path"
+}

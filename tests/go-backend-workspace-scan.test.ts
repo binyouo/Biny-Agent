@@ -22,7 +22,7 @@ const serverScript = fileURLToPath(new URL("./go-backend-client-server.mjs", imp
 const ownerScript = fileURLToPath(new URL("./go-backend-workspace-scan-owner.ts", import.meta.url));
 const limit = { timeout: 30_000 };
 const posixOnly = { ...limit, skip: process.platform === "win32" && "uses a shell script as the server" };
-const modules = { usageScan: false, workspaceScan: true };
+const modules = { usageScan: false, workspaceScan: true, searchProjection: false };
 
 interface ServerOptions {
   workspaceScan?: { hang?: boolean; error?: string; result?: unknown };
@@ -295,7 +295,7 @@ test("运行时把回退写进工作区的 logs 目录", posixOnly, async contex
 
 for (const [name, goBackend] of [
   ["总开关", { enabled: false, modules }],
-  ["模块开关", { enabled: true, modules: { usageScan: true, workspaceScan: false } }]
+  ["模块开关", { enabled: true, modules: { usageScan: true, workspaceScan: false, searchProjection: false } }]
 ] as const) {
   test(`${name}关闭时运行时不起进程、不写记录，结果来自 TypeScript`, posixOnly, async context => {
     const { root, runtime, call, pids, log } = await runtimeFixture(context, { workspaceScan: { result: { files: ["from-go"], skippedDirectories: [] } } }, binaryPath => ({ ...goBackend, binaryPath }));

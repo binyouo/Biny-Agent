@@ -1,0 +1,17 @@
+{
+  "name": "number-mantissa-over-limit-fraction",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"attachments\":[{\"name\":\"a\",\"mimeType\":\"b\",\"path\":\"c\",\"size\":1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}]}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  },
+  "goError": "unsupported_number_notation"
+}

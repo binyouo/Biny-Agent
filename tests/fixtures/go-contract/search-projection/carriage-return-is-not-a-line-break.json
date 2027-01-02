@@ -1,0 +1,16 @@
+{
+  "name": "carriage-return-is-not-a-line-break",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"one\"}\r{\"type\":\"user_message\",\"content\":\"two\"}\n{\"type\":\"user_message\",\"content\":\"three\"}\r\r\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 2,
+        "role": "user",
+        "content": "three",
+        "tokens": "three"
+      }
+    ]
+  }
+}

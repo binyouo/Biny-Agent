@@ -1,0 +1,64 @@
+{
+  "name": "public-fence-closing-rules",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"````\\n```\\n<think>shorter run does not close</think>\\n````\\n<think>hidden</think>out\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n~~~\\n<think>other marker does not close</think>\\n```\\n<think>hidden</think>out\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n``` not closing\\n<think>kept</think>\\n```\\n<think>hidden</think>out\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n`````\\n<think>hidden</think>longer run closes\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\r\\ncode\\r\\n``` \\t\\r\\n<think>hidden</think>crlf\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n``` \\n<think>kept</think>no-break space does not close\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n```\\r\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n```\\r\\r\\n<think>kept</think>two carriage returns do not close\"}\n{\"type\":\"assistant_message\",\"content\":\"```\\n```\\n```\\n<think>kept</think>reopened\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "````\n```\n<think>shorter run does not close</think>\n````\nout",
+        "tokens": "think shorter run does not close /think out"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "```\n~~~\n<think>other marker does not close</think>\n```\nout",
+        "tokens": "think other marker does not close /think out"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "```\n``` not closing\n<think>kept</think>\n```\nout",
+        "tokens": "not closing think kept /think out"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "```\n`````\nlonger run closes",
+        "tokens": "longer run closes"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "```\r\ncode\r\n``` \t\r\ncrlf",
+        "tokens": "code crlf"
+      },
+      {
+        "line": 6,
+        "role": "assistant",
+        "content": "```\n``` \n<think>kept</think>no-break space does not close",
+        "tokens": "think kept /think no-break space does not close"
+      },
+      {
+        "line": 7,
+        "role": "assistant",
+        "content": "```\n```\r",
+        "tokens": ""
+      },
+      {
+        "line": 8,
+        "role": "assistant",
+        "content": "```\n```\r\r\n<think>kept</think>two carriage returns do not close",
+        "tokens": "think kept /think two carriage returns do not close"
+      },
+      {
+        "line": 9,
+        "role": "assistant",
+        "content": "```\n```\n```\n<think>kept</think>reopened",
+        "tokens": "think kept /think reopened"
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "hashline-raw-line-leaves-room-for-prefix",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "repeat": {
+          "text": "x"
+        },
+        "count": 1048556
+      },
+      {
+        "text": "\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 1
+  },
+  "expected": {
+    "contentBytes": 1048556,
+    "contentSha256": "73446a5e9bc2dcbf24155f5a26b839dd9a5fe6e125bcabc3d3279fe537b0417e",
+    "lines": 1,
+    "hasMore": false
+  },
+  "hashline": {
+    "contentBytes": 1048567,
+    "contentSha256": "9dc85ac6fcccf368afc048eda3ecf21508e62b8de74cdfc618c2570f64104f9b",
+    "lines": 1,
+    "hasMore": false
+  }
+}

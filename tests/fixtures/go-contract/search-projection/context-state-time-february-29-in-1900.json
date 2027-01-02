@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-february-29-in-1900",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"february-29-in-1900\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"promptEpochCreatedAt\":\"1900-02-29T00:00:00.000Z\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "february-29-in-1900",
+        "tokens": "february-29-in-1900"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

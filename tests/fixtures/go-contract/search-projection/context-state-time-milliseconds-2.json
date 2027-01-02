@@ -1,0 +1,17 @@
+{
+  "name": "context-state-time-milliseconds-2",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"milliseconds-2\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"promptEpochCreatedAt\":\"2026-01-01T00:00:00.00Z\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "milliseconds-2",
+        "tokens": "milliseconds-2"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}

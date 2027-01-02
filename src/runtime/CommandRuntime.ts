@@ -14,7 +14,6 @@ import { preselectCapabilities } from "../agent/capabilityPreselection.js";
 import { SessionRecorder, type SessionEvent } from "../session/recorder.js";
 import { readSessionEvents } from "../session/events.js";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
-import type { WorkspaceScanner } from "../workspace/workspaceScan.js";
 import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "../tools/registry.js";
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
@@ -58,8 +57,10 @@ import { subagentAccessMode } from "./subagentAccess.js";
 import { modelReasoningConfig } from "../ai/capabilities.js";
 import { attachmentRoot, ensureAttachmentRoot } from "../attachments/store.js";
 import { AiRegistry } from "../llm/AiRegistry.js";
-import { RuntimeEventAuthority } from "./RuntimeAuthority.js";
-import { DurableTaskRunStore, isTaskRunTerminal, type TaskRetrySafety, type TaskRunWithAttempts } from "./TaskRunStore.js";
+import { ProjectServices } from "./ProjectServices.js";
+import type { ProjectHeartbeat } from "./ProjectHeartbeat.js";
+import type { RuntimeEventAuthority } from "./RuntimeAuthority.js";
+import { isTaskRunTerminal, type DurableTaskRunStore, type TaskRetrySafety, type TaskRunWithAttempts } from "./TaskRunStore.js";
 import { evaluateTaskRetry } from "./TaskRetryPolicy.js";
 import { readWorkerAttemptCheckpoint, runTaskClosure, type TaskClosureResult } from "./TaskClosure.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "./SessionLease.js";
@@ -69,15 +70,15 @@ import { enqueuePersonalNotice } from "./personalNotices.js";
 import { personalToolGate } from "./personalPolicy.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
 import { WorktreeManager } from "./host/worktree.js";
-import { AutomationStore } from "./AutomationScheduler.js";
-import { GoalGraphStore } from "./GoalGraphStore.js";
-import { SessionGoalStore } from "./SessionGoalStore.js";
+import type { AutomationStore } from "./AutomationScheduler.js";
+import type { GoalGraphStore } from "./GoalGraphStore.js";
+import type { SessionGoalStore } from "./SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "./sessionGoalUsage.js";
-import { CapabilityStore } from "./CapabilityStore.js";
+import type { CapabilityStore } from "./CapabilityStore.js";
 import { RuntimeHostResourceScope, type RuntimeHostResourceRegistry, type RuntimeResourceSnapshot, type RuntimeResourceReadiness } from "./host/resources.js";
 import { listEnabledGlobalPlugins, listEnabledProjectPlugins } from "../extensions/pluginRegistry.js";
 import { globalPluginRoot } from "../config/paths.js";
-import { heartbeatTaskReviewPrompt, HeartbeatNotificationDeduper, HeartbeatScheduler, isHeartbeatQuietOutput, type HeartbeatTaskReviewItem } from "../agent/context/heartbeat.js";
+import { heartbeatTaskReviewPrompt, isHeartbeatQuietOutput, type HeartbeatTaskReviewItem } from "../agent/context/heartbeat.js";
 import { createBrowserTools, type BrowserAutomationEndpoint } from "../tools/browser.js";
 import { attachDesktopComputerMcp, desktopComputerMcpName } from "../computer/desktopMcp.js";
 import { createComputerMcpLease } from "../computer/mcpLease.js";
@@ -115,7 +116,7 @@ export interface CommandRuntime {
   runtimeAuthority: RuntimeEventAuthority;
   taskRuns: DurableTaskRunStore;
   automationStore: AutomationStore;
-  heartbeat: HeartbeatScheduler;
+  heartbeat: Pick<ProjectHeartbeat, "status" | "triggerNow">;
   resolveToolModelForRun?(signal?: AbortSignal): Promise<ModelManager | undefined>;
   graphs: GoalGraphStore;
   sessionGoals: SessionGoalStore;
@@ -198,7 +199,6 @@ export interface RuntimeToolCatalogEntry {
   outputSchema?: ToolCatalogDefinition["outputSchema"];
 }
 
-const backgroundOwners = new Set<{ start(): void; stop(): void }>();
 /** 心跳会话历史（不含系统提示与工具定义）的估算上限，超过后换新会话。 */
 const heartbeatHistoryTokenLimit = 16_000;
 
@@ -216,8 +216,7 @@ export interface CommandRuntimeOptions {
 }
 
 type CommandRuntimeStartupCleanup = Partial<Record<
-  "background" | "subagents" | "heartbeatAgent" | "agent" | "processes" | "recorder" | "resources"
-  | "automation" | "graphs" | "sessionGoals" | "capabilities" | "communication" | "taskRuns" | "authority",
+  "heartbeat" | "subagents" | "agent" | "processes" | "recorder" | "resources" | "communication" | "projectServices",
   () => unknown
 >>;
 
@@ -226,8 +225,7 @@ export async function createCommandRuntime(workspaceRoot: string, options: Comma
   try {
     return await initializeCommandRuntime(workspaceRoot, options, cleanup);
   } catch (error) {
-    for (const owner of ["background", "subagents", "heartbeatAgent", "agent", "processes", "recorder", "resources",
-      "automation", "graphs", "sessionGoals", "capabilities", "communication", "taskRuns", "authority"] as const) {
+    for (const owner of ["heartbeat", "subagents", "agent", "processes", "recorder", "resources", "communication", "projectServices"] as const) {
       try { await cleanup[owner]?.(); }
       catch {}
     }
@@ -274,7 +272,7 @@ async function initializeCommandRuntime(
     await computerLease.close();
     computerLease = createComputerMcpLease(resourceScope.mcp);
   };
-  let goBackend: { scanWorkspace: WorkspaceScanner; close: () => Promise<void> } | undefined;
+  let goBackend: import("./goBackend/runtimeBackend.js").RuntimeGoBackend | undefined;
   let resourceRelease: Promise<void> | undefined;
   const releaseResourceScope = (): Promise<void> => resourceRelease ??= (async () => {
     const failures: unknown[] = [];
@@ -300,18 +298,11 @@ async function initializeCommandRuntime(
   void checkpointsPromise.catch(() => undefined);
   await ensureAgentDirs(persistenceRoot);
   await ensureAttachmentRoot(persistenceRoot);
-  const runtimeAuthority = await RuntimeEventAuthority.open(persistenceRoot);
-  cleanup.authority = () => runtimeAuthority.close();
-  const taskRuns = await DurableTaskRunStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.taskRuns = () => taskRuns.close();
-  const automationStore = await AutomationStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.automation = () => automationStore.close();
-  const graphs = await GoalGraphStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.graphs = () => graphs.close();
-  const sessionGoals = await SessionGoalStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.sessionGoals = () => sessionGoals.close();
-  const capabilities = await CapabilityStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.capabilities = () => capabilities.close();
+  // Host 里的会话共用一份项目级服务；没有 Host 时自己打开，关闭时一起关。
+  const projectServices = await (options.resourceRegistry?.projectServices(persistenceRoot) ?? ProjectServices.open(persistenceRoot));
+  const releaseProjectServices = async (): Promise<void> => { if (!options.resourceRegistry) await projectServices.close(); };
+  cleanup.projectServices = releaseProjectServices;
+  const { runtimeAuthority, taskRuns, automationStore, graphs, sessionGoals, capabilities, heartbeat } = projectServices;
   const recorder = new SessionRecorder(persistenceRoot, options.sessionId, undefined, runtimeAuthority.asSink());
   cleanup.recorder = () => recorder.close();
   const taskCommunication = new TaskCommunication(taskRuns, recorder.sessionId);
@@ -339,15 +330,19 @@ async function initializeCommandRuntime(
     return toolModelSelectionState;
   };
   const commandScopes = new Map<string, { context: import("../tools/types.js").ToolExecutionContext; goal: ReturnType<AgentSession["currentSessionGoalRequest"]>; controller: AbortController; supervision: boolean; actions: Set<string> }>();
-  // 整个运行时共用一个 Go 后端，首次扫描时才启动进程。开关关闭时不加载相关代码。
-  if (config.goBackend.enabled && config.goBackend.modules.workspaceScan) {
+  // 整个运行时共用一个 Go 后端和一个子进程，首次用到时才启动进程。开关关闭时不加载相关代码。
+  const goModules = config.goBackend.enabled ? config.goBackend.modules : undefined;
+  if (goModules?.workspaceScan || goModules?.searchProjection || goModules?.readPage) {
     const { openRuntimeGoBackend } = await import("./goBackend/runtimeBackend.js");
     goBackend = openRuntimeGoBackend(config.goBackend, path.join(agentDir(persistenceRoot), "logs"));
   }
-  const scanWorkspace = goBackend?.scanWorkspace;
+  const scanWorkspace = goModules?.workspaceScan ? goBackend?.scanWorkspace : undefined;
+  const readPage = goModules?.readPage ? goBackend?.readPage : undefined;
+  // 在这个线程里执行：索引 worker 被强制终止时，它起的子进程会留成僵尸进程。
+  const projectSearchBatch = goModules?.searchProjection ? goBackend?.projectSearchBatch : undefined;
   const managementTools = new ToolRegistry();
   const toolRegistry = createToolRegistry(
-    { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace },
+    { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace, readPage },
     config.web.search,
     managedProcesses,
     config.web.fetch,
@@ -373,6 +368,8 @@ async function initializeCommandRuntime(
   );
   // 远程项目：本机目录只放会话与设置，文件与命令工具改道到绑定的 SSH 主机；后台进程与管理工具不支持远端。
   const remoteWorkspace = await attachRemoteWorkspaceTools(toolRegistry, { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot });
+  // 会话和子代理按编辑模式重建 Read 时用。远程项目不交给 Go：那里的文件不在本机。
+  const sessionReadPage = remoteWorkspace ? undefined : readPage;
   const browserToolNames = ["BrowserRead", "BrowserOpen", "BrowserListEnvironments", "BrowserListProfiles", "BrowserProfileHistory", "BrowserReadDom", "BrowserDOMSnapshot", "BrowserDOMAction", "BrowserLocatorRead", "BrowserLocatorAction", "BrowserCUA", "BrowserScreenshot", "BrowserTabFloat", "BrowserClick", "BrowserType", "BrowserPress", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserClose", "BrowserScroll", "BrowserSelectOption", "BrowserSetChecked", "BrowserViewport", "BrowserEval", "BrowserCDP", "BrowserDialogStatus", "BrowserDialogRespond", "BrowserDialogAutoReply", "BrowserClipboardRead", "BrowserClipboardWrite", "BrowserUpload", "BrowserDownload", "BrowserExport", "ComputerLaunch", "ComputerMirror", "ComputerList", "ComputerObserve", "ComputerAction", "ComputerSequence"];
   let registeredMcpTools: string[] = [];
   let browserAutomationAttached = false;
@@ -491,7 +488,7 @@ async function initializeCommandRuntime(
     const root = await taskWorkspace(taskRunId, create);
     if (root === workspaceRoot) return subagentOptions;
     return { ...subagentOptions, workspaceRoot: root,
-      toolRegistry: createToolRegistry({ workspaceRoot: root, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace },
+      toolRegistry: createToolRegistry({ workspaceRoot: root, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot, scanWorkspace, readPage },
         config.web.search, managedProcesses, config.web.fetch, config.sandbox, config.web.cookies) };
   };
   const taskWorktreeReport = async (taskRunId: string) => {
@@ -506,6 +503,7 @@ async function initializeCommandRuntime(
     getModelSettings: (modelAlias?: string) => subagentModelSettings(config, requireModelManager(modelManager), providerCredentials, modelAlias),
     loadAgentDefinitions,
     toolRegistry,
+    readPage: sessionReadPage,
     onUsage: async (usage, operation, modelAlias) => agent?.observeModelUsage(usage, operation, modelAlias),
     onRequestMetrics: async (metrics) => recordSessionGoalRequestUsage(sessionGoals, metrics),
     goalBudgetStopped: (context) => {
@@ -712,6 +710,8 @@ async function initializeCommandRuntime(
   }
   agent = new AgentSession({
     releaseSessionResources,
+    projectSearchBatch,
+    readPage: sessionReadPage,
     workspaceRoot,
     persistenceRoot,
     configStore,
@@ -756,6 +756,7 @@ async function initializeCommandRuntime(
     attachmentRoot: projectAttachmentRoot,
     runtimeEventSink: runtimeAuthority.asSink(),
     capabilities,
+    activityStore: projectServices.activity,
     pluginLifecycle
   });
   const initializedAgent = agent;
@@ -766,10 +767,6 @@ async function initializeCommandRuntime(
   await agent.initialize();
   if (!agent) throw new Error("Failed to initialize Biny agent runtime.");
 
-  const heartbeatNotificationDeduper = new HeartbeatNotificationDeduper();
-  /** 最近一次非 quiet 的心跳结论；换到新会话后放进首轮提示，避免重复提醒同一件事。 */
-  let lastHeartbeatReport: string | undefined;
-  let heartbeatCarryover: string | undefined;
   const runModelManager = async (currentConfig: AgentConfig, alias: string, signal?: AbortSignal): Promise<ModelManager> => {
     signal?.throwIfAborted();
     const cloned = structuredClone(currentConfig);
@@ -784,13 +781,14 @@ async function initializeCommandRuntime(
   };
   let ownerNotificationSink: ((notification: string) => Promise<void>) | undefined;
   let projectWork: (() => ProjectWorkActions) | undefined;
-  let heartbeatRun: Promise<void> | undefined;
   const initializeHeartbeatAgent = async (model: AgentModel, heartbeatConfig: AgentConfig, sessionId: string): Promise<{ session: AgentSession; communication: TaskCommunication }> => {
     const heartbeatRecorder = new SessionRecorder(persistenceRoot, sessionId, undefined, runtimeAuthority.asSink());
     const heartbeatCommunication = new TaskCommunication(taskRuns, heartbeatRecorder.sessionId);
     let session: AgentSession | undefined;
     try {
       session = new AgentSession({
+        projectSearchBatch,
+        readPage: sessionReadPage,
         workspaceRoot,
         persistenceRoot,
         configStore,
@@ -824,6 +822,7 @@ async function initializeCommandRuntime(
         attachmentRoot: projectAttachmentRoot,
         runtimeEventSink: runtimeAuthority.asSink(),
         capabilities,
+        activityStore: projectServices.activity,
         pluginLifecycle
       });
       await session.initialize();
@@ -839,121 +838,92 @@ async function initializeCommandRuntime(
       throw error;
     }
   };
-  cleanup.heartbeatAgent = async () => {
-    await heartbeatRun?.catch(() => undefined);
-  };
-  const heartbeat = new HeartbeatScheduler({
-    configDir: undefined,
-    enabled: config.heartbeat.enabled,
-    schedule: {
-      intervalMinutes: config.heartbeat.intervalMinutes,
-      activeHoursStart: config.heartbeat.activeHoursStart,
-      activeHoursEnd: config.heartbeat.activeHoursEnd,
-      timezone: config.heartbeat.timezone
-    },
+  const heartbeatRegistration = heartbeat.register(config.heartbeat, {
     companion: async () => (await configStore.load(workspaceRoot)).chat.companionEnabled,
     run: async (prompt, signal) => {
-      const run = (async () => {
-        const leases = await SessionLeaseStore.open(persistenceRoot);
-        let active: Awaited<ReturnType<typeof initializeHeartbeatAgent>> | undefined;
-        const models: ModelManager[] = [];
-        try {
-          signal.throwIfAborted();
-          leases.acquire("heartbeat-background");
-          const sessionId = await resolveHeartbeatSessionId(persistenceRoot);
-          leases.acquire(sessionId);
-          const taskReview = await buildHeartbeatTaskReview(persistenceRoot, agent.getSessionRecorder().sessionId, sessionGoals, graphs, taskRuns);
-          const preferences = await isPersonalWorkspace(persistenceRoot).catch(() => false) ? personalPreferencesPrompt(await listPersonalPreferences().catch(() => [])) : "";
-          const basePrompt = [prompt, taskReview, preferences].filter(Boolean).join("\n\n");
-          const heartbeatPrompt = heartbeatCarryover
-            ? `${basePrompt}\n\nPREVIOUS HEARTBEAT REPORT (earlier heartbeat history was archived):\n${heartbeatCarryover}`
-            : basePrompt;
-          const diary = /(?:DAILY DIARY TIME|MISSED DIARY CATCH-UP)/u.test(basePrompt);
-          const currentConfig = await configStore.load(workspaceRoot);
-          const alias = (!diary ? resolveToolModelAlias(currentConfig) : undefined) ?? currentConfig.defaultModel;
-          const model = await runModelManager(currentConfig, alias, signal);
-          models.push(model);
-          signal.throwIfAborted();
-          active = await initializeHeartbeatAgent(model.getModel(), currentConfig, sessionId);
-          const { session } = active;
-          signal.throwIfAborted();
-          const runWithModel = async (selectedModel: typeof model) => await session.runTask(heartbeatPrompt, {
-            abortSignal: signal,
-            runId: randomUUID(),
-            turnId: randomUUID(),
-            emotionAnalysis: false,
-            source: "heartbeat",
-            modelOverride: selectedModel
-          });
-          let outcome = await runWithModel(model);
-          if (!diary && outcome.status === "failed" && outcome.steps === 0) {
-            const primaryModel = await runModelManager(currentConfig, currentConfig.defaultModel, signal);
-            models.push(primaryModel);
-            if (model.getModel().provider !== primaryModel.getModel().provider || model.getModel().modelId !== primaryModel.getModel().modelId) {
-              outcome = await runWithModel(primaryModel);
-            }
-          }
-          if (outcome.status !== "completed") throw new Error(outcome.error ?? "Heartbeat did not complete.");
-          heartbeatCarryover = undefined;
-          const heartbeatNotification = isHeartbeatQuietOutput(outcome.output) ? undefined : outcome.notification;
-          if (heartbeatNotification) lastHeartbeatReport = heartbeatNotification.slice(0, 2_000);
-          if (heartbeatNotification && heartbeatNotificationDeduper.shouldSend(heartbeatNotification)) {
-            // 个人助手工作区的 Host 先把结论排进主对话；Telegram 仍照常尝试，两路任一送达即算已送达。
-            let delivered = false;
-            if (await isPersonalWorkspace(persistenceRoot).catch(() => false)) {
-              try {
-                await enqueuePersonalNotice({ key: `heartbeat:${randomUUID()}`, kind: "heartbeat", title: "心跳", content: heartbeatNotification,
-                  why: "Biny 例行检查时发现的。" });
-                delivered = true;
-              } catch (error) { console.warn(`[biny] Heartbeat note for the personal assistant failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
-            }
-            try {
-              if (ownerNotificationSink) await ownerNotificationSink(heartbeatNotification);
-              else if (!await sendTelegramOwnerNotification(heartbeatNotification)) throw new Error("Telegram owner notification is not configured.");
-              delivered = true;
-            }
-            catch (error) {
-              if (!delivered) console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
-            }
-            if (delivered) heartbeatNotificationDeduper.recordDelivered(heartbeatNotification);
-          }
-          // 心跳间隔长于缓存有效期，每次都冷发整段历史；历史超过上限就换新会话，只带上最近结论。
-          // 换绑失败只是继续沿用旧会话，不能把已完成的巡检记成失败。
-          if (((await session.contextStatus()).budget.breakdown?.messages ?? 0) > heartbeatHistoryTokenLimit) {
-            try {
-              await rotateHeartbeatSession(persistenceRoot);
-              heartbeatCarryover = lastHeartbeatReport;
-            } catch (error) { console.warn(`[biny] Heartbeat session rotation failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
-          }
-        } finally {
-          try {
-            await active?.session.close();
-          } finally {
-            active?.communication.close();
-            try { await Promise.all(models.map(model => model.close())); }
-            finally { leases.close(); }
+      const leases = await SessionLeaseStore.open(persistenceRoot);
+      let active: Awaited<ReturnType<typeof initializeHeartbeatAgent>> | undefined;
+      const models: ModelManager[] = [];
+      try {
+        signal.throwIfAborted();
+        leases.acquire("heartbeat-background");
+        const sessionId = await resolveHeartbeatSessionId(persistenceRoot);
+        leases.acquire(sessionId);
+        const taskReview = await buildHeartbeatTaskReview(persistenceRoot, agent.getSessionRecorder().sessionId, sessionGoals, graphs, taskRuns);
+        const preferences = await isPersonalWorkspace(persistenceRoot).catch(() => false) ? personalPreferencesPrompt(await listPersonalPreferences().catch(() => [])) : "";
+        const basePrompt = [prompt, taskReview, preferences].filter(Boolean).join("\n\n");
+        const heartbeatPrompt = heartbeat.carryover
+          ? `${basePrompt}\n\nPREVIOUS HEARTBEAT REPORT (earlier heartbeat history was archived):\n${heartbeat.carryover}`
+          : basePrompt;
+        const diary = /(?:DAILY DIARY TIME|MISSED DIARY CATCH-UP)/u.test(basePrompt);
+        const currentConfig = await configStore.load(workspaceRoot);
+        const alias = (!diary ? resolveToolModelAlias(currentConfig) : undefined) ?? currentConfig.defaultModel;
+        const model = await runModelManager(currentConfig, alias, signal);
+        models.push(model);
+        signal.throwIfAborted();
+        active = await initializeHeartbeatAgent(model.getModel(), currentConfig, sessionId);
+        const { session } = active;
+        signal.throwIfAborted();
+        const runWithModel = async (selectedModel: typeof model) => await session.runTask(heartbeatPrompt, {
+          abortSignal: signal,
+          runId: randomUUID(),
+          turnId: randomUUID(),
+          emotionAnalysis: false,
+          source: "heartbeat",
+          modelOverride: selectedModel
+        });
+        let outcome = await runWithModel(model);
+        if (!diary && outcome.status === "failed" && outcome.steps === 0) {
+          const primaryModel = await runModelManager(currentConfig, currentConfig.defaultModel, signal);
+          models.push(primaryModel);
+          if (model.getModel().provider !== primaryModel.getModel().provider || model.getModel().modelId !== primaryModel.getModel().modelId) {
+            outcome = await runWithModel(primaryModel);
           }
         }
-      })();
-      heartbeatRun = run;
-      try { await run; }
-      finally { if (heartbeatRun === run) heartbeatRun = undefined; }
+        if (outcome.status !== "completed") throw new Error(outcome.error ?? "Heartbeat did not complete.");
+        heartbeat.carryover = undefined;
+        const heartbeatNotification = isHeartbeatQuietOutput(outcome.output) ? undefined : outcome.notification;
+        if (heartbeatNotification) heartbeat.lastReport = heartbeatNotification.slice(0, 2_000);
+        if (heartbeatNotification && heartbeat.deduper.shouldSend(heartbeatNotification)) {
+          // 个人助手工作区的 Host 先把结论排进主对话；Telegram 仍照常尝试，两路任一送达即算已送达。
+          let delivered = false;
+          if (await isPersonalWorkspace(persistenceRoot).catch(() => false)) {
+            try {
+              await enqueuePersonalNotice({ key: `heartbeat:${randomUUID()}`, kind: "heartbeat", title: "心跳", content: heartbeatNotification,
+                why: "Biny 例行检查时发现的。" });
+              delivered = true;
+            } catch (error) { console.warn(`[biny] Heartbeat note for the personal assistant failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
+          }
+          try {
+            if (ownerNotificationSink) await ownerNotificationSink(heartbeatNotification);
+            else if (!await sendTelegramOwnerNotification(heartbeatNotification)) throw new Error("Telegram owner notification is not configured.");
+            delivered = true;
+          }
+          catch (error) {
+            if (!delivered) console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
+          }
+          if (delivered) heartbeat.deduper.recordDelivered(heartbeatNotification);
+        }
+        // 心跳间隔长于缓存有效期，每次都冷发整段历史；历史超过上限就换新会话，只带上最近结论。
+        // 换绑失败只是继续沿用旧会话，不能把已完成的巡检记成失败。
+        if (((await session.contextStatus()).budget.breakdown?.messages ?? 0) > heartbeatHistoryTokenLimit) {
+          try {
+            await rotateHeartbeatSession(persistenceRoot);
+            heartbeat.carryover = heartbeat.lastReport;
+          } catch (error) { console.warn(`[biny] Heartbeat session rotation failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
+        }
+      } finally {
+        try {
+          await active?.session.close();
+        } finally {
+          active?.communication.close();
+          try { await Promise.all(models.map(model => model.close())); }
+          finally { leases.close(); }
+        }
+      }
     }
   });
-  const backgroundOwner = {
-    start: (): void => { heartbeat.start(); },
-    stop: (): void => { heartbeat.stop(); }
-  };
-  backgroundOwners.add(backgroundOwner);
-  cleanup.background = () => {
-    const wasOwner = backgroundOwners.values().next().value === backgroundOwner;
-    try { backgroundOwner.stop(); }
-    finally {
-      backgroundOwners.delete(backgroundOwner);
-      if (wasOwner) backgroundOwners.values().next().value?.start();
-    }
-  };
-  if (backgroundOwners.size === 1) backgroundOwner.start();
+  cleanup.heartbeat = () => heartbeatRegistration.release();
 
   const extensionStatus = (): ExtensionStatus => ({
     mcp: mcpHost.listServers(),
@@ -1518,7 +1488,7 @@ async function initializeCommandRuntime(
       if (run) toolRegistry.registerBuiltinTool(createAskUserQuestionTool(userInput));
     },
     hasBackgroundWork: () => agent.hasPendingExtraction()
-      || heartbeat.status().running
+      || heartbeatRegistration.running()
       || durableTaskPromises.size > 0
       || workerResumeAdmissions.size > 0
       || Boolean(subagentTaskManager?.listSnapshots().some((task) => task.status === "queued" || task.status === "running")),
@@ -1685,14 +1655,12 @@ async function initializeCommandRuntime(
       for (const controller of durableTaskControllers.values()) controller.abort(new Error("Task runtime is closing."));
       userInput.setRun();
       try {
-        const wasOwner = backgroundOwners.values().next().value === backgroundOwner;
-        backgroundOwner.stop();
-        backgroundOwners.delete(backgroundOwner);
-        if (wasOwner) backgroundOwners.values().next().value?.start();
+        // 先摘掉登记，后面的心跳就不会再用这条会话。
+        const heartbeatReleased = heartbeatRegistration.release();
         await Promise.allSettled([...workerResumeAdmissions.values()].map(pending => pending.promise));
         await subagentTaskManager?.close();
         await Promise.allSettled([...durableTaskPromises.values()]);
-        await cleanup.heartbeatAgent?.();
+        await heartbeatReleased;
         await agent.close();
       } finally {
         try {
@@ -1703,23 +1671,9 @@ async function initializeCommandRuntime(
             await releaseResourceScope();
           } finally {
             try {
-              automationStore.close();
+              taskCommunication.close();
             } finally {
-              try {
-                graphs.close();
-                sessionGoals.close();
-              } finally {
-                try {
-                  capabilities.close();
-                } finally {
-                  try {
-                    taskCommunication.close();
-                    taskRuns.close();
-                  } finally {
-                    runtimeAuthority.close();
-                  }
-                }
-              }
+              await releaseProjectServices();
             }
           }
         }

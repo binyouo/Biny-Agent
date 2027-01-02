@@ -1,0 +1,20 @@
+{
+  "name": "supplementary-plane",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "text": "😀\n𝐀b\n􏿿"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 3
+  },
+  "expected": {
+    "content": "😀\n𝐀b\n􏿿",
+    "lines": 3,
+    "hasMore": false
+  }
+}

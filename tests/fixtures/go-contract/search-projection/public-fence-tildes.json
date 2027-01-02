@@ -1,0 +1,22 @@
+{
+  "name": "public-fence-tildes",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"~~~\\n<think>kept in fence</think>\\n~~~\\n<think>hidden</think>after\"}\n{\"type\":\"assistant_message\",\"content\":\"~~~~ info\\n</think>\\n~~~~\\n</think>\\ndropped\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "~~~\n<think>kept in fence</think>\n~~~\nafter",
+        "tokens": "think kept in fence /think after"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "~~~~ info\n</think>\n~~~~\n",
+        "tokens": "info /think"
+      }
+    ]
+  }
+}

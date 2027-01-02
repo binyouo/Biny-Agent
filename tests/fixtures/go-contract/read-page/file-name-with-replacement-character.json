@@ -1,0 +1,22 @@
+{
+  "name": "file-name-with-replacement-character",
+  "file": {
+    "kind": "regular",
+    "name": "a�.txt",
+    "content": [
+      {
+        "text": "a\nb\nc\n"
+      }
+    ]
+  },
+  "path": "a�.txt",
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "content": "a\nb\nc",
+    "lines": 3,
+    "hasMore": false
+  }
+}

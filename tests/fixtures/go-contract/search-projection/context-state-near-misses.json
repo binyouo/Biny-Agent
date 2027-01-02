@@ -1,0 +1,23 @@
+{
+  "name": "context-state-near-misses",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"ContextState\":1,\"contextstate\":2,\"contextState \":3,\"metadata\":{\"contextState\":{}}}\n{\"type\":\"tool_result\",\"tool\":\"t\",\"contextState\":1}\n{\"type\":\"tool_call\",\"tool\":\"t\",\"contextState\":{}}\n{\"contextState\":1}\n[{\"type\":\"user_message\",\"content\":\"x\",\"contextState\":1}]\n{\"type\":\"user_message\",\"content\":\"last type is another event\",\"contextState\":1,\"type\":\"tool_result\",\"tool\":\"t\"}\n{\"type\":\"assistant_message\",\"content\":\"contextState as text\",\"messageId\":\"contextState\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 7,
+        "messageId": "contextState",
+        "role": "assistant",
+        "content": "contextState as text",
+        "tokens": "contextstate as text"
+      }
+    ]
+  }
+}

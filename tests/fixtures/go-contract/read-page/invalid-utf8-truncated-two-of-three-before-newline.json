@@ -1,0 +1,24 @@
+{
+  "name": "invalid-utf8-truncated-two-of-three-before-newline",
+  "file": {
+    "kind": "regular",
+    "content": [
+      {
+        "base64": "5Lg="
+      },
+      {
+        "text": "\nb\n"
+      }
+    ]
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 2
+  },
+  "expected": {
+    "content": "�\nb",
+    "lines": 2,
+    "hasMore": false
+  },
+  "goError": "unsupported_text_encoding"
+}

@@ -1,0 +1,40 @@
+{
+  "name": "public-think-leading-whitespace",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"  \\t<think>hidden</think>visible\"}\n{\"type\":\"assistant_message\",\"content\":\" 　﻿ <think>hidden</think>unicode whitespace\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>kept</think>next line is not whitespace\"}\n{\"type\":\"assistant_message\",\"content\":\"​<think>kept</think>zero width space\"}\n{\"type\":\"assistant_message\",\"content\":\"\\r<think>hidden</think>carriage return\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "visible",
+        "tokens": "visible"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "unicode whitespace",
+        "tokens": "unicode whitespace"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "<think>kept</think>next line is not whitespace",
+        "tokens": "think kept /think next line is not whitespace"
+      },
+      {
+        "line": 4,
+        "role": "assistant",
+        "content": "​<think>kept</think>zero width space",
+        "tokens": "think kept /think zero width space"
+      },
+      {
+        "line": 5,
+        "role": "assistant",
+        "content": "carriage return",
+        "tokens": "carriage return"
+      }
+    ]
+  }
+}

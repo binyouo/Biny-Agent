@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-second-60",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"second-60\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-01-01T00:00:60.000Z\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

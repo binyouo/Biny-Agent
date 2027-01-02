@@ -1,0 +1,16 @@
+{
+  "name": "lone-surrogate-in-damaged-line",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"a\\ud800b\"\n{\"type\":\"user_message\",\"content\":\"a\\ud800b\"},\n{\"type\":\"user_message\",\"content\":\"damaged lines are skipped, not refused\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 3,
+        "role": "user",
+        "content": "damaged lines are skipped, not refused",
+        "tokens": "damaged lines are skipped not refused"
+      }
+    ]
+  }
+}

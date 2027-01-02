@@ -1,0 +1,10 @@
+{
+  "name": "context-state-time-month-13",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"month-13\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"lastCompactedAt\":\"2026-13-01T00:00:00.000Z\"}}\n"
+  },
+  "expected": {
+    "rows": []
+  },
+  "goError": "unsupported_timestamp_format"
+}

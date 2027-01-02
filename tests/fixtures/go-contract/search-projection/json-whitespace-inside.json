@@ -1,0 +1,17 @@
+{
+  "name": "json-whitespace-inside",
+  "input": {
+    "text": "  { \"type\" : \"user_message\" ,\t\"content\" :\r\"spaced\" , \"messageId\":\"m1\" }  \n{\"type\":\"user_message\", \"content\":\"no-break space between tokens\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "messageId": "m1",
+        "role": "user",
+        "content": "spaced",
+        "tokens": "spaced"
+      }
+    ]
+  }
+}

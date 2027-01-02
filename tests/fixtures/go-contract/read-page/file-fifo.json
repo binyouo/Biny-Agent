@@ -1,0 +1,16 @@
+{
+  "name": "file-fifo",
+  "file": {
+    "kind": "fifo"
+  },
+  "params": {
+    "startLine": 1,
+    "lineCount": 5
+  },
+  "expected": {
+    "error": {
+      "message": "File path changed during access."
+    }
+  },
+  "goError": "unsupported_file_binding"
+}

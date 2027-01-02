@@ -39,7 +39,7 @@ assert.ok(routing);
 assert.ok(ts.isIfStatement(routing));
 assert.equal(routing.expression.getText(parsed), 'frame.operation === "run.inspect" || frame.operation === "run.list" || frame.operation === "runtime.events"',
   "The inspect barrier must immediately precede persistent read routing");
-assert.match(routing.getText(parsed), /await this\.runReadAuthority\(payload,/u);
+assert.match(routing.getText(parsed), /const \{ runtimeAuthority \} = this\.services;/u);
 const inspect = `${guard.getText(parsed)}\n${routing.getText(parsed)}`;
 assert.match(source, /private readonly pendingRunAdmissions = new Map<string, Set<Promise<void>>>\(\);/u);
 const isolated = stripTypeScriptTypes(`class PendingAdmissionHarness {
@@ -81,7 +81,7 @@ interface FixtureState {
   dispatcher: { dispatch(lane: Lane, work: () => Promise<unknown>, key?: string): Promise<unknown> };
   businessComposition: { scheduleGraphs(): void };
   execute(connection: Connection, frame: RequestFrame): Promise<unknown>;
-  runReadAuthority(payload: Record<string, unknown>, runId?: string): Promise<{ getRun(runId: string): unknown }>;
+  services: { runtimeAuthority: { getRun(runId: string): unknown } };
   releaseSessionWriter(connection: Connection, sessionId: string): Promise<void>;
   send(connection: Connection, response: Record<string, unknown>): void;
   registerPendingRunAdmission(runId: string): () => void;
@@ -108,6 +108,7 @@ const extracted = runInNewContext(isolated, {
     if (typeof value !== "string" || !value.trim()) throw new Error(`Invalid ${name}`);
     return value;
   },
+  assertRecordSession: () => undefined,
   isHelloFrame: () => false,
   isRequestFrame: (value: unknown) => {
     const frame = record(value);
@@ -173,10 +174,10 @@ function fixture(options: FixtureOptions = {}) {
       if (frame.operation === "snapshot") return { state: "readable" };
       return await options.execute?.(frame);
     },
-    runReadAuthority: async (_payload, runId) => {
-      events.push(`route:run.inspect:${String(runId)}`);
-      return { getRun: (id) => records.get(id) };
-    },
+    services: { runtimeAuthority: { getRun: (runId) => {
+      events.push(`route:run.inspect:${runId}`);
+      return records.get(runId);
+    } } },
     releaseSessionWriter: async () => {
       events.push("release-writer");
       if (options.releaseGate) await options.releaseGate;

@@ -1,0 +1,22 @@
+{
+  "name": "public-think-unclosed",
+  "input": {
+    "text": "{\"type\":\"assistant_message\",\"content\":\"visible\\n<think>hidden to the end\\nmore\\n\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>everything hidden\"}\n{\"type\":\"assistant_message\",\"content\":\"visible\\n<thinking>\\n\"}\n{\"type\":\"assistant_message\",\"content\":\"<think>hidden</thin\\nstill hidden\"}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "visible\n",
+        "tokens": "visible"
+      }
+    ]
+  }
+}

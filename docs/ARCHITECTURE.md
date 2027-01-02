@@ -29,6 +29,8 @@ flowchart LR
 - **初始化与就绪门禁**：Host 启动后发布 `initializing` 状态，客户端调用 `waitForReady()` 等待事件与快照同步就绪（最长 60 秒），防止把新消息发送给未准备好的环境。
 - **Host 生命周期管理**：
   * 同项目下的会话共用同一个 Host，初始化时自动复用已有进程。
+  * 存储、任务、定时任务、任务图、目标、心跳和活动库连接归 Host 所有，每个项目只打开一份（`ProjectServices`）。会话只借用，打开、重建或关闭任何会话都不影响它们；Host 关闭时最后释放。
+  * 任何会话都能关闭。关掉默认会话时，Host 先换上一条新的默认会话，再收尾旧的。
   * 最后一个交互客户端断开后，若无在途任务或保活工作，Host 在 30 秒空闲宽限期后自动安全退出。
 
 ## 目录与职责划分
@@ -60,6 +62,7 @@ flowchart LR
 | **全局与项目配置** | `config.json` 与 `.biny/settings.json`；凭据正文存放于系统 Keychain 或独立安全存储。 |
 
 - **界面偏好事务**：桌面端外观偏好（主题、字体）由 `DesktopStateStore` 串行更新并持久化，回归测试见 [desktop-state-preference-publication.test.ts](../tests/desktop-state-preference-publication.test.ts)。
+- **数据库表结构升级**：项目 `runtime.sqlite` 和全局 `agent.sqlite` 的记忆表各有版本号，打开旧库时逐步升级到当前版本。全部步骤在一个事务内完成，任一步失败都保持原样。基线（运行库 16、记忆库 6）之前的版本和更新版本 Biny 写过的库会拒绝打开，不改动内容。改表结构时，在 [runtimeSchema.ts](../src/runtime/runtimeSchema.ts) 或 [memorySchema.ts](../src/agent/context/memorySchema.ts) 末尾追加一步，不改基线建表语句和已发布的步骤；新库也按“基线加步骤”建立。[schema-upgrade.test.ts](../tests/schema-upgrade.test.ts) 用 v0.1.3 的表结构核对升级结果。
 - **存储路径约定**：全局配置默认保存在 `~/.config/biny/`，项目运行时数据存放在 `~/.biny/agent/`，详细配置见 [模型与配置](CONFIGURATION.md)。
 
 ## 恢复与外部副作用处理

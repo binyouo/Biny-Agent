@@ -1,0 +1,34 @@
+{
+  "name": "import-source-valid",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"user\",\"importSource\":{\"format\":\"claude\",\"record\":1}}\n{\"type\":\"user_message\",\"content\":\"user\",\"importSource\":{\"format\":\"chatgpt\",\"record\":2,\"conversationId\":\"c\",\"toolCallId\":\"t\",\"messageId\":\"m\",\"parentMessageId\":\"p\"}}\n{\"type\":\"assistant_message\",\"content\":\"assistant\",\"importSource\":{\"format\":\"codex\",\"record\":9007199254740991,\"extra\":true}}\n{\"type\":\"user_message\",\"content\":\"user\",\"importSource\":{\"format\":\"claude\",\"record\":1},\"attachments\":[],\"skills\":[],\"metadata\":{}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 2,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      },
+      {
+        "line": 3,
+        "role": "assistant",
+        "content": "assistant",
+        "tokens": "assistant"
+      },
+      {
+        "line": 4,
+        "role": "user",
+        "content": "user",
+        "tokens": "user"
+      }
+    ]
+  }
+}

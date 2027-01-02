@@ -1,0 +1,23 @@
+{
+  "name": "context-state-time-at-prompt-epoch-created-at",
+  "input": {
+    "text": "{\"type\":\"user_message\",\"content\":\"before\"}\n{\"type\":\"assistant_message\",\"content\":\"promptEpochCreatedAt\",\"contextState\":{\"budget\":{\"maxTokens\":0,\"usedTokens\":0,\"omitted\":[],\"autoCompacted\":false},\"compactedMessages\":0,\"promptEpochCreatedAt\":\"2026-01-01T00:00:00Z\"}}\n"
+  },
+  "expected": {
+    "rows": [
+      {
+        "line": 1,
+        "role": "user",
+        "content": "before",
+        "tokens": "before"
+      },
+      {
+        "line": 2,
+        "role": "assistant",
+        "content": "promptEpochCreatedAt",
+        "tokens": "promptepochcreatedat"
+      }
+    ]
+  },
+  "goError": "unsupported_timestamp_format"
+}
