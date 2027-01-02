@@ -303,7 +303,7 @@ async function session(root: string, options: { model: AgentModel; source: "buil
   await agent.initialize();
   const ask = async (input: string) => {
     assert.equal((await agent.runTask(input, { emotionAnalysis: false })).status, "completed");
-    await Promise.allSettled([...(agent as unknown as { pendingMemoryTasks: ReadonlySet<Promise<unknown>> }).pendingMemoryTasks]);
+    await agent["memoryExtraction"].settle();
     await recorder.flush();
     return (await readSessionEvents(recorder.filePath)).some((event) => event.type === "message_metadata" && event.metadata?.memoryExtracted === true);
   };

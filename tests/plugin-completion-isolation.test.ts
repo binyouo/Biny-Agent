@@ -101,7 +101,6 @@ async function run(options: FaultOptions = {}) {
   const callbackInputs: PluginAfterTurnContext[] = [];
   const reports: Array<{ phase: string; message: string }> = [];
   const reads: Array<{ phase: string; success: boolean }> = [];
-  const memoryTasks = new Set<Promise<unknown>>();
   let failedRead = false;
   const readEvents = async (_path: string, phase = "optional") => {
     calls.push(phase === "terminal" ? "terminal-read" : "read");
@@ -149,11 +148,10 @@ async function run(options: FaultOptions = {}) {
     activePersonalization: { contributeMemories: false },
     activeConfig: { context: { memory: { source: "builtin" } } },
     currentModel: () => undefined,
-    pendingMemoryTasks: memoryTasks,
+    memoryExtraction: { enqueue: () => undefined },
     getEmbeddingRuntime: async () => false,
     turnExtensions: { turnCompleted: () => undefined },
-    pendingSkillExtraction: Promise.resolve(),
-    enqueueSkillExtraction: async () => undefined,
+    skillExtraction: { enqueue: () => undefined },
     recordError: (error: unknown) => calls.push(`error:${error}`)
   };
   const bindings = {
@@ -194,7 +192,6 @@ async function run(options: FaultOptions = {}) {
   let thrown: Error | undefined;
   try { for await (const event of context.fixture.call(receiver, bindings)) events.push(event); }
   catch (error) { thrown = error instanceof Error ? error : new Error(String(error)); }
-  await Promise.allSettled([...memoryTasks, receiver.pendingSkillExtraction]);
   return { events, terminals, calls, callbackInputs, reports, reads, warnings, thrown };
 }
 function assertCompleted(result: Awaited<ReturnType<typeof run>>): void {
