@@ -1,6 +1,7 @@
 package panels
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -225,7 +226,7 @@ func (c *commit) run(action, branch string) {
 			c.p.SwitchBranch(c.at.project, branch, create, done)
 			return
 		}
-		c.p.shell.Client.Invoke(func(_ gitStatus, err error) {
+		c.p.shell.Client.Invoke(func(_ json.RawMessage, err error) {
 			done(err)
 		}, method, c.at.project, branch)
 		return

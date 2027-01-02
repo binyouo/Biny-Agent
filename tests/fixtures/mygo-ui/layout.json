@@ -85,11 +85,6 @@
         "W": 760,
         "H": 26.7
       }
-    },
-    "pixels": {
-      "agentFailure": 0.0429,
-      "agentFailure-expanded": 0.0461,
-      "agentFailure-collapsed": 0.038
     }
   },
   "agent": {
@@ -190,14 +185,10 @@
         "W": 760,
         "H": 26.7
       }
-    },
-    "pixels": {
-      "agent": 0.0258,
-      "agent-expanded": 0.0426,
-      "agent-collapsed": 0.0236
     }
   },
   "script": {
+    "title": "用了 1 个工具",
     "boxes": {
       "user": {
         "X": 775.8,
@@ -274,10 +265,6 @@
         "W": 760,
         "H": 26.7
       }
-    },
-    "pixels": {
-      "script": 0.0236,
-      "script-expanded": 0.0393
     }
   },
   "widget": {
@@ -286,9 +273,6 @@
         "W": 468,
         "H": 128
       }
-    },
-    "pixels": {
-      "widget": 0.0184
     }
   },
   "reply": {
@@ -352,12 +336,10 @@
         "W": 32,
         "H": 32
       }
-    },
-    "pixels": {
-      "reply": 0.0369
     }
   },
   "mixed": {
+    "title": "用了 2 个工具",
     "boxes": {
       "user": {
         "X": 400,
@@ -428,10 +410,6 @@
         "W": 620,
         "H": 26.7
       }
-    },
-    "pixels": {
-      "mixed": 0.0554,
-      "mixed-expanded": 0.0759
     }
   },
   "source": {
@@ -478,9 +456,6 @@
         "W": 32,
         "H": 32
       }
-    },
-    "pixels": {
-      "source": 0.0299
     }
   },
   "math": {
@@ -527,9 +502,6 @@
         "W": 32,
         "H": 32
       }
-    },
-    "pixels": {
-      "math": 0.0314
     }
   },
   "date": {
@@ -582,10 +554,6 @@
         "W": 600,
         "H": 478.7
       }
-    },
-    "pixels": {
-      "date": 0.0306,
-      "date-expanded": 0.22
     }
   },
   "chat": {
@@ -638,12 +606,10 @@
         "W": 32,
         "H": 32
       }
-    },
-    "pixels": {
-      "chat": 0.045
     }
   },
   "thinking": {
+    "title": "已思考 1 秒",
     "boxes": {
       "user": {
         "X": 864.2,
@@ -720,14 +686,10 @@
         "W": 760,
         "H": 30.8
       }
-    },
-    "pixels": {
-      "thinking": 0.0341,
-      "thinking-expanded": 0.04,
-      "thinking-hover": 0.035
     }
   },
   "tools": {
+    "title": "用了 1 个工具",
     "boxes": {
       "user": {
         "X": 455.8,
@@ -798,10 +760,6 @@
         "W": 480,
         "H": 26.7
       }
-    },
-    "pixels": {
-      "tools": 0.0444,
-      "tools-expanded": 0.061
     }
   },
   "history": {
@@ -812,9 +770,6 @@
         "W": 36.9,
         "H": 21.9
       }
-    },
-    "pixels": {
-      "history": 0.1109
     }
   },
   "computer": {
@@ -843,9 +798,6 @@
         "W": 36.9,
         "H": 21.9
       }
-    },
-    "pixels": {
-      "computer": 0.1075
     }
   }
 }

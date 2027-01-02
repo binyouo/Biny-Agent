@@ -47,7 +47,7 @@ biny model set <model-alias> --json
 
 ```bash
 pnpm dev -- init
-pnpm desktop:dev
+pnpm mygo:dev
 ```
 
 在 Desktop「设置 → 模型服务商」中添加与管理连接：

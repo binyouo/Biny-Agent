@@ -150,8 +150,7 @@ Alma
 Source: https://github.com/yetone/alma
 Parts of Biny are copied, ported or adapted from this project, including:
 - src/activity/alma/, src/activity/analyzer.ts and native/activity-browser-tab/
-- the Computer History settings in native/mygo-desktop/internal/settings and
-  src/desktop/renderer
+- the Computer History settings in native/mygo-desktop/internal/settings
 - the emotion, fatigue, heartbeat and memory sleep code in src/agent/context,
   and the messages in src/cli/commands/fatigue.ts
 - the memory word search, extraction health, query rewrite rest, project ranking
@@ -175,7 +174,7 @@ Parts of Biny are copied, ported or adapted from this project, including:
   native/mygo-desktop/internal/kit/roll.go and
   native/mygo-desktop/internal/parts/models.go
 - the model settings in native/mygo-desktop/internal/settings/page_general.go and
-  the ACP presets in src/desktop/renderer/src/providerCatalog.ts
+  the ACP presets in src/presentation/providerCatalog.ts
 Other files that name Alma as their source are covered as well.
 
 MIT License
@@ -251,7 +250,7 @@ SOFTWARE.
 
 LobeHub Icons
 Source: https://github.com/lobehub/lobe-icons
-The provider icons in src/desktop/renderer/src/assets/provider-icon-data.ts and
+The provider icons in scripts/mygo-assets/provider-icon-data.ts and
 native/mygo-desktop/internal/kit/assets/provider-icons.json. The logos remain
 trademarks of their respective owners.
 

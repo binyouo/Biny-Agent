@@ -37,8 +37,7 @@ const shrink = (input: string | Buffer, size: number): sharp.Sharp => {
 const png = async (size: number): Promise<Buffer> => await shrink(master, size).png().toBuffer();
 await writeFile(path.join(root, "build/icon-master.png"), master);
 const source = path.join(root, "build/icon-source.png");
-await shrink(source, 64).png().toFile(path.join(root, "src/desktop/renderer/public/favicon.png"));
-await shrink(source, 256).png().toFile(path.join(root, "src/desktop/renderer/src/assets/app-icon.png"));
+await shrink(source, 256).png().toFile(path.join(root, "native/mygo-desktop/internal/kit/assets/app-icon.png"));
 
 const chunks: Buffer[] = [];
 for (const [kind, size] of [["icp4", 16], ["icp5", 32], ["icp6", 64], ["ic07", 128], ["ic08", 256], ["ic09", 512], ["ic10", 1024]] as const) {
@@ -72,4 +71,4 @@ for (const [index, size] of sizes.entries()) {
   offset += data.length;
 }
 await writeFile(path.join(root, "build/icon.ico"), Buffer.concat([icoHeader, ...images]));
-console.log("Generated Biny PNG, ICNS, ICO and favicon.");
+console.log("Generated Biny PNG, ICNS and ICO.");

@@ -14,7 +14,7 @@ import { createRemotePeerApi, type RemoteView } from "../src/remote/api.js";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { removeTestRoot } from "./helpers/memoryOwnerCleanup.js";
 import { readSessionMessages } from "../src/session/inspection.js";
-import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import type { TimelineTurn } from "../src/presentation/sessionTimeline.js";
 
 test("Desktop pairing lets a phone pick its project Host and keeps working when Desktop changes project", { timeout: 15000 }, async t => {
   const provider = createServer((_request, response) => {

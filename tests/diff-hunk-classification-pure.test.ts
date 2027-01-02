@@ -30,7 +30,7 @@ const selected = [
     "parseDiffFiles", "createMutableFile", "pushCurrent", "parseGitDiffPath", "parseDiffLine",
     "parseHunkRange", "diffOperation", "diffDisplayPath", "normalizeDiffPath"
   ], [], ["parseHunkRange"]),
-  declarations("src/desktop/renderer/src/sessionChanges.ts", ["parseDiffHunks", "countDiffStats"]),
+  declarations("src/presentation/sessionChanges.ts", ["parseDiffHunks", "countDiffStats"]),
   "globalThis.api = { createUnifiedDiff, formatUnifiedDiffPreview, parseDiffFiles, parseDiffHunks, countDiffStats };"
 ].join("\n");
 const emitted = ts.transpileModule(selected, {

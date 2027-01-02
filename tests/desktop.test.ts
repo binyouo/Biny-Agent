@@ -39,7 +39,6 @@ import { DesktopSettingsTransaction } from "../src/desktop/electron/main/Desktop
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
 import { clampFilePanelWidth, DEFAULT_FILE_PANEL_WIDTH, MAX_FILE_PANEL_WIDTH, MIN_FILE_PANEL_WIDTH } from "../src/desktop/filePanelSizing.js";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SIDEBAR_RAIL_WIDTH } from "../src/desktop/sidebarSizing.js";
-import { resolveSidebarLayout } from "../src/desktop/sidebarLayout.js";
 import type {
   DesktopAgentEventEnvelope,
   DesktopProject,
@@ -47,7 +46,6 @@ import type {
   DesktopSessionSummary,
   DesktopSettingsSaveInput,
   DesktopSettingsSnapshot,
-  DesktopSkillCatalogEntry,
   DesktopWorkspaceSnapshot
 } from "../src/desktop/protocol.js";
 import {
@@ -58,18 +56,14 @@ import {
   replaceProjectSessionRoots,
   replaceProjectSessions,
   updateRuntimeInfo
-} from "../src/desktop/renderer/src/app/desktopState.js";
-import { buildSessionTimeline, listChangedFiles, liveTimelineEvents } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { formatContextUsage } from "../src/desktop/renderer/src/usagePresentation.js";
-import { reasoningDetailText } from "../src/desktop/renderer/src/reasoningPresentation.js";
-import { projectWebSearchView } from "../src/desktop/renderer/src/webSearchPresentation.js";
-import { catalogForConnection, customCatalogEntry, providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";
-import { connectionLabel, stagedModelChoices } from "../src/desktop/renderer/src/components/settings/providerModelProjection.js";
-import { thinkingLabel as composerThinkingLabel } from "../src/desktop/renderer/src/components/composer/composerLabels.js";
-import { DESKTOP_COMPOSER_COMMAND_NAMES, buildDesktopComposerItems } from "../src/desktop/renderer/src/components/composer/desktopSlashCommands.js";
-import { highlightFencedCode, highlightWorkspaceFile } from "../src/desktop/renderer/src/syntaxHighlight.js";
+} from "../src/presentation/desktopState.js";
+import { buildSessionTimeline, listChangedFiles, liveTimelineEvents } from "../src/presentation/sessionTimeline.js";
+import { formatContextUsage } from "../src/presentation/usagePresentation.js";
+import { reasoningDetailText } from "../src/presentation/reasoningPresentation.js";
+import { projectWebSearchView } from "../src/presentation/webSearchPresentation.js";
+import { catalogForConnection, customCatalogEntry, providerCatalog } from "../src/presentation/providerCatalog.js";
+import { highlightFencedCode, highlightWorkspaceFile } from "../src/presentation/syntaxHighlight.js";
 import { splitAttachmentReferences, withAttachmentReferences } from "../src/desktop/attachmentReferences.js";
-import { workspaceFileMarker } from "../src/desktop/renderer/src/workspaceFileMarker.js";
 import { filterPickerModelChoices, listConfiguredModelChoices, listModelChoices, listPickerModelChoices, ModelManager } from "../src/llm/ModelManager.js";
 import { FileModelsStore, modelCatalogCacheKey } from "../src/llm/ModelsStore.js";
 import type { SessionEvent } from "../src/session/recorder.js";
@@ -111,15 +105,10 @@ await testWorkspaceSyntaxHighlighting();
 await testFencedCodeHighlighting();
 testAttachmentReferenceRoundTrip();
 await testInlineImageReading();
-testDesktopComposerSlashItems();
-testWorkspaceFileMarkers();
 await testFilePanelSizing();
 await testSidebarSizing();
-testSidebarLayoutState();
 await testDesktopThemePreference();
 await testDesktopActiveViewPersistence();
-await testDesktopDragRegionStyles();
-await testDesktopSidebarResizerContrast();
 await testDesktopMemorySharedStore();
 await testDesktopSettingsTransaction();
 await testDesktopToolModelSelection();
@@ -149,8 +138,6 @@ await testDesktopNavigationReadsDoNotPersistSelection();
 await testDesktopSidebarListsEveryProjectSession();
 await testDesktopProjectReorder();
 testProviderCatalogResolution();
-testSettingsModelThinkingProjection();
-testComposerThinkingLabels();
 testModelChoicesDeduplicateEquivalentAliases();
 testHistoricalAbortProjection();
 testHistoricalUsageProjection();
@@ -178,34 +165,6 @@ testDesktopRendererStateProjection();
 testDesktopRendererSidebarProjection();
 testDesktopRendererRootRefreshDropsDeletedSession();
 testDesktopRendererProjectOrder();
-
-async function testDesktopDragRegionStyles(): Promise<void> {
-  const css = await readFile(new URL("../src/desktop/renderer/src/styles/biny.css", import.meta.url), "utf8");
-  const toolbar = css.match(/^[ \t]*\.biny-chat-toolbar[ \t]*\{(?<body>[^}]*)\}/mu)?.groups?.body;
-  const scroll = css.match(/^[ \t]*\.biny-chat-scroll[ \t]*\{(?<body>[^}]*)\}/mu)?.groups?.body;
-
-  assert.ok(toolbar, "聊天工具栏样式必须存在");
-  assert.match(toolbar, /-webkit-app-region:\s*drag;/, "聊天工具栏必须保留原生窗口拖动区");
-  assert.ok(scroll, "聊天滚动层样式必须存在");
-  assert.doesNotMatch(scroll, /(?:-webkit-)?app-region:\s*no-drag;/, "全高滚动层不能覆盖顶部窗口拖动区");
-  for (const rule of css.matchAll(/^[^{}\n]*\.biny-chat-body[^{}\n]*\{(?<body>[^}]*)\}/gmu)) {
-    assert.doesNotMatch(rule.groups!.body, /(?:-webkit-)?app-region:\s*no-drag;/, "正文层不能覆盖顶部窗口拖动区");
-  }
-}
-
-async function testDesktopSidebarResizerContrast(): Promise<void> {
-  const css = await readFile(new URL("../src/desktop/renderer/src/styles/biny.css", import.meta.url), "utf8");
-  const idle = css.match(/^\.biny-sidebar-resizer::after[ \t]*\{(?<body>[^}]*)\}/mu)?.groups?.body;
-  const hover = css.match(/^\.biny-sidebar-resizer:hover::after,\s*\n\.biny-sidebar-resizer:focus-visible::after[ \t]*\{(?<body>[^}]*)\}/mu)?.groups?.body;
-  const resizing = css.match(/^\.biny-sidebar\.is-resizing \.biny-sidebar-resizer::after[ \t]*\{(?<body>[^}]*)\}/mu)?.groups?.body;
-
-  assert.ok(idle, "侧栏拉伸条默认样式必须存在");
-  assert.match(idle, /background:\s*transparent;/, "侧栏拉伸条静止时应保持低干扰");
-  assert.ok(hover, "侧栏拉伸条悬停和键盘焦点样式必须存在");
-  assert.match(hover, /background:\s*color-mix\(in srgb, var\(--biny-border-strong\) 50%, transparent\);/, "悬停态应使用半透明边框色");
-  assert.ok(resizing, "侧栏拉伸条拖动样式必须存在");
-  assert.match(resizing, /background:\s*color-mix\(in srgb, var\(--biny-border-strong\) 70%, transparent\);/, "拖动时应比悬停态更清晰");
-}
 
 async function testInteractiveRuntimeProtocol(): Promise<void> {
   const runtime = new InteractiveAgentRuntime(fakeCommandRuntime());
@@ -1375,15 +1334,6 @@ async function testInlineImageReading(): Promise<void> {
   }
 }
 
-function testWorkspaceFileMarkers(): void {
-  assert.deepEqual(workspaceFileMarker("README.md"), { label: "MD", tone: "markdown" });
-  assert.deepEqual(workspaceFileMarker("src/App.tsx"), { label: "TSX", tone: "typescript" });
-  assert.deepEqual(workspaceFileMarker("config.json"), { label: "{}", tone: "json" });
-  assert.deepEqual(workspaceFileMarker("pnpm-lock.yaml"), { label: "YML", tone: "yaml" });
-  assert.deepEqual(workspaceFileMarker(".gitignore"), { label: "◆", tone: "git" });
-  assert.deepEqual(workspaceFileMarker("preview.png"), { label: "IMG", tone: "image" });
-}
-
 async function testFilePanelSizing(): Promise<void> {
   // 上限 = 窗口 − 左栏（收起时按 190px 按钮区）− 对话区 360px；没有固定上限，窗口过窄时下限 300px 优先。
   assert.equal(clampFilePanelWidth(650, 1_000), 450);
@@ -1441,65 +1391,6 @@ async function testSidebarSizing(): Promise<void> {
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-}
-
-function testSidebarLayoutState(): void {
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "expanded", peekPhase: "idle" }), {
-    mode: "expanded",
-    visualWidth: 260,
-    flowWidth: 260,
-    contentWidth: 260,
-    transition: "idle",
-    resizing: false
-  });
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "expanded", peekPhase: "idle", expandedWidth: 320, resizing: true }), {
-    mode: "expanded",
-    visualWidth: 320,
-    flowWidth: 320,
-    contentWidth: 320,
-    transition: "idle",
-    resizing: true
-  });
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "rail", peekPhase: "idle", expandedWidth: 320 }), {
-    mode: "rail",
-    visualWidth: SIDEBAR_RAIL_WIDTH,
-    flowWidth: SIDEBAR_RAIL_WIDTH,
-    contentWidth: SIDEBAR_RAIL_WIDTH,
-    transition: "idle",
-    resizing: false
-  });
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "collapsed", peekPhase: "idle" }), {
-    mode: "collapsed",
-    visualWidth: 0,
-    flowWidth: 0,
-    contentWidth: 260,
-    transition: "idle",
-    resizing: false
-  });
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "collapsed", peekPhase: "peeking", expandedWidth: 320 }), {
-    mode: "peek",
-    visualWidth: 320,
-    flowWidth: 0,
-    contentWidth: 320,
-    transition: "idle",
-    resizing: false
-  });
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "collapsed", peekPhase: "peekExited" }), {
-    mode: "collapsed",
-    visualWidth: 0,
-    flowWidth: 0,
-    contentWidth: 260,
-    transition: "peek-exited",
-    resizing: false
-  });
-  assert.deepEqual(resolveSidebarLayout({ baseMode: "collapsed", peekPhase: "pinning", expandedWidth: 320 }), {
-    mode: "peek",
-    visualWidth: 320,
-    flowWidth: 320,
-    contentWidth: 320,
-    transition: "pinning",
-    resizing: false
-  });
 }
 
 async function testDesktopThemePreference(): Promise<void> {
@@ -2238,10 +2129,7 @@ async function testDesktopModelConfiguration(): Promise<void> {
     const removedModelConfig = await configStore.load();
     assert.equal(removedModelConfig.models["plan-flash"], undefined);
     assert.equal(removedModelConfig.providers.plan?.modelProfiles?.["deepseek-v4-flash"], undefined);
-    assert.ok(withoutModel.models.connections.some((connection) => connection.providerAlias === "plan"));
-    const emptyConnection = connectionLabel(withoutModel.models.configured, withoutModel.models.connections).find((group) => group.provider === "plan");
-    assert.ok(emptyConnection, "删除最后一个模型后，连接仍在设置列表中");
-    assert.equal(emptyConnection.models.length, 0);
+    assert.ok(withoutModel.models.connections.some((connection) => connection.providerAlias === "plan"), "删除最后一个模型后，连接仍在设置列表中");
     const withoutProvider = await commitDesktopSettings(settings, project.id, {
       models: { upserts: [], removeAliases: [], removeProviderAliases: ["plan"] }
     });
@@ -3517,52 +3405,6 @@ function testProviderCatalogResolution(): void {
   assert.deepEqual(deepseekSeed?.thinkingLevelMap, { off: "none", high: "high", max: "max" });
 }
 
-function testSettingsModelThinkingProjection(): void {
-  const saved = {
-    alias: "deepseek-v4-flash",
-    displayName: "DeepSeek V4 Flash",
-    provider: "deepseek",
-    providerType: "deepseek",
-    model: "deepseek-v4-flash",
-    modelKey: "deepseek\u0000deepseek-v4-flash",
-    capabilities: { tools: true, reasoning: false, reasoningStream: false, reasoningSummary: false, vision: false, audio: false, streaming: true },
-    efforts: ["high", "max"] as const,
-    defaultThinking: "high" as const,
-    thinkingLevelMap: { off: "none", high: "high", max: "max" },
-    available: true,
-    source: "configured" as const
-  };
-  const projected = stagedModelChoices([saved], [], [], {})[0];
-  assert.deepEqual(projected?.thinkingLevelMap, { off: "none", high: "high", max: "max" });
-  assert.deepEqual(projected?.efforts, ["high", "max"]);
-  assert.deepEqual(projected?.capabilities, saved.capabilities);
-
-  const explicit = stagedModelChoices([saved], [], [], {
-    deepseek: {
-      "deepseek-v4-flash": {
-        contextWindow: 512_000,
-        maxInputTokens: 480_000,
-        maxOutputTokens: 96_000,
-        thinkingLevelMap: { off: "none", high: "gateway-high", max: "gateway-max" }
-      }
-    }
-  })[0];
-  assert.deepEqual(explicit?.thinkingLevelMap, { off: "none", high: "gateway-high", max: "gateway-max" });
-  assert.equal(explicit?.contextWindow, 512_000);
-  assert.equal(explicit?.maxInputTokens, 480_000);
-  assert.equal(explicit?.maxOutputTokens, 96_000);
-  assert.equal(explicit?.contextWindowIsFallback, false);
-}
-
-function testComposerThinkingLabels(): void {
-  assert.equal(composerThinkingLabel("off"), "Off");
-  assert.equal(composerThinkingLabel("low"), "Low");
-  assert.equal(composerThinkingLabel("medium"), "Medium");
-  assert.equal(composerThinkingLabel("high"), "High");
-  assert.equal(composerThinkingLabel("xhigh"), "XHigh");
-  assert.equal(composerThinkingLabel("max"), "Max");
-}
-
 function testModelChoicesDeduplicateEquivalentAliases(): void {
   const config = structuredClone(defaultConfig);
   const unavailable = structuredClone(defaultConfig);
@@ -4410,32 +4252,6 @@ function subscribeHostEvents(
   return runtime.subscribe((update) => {
     if (update.event) listener(update.event);
   });
-}
-
-function testDesktopComposerSlashItems(): void {
-  const skill = (name: string, description: string): DesktopSkillCatalogEntry => ({
-    name,
-    description
-  } as unknown as DesktopSkillCatalogEntry);
-  const items = buildDesktopComposerItems([
-    skill("zeta", "Zeta workflow"),
-    skill("AI-slop", "Audit the interface"),
-    skill("ai-SLOP", "Duplicate display name")
-  ]);
-  const commandItems = items.filter((item) => item.auxiliaryData?.kind === "command");
-  const skillItems = items.filter((item) => item.auxiliaryData?.kind === "skill");
-
-  assert.deepEqual(commandItems.map((item) => item.label), [
-    "/compact",
-    "/subagent",
-    "/goal",
-    "/review",
-    "/undo"
-  ]);
-  assert.equal(commandItems.some((item) => item.label === "/tasks"), false);
-  assert.equal(commandItems.some((item) => item.label === "/status"), false);
-  assert.equal(commandItems.every((item) => DESKTOP_COMPOSER_COMMAND_NAMES.includes(item.label as typeof DESKTOP_COMPOSER_COMMAND_NAMES[number])), true);
-  assert.deepEqual(skillItems.map((item) => item.label), ["/skills:AI-slop", "/skills:zeta"]);
 }
 
 function memoryCredentialStore(): CredentialStore {

@@ -37,19 +37,8 @@ var viewInfos = []viewInfo{
 	{Files, "list-tree", "文件"}, {Changes, "file-diff", "变更"}, {Commit, "commit", "提交"}, {Tools, "wrench", "工具"}, {Terminal, "terminal", "终端"}, {Browser, "globe", "浏览器"}, {References, "search", "引用"}, {Rendering, "chart", "预览"},
 }
 
-// Reference 是一条本地引用，字段对应 LocalReferenceResult。
-type Reference struct {
-	ProjectID string `json:"projectId"`
-	URI       string `json:"uri"`
-	Kind      string `json:"kind,omitempty"`
-	Label     string `json:"label,omitempty"`
-	Detail    string `json:"detail,omitempty"`
-	Content   string `json:"content,omitempty"`
-	ThreadID  string `json:"threadId,omitempty"`
-	MessageID string `json:"messageId,omitempty"`
-	// Truncated 表示 Content 只有文件的开头部分。
-	Truncated bool `json:"truncated,omitempty"`
-}
+// Reference 是一条本地引用。
+type Reference = desk.Reference
 
 // Host 是主窗口提供的能力，未设置的动作不显示或直接忽略。
 type Host struct {

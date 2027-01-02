@@ -1,4 +1,4 @@
-import type { TimelineTurn } from "../renderer/src/sessionTimeline.js";
+import type { TimelineTurn } from "../../presentation/sessionTimeline.js";
 import { buildTimelineRows, type BridgeRow, type BridgeTimelineContext } from "./timelineRows.js";
 
 export interface BridgeTimelineFrame {

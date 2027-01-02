@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { performance } from "node:perf_hooks";
 import type { DesktopAgentEventEnvelope, DesktopSessionSummary } from "../src/desktop/protocol.js";
-import { applyUpdatesToSidebarSessions } from "../src/desktop/renderer/src/app/desktopState.js";
+import { applyUpdatesToSidebarSessions } from "../src/presentation/desktopState.js";
 
 const at = "2026-09-26T00:00:00.000Z";
 function session(index: number): DesktopSessionSummary {

@@ -15,8 +15,8 @@ import { readSessionEvents } from "../src/session/events.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { replaySessionEvents } from "../src/session/replay.js";
 import { createToolRegistry, ToolRegistry } from "../src/tools/registry.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { collectSessionChanges } from "../src/desktop/renderer/src/sessionChanges.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
+import { collectSessionChanges } from "../src/presentation/sessionChanges.js";
 
 const script = fileURLToPath(import.meta.url);
 const config = configSchema.parse({ ...defaultConfig, permission: { ...defaultConfig.permission, mode: "full-access" } });

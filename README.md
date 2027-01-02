@@ -44,7 +44,7 @@ pnpm dev -- init
 
 ```bash
 pnpm dev -- chat
-pnpm desktop:dev
+pnpm mygo:dev
 ```
 
 CLI 帮助：`pnpm dev -- --help`。

@@ -194,7 +194,7 @@ export function desktopApplicationLaunch(configDir = globalConfigDir(), platform
       if (existsSync(executable) && existsSync(appPath)) return { executable, appPath };
     }
   }
-  throw new Error("模型凭据保存在 Desktop 加密存储中，需要可启动的 Biny Desktop。开发工作区请先运行 pnpm build；安装后请打开一次 Biny Desktop 以登记启动位置。");
+  throw new Error("模型凭据保存在 Desktop 加密存储中，需要可启动的 Biny Desktop。开发工作区请先运行 pnpm build:desktop-main；安装后请打开一次 Biny Desktop 以登记启动位置。");
 }
 
 /**

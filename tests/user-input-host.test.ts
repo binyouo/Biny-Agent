@@ -14,7 +14,7 @@ import { saveConfig } from "../src/config/loader.js";
 import { startRuntimeHost, connectRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import { createInteractiveAgentHost } from "../src/runtime/InteractiveAgentRuntime.js";
 import type { SessionEvent } from "../src/session/recorder.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 
 test("普通模式发现提问工具后经 Host 提问、CLI 回答并落盘；取消使旧卡失效", { timeout: 30_000 }, async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-input-host-")));

@@ -61,11 +61,12 @@ function checkDirection(metafile) {
 
 try {
   if (process.argv.length > 2) throw new Error("Usage: node scripts/check-boundaries.mjs");
-  const renderer = sourceFiles("src/desktop/renderer");
+  // 沙盒页面和界面共用的展示逻辑都要能在浏览器里运行。
+  const presentation = [...sourceFiles("src/desktop/pages"), ...sourceFiles("src/presentation")];
   const core = coreLayers.flatMap(directory => sourceFiles(`src/${directory}`));
   const tui = sourceFiles("src/tui/components");
-  if (![renderer, core, tui].some(entries => entries.length)) throw new Error("No boundary source entries found under src/.");
-  await check("renderer", renderer, target =>
+  if (![presentation, core, tui].some(entries => entries.length)) throw new Error("No boundary source entries found under src/.");
+  await check("presentation", presentation, target =>
     builtins.has(target) || target.startsWith("node:") || /^electron(?:\/|$)/.test(target) ? "platform access is forbidden" : undefined);
   const coreGraph = await check("core", core, target =>
     /^src\/(?:desktop|cli|tui)\//.test(target) ? "client runtime dependency is forbidden" : undefined);

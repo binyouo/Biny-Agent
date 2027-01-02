@@ -19,6 +19,8 @@ const inputSchema = z.array(z.discriminatedUnion("type", [
   z.object({ type: z.literal("choose"), index: z.number().int().min(-1).max(100_000) }).strict(),
   z.object({ type: z.literal("dialog"), accept: z.boolean() }).strict()
 ])).max(500);
+export type BrowserLiveInput = z.input<typeof inputSchema>[number];
+export type BrowserLiveArea = z.input<typeof areaSchema>;
 type LiveInput = z.infer<typeof inputSchema>[number];
 
 interface Box { x: number; y: number; width: number; height: number }

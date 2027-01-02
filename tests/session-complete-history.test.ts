@@ -7,7 +7,7 @@ import { createFileConfigStore } from "../src/config/store.js";
 import { DesktopProjectService } from "../src/desktop/electron/main/DesktopProjectService.js";
 import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStore.js";
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { readSessionEvents, readSessionSummary, readStoredSessionEvents } from "../src/session/events.js";
 import { maxSessionFileBytes } from "../src/session/limits.js";
 import { forkSession } from "../src/session/fork.js";

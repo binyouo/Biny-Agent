@@ -20,7 +20,7 @@ import { readSessionEvents } from "../src/session/events.js";
 import { replaySessionEvents } from "../src/session/replay.js";
 import type { AgentModel, AgentTool, ModelStreamContext, ModelStreamEvent } from "../src/agent/core/types.js";
 import { createSessionUsage, summarizeUsage, sumSessionUsage } from "../src/observability/usage.js";
-import { formatContextUsage } from "../src/desktop/renderer/src/usagePresentation.js";
+import { formatContextUsage } from "../src/presentation/usagePresentation.js";
 import type { ToolSource } from "../src/tools/types.js";
 
 const tool = (name: string): AgentTool => ({

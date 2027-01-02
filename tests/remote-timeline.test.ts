@@ -9,8 +9,8 @@ import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { toolDisplayName } from "../src/tools/presentation.js";
-import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { mergeRemoteTurn } from "../src/desktop/renderer/src/remoteClient/remoteTurns.js";
+import type { TimelineTurn } from "../src/presentation/sessionTimeline.js";
+import { mergeRemoteTurn } from "../src/presentation/remoteTurns.js";
 
 function turn(id: string, assistant: string, userMessageId?: string): TimelineTurn {
   return { id, user: `question ${id}`, userMessageId, assistant, reasoning: "", skills: [], status: "completed", tools: [], steps: [] };

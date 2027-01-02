@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { desktopIpcClient } from "./helpers/desktopIpcClient.js";
 import { EnvironmentCredentialStore } from "../src/config/credentials.js";
 import { defaultConfig } from "../src/config/schema.js";
 import { createFileConfigStore } from "../src/config/store.js";
@@ -12,7 +13,6 @@ import { DesktopAgentManager } from "../src/desktop/electron/main/DesktopAgentMa
 import { DesktopProjectService } from "../src/desktop/electron/main/DesktopProjectService.js";
 import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStore.js";
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
-import type { DesktopApi } from "../src/desktop/protocol.js";
 import { createSessionFile } from "../src/session/store.js";
 
 test("session transfer cancellation does not read source or workspace; accepted export writes once", async t => {
@@ -35,30 +35,27 @@ test("session transfer cancellation does not read source or workspace; accepted 
   const project = await projects.createEmptyProject(path.join(root, "workspace"));
   const manager = new DesktopAgentManager(state, projects, configStore, () => undefined);
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
-  const exposed: Record<string, unknown> = {};
   let savePath: string | undefined;
+  const invoke = async (channel: string, ...args: unknown[]) => {
+    const handler = handlers.get(channel); assert.ok(handler, channel); return await handler({}, ...args);
+  };
   Object.assign(globalThis, { __transferIpcElectron: {
     dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: !savePath, filePath: savePath }) },
-    contextBridge: { exposeInMainWorld(key: string, value: unknown) { exposed[key] = value; } },
     ipcMain: {
       on() {}, removeHandler(channel: string) { handlers.delete(channel); },
       handle(channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) { handlers.set(channel, handler); }
     },
-    ipcRenderer: { on() {}, invoke: async (channel: string, ...args: unknown[]) => {
-      const handler = handlers.get(channel); assert.ok(handler, channel); return await handler({}, ...args);
-    } }
   } });
   const hooks = registerHooks({ load(url, context, next) {
     return /\/electron\/index\.js$/.test(url) ? { format: "module", shortCircuit: true,
-      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu,contextBridge,ipcRenderer,webUtils}=globalThis.__transferIpcElectron;"
+      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,dialog,ipcMain,nativeTheme,shell,systemPreferences,desktopCapturer,screen,nativeImage,Menu}=globalThis.__transferIpcElectron;"
     } : next(url, context);
   } });
   try {
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
     const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
     registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, agents: manager, projects, settings: {}, getWindow: () => undefined } as unknown as Parameters<typeof registerDesktopIpc>[0]);
-    await import("../src/desktop/electron/preload/index.js");
-    const api = exposed.biny as DesktopApi;
+    const api = desktopIpcClient(invoke);
     const projections = t.mock.method(manager, "workspaceSnapshot", async () => { throw new Error("unrelated workspace unavailable"); });
     const sourceReads = t.mock.method(projects, "buildSessionExport", projects.buildSessionExport.bind(projects));
     const roots = t.mock.method(projects, "dataRoot", projects.dataRoot.bind(projects));

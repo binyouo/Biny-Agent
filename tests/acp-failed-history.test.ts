@@ -9,7 +9,7 @@ import { runAcpTurn } from "../src/acp/turn.js";
 import { AgentSession } from "../src/agent/AgentSession.js";
 import type { AgentSessionEvent } from "../src/agent/types.js";
 import { acpConfigSchema, configSchema, defaultConfig } from "../src/config/schema.js";
-import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../src/presentation/sessionTimeline.js";
 import { ModelRuntime } from "../src/llm/ModelRuntime.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";

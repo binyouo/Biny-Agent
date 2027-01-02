@@ -445,7 +445,7 @@ function projectValue(
   return undefined;
 }
 
-function projectFileChange(entry: ToolResultEntry): Record<string, unknown> {
+export function projectFileChange(entry: ToolResultEntry): Record<string, unknown> {
   const record = asRecord(entry.value);
   const change = asRecord(record.change);
   const path = stringField(change, "path");

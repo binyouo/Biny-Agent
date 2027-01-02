@@ -1,7 +1,7 @@
 import type { TaskInspection, TaskInspectionOptions, WorkerActivity } from "../../runtime/TaskCommunication.js";
-import type { TimelineTool, TimelineTurn } from "../renderer/src/sessionTimeline.js";
-import { subagentFailurePresentation, subagentStatusLabel } from "../renderer/src/subagentPresentation.js";
-import { createSubagentTimelineProjector } from "../renderer/src/subagentTimeline.js";
+import type { TimelineTool, TimelineTurn } from "../../presentation/sessionTimeline.js";
+import { subagentFailurePresentation, subagentStatusLabel } from "../../presentation/subagentPresentation.js";
+import { createSubagentTimelineProjector } from "../../presentation/subagentTimeline.js";
 import { subagentRows, taskTitle, type BridgeRow } from "./timelineRows.js";
 
 export interface BridgeTaskView {

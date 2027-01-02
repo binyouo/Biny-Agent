@@ -120,28 +120,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
 
-      - name: Build Desktop and CLI
-        run: pnpm build:desktop
+      - name: Build CLI and desktop services
+        run: pnpm build:cli && pnpm build:desktop-main
       - name: Test runtime end to end
         run: xvfb-run -a node scripts/run-tests.mjs --e2e
       - name: Validate bundled Code Mode runtime
         run: pnpm test:code-mode-package
 
   build:
-    name: Build ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
-    env:
-      CSC_LINK: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-      CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    name: Pack TUI
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -169,28 +157,10 @@ jobs:
           package_version="$(node -p "require('./package.json').version")"
           test "${RELEASE_TAG#v}" = "$package_version"
 
-      - name: Verify macOS signing configuration
-        run: |
-          if [[ "$RELEASE_UNSIGNED" == "true" ]]; then
-            echo "Building without Developer ID signing or notarization"
-            exit 0
-          fi
-          test -n "$CSC_LINK" || { echo "Missing MACOS_CERTIFICATE_BASE64" >&2; exit 1; }
-          test -n "$CSC_KEY_PASSWORD" || { echo "Missing MACOS_CERTIFICATE_PASSWORD" >&2; exit 1; }
-          test -n "$APPLE_ID" || { echo "Missing APPLE_ID" >&2; exit 1; }
-          test -n "$APPLE_APP_SPECIFIC_PASSWORD" || { echo "Missing APPLE_APP_SPECIFIC_PASSWORD" >&2; exit 1; }
-          test -n "$APPLE_TEAM_ID" || { echo "Missing APPLE_TEAM_ID" >&2; exit 1; }
-
-      - name: Build macOS package
-        run: |
-          pnpm build:desktop
-          pnpm test:code-mode-package
-          args=(--config config/electron-builder.yml --mac dmg --${{ matrix.arch }} --publish never)
-          if [[ "$RELEASE_UNSIGNED" == "true" ]]; then
-            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
-            args+=(--config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.gatekeeperAssess=false --config.mac.notarize=false)
-          fi
-          pnpm exec electron-builder "${args[@]}"
+      - name: Build CLI
+        run: pnpm build:cli
+      - name: Validate bundled Code Mode runtime
+        run: pnpm test:code-mode-package
 
       - name: Pack TUI npm package
         run: node scripts/pack-tui.mjs tui-package
@@ -202,15 +172,8 @@ jobs:
           path: tui-package/*.tgz
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos-${{ matrix.arch }}
-          compression-level: 0
-          path: release/*.dmg
-          if-no-files-found: error
-
   mygo:
-    name: Build MyGo Beta (arm64)
+    name: Build Desktop (arm64)
     runs-on: macos-15
     timeout-minutes: 90
     env:
@@ -237,6 +200,29 @@ jobs:
       - name: Install dependencies and Electron
         run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
 
+      - name: Verify release version
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          test "${RELEASE_TAG#v}" = "$package_version"
+
+      - name: Verify macOS signing configuration
+        env:
+          CSC_LINK: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ "$RELEASE_UNSIGNED" == "true" ]]; then
+            echo "Building without Developer ID signing or notarization"
+            exit 0
+          fi
+          test -n "$CSC_LINK" || { echo "Missing MACOS_CERTIFICATE_BASE64" >&2; exit 1; }
+          test -n "$CSC_KEY_PASSWORD" || { echo "Missing MACOS_CERTIFICATE_PASSWORD" >&2; exit 1; }
+          test -n "$APPLE_ID" || { echo "Missing APPLE_ID" >&2; exit 1; }
+          test -n "$APPLE_APP_SPECIFIC_PASSWORD" || { echo "Missing APPLE_APP_SPECIFIC_PASSWORD" >&2; exit 1; }
+          test -n "$APPLE_TEAM_ID" || { echo "Missing APPLE_TEAM_ID" >&2; exit 1; }
+
       - name: Import Developer ID certificate
         if: env.RELEASE_UNSIGNED != 'true'
         env:
@@ -260,7 +246,7 @@ jobs:
           test -n "$identity" || { echo "The certificate holds no Developer ID Application identity" >&2; exit 1; }
           echo "BINY_MYGO_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
 
-      - name: Build MyGo disk image
+      - name: Build disk image
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -276,7 +262,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: macos-mygo-arm64
+          name: macos-arm64
           compression-level: 0
           path: out/mygo/release/*.dmg
           if-no-files-found: error
@@ -335,7 +321,7 @@ jobs:
 
           ### macOS 安装
           - Apple Silicon 下载 `Biny-` 开头的 `arm64.dmg`。打开 DMG 后将 Biny 拖入 Applications。
-          - `biny-mygo-beta-` 开头的 DMG 是用原生界面重写的 MyGo 测试版，可与 Biny 同时安装。已有 Biny 数据时两者共用会话与设置，请先退出其中一个再打开另一个。
+          - 桌面界面已换成原生实现。从旧版升级时先退出 Biny 再覆盖安装，会话与设置会继续使用。
           - 此安装包未使用 Apple Developer ID 签名或公证。首次打开可能被 macOS 拦截；确认下载来源后，在“系统设置 → 隐私与安全性”中选择“仍要打开”。[Apple 操作说明](https://support.apple.com/en-us/102445)
           - 首次使用请配置模型服务商；桌面观察与操作需要相应的 macOS 权限。配置入口见 [用户文档](https://github.com/binyouo/Biny-Agent/blob/main/docs/README.md)。
           - 安装、首次启动及界面交互待人工验收。
