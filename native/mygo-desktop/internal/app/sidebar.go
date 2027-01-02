@@ -50,6 +50,8 @@ type sidebar struct {
 	// history 是「以前的会话」，平时收起；openProjects 是其中展开的项目。
 	history      *ui.Signal[bool]
 	openProjects *ui.Set[string]
+	// foldedWork 是收起了下面那些事的项目。
+	foldedWork   *ui.Set[string]
 	openSessions *ui.Set[desk.SessionRef]
 	showAll      *ui.Set[string]
 	selecting    *ui.Signal[bool]
@@ -75,7 +77,7 @@ func newSidebar(s *Store) *sidebar {
 	return &sidebar{
 		s: s, layout: newSidebarLayout(), sort: ui.NewSignal(sort),
 		pinned: ui.NewSignal(true), projects: ui.NewSignal(true), history: ui.NewSignal(false),
-		openProjects: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
+		openProjects: ui.NewSet[string](), foldedWork: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](), pressed: ui.NewSignal(desk.SessionRef{}),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
 		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),

@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,39 +14,27 @@ import (
 
 const (
 	workRailWidth = float32(288)
-	// workChatWidth 是显示右侧列表时至少留给对话的宽度，不够就只看卡片。
-	workChatWidth = float32(600)
+	// workChatWidth 是显示右侧一栏时至少留给对话的宽度。
+	workChatWidth  = float32(600)
+	workPanelWidth = float32(340)
 )
 
 func (w workItem) color() st.Color {
 	switch w.Status {
 	case "running":
-		return kit.Accent
-	case "waiting", "review", "interrupted":
-		return kit.Amber
-	case "failed":
-		return kit.Red
+		return kit.WorkRunning
+	case "waiting", "review":
+		return kit.WorkNeeds
+	case "failed", "interrupted":
+		return kit.WorkFailed
 	case "done":
-		return kit.Green
+		return kit.WorkDone
 	}
 	return kit.Tertiary
 }
 
-// workMark 是一件事前面的状态点，在做时换成动画。
-func workMark(item func() workItem) {
-	ui.Box().AccessHidden(true).Style(st.Size(14), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
-		ui.DynamicOn(func() string { return item().Status }, func(status string) {
-			switch status {
-			case "running":
-				kit.WorkingIndicator(false).Style(st.TextColor(kit.Accent))
-			case "done":
-				kit.Icon("check", 13).Style(st.TextColor(kit.Green))
-			default:
-				ui.Box().Style(st.Size(7), st.Radius(4), st.Background(item().color()))
-			}
-		})
-	})
-}
+// lively 表示要醒目显示：在做的，或等你处理的。
+func (w workItem) lively() bool { return w.Status == "running" || w.needsYou() }
 
 func workState(item func() workItem) ui.Element {
 	return ui.Text(func() string { return item().state() }).Style(st.NoShrink(true), st.NoWrap(true), kit.Font(12), st.FontWeight(st.Medium), st.TextColor(func() st.Color { return item().color() }))
@@ -72,7 +61,7 @@ func (w *projectWork) card(row *Row) {
 		st.Direction(st.Horizontal), st.Width(st.Fill), st.MinWidth(0), st.Align(st.Center), st.Justify(st.Start), st.Gap(10), st.Padding(10, 14), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Raised), kit.Lift,
 		st.Hover(st.BorderColor(kit.BorderStrong)), st.When(selected, st.BorderColor(kit.Accent)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
-		workMark(item)
+		workDot(item, 7, 0)
 		ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
 			ui.Text(func() string { return item().Title }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.TextColor(kit.Text))
 			ui.Show(func() bool { return known() && item().now() != "" }, func() {
@@ -82,7 +71,7 @@ func (w *projectWork) card(row *Row) {
 		ui.Show(func() bool { return item().prLabel() != "" }, func() {
 			ui.Text(func() string { return item().prLabel() }).Style(st.NoShrink(true), st.NoWrap(true), kit.Font(12), st.TextColor(kit.Tertiary))
 		})
-		ui.Show(known, func() { workState(item) })
+		ui.Show(known, func() { workBadge(item) })
 	})
 }
 
@@ -140,91 +129,139 @@ const (
 	paneDetail
 )
 
-// rail 是项目对话右侧的一栏：平时列出项目里的事，选中一件时换成它的详情。工具面板打开时让出位置。
+func (w *projectWork) pane() workPane {
+	switch {
+	case !w.s.viewingProjectMain() || w.s.panels.Open():
+		return paneNone
+	case w.target() != nil:
+		return paneDetail
+	case w.panel.Get():
+		return paneList
+	}
+	return paneNone
+}
+
+// slidePanel 让右侧一栏带着宽度推开、收回。
+var slidePanel = st.Of(
+	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.CubicBezier(0.23, 1, 0.32, 1)}, Opacity: true, ExitDuration: 180 * time.Millisecond}),
+	st.Enter(st.Collapse(true), st.Opacity(0)), st.Exit(st.Collapse(true), st.Opacity(0)),
+)
+
+// rail 是项目对话右侧的一栏，从输入框上方的概况打开：列出项目里的事，点一件在原处换成它的详情。工具面板打开时让出位置。
 func (w *projectWork) rail() {
 	s, c := w.s, ui.Current()
-	space := func() float32 { return c.Size().Get().Width - s.side.layout.flow.Get() }
-	pane := func() workPane {
-		switch {
-		case !s.viewingProjectMain() || s.panels.Open():
-			return paneNone
-		case w.target() != nil:
-			return paneDetail
-		case len(w.items.Get()) > 0 && space() >= workChatWidth+workRailWidth:
-			return paneList
-		}
-		return paneNone
-	}
 	width := func() float32 {
-		if pane() == paneDetail {
-			return min(max(space()*0.42, 300), 420)
-		}
-		return workRailWidth
+		return min(max((c.Size().Get().Width-s.side.layout.flow.Get())*0.42, 300), workPanelWidth)
 	}
-	ui.DynamicOn(pane, func(pane workPane) {
-		if pane == paneNone {
-			return
-		}
-		ui.Column().Role(ui.RoleComplementary).Label("项目里的事").Style(st.Width(width), st.Height(st.Fill), st.NoShrink(true), st.BorderWidth(0, 0, 0, 1), st.BorderColor(kit.Border), st.Background(kit.Surface), st.PaddingTop(titlebarHeight)).Children(func() {
-			if pane == paneList {
-				w.list()
-				return
-			}
-			ui.DynamicOn(w.selected.Get, func(string) { w.detail() })
+	ui.Show(func() bool { return w.pane() != paneNone }, func() {
+		ui.Column().Role(ui.RoleComplementary).Label("项目里的事").Style(st.Width(width), st.Height(st.Fill), st.NoShrink(true), st.BorderWidth(0, 0, 0, 1), st.BorderColor(kit.Border), st.Background(kit.Surface), st.PaddingTop(titlebarHeight), slidePanel).Children(func() {
+			// 先从详情回到列表，再收起。
+			ui.Shortcut(0, ui.KeyEscape, func() {
+				if s.ModalOpen() {
+					return
+				}
+				if ui.Untrack(w.pane) == paneDetail {
+					w.back()
+					return
+				}
+				w.closePanel()
+			})
+			ui.DynamicOn(w.pane, func(pane workPane) {
+				switch pane {
+				case paneList:
+					w.list()
+				case paneDetail:
+					ui.DynamicOn(w.selected.Get, func(id string) {
+						if id != "" {
+							w.detail()
+						}
+					})
+				}
+			})
 		})
 	})
+}
+
+// back 从一件事回到列表。
+func (w *projectWork) back() {
+	w.panel.Set(true)
+	w.selected.Set("")
 }
 
 func (w *projectWork) list() {
-	group := func(label string, match func(workItem) bool) {
-		ids := func() []string {
-			var ids []string
-			for _, item := range w.items.Get() {
-				if match(item) {
-					ids = append(ids, item.WorkID)
-				}
-			}
-			return ids
-		}
-		rows := func() { ui.For(ids, func(id string) string { return id }, w.row) }
-		ui.Show(func() bool { return len(ids()) > 0 }, func() {
-			if label != "做完了" {
-				ui.Text(func() string { return label + " " + countLabel(len(ids()), false) }).Role(ui.RoleHeading).Style(st.Margin(10, 10, 4, 10), kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))
-				rows()
-				return
-			}
-			open := ui.NewSignal(false)
-			ui.ButtonBase().Label(label).Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
-				st.AlignSelf(st.Start), st.Height(26), st.Margin(8, 4, 2, 4), st.Padding(0, 6), st.Gap(4), st.Align(st.Center), st.Radius(7), kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
-			).Children(func() {
-				ui.Text(func() string { return label + " " + countLabel(len(ids()), false) })
-				kit.Chevron90(open.Get, 11)
-			})
-			kit.Reveal(open.Get, rows)
+	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Padding(4, 12, 8, 18)).Children(func() {
+		kit.Icon("network", 14).Style(st.TextColor(kit.Secondary))
+		ui.Text("项目里的事").Role(ui.RoleHeading).Style(kit.Grow, st.SingleLine(true), kit.Font(13.5), st.FontWeight(st.Medium), st.TextColor(kit.Text))
+		kit.IconButton("file-text", 26, 14, "项目说明", func() {
+			w.s.dialogs.preferences.Set(projectTarget{ID: w.scope, Name: w.s.workspace.Peek().Project.Name})
+		}).Tooltip("项目说明：每件事都照着做")
+		kit.IconButton("close", 26, 14, "关闭项目里的事", w.closePanel)
+	})
+	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(0, 8, 16, 8)).Children(func() {
+		open, closed := func() []string { return workIDs(w.openItems()) }, func() []string { return workIDs(w.closedItems()) }
+		ui.For(open, workKey, func(id string) { w.row(id, false) })
+		ui.Show(func() bool { return len(open()) == 0 }, func() {
+			ui.Text("没有在做的，也没有等你的。").Style(st.Padding(6, 10), kit.Font(13), st.TextColor(kit.Tertiary))
 		})
-	}
-	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(2, 8, 16, 8)).Children(func() {
-		group("等你", workItem.needsYou)
-		group("在做", func(item workItem) bool { return item.active() && !item.needsYou() })
-		group("做完了", func(item workItem) bool { return !item.active() && !item.needsYou() })
+		ui.Show(func() bool { return len(closed()) > 0 }, func() {
+			shown := ui.NewSignal(false)
+			label := func() string { return "做完了（" + strconv.Itoa(len(closed())) + "）" }
+			ui.ButtonBase().Label(label).Expanded(shown).FocusRing(false).OnClick(func() { shown.Set(!shown.Peek()) }).Style(
+				st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Height(30), st.Margin(10, 0, 0, 0), st.Padding(0, 8), st.Gap(5), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text)), kit.FocusRing, hoverFade,
+			).Children(func() {
+				kit.Chevron90(shown.Get, 12)
+				ui.Text(label)
+			})
+			kit.Reveal(shown.Get, func() { ui.For(closed, workKey, func(id string) { w.row(id, true) }) })
+		})
 	})
 }
 
-func (w *projectWork) row(id string) {
+// row 是右侧一栏里的一件事：标题，状态、PR 和时间，再两行正在做什么或要你定什么。
+func (w *projectWork) row(id string, dim bool) {
 	item := w.live(id)
-	ui.ButtonBase().Label(func() string { return "查看 " + item().Title }).FocusRing(false).OnClick(func() { w.toggle(id) }).Style(
-		st.Direction(st.Horizontal), st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Justify(st.Start), st.Gap(8), st.Padding(8, 10), st.Radius(10), st.Hover(st.Background(kit.Hover)), kit.FocusRing, kit.Interactive(kit.Quick),
-	).Children(func() {
-		ui.Box().Style(st.Height(19), st.Justify(st.Center)).Children(func() { workMark(item) })
-		ui.Column().Style(kit.Grow, st.Gap(1)).Children(func() {
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-				w.s.markTitle(ui.Text(func() string { return item().Title }).Style(kit.Grow, st.SingleLine(true), kit.Font(13), st.TextColor(kit.Text)))
-				ui.Show(func() bool { return item().needsYou() || !item().MergedAt.IsZero() }, func() { workState(item) })
+	lively := func() bool { return !dim && item().lively() }
+	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.When(func() bool { return dim }, st.Opacity(0.72))).Children(func() {
+		ui.ButtonBase().Label(func() string { return "查看 " + item().Title }).FocusRing(false).OnClick(func() { w.toggle(id) }).Style(
+			st.Direction(st.Vertical), st.Width(st.Fill), st.Align(st.Start), st.Gap(3), st.Padding(8, 10), st.Radius(10), st.Hover(st.Background(kit.HoverTint)), kit.FocusRing, kit.Interactive(kit.Quick),
+		).Children(func() {
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
+				w.s.markTitle(ui.Text(func() string { return item().Title }).Style(kit.Grow, st.SingleLine(true), st.TextAlign(st.Start), kit.Font(13), st.TextColor(kit.Secondary), st.When(lively, st.TextColor(kit.Text), st.FontWeight(st.Medium))))
+				workDot(item, 6.5, int(id[len(id)-1]))
+			})
+			// 高度固定，状态变化时下面的文字不跳。
+			ui.Row().Style(st.Width(st.Fill), st.Height(18), st.Align(st.Center), st.Gap(5), kit.Font(11), st.TextColor(kit.Tertiary)).Children(func() {
+				workBadge(item)
+				ui.Show(func() bool { return item().PR != nil }, func() {
+					ui.Text(func() string {
+						if pr := item().PR; pr != nil {
+							return "· " + pr.name()
+						}
+						return ""
+					}).Style(st.NoShrink(true), st.NoWrap(true))
+				})
+				ui.Text(func() string { w.s.clock.Get(); return "· " + personalWhen(item().UpdatedAt, time.Now()) }).Style(st.SingleLine(true), st.MinWidth(0))
 			})
 			ui.Show(func() bool { return item().now() != "" }, func() {
-				ui.Text(func() string { return item().now() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(12), st.TextColor(kit.Tertiary))
+				ui.Text(func() string { return item().now() }).Style(st.MaxLines(2), st.Width(st.Fill), st.TextAlign(st.Start), kit.Font(12), st.LineHeight(1.45), st.TextColor(kit.Tertiary), st.When(lively, st.TextColor(kit.Secondary)))
 			})
 		})
+		ui.Show(lively, func() {
+			ui.Box().AccessHidden(true).IgnoreInput(true).Style(st.Position(st.Absolute), st.Left(2), st.Top(9), st.Bottom(9), st.Width(2), st.Radius(1), st.Background(func() st.Color { return kit.Fade(item().color(), 0.75) }))
+		})
+	})
+}
+
+// workBadge 是状态的小标签：在做和等你的带描边，其余只写字。
+func workBadge(item func() workItem) {
+	color := func() st.Color { return item().color() }
+	text := func() string { return item().state() }
+	ui.Show(func() bool { return item().lively() }, func() {
+		ui.Row().Style(st.NoShrink(true), st.Height(17), st.Padding(0, 5.5), st.Radius(4.5), st.Align(st.Center), st.BorderWidth(1), st.BorderColor(func() st.Color { return kit.Fade(color(), 0.42) }), st.Background(kit.Fade(kit.Text, 0.045))).Children(func() {
+			ui.Text(text).Style(st.NoWrap(true), kit.Font(10.5), st.LineHeight(1.2), st.FontWeight(st.Medium), st.TextColor(color))
+		})
+	}, func() {
+		ui.Text(text).Style(st.NoShrink(true), st.NoWrap(true), kit.Font(11), st.TextColor(kit.Tertiary))
 	})
 }
 
@@ -242,16 +279,16 @@ func (w *projectWork) live(id string) func() workItem {
 func (w *projectWork) detail() {
 	id := w.selected.Peek()
 	item := w.live(id)
-	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(8), st.Padding(6, 12, 10, 18)).Children(func() {
+	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(6), st.Padding(4, 12, 10, 10)).Children(func() {
+		kit.IconButton("arrow-left", 26, 14, "回到项目里的事", w.back)
 		ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
 			w.s.markTitle(ui.Text(func() string { return item().Title }).Role(ui.RoleHeading).Style(kit.Font(15), st.FontWeight(st.Semibold), st.LineHeight(1.4), st.MaxLines(2)))
 			ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinWidth(0)).Children(func() {
-				workMark(item)
-				workState(item)
+				workBadge(item)
 				ui.Text(func() string { w.s.clock.Get(); return personalWhen(item().UpdatedAt, time.Now()) }).Style(kit.Font(12), st.TextColor(kit.Tertiary), st.NoWrap(true))
 			})
 		})
-		kit.FilledIconButton("close", 26, 14, "收起这件事", func() { w.selected.Set("") })
+		kit.IconButton("close", 26, 14, "收起这件事", w.closePanel)
 	})
 	ui.ScrollView().Style(kit.GrowDown, st.Width(st.Fill), st.Padding(4, 18, 18, 18)).Children(func() {
 		heading := func(label string) {
