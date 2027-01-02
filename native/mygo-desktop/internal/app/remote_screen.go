@@ -17,7 +17,7 @@ import (
 )
 
 // 画面区是一张随应用分发的网页：解码实时画面、换算鼠标键盘。请求何时发送、画面处于什么状态由这里决定。
-// 命令和消息的格式见 src/desktop/renderer/src/remoteClient/screenPage.ts。
+// 命令和消息的格式见 src/desktop/pages/screenPage.ts。
 type screenCommand struct {
 	Type    string          `json:"type"`
 	Push    json.RawMessage `json:"push,omitempty"`

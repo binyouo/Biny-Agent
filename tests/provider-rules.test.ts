@@ -8,7 +8,7 @@ import { PROVIDER_ACCESS_PATHS, accessConnectionAlias, primaryAccessPath } from 
 import { createBuiltinProviderRegistry, providerDefinition, providerProtocol } from "../src/ai/provider.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { resolveProviderRequestRoute } from "../src/llm/providerRequest.js";
-import { providerAliasFor, providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";
+import { providerAliasFor, providerCatalog } from "../src/presentation/providerCatalog.js";
 
 test("端点身份：协议与主机不分大小写，路径区分；去掉末尾斜杠、凭据与 hash", () => {
   assert.equal(endpointIdentity("HTTPS://API.Example.com/V1/"), "https://api.example.com/V1");

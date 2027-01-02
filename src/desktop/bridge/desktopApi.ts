@@ -28,7 +28,7 @@ import { describePermission } from "./activityRows.js";
 import { pairingCode } from "./pairingCode.js";
 import { PersonalPresenceService } from "./personalPresence.js";
 import { projectPreferencesSchema } from "../../runtime/projectPreferences.js";
-import { ProjectHandoffInbox, writeHandoffProjects } from "../../runtime/projectHandoff.js";
+import { writeHandoffProjects } from "../../runtime/projectHandoff.js";
 import { DesktopProjectWork } from "../electron/main/DesktopProjectWork.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
 import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
@@ -40,13 +40,12 @@ import { DesktopTerminalManager } from "../electron/main/DesktopTerminalManager.
 import { DesktopThreadBriefService } from "../electron/main/DesktopThreadBriefService.js";
 import { attachmentSchema, registerDesktopIpc } from "../electron/main/ipc.js";
 import { StaticPreviewServer } from "../electron/main/StaticPreviewServer.js";
-import type { DesktopBootstrap } from "../protocol.js";
+import type { DesktopArguments, DesktopBootstrap } from "../protocol.js";
 import { windowCaptureOptionsSchema } from "../windowCaptureOptions.js";
 import type { RemoteDeviceInfo, RemoteHostProvider } from "../../remote/api.js";
-import { bridgeDesktopIpc as desktopIpc, type NativeNotification } from "./nativeIpc.js";
+import { bridgeDesktopIpc as desktopIpc, type BridgeEvent, type BridgeEvents, type BridgeMethod, type BridgeRequests } from "./nativeIpc.js";
 import { createBridgeShell, type BridgeWindowPort, type DesktopHandler } from "./windowPort.js";
 
-export type DesktopMethod = keyof typeof desktopIpc;
 type RegisterContext = Parameters<typeof registerDesktopIpc>[0];
 
 interface BridgeDesktopOptions {
@@ -67,9 +66,8 @@ interface BridgeDesktopOptions {
   port: BridgeWindowPort;
   importProjects(): Promise<Map<string, string>>;
   systemDark(): boolean;
-  /** 推送与 Electron 版同名的桌面事件。 */
   /** 返回承诺表示界面还没读完，能停下来的来源应等它完成。 */
-  emit(method: DesktopMethod | NativeNotification, payload: unknown): void | Promise<void>;
+  emit<Event extends BridgeEvent>(method: Event, payload: BridgeEvents[Event]): void | Promise<void>;
 }
 
 /**
@@ -139,7 +137,7 @@ export class BridgeDesktopApi {
       : { cachedContext: () => ({}), recapture: async () => ({}), traverseApp: async () => ({}) } as unknown as RegisterContext["quickChatContext"];
     const threadBriefs = new DesktopThreadBriefService({
       configStore, state, projects,
-      onChange: () => emit("threadBriefChanged", {}),
+      onChange: () => emit("threadBriefChanged", undefined),
       chooseProjectDirectory: async (suggestion) => {
         const result = await options.port.request("dialog.save", {
           title: "选择项目保存位置", buttonLabel: "选择", message: "选择项目保存位置。确认创建前不会创建目录。",
@@ -241,18 +239,21 @@ export class BridgeDesktopApi {
     const mcp = new DesktopMcpService(configStore, projects, agents, globalThis.fetch);
     const preview = new DesktopPreviewService(projects, terminals, staticPreview);
     const handlers = new Map<string, DesktopHandler>();
+    const serve = <Method extends BridgeMethod>(method: Method, handler: (event: Parameters<DesktopHandler>[0], ...args: DesktopArguments<Parameters<BridgeRequests[Method]>>) => ReturnType<BridgeRequests[Method]>): void => {
+      handlers.set(desktopIpc[method], handler);
+    };
     const host = createBridgeShell(options.port, handlers, options.systemDark);
-    handlers.set(desktopIpc.remotePairingQRCode, async (_event, expected: unknown) => await pairingCode(() => remoteAccess.status(), expected));
+    serve("remotePairingQRCode", async (_event, expected: unknown) => await pairingCode(() => remoteAccess.status(), expected));
     // 界面第一次读取后才开始监听和推送。
     let watchingPresence = false;
-    handlers.set(desktopIpc.personalPresence, async () => {
+    serve("personalPresence", async () => {
       if (!watchingPresence) {
         watchingPresence = true;
         presence.subscribe((next) => emit("personalPresenceChanged", next));
       }
       return await presence.current();
     });
-    handlers.set(desktopIpc.personalPresenceSeen, async () => { presence.acknowledge(); });
+    serve("personalPresenceSeen", async () => { presence.acknowledge(); });
     const projectWork = new DesktopProjectWork({
       list: () => state.projects().filter((project) => project.path !== personal.workspacePath),
       dataRoot: async (projectId) => await projects.dataRoot(projects.requireProject(projectId))
@@ -269,33 +270,28 @@ export class BridgeDesktopApi {
     });
     const projectIdOf = (value: unknown): string => projects.requireProject(z.string().min(1).parse(value)).id;
     const workIdOf = (value: unknown): string => z.string().regex(/^work-[a-f0-9]{8}$/u).parse(value);
-    handlers.set(desktopIpc.projectMain, async (_event, projectId, fresh) => await projectWork.main(projectIdOf(projectId), fresh === true));
-    handlers.set(desktopIpc.projectWork, async (_event, projectId) => await projectWork.work(projectIdOf(projectId)));
+    serve("projectMain", async (_event, projectId, fresh) => await projectWork.main(projectIdOf(projectId), fresh === true));
+    serve("projectWork", async (_event, projectId) => await projectWork.work(projectIdOf(projectId)));
     // 侧栏每次读概况时顺带更新主对话能看到的项目列表；读不到数据目录的项目这次不列。
     const publishProjects = async (): Promise<void> => {
       const listed = await Promise.all(state.projects().filter((project) => !project.missing && project.path !== personal.workspacePath).map(async (project) =>
-        await projects.dataRoot(project).then((dataRoot) => ({ id: project.id, name: project.name, path: project.path, dataRoot }), () => undefined)));
+        await projects.dataRoot(project).then((dataRoot) => ({ id: project.id, name: project.name, path: project.path, dataRoot, attachmentRoot: projects.attachmentsRoot(project) }), () => undefined)));
       await writeHandoffProjects(listed.filter((project) => project !== undefined));
     };
-    const handoffs = new ProjectHandoffInbox(async (projectId, message, id) => {
-      const { sessionId } = await projectWork.main(projectIdOf(projectId));
-      await agents.sendPrompt(projectId, sessionId, message, [], undefined, undefined, id, undefined, undefined, undefined, undefined, true);
-      return sessionId;
-    });
-    const warnHandoff = (error: unknown): void => console.warn("[biny] 个人助手转交项目不可用：", redactSecrets(error instanceof Error ? error.message : String(error)));
-    void Promise.all([publishProjects(), handoffs.start()]).catch(warnHandoff);
-    handlers.set(desktopIpc.projectWorkOverview, async () => {
+    const warnHandoff = (error: unknown): void => console.warn("[biny] 个人助手能看到的项目列表没有更新：", redactSecrets(error instanceof Error ? error.message : String(error)));
+    void publishProjects().catch(warnHandoff);
+    serve("projectWorkOverview", async () => {
       void publishProjects().catch(warnHandoff);
       return await projectWork.overview();
     });
-    handlers.set(desktopIpc.projectWorkMessage, async (_event, projectId, workId, text, attachments) => {
+    serve("projectWorkMessage", async (_event, projectId, workId, text, attachments) => {
       await projectWork.message(projectIdOf(projectId), workIdOf(workId), z.string().max(8_000).parse(text), z.array(attachmentSchema).max(20).parse(attachments ?? []));
     });
-    handlers.set(desktopIpc.projectWorkAct, async (_event, projectId, workId, action) => {
+    serve("projectWorkAct", async (_event, projectId, workId, action) => {
       await projectWork.act(projectIdOf(projectId), z.enum(["stop", "accept", "merge", "handle"]).parse(action), workIdOf(workId));
     });
-    handlers.set(desktopIpc.projectPreferences, async (_event, projectId) => await projectWork.preferences(projectIdOf(projectId)));
-    handlers.set(desktopIpc.projectPreferencesSave, async (_event, projectId, preferences) => {
+    serve("projectPreferences", async (_event, projectId) => await projectWork.preferences(projectIdOf(projectId)));
+    serve("projectPreferencesSave", async (_event, projectId, preferences) => {
       await projectWork.savePreferences(projectIdOf(projectId), projectPreferencesSchema.parse(preferences));
     });
     registerDesktopIpc({
@@ -342,7 +338,7 @@ export class BridgeDesktopApi {
     };
     if (options.browser && options.browserHost) {
       const browser = options.browser;
-      handlers.set(desktopIpc.browserScreenshot, async (_event, projectId, tabId) => {
+      serve("browserScreenshot", async (_event, projectId, tabId) => {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return await browser.captureEmbeddedPNG(projects.requireProject(projectId).id, tabId);
       });
@@ -352,9 +348,9 @@ export class BridgeDesktopApi {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return [projects.requireProject(projectId).id, tabId];
       };
-      handlers.set(desktopIpc.browserLiveShow, async (_event, projectId, tabId, area) => { await live.show(...liveTab(projectId, tabId), area); });
-      handlers.set(desktopIpc.browserLiveNext, async (_event, projectId, tabId) => await live.next(liveTab(projectId, tabId)[1]));
-      handlers.set(desktopIpc.browserLiveInput, async (_event, projectId, tabId, events) => { await live.input(liveTab(projectId, tabId)[1], events); });
+      serve("browserLiveShow", async (_event, projectId, tabId, area) => { await live.show(...liveTab(projectId, tabId), area); });
+      serve("browserLiveNext", async (_event, projectId, tabId) => await live.next(liveTab(projectId, tabId)[1]));
+      serve("browserLiveInput", async (_event, projectId, tabId, events) => { await live.input(liveTab(projectId, tabId)[1], events); });
       const { attachNativeServices } = await import("./nativeServices.js");
       const services = await attachNativeServices({
         ipc: host.ipc, event: browserEvent,
@@ -381,7 +377,7 @@ export class BridgeDesktopApi {
       api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => { live.dispose(); await options.browser?.dispose(); });
     }
     api.disposers.push(
-      () => { handoffs.stop(); }, () => { presence.close(); }, async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
+      () => { presence.close(); }, async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
       async () => { await threadBriefs.close(); }, async () => { await terminals.disposeAll(); }, async () => { await staticPreview.disposeAll(); },
       async () => { await activity.stop(); }, async () => { await embeddings.close(); }, async () => { await mcp.dispose(); }
     );
@@ -390,7 +386,7 @@ export class BridgeDesktopApi {
     return api;
   }
 
-  async invoke(method: DesktopMethod, args: readonly unknown[]): Promise<unknown> {
+  async invoke(method: BridgeMethod, args: readonly unknown[]): Promise<unknown> {
     const handler = this.handlers.get(desktopIpc[method]);
     if (!handler && /^desktop:(computer|appshots):/u.test(desktopIpc[method])) throw new Error("桌面控制和应用截图需要共享模式，请使用 pnpm mygo:shared 启动。");
     if (!handler) throw new Error(`桌面接口 ${method} 不可调用。`);

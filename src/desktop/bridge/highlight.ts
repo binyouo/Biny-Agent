@@ -1,4 +1,4 @@
-import { highlightTokens, languageForFence, languageForPath } from "../renderer/src/syntaxHighlight.js";
+import { highlightTokens, languageForFence, languageForPath } from "../../presentation/syntaxHighlight.js";
 
 export interface BridgeHighlight {
   language?: string;

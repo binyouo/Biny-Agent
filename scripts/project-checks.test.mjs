@@ -57,12 +57,12 @@ for (const [name, content, expected] of [
   });
 }
 
-test("renderer projections may use pure shared modules and type-only platform declarations", context => {
+test("page projections may use pure shared modules and type-only platform declarations", context => {
   const root = fixture(context, {
-    "src/desktop/renderer/view.ts": 'import type { Stats } from "node:fs"; import { project } from "../../shared/project.js"; export const view = (value: Stats) => project(value.size);',
+    "src/desktop/pages/view.ts": 'import type { Stats } from "node:fs"; import { project } from "../../shared/project.js"; export const view = (value: Stats) => project(value.size);',
     "src/shared/project.ts": "export const project = (value: number) => String(value);",
-    "src/desktop/renderer/asset.ts": 'import source from "./pattern.js?raw"; export const asset = source;',
-    "src/desktop/renderer/pattern.js": 'module.exports = "raw asset";',
+    "src/desktop/pages/asset.ts": 'import source from "./pattern.js?raw"; export const asset = source;',
+    "src/desktop/pages/pattern.js": 'module.exports = "raw asset";',
     "src/session/store.ts": 'import { readFileSync } from "node:fs"; export const read = readFileSync;',
     "src/tui/components/view.ts": 'import path from "node:path"; export const name = path.basename("file");',
   });
@@ -83,14 +83,14 @@ for (const [name, source] of [
   ["Electron", 'export { ipcRenderer } from "electron";'],
   ["dynamic process execution", 'export const execute = () => import("node:child_process");'],
 ]) {
-  test(`renderer boundary rejects transitive ${name} access through a shared facade`, context => {
+  test(`presentation boundary rejects transitive ${name} access through a shared facade`, context => {
     const root = fixture(context, {
-      "src/desktop/renderer/view.ts": 'export * from "../../shared/facade.js";',
+      "src/desktop/pages/view.ts": 'export * from "../../shared/facade.js";',
       "src/shared/facade.ts": source,
     });
     const result = check("check-boundaries.mjs", root);
     assert.notEqual(result.status, 0);
-    assert.match(result.output, /renderer.*platform/i);
+    assert.match(result.output, /presentation.*platform/i);
     assert.match(result.output, /facade\.ts/);
   });
 }
@@ -116,3 +116,17 @@ test("TUI display components cannot reach persistence through a shared helper", 
   assert.notEqual(result.status, 0);
   assert.match(result.output, /tui.*execution or persistence/i);
 });
+
+for (const [name, files, status, expected] of [
+  ["rejects a new upward dependency", { "src/session/store.ts": 'export * from "../runtime/host.js";' }, 1, /core direction.*\n.*src\/session\/store\.ts -> src\/runtime\/host\.ts/],
+  ["ignores upward type-only references", { "src/session/store.ts": 'import type { Host } from "../runtime/host.js"; export const read = (host: Host) => host;' }, 0, /0 known exceptions/],
+  ["accepts a listed exception", { "src/session/store.ts": 'export * from "../runtime/host.js";', "scripts/boundary-exceptions.json": '["src/session/store.ts -> src/runtime/host.ts"]' }, 0, /1 known exceptions/],
+  ["rejects an exception that no longer exists", { "src/session/store.ts": "export const read = true;", "scripts/boundary-exceptions.json": '["src/session/store.ts -> src/runtime/host.ts"]' }, 1, /no longer exist/],
+]) {
+  test(`core module direction ${name}`, context => {
+    const root = fixture(context, { "src/runtime/host.ts": "export interface Host { id: string }\nexport const host = true;", ...files });
+    const result = check("check-boundaries.mjs", root);
+    assert.equal(result.status, status, result.output);
+    assert.match(result.output, expected);
+  });
+}

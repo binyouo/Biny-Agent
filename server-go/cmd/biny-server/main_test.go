@@ -228,10 +228,10 @@ func TestE2EProtocolLifecycle(t *testing.T) {
 	if hello.ProtocolVersion != 1 || hello.ServerVersion != "e2e-version" {
 		t.Fatalf("hello = %+v", hello)
 	}
-	if len(hello.Revisions) != 6 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 || hello.Revisions["search.project"] != 2 || hello.Revisions["read.page"] != 1 || hello.Revisions["session.summary"] != 1 || hello.Revisions["session.messages"] != 1 {
-		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 search.project:2 read.page:1 session.summary:1 session.messages:1", hello.Revisions)
+	if len(hello.Revisions) != 7 || hello.Revisions["usage.scan"] != 1 || hello.Revisions["workspace.scan"] != 1 || hello.Revisions["workspace.snapshot"] != 1 || hello.Revisions["search.project"] != 2 || hello.Revisions["read.page"] != 1 || hello.Revisions["session.summary"] != 1 || hello.Revisions["session.messages"] != 1 {
+		t.Fatalf("revisions = %v, want usage.scan:1 workspace.scan:1 workspace.snapshot:1 search.project:2 read.page:1 session.summary:1 session.messages:1", hello.Revisions)
 	}
-	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "read.page", "search.project", "session.messages", "session.summary", "shutdown", "usage.scan", "workspace.scan"}
+	wantMethods := []string{"cancel", "debug.sleep", "hello", "ping", "read.page", "search.project", "session.messages", "session.summary", "shutdown", "usage.scan", "workspace.scan", "workspace.snapshot"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(wantMethods) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, wantMethods)
 	}
@@ -282,7 +282,7 @@ func TestE2EDebugMethodsDisabled(t *testing.T) {
 	hello := decodeResult[struct {
 		Methods []string `json:"methods"`
 	}](t, c.hello("h1"))
-	want := []string{"cancel", "hello", "ping", "read.page", "search.project", "session.messages", "session.summary", "shutdown", "usage.scan", "workspace.scan"}
+	want := []string{"cancel", "hello", "ping", "read.page", "search.project", "session.messages", "session.summary", "shutdown", "usage.scan", "workspace.scan", "workspace.snapshot"}
 	if fmt.Sprint(hello.Methods) != fmt.Sprint(want) {
 		t.Fatalf("methods = %v, want %v", hello.Methods, want)
 	}
@@ -876,7 +876,8 @@ func buildLargeWorkspace(t *testing.T, directories, filesPerDir int) string {
 }
 
 func TestE2EWorkspaceScanCancelAndDeadline(t *testing.T) {
-	root := buildLargeWorkspace(t, 30, 100)
+	// The scan must outlast the 1 ms deadline below even when the timer fires late.
+	root := buildLargeWorkspace(t, 90, 100)
 	rootJSON, _ := json.Marshal(root)
 	baseParams := `{"root":` + string(rootJSON) + `,"ignore":[],"limit":10000,"relativeRoot":".","globIgnoreCase":false}`
 

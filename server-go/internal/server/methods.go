@@ -18,26 +18,28 @@ import (
 )
 
 const (
-	methodHello           = "hello"
-	methodPing            = "ping"
-	methodCancel          = "cancel"
-	methodShutdown        = "shutdown"
-	methodUsageScan       = "usage.scan"
-	methodWorkspaceScan   = "workspace.scan"
-	methodSearchProject   = "search.project"
-	methodReadPage        = "read.page"
-	methodSessionSummary  = "session.summary"
-	methodSessionMessages = "session.messages"
-	methodDebugSleep      = "debug.sleep"
+	methodHello             = "hello"
+	methodPing              = "ping"
+	methodCancel            = "cancel"
+	methodShutdown          = "shutdown"
+	methodUsageScan         = "usage.scan"
+	methodWorkspaceScan     = "workspace.scan"
+	methodWorkspaceSnapshot = "workspace.snapshot"
+	methodSearchProject     = "search.project"
+	methodReadPage          = "read.page"
+	methodSessionSummary    = "session.summary"
+	methodSessionMessages   = "session.messages"
+	methodDebugSleep        = "debug.sleep"
 )
 
 const (
-	usageScanRevision       = 1
-	workspaceScanRevision   = 1
-	searchProjectRevision   = 2
-	readPageRevision        = 1
-	sessionSummaryRevision  = 1
-	sessionMessagesRevision = 1
+	usageScanRevision         = 1
+	workspaceScanRevision     = 1
+	workspaceSnapshotRevision = 1
+	searchProjectRevision     = 2
+	readPageRevision          = 1
+	sessionSummaryRevision    = 1
+	sessionMessagesRevision   = 1
 )
 
 // Handler implements one protocol method.
@@ -67,6 +69,7 @@ func (s *Server) builtinMethods() (map[string]method, error) {
 		shutdown,
 		businessMethod(methodUsageScan, usageScanRevision, s.handleUsageScan),
 		businessMethod(methodWorkspaceScan, workspaceScanRevision, s.handleWorkspaceScan),
+		businessMethod(methodWorkspaceSnapshot, workspaceSnapshotRevision, s.handleWorkspaceSnapshot),
 		businessMethod(methodSearchProject, searchProjectRevision, s.handleSearchProject),
 		businessMethod(methodReadPage, readPageRevision, s.handleReadPage),
 		businessMethod(methodSessionSummary, sessionSummaryRevision, s.handleSessionSummary),
@@ -287,11 +290,19 @@ func (s *Server) handleUsageScan(ctx context.Context, req protocol.Request) (any
 }
 
 func (s *Server) handleWorkspaceScan(ctx context.Context, req protocol.Request) (any, error) {
+	return runWorkspaceScan(ctx, req, workspacescan.Scan)
+}
+
+func (s *Server) handleWorkspaceSnapshot(ctx context.Context, req protocol.Request) (any, error) {
+	return runWorkspaceScan(ctx, req, workspacescan.ScanWithSnapshots)
+}
+
+func runWorkspaceScan[T any](ctx context.Context, req protocol.Request, scan func(context.Context, workspacescan.Request) (T, error)) (any, error) {
 	request, err := workspacescan.ParseParams(req.Params)
 	if err != nil {
 		return nil, err
 	}
-	result, err := workspacescan.Scan(ctx, request)
+	result, err := scan(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, causeToError(context.Cause(ctx))

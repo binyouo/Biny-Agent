@@ -16,7 +16,7 @@ import type { SessionEvent } from "../src/session/events.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import { publicAssistantMessage } from "../src/session/publicMessage.js";
 import { activitySummaryText } from "../src/runtime/activitySummary.js";
-import { createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { createWriteFileTool } from "../src/tools/file/writeFile.js";
 import { sessionEventsToTranscript } from "../src/tui/sessionTranscript.js";

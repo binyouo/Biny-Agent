@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import type { DesktopAgentEventEnvelope, DesktopWorkspaceSnapshot } from "../src/desktop/protocol.js";
 import type { InteractiveRuntimeSnapshot } from "../src/runtime/agentEvents.js";
-import { applyUpdatesToWorkspace } from "../src/desktop/renderer/src/app/desktopState.js";
+import { applyUpdatesToWorkspace } from "../src/presentation/desktopState.js";
 
 function snapshot(id: string, revision = 1, maintenance = false): InteractiveRuntimeSnapshot {
   return { revision, permissionMode: "ask", state: maintenance ? { kind: "maintenance", operation: "resume" } : { kind: "idle" },
@@ -21,7 +21,7 @@ function envelope(value: InteractiveRuntimeSnapshot, primary = false): DesktopAg
 }
 
 test("runtime batch copies the session dictionary only once", () => {
-  const source = readFileSync(new URL("../src/desktop/renderer/src/app/desktopState.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/presentation/desktopState.ts", import.meta.url), "utf8");
   const ast = ts.createSourceFile("desktopState.ts", source, ts.ScriptTarget.Latest, true);
   const declaration = ast.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "applyUpdatesToWorkspace");
   assert.ok(declaration);

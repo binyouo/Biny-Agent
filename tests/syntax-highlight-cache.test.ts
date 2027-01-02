@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { createRequire, registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
-import React from "react";
-import { JSDOM } from "jsdom";
 
 const coreUrl = pathToFileURL(createRequire(import.meta.url).resolve("shiki/core")).href;
 const probe = { calls: 0, fail: false };
@@ -28,7 +26,7 @@ const hooks = registerHooks({
       }` } : next(url, context);
   }
 });
-const { highlightFencedCode, highlightWorkspaceFile } = await import("../src/desktop/renderer/src/syntaxHighlight.js");
+const { highlightFencedCode, highlightWorkspaceFile } = await import("../src/presentation/syntaxHighlight.js");
 
 test("reopening exact code reuses real highlighted output across normalized file/fence inputs", async () => {
   {
@@ -89,48 +87,6 @@ test("retained source and markup budget evicts entries before the entry-count li
   assert.equal(probe.calls, before);
   await highlightFencedCode(sources[0]!, "ts");
   assert.equal(probe.calls, before + 1, "old markup does not outlive the bounded cache budget");
-});
-
-test("actual MarkdownCodeBlock remount reuses output while changed streaming text remains current", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "https://localhost/" });
-  const saved = new Map<string, PropertyDescriptor | undefined>();
-  dom.window.requestAnimationFrame = () => 1;
-  dom.window.cancelAnimationFrame = () => {};
-  for (const [key, value] of Object.entries({ React, window: dom.window, document: dom.window.document,
-    navigator: { userAgent: "test" }, IS_REACT_ACT_ENVIRONMENT: true })) {
-    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
-  const { MarkdownCodeBlock } = await import("../src/desktop/renderer/src/components/MarkdownCodeBlock.js");
-  const { createRoot } = await import("react-dom/client");
-  const root = createRoot(document.getElementById("root")!);
-  const source = 'const remount = "<original>";';
-  const render = (code: string, isStreaming = false) => React.act(async () => {
-    root.render(React.createElement(MarkdownCodeBlock, { code, language: "ts", isStreaming }));
-  });
-  try {
-    await render(source);
-    const original = document.querySelector("pre")!.innerHTML;
-    assert.match(original, /--shiki-dark/);
-    const before = probe.calls;
-    await React.act(async () => root.render(null));
-    assert.equal(document.querySelector("pre"), null, "previous production component was unmounted");
-    document.documentElement.dataset.theme = "dark";
-    await render(source);
-    assert.equal(document.querySelector("pre")!.innerHTML, original);
-    assert.equal(probe.calls, before, "reopening the real code component does not retokenize");
-    await render(source + "\nconst growing = <", true);
-    assert.equal(document.querySelector("pre")!.textContent, source + "\nconst growing = <");
-    await render('const replacement = "<new>";');
-    assert.equal(document.querySelector("pre")!.textContent, 'const replacement = "<new>";');
-    assert.equal(probe.calls, before + 1, "changed final code is highlighted independently");
-    await render(source);
-    assert.equal(document.querySelector("pre")!.innerHTML, original);
-    assert.equal(probe.calls, before + 1, "A → B → A restores prior exact source without retokenizing");
-  } finally {
-    await React.act(() => root.unmount()); dom.window.close();
-    for (const [key, value] of saved) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
-  }
 });
 
 test("concurrent first requests account for one retained result rather than each completion", async () => {

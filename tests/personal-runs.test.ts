@@ -63,6 +63,12 @@ class FakeSession {
     else this.emit({ type: "run.cancelled", runId, durationMs: 1, reason: "cancelled" });
   }
 
+  /** 停在授权请求上，或你批准后接着做。 */
+  hold(waiting: boolean): void {
+    this.waiting = waiting;
+    this.emit({ type: "permission.requested", runId: this.current });
+  }
+
   finishCurrent(output: string): void { this.end(this.current!, "completed", output); }
 
   private snapshot(): ReturnType<InteractiveRuntimeHandle["getSnapshot"]> {
@@ -185,6 +191,26 @@ test("a run waiting for approval is marked waiting and is cancelled after a day 
   assert.deepEqual(session.cancelled, ["run-1"]);
   assert.equal((await record(started.runId))?.status, "cancelled");
   assert.match((await listPersonalNotices())[0]?.content ?? "", /「订酒店」在等你确认，等了一天没等到/u);
+});
+
+test("a run shows that it waits for you as soon as it asks, not at the next check", async (t) => {
+  const root = await temporaryRoot(t);
+  const session = new FakeSession("bg-session-6");
+  const { runs } = service(root, [session]);
+  runs.start();
+  t.after(() => runs.stop());
+  const { runId } = await runs.dispatch({ title: "订酒店", task: "订周五的酒店。", parentSessionId: "main-chat" });
+  const becomes = async (status: string): Promise<void> => {
+    for (let index = 0; index < 100 && (await record(runId))?.status !== status; index += 1) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal((await record(runId))?.status, status);
+  };
+  session.hold(true);
+  await becomes("waiting");
+  session.hold(false);
+  await becomes("running");
+  session.finishCurrent("订好了。");
+  await settled(runs);
+  assert.equal((await record(runId))?.status, "completed");
 });
 
 test("runs left unfinished by a previous Host are reported as interrupted, only by their own project", async (t) => {

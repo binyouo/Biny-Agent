@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 import { agentCapabilitySelectionSchema } from "../src/agent/capabilitySelection.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 import { sessionMessageMetadata, sessionMessageMetadataForIds } from "../src/session/messageTree.js";

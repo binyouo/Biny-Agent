@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEvent } from "../src/session/recorder.js";
-import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, createSessionTimelineProjector } from "../src/presentation/sessionTimeline.js";
 import { summaryHistory } from "./helpers/session-timeline-history-fixtures.js";
 
 function execution(id: string, path = id): SessionEvent {

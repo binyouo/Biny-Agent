@@ -7,7 +7,7 @@ import type { MessageReaction } from "../session/reactions.js";
 import type { RemotePairing } from "./address.js";
 import type { RemoteDeviceInfo, RemoteRequest, RemoteRunningItem, RemoteView } from "./api.js";
 import { initiateRemoteHandshake, RemoteHandshakeError, RemotePairingReplacedError, routingToken, type RemoteCipher, type RemoteFrame } from "./crypto.js";
-import type { TimelineTurn } from "../desktop/renderer/src/sessionTimeline.js";
+import type { TimelineTurn } from "../presentation/sessionTimeline.js";
 
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 export type RemoteRequestInput = WithoutId<RemoteRequest>;

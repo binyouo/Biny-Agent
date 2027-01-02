@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { buildSessionTimeline } from "../../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline } from "../../src/presentation/sessionTimeline.js";
 import { AgentSession } from "../../src/agent/AgentSession.js";
 import type { AgentMessage, AgentModel, ModelStreamEvent } from "../../src/agent/core/types.js";
 import type { AgentSessionEvent } from "../../src/agent/types.js";

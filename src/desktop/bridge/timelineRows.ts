@@ -5,15 +5,15 @@ import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
   activityToolRow, buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, unknownToolOutcome, type FinishReasonTone
-} from "../renderer/src/chatModel.js";
-import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
-import { executionEntries, singleThinkingSeconds } from "../renderer/src/activityGroup.js";
-import { fileResourceLocation } from "../renderer/src/fileResourceLocation.js";
-import { skillActivities } from "../renderer/src/skillActivity.js";
+} from "../../presentation/chatModel.js";
+import { markdownPlainText } from "../../presentation/markdownPlainText.js";
+import { executionEntries, singleThinkingSeconds } from "../../presentation/activityGroup.js";
+import { fileResourceLocation } from "../../presentation/fileResourceLocation.js";
+import { skillActivities } from "../../presentation/skillActivity.js";
 import {
   listChangedFiles, type TimelineNotice, type TimelineStep, type TimelineTool, type TimelineToolStep, type TimelineTurn
-} from "../renderer/src/sessionTimeline.js";
-import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
+} from "../../presentation/sessionTimeline.js";
+import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../../presentation/subagentPresentation.js";
 import {
   activityOf, describePermission, permissionView, questionView, type BridgeActivity, type BridgePermission, type BridgeQuestion
 } from "./activityRows.js";

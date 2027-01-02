@@ -1,7 +1,7 @@
 import { networkInterfaces } from "node:os";
-import type { TimelineTurn } from "../renderer/src/sessionTimeline.js";
-import { remotePermissionRequest, remoteUnsupported } from "../renderer/src/remoteClient/remoteBridge.js";
-import { mergeRemoteTurn } from "../renderer/src/remoteClient/remoteTurns.js";
+import type { TimelineTurn } from "../../presentation/sessionTimeline.js";
+import { remotePermissionRequest, remoteUnsupported } from "../../presentation/remoteBridge.js";
+import { mergeRemoteTurn } from "../../presentation/remoteTurns.js";
 import { parseRemotePairingUrl, type RemotePairing } from "../../remote/address.js";
 import { remoteRequestSchema, type RemoteDeviceInfo, type RemoteView } from "../../remote/api.js";
 import { connectRemoteHost, RemoteOutcomeUnknownError, type RemoteHostConnection, type RemoteRequestInput } from "../../remote/client.js";

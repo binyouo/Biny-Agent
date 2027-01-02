@@ -1,7 +1,7 @@
 /** 主对话的时间线：后台贴回的结论重新打开后仍自成一轮；从最近一个检查点开始分页显示。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSessionTimeline, checkpointPageStart, createSessionTimelineProjector, type TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildSessionTimeline, checkpointPageStart, createSessionTimelineProjector, type TimelineTurn } from "../src/presentation/sessionTimeline.js";
 import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
 import { readSessionHistoryPage, readStoredSessionEvents, type SessionEvent } from "../src/session/events.js";
 import { ensureAgentDirs, sessionFilePath } from "../src/session/store.js";

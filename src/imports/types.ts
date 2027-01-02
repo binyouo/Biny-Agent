@@ -44,7 +44,9 @@ export interface ApplicationImportSnapshot {
   sources: Array<{ source: ApplicationImportSource; label: string; detected: boolean; description: string }>;
   history: ApplicationImportHistory[];
   sync: { enabled: boolean; hasSelection: boolean; lastError?: string;
-    selections?: Array<{ source: ApplicationImportSource; label: string; workspaceRoot: string; itemIds: string[] }> };
+    selections?: Array<{ source: ApplicationImportSource; label: string; workspaceRoot: string; itemIds: string[];
+      /** 桌面端返回时补上对应的项目，还没加入侧栏时为空。 */
+      projectId?: string }> };
 }
 
 export interface ApplicationImportSyncOutcome {

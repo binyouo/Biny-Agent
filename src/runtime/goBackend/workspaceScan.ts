@@ -1,14 +1,16 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import type { FileSnapshot } from "../../tools/file/safeFileIo.js";
 import { mapConcurrent } from "../../utils/concurrency.js";
 import { isIgnoredPath } from "../../workspace/ignore.js";
-import { scanWorkspace, type WorkspaceScanner, type WorkspaceScanRequest } from "../../workspace/workspaceScan.js";
+import { scanWorkspace, type WorkspaceScanner, type WorkspaceScanRequest, type WorkspaceScanResult } from "../../workspace/workspaceScan.js";
 import type { GoBackend } from "./backend.js";
 import { isGoGlob } from "./goGlob.js";
 import { GoBackendError } from "./protocol.js";
 
 const resultSchema = z.strictObject({ files: z.array(z.string()), skippedDirectories: z.array(z.string()) });
+const snapshotResultSchema = resultSchema.extend({ snapshots: z.array(z.string().regex(/^-?\d+(?::-?\d+){6}$/u).nullable()) });
 
 /** path.matchesGlob 在这个系统上是否忽略大小写。 */
 const globIgnoreCase = path.matchesGlob("A", "a*");
@@ -17,19 +19,41 @@ const globIgnoreCase = path.matchesGlob("A", "a*");
 export const workspaceScanTimeoutMs = 10_000;
 
 export function createGoWorkspaceScanner(backend: GoBackend, timeoutMs = workspaceScanTimeoutMs): WorkspaceScanner {
-  return async (request, signal) => (await backend.run("workspaceScan", {
-    method: "workspace.scan",
-    check: () => assertSupported(request),
-    params: () => ({ ...request, root: path.resolve(request.root), globIgnoreCase }),
-    timeoutMs,
-    signal,
-    parse: async result => {
-      const checked = checkedResult(request, resultSchema.parse(result));
-      await assertRealDirectories(request.root, checked.files);
-      return checked;
-    },
-    typescript: async () => await scanWorkspace(request, signal)
-  })).value;
+  return async ({ snapshots: wanted, ...request }, signal) => {
+    // Windows 上 Go 不取快照。
+    const withSnapshots = wanted === true && process.platform !== "win32";
+    return (await backend.run<WorkspaceScanResult>("workspaceScan", {
+      method: withSnapshots ? "workspace.snapshot" : "workspace.scan",
+      check: () => assertSupported(request),
+      params: () => ({ ...request, root: path.resolve(request.root), globIgnoreCase }),
+      timeoutMs,
+      signal,
+      parse: async result => {
+        if (!withSnapshots) {
+          const checked = checkedResult(request, resultSchema.parse(result));
+          await assertRealDirectories(request.root, checked.files);
+          return checked;
+        }
+        const { snapshots, ...listing } = snapshotResultSchema.parse(result);
+        if (snapshots.length !== listing.files.length) throw new Error("Snapshots do not match the files.");
+        const checked = checkedResult(request, listing);
+        await assertRealDirectories(request.root, checked.files);
+        return { ...checked, snapshots: snapshotsByFile(checked.files, snapshots) };
+      },
+      typescript: async () => await scanWorkspace(request, signal)
+    })).value;
+  };
+}
+
+function snapshotsByFile(files: string[], snapshots: (string | null)[]): Map<string, FileSnapshot> {
+  const byFile = new Map<string, FileSnapshot>();
+  for (const [index, file] of files.entries()) {
+    const text = snapshots[index];
+    if (!text) continue;
+    const [device, inode, size, mode, links, modifiedAt, changedAt] = text.split(":").map(BigInt) as [bigint, bigint, bigint, bigint, bigint, bigint, bigint];
+    byFile.set(file, { device, inode, size, mode, links, modifiedAt, changedAt });
+  }
+  return byFile;
 }
 
 /** Go 也会以同样的原因拒绝，提前判断省一次往返。 */
