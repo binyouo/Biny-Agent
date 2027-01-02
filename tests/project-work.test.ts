@@ -11,7 +11,7 @@ import { WorktreeDirtyError } from "../src/runtime/host/worktree.js";
 import type { InteractiveRuntimeHandle } from "../src/runtime/InteractiveAgentRuntime.js";
 import { projectInstructionsPrompt, projectPreferenceRules, readProjectPreferences, writeProjectPreferences } from "../src/runtime/projectPreferences.js";
 import { readProjectMainPointer, writeProjectMainPointer } from "../src/runtime/projectMain.js";
-import { attentionKey, conversationAsks, listProjectWork, projectFileRules, projectWorkGate, projectWorkNextInput, projectWorkSummaryInput, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
+import { attentionKey, conversationAsks, listProjectWork, projectFileRules, projectWorkGate, projectWorkerGate, projectWorkNextInput, projectWorkSummaryInput, projectWorkRules, ProjectWorkService, type ProjectWork, type ProjectWorkServiceOptions } from "../src/runtime/projectWork.js";
 
 /** 只记录调用、由测试推动回合的会话；事件和真实 Host 一样交给 service.handle。 */
 class FakeSession {
@@ -547,4 +547,12 @@ test("steps that reach beyond the worktree ask first, once per kind", () => {
   if (decision?.decision === "ask") decision.grant?.();
   assert.equal(ask("git push", grants), undefined);
   assert.match(ask("gh pr merge 1", grants) ?? "", /合并/u);
+});
+
+test("a subtask of a piece of work cannot ask, so it stops before the same steps and hands them back", () => {
+  const decision = projectWorkerGate("Bash", { command: "git push -u origin HEAD" });
+  assert.equal(decision?.decision, "ask");
+  assert.match(decision.reason, /推送.*派出它的会话/u);
+  assert.equal(decision.grant, undefined);
+  assert.equal(projectWorkerGate("Bash", { command: "git commit -m x" }), undefined);
 });

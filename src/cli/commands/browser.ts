@@ -22,7 +22,7 @@ const entries: Entry[] = [
   { name: "back", method: "back", description: "go back" },
   { name: "forward", method: "forward", description: "go forward" },
   { name: "reload", method: "reload", description: "reload the page" },
-  { name: "click", method: "click", description: "click an element", args: [["<ref>", "ref such as e12, or a CSS selector"]], options: [["--double", "double click"], ["--button <button>", "left, right or middle"]], input: ([ref], { double, button }) => ({ ref, double, button }) },
+  { name: "click", method: "click", description: "click an element", args: [["<ref>", "ref such as e12, or a CSS selector"]], options: [["--element <name>", "the element's name as the page shows it, used to decide on approval"], ["--double", "double click"], ["--button <button>", "left, right or middle"]], input: ([ref], { element, double, button }) => ({ ref, element, double, button }) },
   { name: "hover", method: "hover", description: "move the mouse over an element", args: [["<ref>", "ref or CSS selector"]], input: ([ref]) => ({ ref }) },
   { name: "type", method: "fill", description: "type into a field, replacing what is there", args: [["<ref>", "ref or CSS selector"], ["<text>", "text to type"]], options: [["--append", "keep the text that is there"], ["--submit", "press Enter after it"]], input: ([ref, value], { append, submit }) => ({ ref, value, append, submit }) },
   { name: "press", method: "press", description: "press a key or chord such as Control+a", args: [["<key>", "key"]], options: [["--ref <ref>", "focus this element first"]], input: ([key], { ref }) => ({ key, ref }) },

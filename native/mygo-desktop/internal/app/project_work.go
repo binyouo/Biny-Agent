@@ -185,6 +185,8 @@ type projectWork struct {
 	loading  bool
 	again    bool
 	schedule func()
+	// unwatch 停掉窗口关着时的读取。
+	unwatch func()
 }
 
 func newProjectWork(s *Store) *projectWork {
@@ -192,7 +194,7 @@ func newProjectWork(s *Store) *projectWork {
 		s:        s,
 		overview: ui.NewSignalFunc(map[string]projectSummary{}, func(a, b map[string]projectSummary) bool { return reflect.DeepEqual(a, b) }),
 		items:    ui.NewSignalFunc[[]workItem](nil, func(a, b []workItem) bool { return reflect.DeepEqual(a, b) }),
-		selected: ui.NewSignal(""), panel: ui.NewSignal(false), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {},
+		selected: ui.NewSignal(""), panel: ui.NewSignal(false), failure: ui.NewSignal(""), acting: ui.NewSignal(false), schedule: func() {}, unwatch: func() {},
 	}
 	w.needs = newWorkNeeds(w)
 	return w
@@ -201,6 +203,7 @@ func newProjectWork(s *Store) *projectWork {
 // mount 随主窗口读取进展：有事在做时每两秒一次，平时靠侧栏推送，外加较慢的兜底。
 func (w *projectWork) mount() {
 	c := ui.Current()
+	w.unwatch()
 	var settle, poll func()
 	var tick func(wait time.Duration)
 	tick = func(wait time.Duration) {
@@ -236,8 +239,42 @@ func (w *projectWork) mount() {
 	ui.OnCleanup(func() {
 		stop(&settle)
 		stop(&poll)
-		w.schedule = func() {}
+		w.watchClosed()
 	})
+}
+
+// watchClosed 在主窗口关着时接着读取：macOS 上关窗后任务还在跑，等你定、做完和没做完仍要提醒，
+// 别处转交来的事也靠它连上项目。
+func (w *projectWork) watchClosed() {
+	var settle, poll *time.Timer
+	stopped := false
+	after := func(wait time.Duration, run func()) *time.Timer {
+		return time.AfterFunc(wait, func() {
+			w.s.client.Post(func() {
+				if !stopped {
+					run()
+				}
+			})
+		})
+	}
+	var tick func()
+	tick = func() {
+		poll = after(workPollIdle, func() { w.refresh(); tick() })
+	}
+	tick()
+	w.schedule = func() {
+		if settle == nil {
+			settle = after(workSettle, func() { settle = nil; w.refresh() })
+		}
+	}
+	w.unwatch = func() {
+		stopped = true
+		poll.Stop()
+		if settle != nil {
+			settle.Stop()
+		}
+		w.schedule, w.unwatch = func() {}, func() {}
+	}
 }
 
 func (w *projectWork) busy() bool {

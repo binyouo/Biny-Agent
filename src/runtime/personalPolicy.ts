@@ -162,7 +162,23 @@ const shellSend = new RegExp([
 ].join("|"), "iu");
 const shellWeb = /\b(?:curl|wget)\b/iu;
 const shellBrowser = /\bbiny\s+(?:browser|iab|cu|computer)\b/iu;
-const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu)\s+(?:[\w-]+\s+)?(?:act|click|fill|type|press|select|drag|eval|cdp|submit)\b/iu;
+const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu|computer)\s+(?:[\w-]+\s+)?(?:act|action|sequence|click|fill|type|press|select|drag|eval|cdp|cua|submit)\b|\bbiny\s+iab\s+(?:dom|locator)-action\b/iu;
+/** 按编号或坐标点击的命令：编号里看不出按钮写着什么，要另外写明名称。 */
+const shellRefClick = /\bbiny\s+(?:browser\s+click|cu\s+click)\b/iu;
+const shellJsonClick = /\bbiny\s+(?:iab\s+(?:dom-action|cua)|computer\s+(?:action|sequence))\b[\s\S]*click/iu;
+
+/** 点击没有写明按钮名称，判断不出是不是付款。 */
+function unnamedClick(toolName: string, args: unknown): boolean {
+  if (!isRecord(args)) return false;
+  const named = typeof args.element === "string" && args.element.trim() !== "";
+  if (toolName === "BrowserDOMAction") return !named && isRecord(args.action) && args.action.m === "click";
+  if (toolName === "BrowserCUA") return !named && (args.action === "click" || args.action === "doubleClick");
+  if (toolName === "ComputerAction") return !named && (args.action === "click" || args.action === "perform_secondary_action");
+  if (toolName === "ComputerSequence") return Array.isArray(args.actions) && args.actions.some(step => unnamedClick("ComputerAction", step));
+  if (toolName !== "Bash" || typeof args.command !== "string") return false;
+  return args.command.split(/[;&|\n]+/u).some(part => shellRefClick.test(part) && !/--element[\s=]/u.test(part))
+    || shellJsonClick.test(args.command) && !/element\\?["']?\s*:/u.test(args.command);
+}
 
 /** 一次工具调用涉及哪些类别；不涉及任何类别的调用不受个人助手设置影响。 */
 export function personalToolCategories(toolName: string, capability: string | undefined, args: unknown): PersonalPermissionCategory[] {
@@ -202,6 +218,9 @@ export function personalToolDecision(settings: PersonalRunSettings, toolName: st
   const categories = personalToolCategories(toolName, capability, args);
   const never = categories.find(category => settings.permissions[category] === "never");
   if (never) return { decision: "deny", reason: `个人助手设置：你不在时不允许${categoryLabel[never]}。` };
+  if (settings.permissions.spend !== "allow" && (grants?.get("spend") ?? 0) <= now && unnamedClick(toolName, args)) {
+    return { decision: "deny", reason: "这次点击没有写明按钮名称，判断不了是不是付款。用 element（命令行是 --element）写上页面或窗口里显示的名称再试。" };
+  }
   const ask = categories.filter(category => settings.permissions[category] === "ask" && (grants?.get(category) ?? 0) <= now);
   if (!ask.length) return undefined;
   return {

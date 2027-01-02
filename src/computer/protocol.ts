@@ -62,7 +62,8 @@ export const computerActionPayload = z.object({
   location: z.number().int().nonnegative().optional().describe("select_text 的 UTF-16 起始偏移。"), length: z.number().int().nonnegative().optional().describe("UTF-16 选区长度，默认零；零表示移动光标。"),
   matchText: z.string().min(1).max(4000).optional().describe("按文字匹配选区，不修改正文；不得与 text/location/length 混用。"), prefix: z.string().max(1000).optional(), suffix: z.string().max(1000).optional(),
   selectionType: z.enum(["text", "cursor_before", "cursor_after"]).optional().describe("选择匹配文字，或将光标置于文字前后。"),
-  elementToken: z.string().min(1).max(256).optional()
+  elementToken: z.string().min(1).max(256).optional(),
+  element: z.string().trim().min(1).max(300).optional().describe("Name of the control being clicked as the window shows it, such as Buy now. Give it for every click; used to decide on approval.")
 }).strict();
 export function validateComputerAction(value: z.infer<typeof computerActionPayload>, context: z.RefinementCtx): void {
   if (value.action === "click") {

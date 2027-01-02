@@ -57,6 +57,37 @@ func TestFrameRejectsBadLengths(t *testing.T) {
 	}
 }
 
+// 后台请求窗口动作时用字符串编号，不能当成坏帧断开连接；之后的回复照常送达。
+func TestConnDeliversWindowRequestsWithTextIDs(t *testing.T) {
+	serverIn, clientOut := io.Pipe()
+	clientIn, serverOut := io.Pipe()
+	events := make(chan string, 1)
+	conn := NewConn(clientIn, clientOut, func(body json.RawMessage) { events <- string(body) })
+	defer conn.Close()
+	go func() {
+		_ = WriteFrame(serverOut, map[string]string{"type": "window", "id": "550e8400-e29b-41d4-a716-446655440000", "action": "dialog.open"})
+		body, err := ReadFrame(serverIn)
+		if err != nil {
+			return
+		}
+		var request struct{ ID uint64 }
+		_ = json.Unmarshal(body, &request)
+		_ = WriteFrame(serverOut, map[string]any{"type": "response", "id": request.ID, "result": "pong"})
+	}()
+	select {
+	case body := <-events:
+		if !strings.Contains(body, "dialog.open") {
+			t.Fatalf("event = %s", body)
+		}
+	case <-conn.Done():
+		t.Fatalf("连接断开：%v", conn.Err())
+	}
+	var result string
+	if err := conn.Call(context.Background(), "ping", nil, &result); err != nil || result != "pong" {
+		t.Fatalf("result = %q, err = %v", result, err)
+	}
+}
+
 func TestConnFailsPendingCallsOnDisconnect(t *testing.T) {
 	serverIn, clientOut := io.Pipe()
 	clientIn, serverOut := io.Pipe()

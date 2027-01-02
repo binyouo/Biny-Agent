@@ -27,7 +27,7 @@ test("built CLI reports status, reads connected tabs and installs credential-fre
     for (const [args, tool, given] of [
       [["open", "https://example.org/"], "tabs", { action: "new", url: "https://example.org/" }],
       [["back"], "navigate", { go: "back" }],
-      [["click", "e12", "--double"], "click", { ref: "e12", double: true }],
+      [["click", "e12", "--element", "Buy now", "--double"], "click", { ref: "e12", element: "Buy now", double: true }],
       [["type", "e3", "hello", "--submit"], "type", { ref: "e3", text: "hello", clear: true, submit: true }],
       [["select", "e5", "Blue", "Green"], "select", { ref: "e5", values: ["Blue", "Green"] }],
       [["eval", "document.title", "--browser", fake.instance], "evaluate", { script: "document.title" }],

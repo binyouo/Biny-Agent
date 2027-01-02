@@ -1017,3 +1017,9 @@ export function projectWorkGate(toolName: string, args: unknown, grants?: Projec
     grant: grants ? () => { for (const step of ask) grants.add(step); } : undefined
   };
 }
+
+/** 做事的会话派出的子任务没有授权入口：同样的步骤停下来，交回派出它的会话去做，在那里问你。 */
+export function projectWorkerGate(toolName: string, args: unknown): PersonalToolDecision | undefined {
+  const gate = projectWorkGate(toolName, args);
+  return gate && { decision: "ask", reason: `${gate.reason}子任务不能等你确认，这一步由派出它的会话自己执行。` };
+}

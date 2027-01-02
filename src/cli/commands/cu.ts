@@ -174,6 +174,7 @@ command.action(async (value: string, options: { window?: string; out?: string; s
   cu.command("click").description("Click an element ref, or a screenshot pixel").argument("[ref]", "element ref from `cu snap`")
     .option("--pixel <x> <y...>", "click at these screenshot pixels instead").option("--pid <n>", "target pid when clicking a pixel")
     .option("--window <id>", "exact window id for background physical input")
+    .option("--element <name>", "the control's name as the window shows it, used to decide on approval")
     .option("--button <name>", "left | right | middle", "left").option("--clicks <n>", "1 = single, 2 = double-click", "1")
     .option("--strategy <name>", "auto | ax | physical — auto prefers a physical click when bounds exist; ax drives the control's own action", "auto")
     .option("--json", "print JSON")
