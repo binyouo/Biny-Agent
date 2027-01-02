@@ -170,7 +170,7 @@ MyGo 的主对话只有一页，今天的安排在对话右侧一栏：
 
 - **macOS 后台守护进程**：支持将 Host 注册为用户级 LaunchAgent，开机自启并常驻运行，空闲时不自动退出：
   ```bash
-  biny daemon install   # 安装 LaunchAgent
+  biny daemon install   # 安装 LaunchAgent；升级后 biny 换了位置要重新运行一次
   biny daemon status    # 查看守护状态
   biny daemon uninstall # 卸载 LaunchAgent
   ```

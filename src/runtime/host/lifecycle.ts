@@ -348,6 +348,7 @@ export async function readRegistration(paths: RuntimeHostPaths): Promise<HostReg
     ) return undefined;
     return {
       protocolVersion: registration.protocolVersion as number,
+      appVersion: typeof registration.appVersion === "string" ? registration.appVersion : undefined,
       endpoint: paths.endpoint,
       registrationPath: paths.registrationPath,
       lockPath: paths.lockPath,

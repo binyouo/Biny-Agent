@@ -12,7 +12,8 @@ import type { AgentTurnCancellationReason } from "../../agent/types.js";
 import type { AgentRunOutcome, InteractiveRuntimeHandle, QueuedAgentMessage, QueuedRunOptions, RuntimeRequestIds, SubmittedAgentRun } from "../InteractiveAgentRuntime.js";
 import type { ContextStatus } from "../../agent/context/types.js";
 import type { MemorySleepPreview } from "../../agent/context/memoryTypes.js";
-import type { AgentRuntimeUpdate, InteractiveRuntimeSnapshot, RuntimeOperation } from "../agentEvents.js";
+import { runtimeIsBusy, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot, type RuntimeOperation } from "../agentEvents.js";
+import { isOlderVersion } from "../../utils/installation.js";
 import type { LocalEmbeddingModelId } from "../../llm/embedding/types.js";
 import type { MemoryEmbeddingRuntimeStatus } from "../../agent/context/MemoryEmbeddingService.js";
 import type { ModelChoice, ModelRuntimeInfo, ThinkingSelection } from "../../llm/ModelManager.js";
@@ -116,6 +117,9 @@ interface PendingCompletion {
   reject(error: Error): void;
 }
 
+/** 旧版本的 Host 有活在跑时，隔多久再看一次能不能换。 */
+const ownerUpgradeRetryMs = 30_000;
+
 export class RuntimeHostClient implements InteractiveRuntimeHandle {
   readonly persistenceRoot: string;
   readonly clientId: string;
@@ -167,6 +171,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   private connectionRetryPromise: Promise<void> | undefined;
   private connectionRecoveryAttempt: object | undefined;
   private reconnectInProgress = false;
+  private upgradeTimer: ReturnType<typeof setInterval> | undefined;
   private ownerRestartPromise: Promise<void> | undefined;
   private browserAutomationConfigured = false;
   private browserAutomationEndpoint: BrowserAutomationEndpoint | undefined;
@@ -1124,6 +1129,8 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   async close(): Promise<void> {
     if (this.closed) return;
     this.connectionState = { kind: "closed" };
+    if (this.upgradeTimer) clearInterval(this.upgradeTimer);
+    this.upgradeTimer = undefined;
     for (const waiter of this.readinessWaiters) waiter(new Error("Runtime Host client is closed."));
     this.connectionRecoveryAttempt = undefined;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -1324,6 +1331,60 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.focusedSessionId = info.sessionId;
     await this.refreshRuntimeSnapshot(info.sessionId);
     return info;
+  }
+
+  /**
+   * 升级后旧版本的 Host 可能还在跑：空闲就换成当前版本，有活在跑就先连着用，之后空下来再换。
+   * 换过一次仍是旧版本（例如登录项指着另一份旧安装）就不再换，免得来回重启。
+   */
+  async keepOwnerCurrent(): Promise<void> {
+    if (!isOlderVersion(this.options.registration.appVersion)) return;
+    if (await this.replaceOutdatedOwner()) return;
+    this.upgradeTimer ??= setInterval(() => {
+      void this.replaceOutdatedOwner().then(
+        (settled) => { if (settled) this.stopUpgradeTimer(); },
+        (error: unknown) => { this.reportError(error); this.scheduleReconnect(); }
+      );
+    }, ownerUpgradeRetryMs);
+    this.upgradeTimer.unref?.();
+  }
+
+  private stopUpgradeTimer(): void {
+    if (this.upgradeTimer) clearInterval(this.upgradeTimer);
+    this.upgradeTimer = undefined;
+  }
+
+  /** 返回 true 表示不用再试。 */
+  private async replaceOutdatedOwner(): Promise<boolean> {
+    if (this.closed || this.retired || !isOlderVersion(this.options.registration.appVersion)) return true;
+    const epoch = this.hostEpoch;
+    try {
+      if (this.lifecycle !== "ready" || this.reconnectInProgress || this.pending.size || await this.ownerHasWork()) return false;
+      await this.restartOwner();
+      return true;
+    } catch (error) {
+      // 旧 Host 没停下来时仍然可用；已经停了而新的没起来，照常走重连。
+      if (this.hostEpoch === epoch && this.socket && !this.socket.destroyed) return false;
+      throw error;
+    }
+  }
+
+  private async ownerHasWork(): Promise<boolean> {
+    const { sessions } = await this.request<{ sessions: RuntimeHostSessionSummary[] }>("snapshot", {});
+    if (sessions.some(({ snapshot }) => runtimeIsBusy(snapshot) || Boolean(snapshot.queuedMessages?.length))) return true;
+    for (const status of ["running", "verifying"]) {
+      const { tasks } = await this.taskList({ status, limit: 1 }) as { tasks: unknown[] };
+      if (tasks.length) return true;
+    }
+    try {
+      for (const { sessionId } of sessions) {
+        if ((await this.processList(sessionId, { includeExited: false })).length) return true;
+      }
+    } catch (error) {
+      // 0.1.3 还不能列出后台进程；会话和任务都空闲就可以换。
+      if (!/^Unknown Runtime Host operation/u.test(asError(error).message)) throw error;
+    }
+    return false;
   }
 
   async restartOwner(): Promise<void> {
