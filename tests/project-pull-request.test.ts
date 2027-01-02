@@ -112,7 +112,7 @@ async function opened(t: { after(fn: () => Promise<void>): void }) {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-pull-request-"));
   await ensureAgentDirs(root);
   const submitted: Array<{ input: string; source?: string; context?: string }> = [];
-  const github = { sha: "a1", state: "open", merged: false, mergeable: true as boolean, check: "pending" as string, comments: [] as unknown[], down: false };
+  const github = { sha: "a1", state: "open", merged: false, mergeable: true as boolean, check: "pending" as string, comments: [] as unknown[], down: false, refused: 0 };
   const released: string[] = [];
   let current: string | undefined;
   let clock = Date.now();
@@ -149,7 +149,10 @@ async function opened(t: { after(fn: () => Promise<void>): void }) {
       progressIntervalMs: 1,
       pullRequestTickMs: 3,
       github: async (_host, target) => {
-        if (github.down) throw new Error("offline");
+        if (github.down) {
+          github.refused += 1;
+          throw new Error("offline");
+        }
         const [name] = target.split("?");
         if (name === "user") return { login: "me" };
         if (name === "repos/acme/app/pulls/7") return { state: github.state, merged: github.merged, mergeable: github.mergeable, user: { login: "me" }, head: { sha: github.sha } };
@@ -251,7 +254,11 @@ test("comments wait for the user even after the work was accepted, and are hande
 test("a merged pull request settles the work; an unreachable one says so", async (t) => {
   const { github, work, released, later, service } = await opened(t);
   github.down = true;
-  for (let index = 0; index < 3; index += 1) { later(); await tick(30); }
+  // 连着三次读不到才算；等每一次真的读过再往后拨时间，机器忙时不会少读。
+  for (let count = 1; count <= 3; count += 1) {
+    later();
+    await until(() => github.refused === count, `read ${String(count)} fails`);
+  }
   await until(async () => (await work()).pr?.unreadable === true, "the card says it cannot be read");
   assert.equal(service().isWatching(), true);
   github.down = false;
