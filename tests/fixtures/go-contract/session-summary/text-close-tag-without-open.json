@@ -1,0 +1,25 @@
+{
+  "name": "text-close-tag-without-open",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "visible\n",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</think>\\ndropped\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</thinking> dropped\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n  </think>\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</think> dropped\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</think>x is kept\\nafter\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"visible\n</think>x is kept\nafter","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"visible\\n</think>kept\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"visible\n</think>kept","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a </think> mid-line is kept\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"a </think> mid-line is kept","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

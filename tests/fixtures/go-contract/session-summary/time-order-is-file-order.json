@@ -1,0 +1,17 @@
+{
+  "name": "time-order-is-file-order",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"2026-01-01T00:00:09.000Z\"}\n{\"type\":\"assistant_message\",\"content\":\"a\",\"time\":\"2026-01-01T00:00:01.000Z\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "a",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": "2026-01-01T00:00:09.000Z",
+    "lastTime": "2026-01-01T00:00:01.000Z"
+  }
+}

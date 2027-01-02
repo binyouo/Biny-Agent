@@ -12,7 +12,7 @@ import {
 } from "../personalization/index.js";
 import { sessionToolSelectionSchema, type SessionToolSelection } from "../agent/capabilitySelection.js";
 import { moveIntoPlace } from "../utils/fs.js";
-import { listSessionSummaries, readSessionSummary, type SessionSummary } from "./events.js";
+import { listSessionSummaries, readSessionSummary, type SessionFileSummarizer, type SessionSummary } from "./events.js";
 import { sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
 import { ensureAgentDirs } from "./store.js";
 import { openSessionSummaryProjection } from "./summaryProjection.js";
@@ -205,8 +205,8 @@ export async function updateSessionCatalogMetadata(
   sessionId: string,
   patch: SessionCatalogMetadataPatch,
   expectedRevision?: string,
-  /** draft 表示会话还没有内容，先写下创建时选好的设置。 */
-  options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void; draft?: boolean } = {}
+  /** draft 表示会话还没有内容，先写下创建时选好的设置。summarizeFile 只用于写完之后的索引刷新。 */
+  options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void; draft?: boolean; summarizeFile?: SessionFileSummarizer } = {}
 ): Promise<SessionCatalogRecord> {
   assertSessionId(sessionId);
   const directory = await ensureCatalogDirectory(workspaceRoot);
@@ -216,6 +216,8 @@ export async function updateSessionCatalogMetadata(
     return await withCatalogRecordLock(directory, sessionId, async () => {
       const existing = await readCatalogFile(target);
       assertExpectedRevision(sessionId, existing, expectedRevision);
+      // 持锁期间只有这里读摘要，最多一份。不交给 summarizeFile：它可能要启动进程、等握手和请求超时，
+      // 而别的写入最多等这把锁 catalogLockTimeoutMs。索引刷新不在锁里等，照常使用。
       const summary = existing === undefined
         ? await readSessionSummary(workspaceRoot, sessionId).catch((error: unknown) => {
             if (isNotFound(error)) return undefined;
@@ -256,7 +258,7 @@ export async function updateSessionCatalogMetadata(
       const executionOnly = (patch.personalization !== undefined || patch.toolSelection !== undefined)
         && Object.entries(patch).every(([key, value]) => value === undefined || key === "personalization" || key === "toolSelection");
       if (!executionOnly) {
-        indexRefresh.completion = refreshSessionIndex(workspaceRoot);
+        indexRefresh.completion = refreshSessionIndex(workspaceRoot, options.summarizeFile);
         options.onIndexRefresh?.(indexRefresh.completion);
       }
       return next;
@@ -290,10 +292,10 @@ export async function deleteSessionCatalogRecord(workspaceRoot: string, sessionI
   });
 }
 
-export async function listSessionCatalog(workspaceRoot: string, persistSummaries = false): Promise<SessionCatalogItem[]> {
+export async function listSessionCatalog(workspaceRoot: string, persistSummaries = false, summarizeFile?: SessionFileSummarizer): Promise<SessionCatalogItem[]> {
   const projection = persistSummaries ? await openSessionSummaryProjection(workspaceRoot) : undefined;
   let summaries: SessionSummary[];
-  try { summaries = await listSessionSummaries(workspaceRoot, false, projection); }
+  try { summaries = await listSessionSummaries(workspaceRoot, false, projection, summarizeFile); }
   finally { projection?.close(); }
   if (!summaries.length) return [];
   const directory = await readCatalogDirectory(workspaceRoot);
@@ -571,7 +573,8 @@ async function writeSessionIndexFile(workspaceRoot: string, items: readonly Sess
 
 const indexRefreshes = new Map<string, { dirty: boolean; completion: Promise<void> }>();
 
-export async function refreshSessionIndex(workspaceRoot: string): Promise<void> {
+/** 同一个目录的刷新合并成一次，用的是发起那一次的 summarizeFile；两种实现的结果相同。 */
+export async function refreshSessionIndex(workspaceRoot: string, summarizeFile?: SessionFileSummarizer): Promise<void> {
   try {
     const root = await fs.realpath(path.resolve(workspaceRoot));
     const active = indexRefreshes.get(root);
@@ -585,7 +588,7 @@ export async function refreshSessionIndex(workspaceRoot: string): Promise<void> 
       try {
         while (state.dirty) {
           state.dirty = false;
-          await writeSessionIndexFile(root, await listSessionCatalog(root));
+          await writeSessionIndexFile(root, await listSessionCatalog(root, false, summarizeFile));
         }
       } finally {
         indexRefreshes.delete(root);

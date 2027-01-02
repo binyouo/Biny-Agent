@@ -1,0 +1,9 @@
+{
+  "name": "invalid-event",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"error\"}"
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid session event at line 2"
+}

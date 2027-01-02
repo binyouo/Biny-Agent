@@ -1,0 +1,18 @@
+{
+  "name": "audit-call-and-result-without-id",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{},\"auditOnly\":true}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"result\":\"result undefined\",\"auditOnly\":true}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"a\",\"parts\":[{\"type\":\"text\",\"text\":\"a\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":4,"offset":183,"length":42}],"omitted":[]}
+    ]
+  }
+}

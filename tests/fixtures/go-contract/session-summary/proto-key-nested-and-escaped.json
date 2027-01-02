@@ -1,0 +1,18 @@
+{
+  "name": "proto-key-nested-and-escaped",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"error\",\"message\":\"m\",\"detail\":[{\"\\u005f_proto__\":1}]}\n"
+    }
+  ],
+  "goError": "unsupported_proto_key",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

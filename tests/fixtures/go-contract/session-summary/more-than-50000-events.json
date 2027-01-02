@@ -1,0 +1,23 @@
+{
+  "name": "more-than-50000-events",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n"
+    },
+    {
+      "repeat": {
+        "text": "{\"type\":\"error\",\"message\":\"\"}\n"
+      },
+      "count": 50001
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 50002,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

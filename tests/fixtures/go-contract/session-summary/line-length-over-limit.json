@@ -1,0 +1,19 @@
+{
+  "name": "line-length-over-limit",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"user_message\",\"content\":\"hi\",\"k\":\""
+    },
+    {
+      "repeat": {
+        "text": "x"
+      },
+      "count": 16777171
+    },
+    {
+      "text": "\"}\n"
+    }
+  ],
+  "goError": "unsupported_line_length",
+  "error": "Session event line 2"
+}

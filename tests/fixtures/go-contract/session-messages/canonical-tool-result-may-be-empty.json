@@ -1,0 +1,16 @@
+{
+  "name": "canonical-tool-result-may-be-empty",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"Read\",\"content\":[]}}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"toolResult\",\"content\":\"\",\"parts\":[]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":2,"offset":39,"length":104}],"omitted":[]}
+    ]
+  }
+}

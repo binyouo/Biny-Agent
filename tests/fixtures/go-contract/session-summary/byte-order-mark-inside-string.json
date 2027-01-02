@@ -1,0 +1,17 @@
+{
+  "name": "byte-order-mark-inside-string",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"﻿kept﻿\"}\n{\"type\":\"assistant_message\",\"content\":\"﻿kept\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "﻿kept﻿",
+    "lastAssistantMessage": "﻿kept",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

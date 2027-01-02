@@ -1,0 +1,17 @@
+{
+  "name": "supplementary-plane-and-controls",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"👨‍👩‍👧 𠮷 \\u0000\\u001f  <&>\"}\n{\"type\":\"assistant_message\",\"content\":\"🙂 \\\"\\\\/\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "👨‍👩‍👧 𠮷 \u0000\u001f  <&>",
+    "lastAssistantMessage": "🙂 \"\\/",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

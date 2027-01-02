@@ -1,0 +1,15 @@
+{
+  "name": "tree-empty-parent",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"parentMessageId\":\"\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"id\":\"b\",\"index\":0,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":2,"offset":54,"length":74}],"omitted":[]}
+    ]
+  }
+}

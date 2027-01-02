@@ -1,0 +1,17 @@
+{
+  "name": "audit-only-assistant-message-counts",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"audit\",\"auditOnly\":true,\"metadata\":{\"queuedDelivery\":\"steer\"}}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "audit",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

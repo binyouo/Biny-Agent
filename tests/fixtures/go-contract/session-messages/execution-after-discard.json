@@ -1,0 +1,11 @@
+{
+  "name": "execution-after-discard",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":{\"status\":\"skipped\"},\"executionStatus\":\"cancelled\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\"}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Conflicting operation identity in file change history."
+}

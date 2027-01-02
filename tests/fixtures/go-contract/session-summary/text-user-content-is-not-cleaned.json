@@ -1,0 +1,23 @@
+{
+  "name": "text-user-content-is-not-cleaned",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"user_message\",\"content\":\"<think>kept</think> visible\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"before<biny_notification>kept</biny_notification>after\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"```\\n<think>kept</think>\\n\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"</think>\\nkept\"}"},
+      {"line":"{\"type\":\"user_message\",\"content\":\"kept<biny_notif\"}"}
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "last-assistant-message-wins",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"first\"}\n{\"type\":\"assistant_message\",\"content\":\"second\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "second",
+    "lastTurnStatus": null,
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

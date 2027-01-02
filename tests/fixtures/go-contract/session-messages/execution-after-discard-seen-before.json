@@ -1,0 +1,18 @@
+{
+  "name": "execution-after-discard-seen-before",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":{\"status\":\"skipped\"},\"executionStatus\":\"cancelled\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]}
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "order-history-before-open",
+  "lines": [
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Session tool facts require an explicit toolCallId."
+}

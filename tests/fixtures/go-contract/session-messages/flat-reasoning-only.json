@@ -1,0 +1,16 @@
+{
+  "name": "flat-reasoning-only",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"\",\"reasoningBlocks\":[{\"text\":\"why\",\"providerOptions\":{}}]}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"reasoning\",\"text\":\"why\",\"providerMetadata\":{}}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":2,"offset":39,"length":97}],"omitted":[]}
+    ]
+  }
+}

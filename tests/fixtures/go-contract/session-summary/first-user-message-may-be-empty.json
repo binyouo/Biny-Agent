@@ -1,0 +1,17 @@
+{
+  "name": "first-user-message-may-be-empty",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"\"}\n{\"type\":\"user_message\",\"content\":\"second\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

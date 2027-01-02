@@ -1,0 +1,24 @@
+{
+  "name": "flat-last-text-and-reasoning-win",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\",\"assistantContent\":\"one\",\"reasoningBlocks\":[{\"text\":\"r1\",\"providerOptions\":{\"x\":1}}]}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"2\"},\"toolCallId\":\"2\",\"assistantContent\":\"\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"3\"},\"toolCallId\":\"3\",\"reasoningBlocks\":[]}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"2\",\"result\":\"result 2\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"3\",\"result\":\"result 3\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":5,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"\",\"parts\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}},{\"type\":\"toolCall\",\"id\":\"2\",\"name\":\"Read\",\"arguments\":{\"path\":\"2\"}},{\"type\":\"toolCall\",\"id\":\"3\",\"name\":\"Read\",\"arguments\":{\"path\":\"3\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]},{\"index\":3,\"role\":\"toolResult\",\"content\":\"result 2\",\"parts\":[{\"type\":\"text\",\"text\":\"result 2\"}]},{\"index\":4,\"role\":\"toolResult\",\"content\":\"result 3\",\"parts\":[{\"type\":\"text\",\"text\":\"result 3\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 5,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":2,"offset":39,"length":156},{"line":3,"offset":196,"length":93},{"line":4,"offset":290,"length":92}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":5,"offset":383,"length":73}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":6,"offset":457,"length":73}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":7,"offset":531,"length":73}],"omitted":[]}
+    ]
+  }
+}

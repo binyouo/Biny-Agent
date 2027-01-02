@@ -1,0 +1,9 @@
+{
+  "name": "order-invalid-event-before-history",
+  "lines": [
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{}}",
+    "not json"
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "byte-order-mark",
+  "lines": [
+    "﻿{\"type\":\"user_message\",\"content\":\"hi\"}"
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 1"
+}

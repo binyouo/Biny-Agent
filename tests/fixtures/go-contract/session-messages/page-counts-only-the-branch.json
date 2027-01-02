@@ -1,0 +1,20 @@
+{
+  "name": "page-counts-only-the-branch",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"q\",\"messageId\":\"u1\",\"slotId\":\"u1\"}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m1\",\"parentMessageId\":\"u1\",\"slotId\":\"answer\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"first\"}]}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m2\",\"parentMessageId\":\"u1\",\"slotId\":\"answer\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"second\"}]}}"
+  ],
+  "params": {
+    "offset": 1,
+    "limit": 1
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":1,\"messages\":[{\"id\":\"m2\",\"index\":1,\"role\":\"assistant\",\"content\":\"second\",\"parts\":[{\"type\":\"text\",\"text\":\"second\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 1,
+    "messages": [
+      {"kind":"agent","sources":[{"line":3,"offset":226,"length":157}],"omitted":[]}
+    ]
+  }
+}

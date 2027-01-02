@@ -1,0 +1,22 @@
+{
+  "name": "events-limit-ignores-blank-lines",
+  "content": [
+    {
+      "repeat": {
+        "text": "\n{\"type\":\"error\",\"message\":\"m\"}\n"
+      },
+      "count": 49999
+    },
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n"
+    }
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":99999,"offset":1599968,"length":38}],"omitted":[]}
+    ]
+  }
+}

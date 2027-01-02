@@ -1,0 +1,10 @@
+{
+  "name": "call-without-id",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"result\":\"result undefined\"}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Session tool facts require an explicit toolCallId."
+}

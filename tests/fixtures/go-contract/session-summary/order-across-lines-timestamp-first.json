@@ -1,0 +1,10 @@
+{
+  "name": "order-across-lines-timestamp-first",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"user_message\",\"content\":\"x\",\"contextState\":{\"lastCompactedAt\":\"1\"}}\n{\"type\":\"error\",\"message\":\"m\",\"n\":1e1000}\nnot json\n"
+    }
+  ],
+  "goError": "unsupported_timestamp_format",
+  "error": "Invalid session event at line 2"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "duplicate-keys-last-wins",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":1,\"content\":\"last\",\"time\":null,\"time\":\"t\"}\n{\"type\":\"assistant_message\",\"content\":\"first\",\"content\":\"\"}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "last",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": "t",
+    "lastTime": "t"
+  }
+}

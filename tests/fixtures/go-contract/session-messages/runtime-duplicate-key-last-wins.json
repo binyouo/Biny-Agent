@@ -1,0 +1,15 @@
+{
+  "name": "runtime-duplicate-key-last-wins",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1}}",
+    "{\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1},\"type\":\"error\",\"message\":\"m\",\"runtime\":{\"eventId\":\"e2\",\"eventSeq\":2}}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":78}],"omitted":[]}
+    ]
+  }
+}

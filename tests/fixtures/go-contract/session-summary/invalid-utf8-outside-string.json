@@ -1,0 +1,16 @@
+{
+  "name": "invalid-utf8-outside-string",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"2026-01-01T00:00:01.000Z\"}\n"
+    },
+    {
+      "base64": "/w=="
+    },
+    {
+      "text": "\n"
+    }
+  ],
+  "goError": "unsupported_invalid_event",
+  "error": "Invalid JSONL event at line 2"
+}

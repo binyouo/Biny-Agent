@@ -1,0 +1,26 @@
+{
+  "name": "text-notification-blocks",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "beforeafter",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>hidden</biny_notification>after\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a<biny_notification>1</biny_notification>b<biny_notification>2</biny_notification>c\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"abc","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a<biny_notification>\\nmulti\\nline\\n</biny_notification>\\nb\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"a\nb","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<biny_notification>a<biny_notification>b</biny_notification>c\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"c","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a</biny_notification>b\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"a</biny_notification>b","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"```\\n<biny_notification>removed in a fence too</biny_notification>\\n```\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"```\n\n```","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"<Biny_Notification>kept</Biny_Notification>\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"<Biny_Notification>kept</Biny_Notification>","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a<biny_notification></biny_notification>b\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"ab","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "loose-timestamp",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"user_message\",\"content\":\"x\",\"contextState\":{\"lastCompactedAt\":\"1\"}}"
+  ],
+  "goError": "unsupported_timestamp_format",
+  "error": "Invalid session event at line 2"
+}

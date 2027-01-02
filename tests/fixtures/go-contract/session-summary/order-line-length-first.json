@@ -1,0 +1,19 @@
+{
+  "name": "order-line-length-first",
+  "content": [
+    {
+      "text": "{\"k\":\"\\ud800"
+    },
+    {
+      "repeat": {
+        "text": "x"
+      },
+      "count": 16777215
+    },
+    {
+      "text": "\"}\n"
+    }
+  ],
+  "goError": "unsupported_line_length",
+  "error": "Session event line 1"
+}

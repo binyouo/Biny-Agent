@@ -1,0 +1,22 @@
+{
+  "name": "text-notification-unclosed",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "before",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>hidden to the end\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"a<biny_notification>1</biny_notification>b<biny_notification>2\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"ab","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notification>x</biny_notificatio\"}"}
+    ]
+  }
+}

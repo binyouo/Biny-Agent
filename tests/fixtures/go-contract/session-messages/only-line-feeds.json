@@ -1,0 +1,13 @@
+{
+  "name": "only-line-feeds",
+  "lines": [
+    "",
+    ""
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":0,\"offset\":0,\"messages\":[],\"nextOffset\":null}",
+  "expected": {
+    "total": 0,
+    "offset": 0,
+    "messages": []
+  }
+}

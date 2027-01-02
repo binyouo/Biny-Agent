@@ -1,0 +1,22 @@
+{
+  "name": "page-canonical-tool-step",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"q\",\"messageId\":\"u1\",\"slotId\":\"u1\"}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m1\",\"parentMessageId\":\"u1\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t\"},{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m2\",\"parentMessageId\":\"m1\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"Read\",\"content\":[{\"type\":\"text\",\"text\":\"canonical 1\"}],\"isError\":false}}",
+    "{\"type\":\"agent_message\",\"messageId\":\"m3\",\"parentMessageId\":\"m2\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}"
+  ],
+  "params": {
+    "offset": 1,
+    "limit": 2
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":1,\"messages\":[{\"id\":\"m1\",\"index\":1,\"role\":\"assistant\",\"content\":\"t\",\"parts\":[{\"type\":\"text\",\"text\":\"t\"},{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"id\":\"m2\",\"index\":2,\"role\":\"toolResult\",\"content\":\"canonical 1\",\"parts\":[{\"type\":\"text\",\"text\":\"canonical 1\"}]}],\"nextOffset\":3}",
+  "expected": {
+    "total": 4,
+    "offset": 1,
+    "messages": [
+      {"kind":"agent","sources":[{"line":2,"offset":69,"length":202}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":3,"offset":272,"length":196}],"omitted":[]}
+    ]
+  }
+}

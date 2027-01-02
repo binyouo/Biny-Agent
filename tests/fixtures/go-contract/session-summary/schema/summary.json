@@ -1,0 +1,19 @@
+{
+  "src/session/events.ts parseSessionEventsWithPrefix": "78f757f4315dada95f0a9c583f37ad562ffaebecf3fec66c160f0606ed6ae61e",
+  "src/session/events.ts summarizeSessionEvents": "e48a71abaaa470657ddf6cc4448e472955bc54ab9a207881bba929dc13e6d07f",
+  "src/session/events.ts summarizeSessionLines": "0d4eb0febe63d9407f2aac53c417f14eaf0bfbc2e9d6d44dd40fb1d1fa3c7879",
+  "src/session/events.ts validatedHistoryEvents": "229cd1cf420e6ac6cbece5a6f4490bfb4c8dc562dc6cd6330592f9c625eae772",
+  "src/session/limits.ts maxSessionEventLineBytes": "3c5d3cd7fd7e808e063667c4007d2f1bb0b1b53430699cf75fa0a352b42f13bd",
+  "src/session/limits.ts readSessionEventLines": "df44a57ae1d35c80cd79854df177c87ac86cf4c20b5a153e25d178bffa7c51af",
+  "src/session/publicMessage.ts continuationPrefix": "d9dfa8fc2760151a98cd505c6f5b233ff8873980b48e1a1cc49d8901073e31c8",
+  "src/session/publicMessage.ts notificationBlockPattern": "6d8045f65d6930e691b953e7c0a0731ce01d327a6f8a25d768ebdc3950c835c9",
+  "src/session/publicMessage.ts notificationOpenTag": "543274e5162fc6e7b535f6feea62c47d4be0968c5af3bdbcfa4633ad2cef8e5a",
+  "src/session/publicMessage.ts originalObjectivePrefix": "dea2843989373539f2b0cf54c42754adbc6350fa60a79fdff1a79bc2323628ec",
+  "src/session/publicMessage.ts previousFeedbackPrefix": "6dab5bcea6e1a60775706634adf41d94b02ac6b9c64fda4d6b7a6afb865e3b7d",
+  "src/session/publicMessage.ts publicAssistantMessage": "6738caba5184394e38cf8edf3cd629fbfca4d3cc6f466b2f086b1b41f0d2b0f9",
+  "src/session/publicMessage.ts publicUserMessage": "76b262b67dbc9777aa2b939eaf5658a60f35e83e428fb36858565599df61569b",
+  "src/session/publicMessage.ts skillWrapperEnd": "4e3dd3adf7fd8e2fc323c4e6fce5b1f0b74ae45d1f67dc3b690e25bb867c10d1",
+  "src/session/publicMessage.ts skillWrapperPattern": "89d66968ca9f05c8f2138807a06e37b7791b4202ab501a81fc445edd251807a8",
+  "src/session/publicMessage.ts stripReasoningEnvelope": "6699f00b18b278775a99371e6dfc43cf65167c6d8b816df987fc39c8ba583a03",
+  "src/session/publicMessage.ts verifierAttemptMarker": "7043f98efad6d4ea7bbd0fc577d054b039a988b4915718e7bdeebb57da069ce2"
+}

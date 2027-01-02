@@ -1,0 +1,17 @@
+{
+  "name": "tree-missing-parent",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"parentMessageId\":\"gone\"}",
+    "{\"type\":\"user_message\",\"content\":\"c\",\"messageId\":\"c\",\"parentMessageId\":\"b\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"id\":\"b\",\"index\":0,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"},{\"id\":\"c\",\"index\":1,\"role\":\"user\",\"content\":\"c\",\"parts\":\"c\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":2,"offset":54,"length":78}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":133,"length":75}],"omitted":[]}
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "flat-turn",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\",\"assistantContent\":\"let me look\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"answer\"}",
+    "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"let me look\",\"parts\":[{\"type\":\"text\",\"text\":\"let me look\"},{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"result 1\",\"parts\":[{\"type\":\"text\",\"text\":\"result 1\"}]},{\"index\":3,\"role\":\"assistant\",\"content\":\"answer\",\"parts\":[{\"type\":\"text\",\"text\":\"answer\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"toolCalls","sources":[{"line":2,"offset":39,"length":104}],"omitted":[]},
+      {"kind":"toolResult","sources":[{"line":4,"offset":255,"length":73}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":5,"offset":329,"length":47}],"omitted":[]}
+    ]
+  }
+}

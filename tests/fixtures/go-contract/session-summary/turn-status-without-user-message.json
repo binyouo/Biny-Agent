@@ -1,0 +1,22 @@
+{
+  "name": "turn-status-without-user-message",
+  "content": [
+    {
+      "text": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": false,
+    "firstUserMessage": "",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": {
+      "line": 1,
+      "offset": 0,
+      "length": 73
+    },
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}"
+}

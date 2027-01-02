@@ -1,0 +1,24 @@
+{
+  "name": "canonical-turn",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_execution\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"sequence\":0,\"operationId\":\"op-1\",\"state\":\"succeeded\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\"}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"look\"},{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]}}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"Read\",\"content\":[{\"type\":\"text\",\"text\":\"canonical 1\"}],\"isError\":false}}",
+    "{\"type\":\"agent_message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}",
+    "{\"type\":\"assistant_message\",\"content\":\"done\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"look\",\"parts\":[{\"type\":\"text\",\"text\":\"look\"},{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"Read\",\"arguments\":{\"path\":\"1\"}}]},{\"index\":2,\"role\":\"toolResult\",\"content\":\"canonical 1\",\"parts\":[{\"type\":\"text\",\"text\":\"canonical 1\"}]},{\"index\":3,\"role\":\"assistant\",\"content\":\"done\",\"parts\":[{\"type\":\"text\",\"text\":\"done\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":5,"offset":296,"length":165}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":6,"offset":462,"length":156}],"omitted":[]},
+      {"kind":"agent","sources":[{"line":7,"offset":619,"length":97}],"omitted":[]}
+    ]
+  }
+}

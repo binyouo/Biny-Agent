@@ -1,0 +1,22 @@
+{
+  "name": "time-is-any-string",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\",\"time\":\"\"}\n{\"type\":\"assistant_message\",\"content\":\"a\",\"time\":\"not a time\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n"
+    }
+  ],
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "a",
+    "lastTurnStatus": {
+      "line": 3,
+      "offset": 112,
+      "length": 73
+    },
+    "eventCount": 3,
+    "firstTime": "",
+    "lastTime": "not a time"
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}"
+}

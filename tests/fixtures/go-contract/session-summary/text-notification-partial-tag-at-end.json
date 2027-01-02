@@ -1,0 +1,26 @@
+{
+  "name": "text-notification-partial-tag-at-end",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "before",
+    "lastTurnStatus": null,
+    "eventCount": 2,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "variants": {
+    "before": "{\"type\":\"user_message\",\"content\":\"hi\"}\n",
+    "after": "",
+    "lines": [
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notif\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notification\"}"},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<<\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"before<","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notifx\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"before<biny_notifx","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before <b\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"before ","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notif \"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"before<biny_notif ","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}},
+      {"line":"{\"type\":\"assistant_message\",\"content\":\"before<biny_notif\\n\"}","expected":{"hasUserMessage":true,"firstUserMessage":"hi","lastAssistantMessage":"before<biny_notif\n","lastTurnStatus":null,"eventCount":2,"firstTime":null,"lastTime":null}}
+    ]
+  }
+}

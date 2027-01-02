@@ -1,0 +1,18 @@
+{
+  "name": "lone-surrogate-in-content",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"a\\ud800b\"}\n"
+    }
+  ],
+  "goError": "unsupported_lone_surrogate",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "a\ud800b",
+    "lastAssistantMessage": "",
+    "lastTurnStatus": null,
+    "eventCount": 1,
+    "firstTime": null,
+    "lastTime": null
+  }
+}

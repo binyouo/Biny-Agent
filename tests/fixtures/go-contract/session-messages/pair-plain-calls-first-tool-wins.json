@@ -1,0 +1,10 @@
+{
+  "name": "pair-plain-calls-first-tool-wins",
+  "lines": [
+    "{\"type\":\"tool_call\",\"tool\":\"Write\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_call\",\"tool\":\"Read\",\"args\":{\"path\":\"1\"},\"toolCallId\":\"1\"}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1,\"runId\":\"r\",\"turnId\":\"t-r\"}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Tool result 1 changed tool identity."
+}

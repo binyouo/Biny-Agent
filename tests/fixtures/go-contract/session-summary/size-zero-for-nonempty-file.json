@@ -1,0 +1,26 @@
+{
+  "name": "size-zero-for-nonempty-file",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n{\"type\":\"assistant_message\",\"content\":\"answer\"}\n{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}\n"
+    }
+  ],
+  "params": {
+    "size": 0
+  },
+  "goError": "unsupported_file_change",
+  "expected": {
+    "hasUserMessage": true,
+    "firstUserMessage": "hi",
+    "lastAssistantMessage": "answer",
+    "lastTurnStatus": {
+      "line": 3,
+      "offset": 87,
+      "length": 73
+    },
+    "eventCount": 3,
+    "firstTime": null,
+    "lastTime": null
+  },
+  "turnStatus": "{\"type\":\"turn_status\",\"status\":\"completed\",\"stopReason\":\"stop\",\"steps\":1}"
+}

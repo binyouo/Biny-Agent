@@ -1,0 +1,19 @@
+{
+  "name": "tree-cycle",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"out\",\"messageId\":\"o\"}",
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\",\"parentMessageId\":\"c\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"parentMessageId\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"c\",\"messageId\":\"c\",\"parentMessageId\":\"b\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":3,\"offset\":0,\"messages\":[{\"id\":\"a\",\"index\":0,\"role\":\"user\",\"content\":\"a\",\"parts\":\"a\"},{\"id\":\"b\",\"index\":1,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"},{\"id\":\"c\",\"index\":2,\"role\":\"user\",\"content\":\"c\",\"parts\":\"c\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 3,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":2,"offset":56,"length":75}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":132,"length":75}],"omitted":[]},
+      {"kind":"user","sources":[{"line":4,"offset":208,"length":75}],"omitted":[]}
+    ]
+  }
+}

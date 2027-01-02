@@ -1,0 +1,9 @@
+{
+  "name": "pair-result-without-call",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\",\"runtime\":{\"eventId\":\"e1\",\"eventSeq\":1,\"runId\":\"r\",\"turnId\":\"t-r\"}}",
+    "{\"type\":\"tool_result\",\"tool\":\"Read\",\"toolCallId\":\"1\",\"result\":\"result 1\",\"runtime\":{\"eventId\":\"e2\",\"eventSeq\":2,\"runId\":\"r\",\"turnId\":\"t-r\"}}"
+  ],
+  "goError": "unsupported_invalid_history",
+  "error": "Tool result has no matching tool call: 1"
+}

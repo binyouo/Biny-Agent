@@ -1,0 +1,21 @@
+{
+  "name": "checkpoint-and-context-do-not-matter",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"hi\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"a\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\"}",
+    "{\"type\":\"context_checkpoint\",\"reason\":\"manual\",\"summary\":\"s\",\"firstKeptMessageIndex\":2,\"tokensBefore\":1,\"compactedMessages\":2,\"createdAt\":\"2026-01-01T00:00:00.000Z\"}",
+    "{\"type\":\"assistant_message\",\"content\":\"c\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":4,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"hi\",\"parts\":\"hi\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"a\",\"parts\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"index\":2,\"role\":\"user\",\"content\":\"b\",\"parts\":\"b\"},{\"index\":3,\"role\":\"assistant\",\"content\":\"c\",\"parts\":[{\"type\":\"text\",\"text\":\"c\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 4,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":38}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":2,"offset":39,"length":42}],"omitted":[]},
+      {"kind":"user","sources":[{"line":3,"offset":82,"length":37}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":5,"offset":286,"length":42}],"omitted":[]}
+    ]
+  }
+}

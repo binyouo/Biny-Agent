@@ -1,0 +1,25 @@
+{
+  "name": "page-from-end-ignores-offset",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"0\"}",
+    "{\"type\":\"user_message\",\"content\":\"1\"}",
+    "{\"type\":\"user_message\",\"content\":\"2\"}",
+    "{\"type\":\"user_message\",\"content\":\"3\"}",
+    "{\"type\":\"user_message\",\"content\":\"4\"}"
+  ],
+  "params": {
+    "offset": 4,
+    "limit": 3,
+    "fromEnd": true
+  },
+  "output": "{\"sessionId\":\"s\",\"total\":5,\"offset\":2,\"messages\":[{\"index\":2,\"role\":\"user\",\"content\":\"2\",\"parts\":\"2\"},{\"index\":3,\"role\":\"user\",\"content\":\"3\",\"parts\":\"3\"},{\"index\":4,\"role\":\"user\",\"content\":\"4\",\"parts\":\"4\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 5,
+    "offset": 2,
+    "messages": [
+      {"kind":"user","sources":[{"line":3,"offset":76,"length":37}],"omitted":[]},
+      {"kind":"user","sources":[{"line":4,"offset":114,"length":37}],"omitted":[]},
+      {"kind":"user","sources":[{"line":5,"offset":152,"length":37}],"omitted":[]}
+    ]
+  }
+}

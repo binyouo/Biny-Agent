@@ -1,0 +1,10 @@
+{
+  "name": "order-root-number",
+  "content": [
+    {
+      "text": "{\"type\":\"user_message\",\"content\":\"hi\"}\n1e1000\n"
+    }
+  ],
+  "goError": "unsupported_number_notation",
+  "error": "Invalid session event at line 2"
+}

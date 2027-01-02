@@ -1,0 +1,11 @@
+{
+  "name": "directory-workspace-missing-and-file-missing",
+  "file": {
+    "kind": "missing"
+  },
+  "params": {
+    "directories.workspace.path": "{base}/gone"
+  },
+  "goError": "unsupported_file_access",
+  "error": "Session not found: {session}"
+}

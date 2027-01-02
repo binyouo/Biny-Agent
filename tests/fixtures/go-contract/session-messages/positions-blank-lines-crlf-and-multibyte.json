@@ -1,0 +1,17 @@
+{
+  "name": "positions-blank-lines-crlf-and-multibyte",
+  "content": [
+    {
+      "text": "\n{\"type\":\"user_message\",\"content\":\"中文🙂\"}\r\n\n\n \t{\"type\":\"assistant_message\",\"content\":\"é\"} \r\n"
+    }
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":2,\"offset\":0,\"messages\":[{\"index\":0,\"role\":\"user\",\"content\":\"中文🙂\",\"parts\":\"中文🙂\"},{\"index\":1,\"role\":\"assistant\",\"content\":\"é\",\"parts\":[{\"type\":\"text\",\"text\":\"é\"}]}],\"nextOffset\":null}",
+  "expected": {
+    "total": 2,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":2,"offset":1,"length":47}],"omitted":[]},
+      {"kind":"assistant","sources":[{"line":5,"offset":51,"length":47}],"omitted":[]}
+    ]
+  }
+}

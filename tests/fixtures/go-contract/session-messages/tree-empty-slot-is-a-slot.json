@@ -1,0 +1,16 @@
+{
+  "name": "tree-empty-slot-is-a-slot",
+  "lines": [
+    "{\"type\":\"user_message\",\"content\":\"a\",\"messageId\":\"a\",\"slotId\":\"\"}",
+    "{\"type\":\"user_message\",\"content\":\"b\",\"messageId\":\"b\",\"slotId\":\"\"}",
+    "{\"type\":\"message_version_selected\",\"slotId\":\"\",\"messageId\":\"a\"}"
+  ],
+  "output": "{\"sessionId\":\"s\",\"total\":1,\"offset\":0,\"messages\":[{\"id\":\"a\",\"index\":0,\"role\":\"user\",\"content\":\"a\",\"parts\":\"a\"}],\"nextOffset\":null}",
+  "expected": {
+    "total": 1,
+    "offset": 0,
+    "messages": [
+      {"kind":"user","sources":[{"line":1,"offset":0,"length":65}],"omitted":[]}
+    ]
+  }
+}
