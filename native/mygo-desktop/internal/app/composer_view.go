@@ -60,6 +60,7 @@ func (s *Store) composerArea(hero func() bool) {
 				})
 			})
 			s.work.needs.dock()
+			s.work.strip()
 			s.work.recipient()
 			s.worktreeBar()
 			// 以草稿对象为准重建：新会话拿到正式 ID 后仍是同一份草稿，输入区不会中断。
@@ -285,7 +286,7 @@ func (c *Composer) placeholder() string {
 	case state.Busy:
 		return "继续输入，Enter 排队，" + kit.Shortcut("Enter") + " 补充本轮"
 	case c.s.viewingProjectMain():
-		return "说说要做什么，/ 使用命令和技能，@ 引用文件或会话"
+		return "说说要做什么，几件事可以一起说，/ 使用命令和技能，@ 引用文件或会话"
 	case c.sessionID == "":
 		return "描述任务，/ 使用命令和技能，@ 引用文件或会话"
 	}

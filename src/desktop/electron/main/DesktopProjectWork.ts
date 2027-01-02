@@ -24,6 +24,8 @@ export interface DesktopProjectWorkSummary {
   line?: string;
   /** 每件停在你这里的事；key 不变就是同一次，界面据此只提醒一回。 */
   needs: Array<{ key: string; workId: string; title: string; status: ProjectWork["status"]; pr?: PullRequestNote["kind"] }>;
+  /** 还没了结的事，等你处理的在前，侧栏列在项目下面。 */
+  open: Array<{ workId: string; title: string; status: ProjectWork["status"]; pr?: PullRequestNote["kind"] }>;
 }
 
 /** 界面看到的一件事。 */
@@ -76,7 +78,7 @@ export class DesktopProjectWork {
         return { projectId, mainSessionId, ...summarize(works) };
       } catch {
         // 一个项目的磁盘没接上，不影响其它项目。
-        return { projectId, working: 0, attention: 0, needs: [] };
+        return { projectId, working: 0, attention: 0, needs: [], open: [] };
       }
     }));
   }
@@ -136,10 +138,14 @@ export class DesktopProjectWork {
   }
 }
 
-export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWorkSummary, "working" | "attention" | "line" | "needs"> {
-  const working = works.filter(projectWorkActive).filter(({ status }) => status !== "waiting");
+export function summarize(works: readonly ProjectWork[]): Pick<DesktopProjectWorkSummary, "working" | "attention" | "line" | "needs" | "open"> {
   const attention = attentionOrder.flatMap((status) => works.filter((work) => work.status === status));
+  const working = (["running", "queued"] as const).flatMap((status) => works.filter((work) => work.status === status));
   const [first] = attention;
-  const line = first ? `${attentionText[first.status] ?? ""}：${first.title}` : working[0] && `在做：${working.find(({ status }) => status === "running")?.title ?? working[0].title}`;
-  return { working: working.length, attention: attention.length, line, needs: attention.map((work) => ({ key: attentionKey(work)!, workId: work.workId, title: work.title, status: work.status, ...work.pr?.note ? { pr: work.pr.note.kind } : {} })) };
+  const line = first ? `${attentionText[first.status] ?? ""}：${first.title}` : working[0] && `在做：${working[0].title}`;
+  const brief = (work: ProjectWork) => ({ workId: work.workId, title: work.title, status: work.status, ...work.pr?.note ? { pr: work.pr.note.kind } : {} });
+  return {
+    working: working.length, attention: attention.length, line,
+    needs: attention.map((work) => ({ key: attentionKey(work)!, ...brief(work) })), open: [...attention, ...working].map(brief)
+  };
 }

@@ -54,6 +54,8 @@ func TestPersonalRail(t *testing.T) {
 	}
 	r.typeMessage("保留这段草稿")
 	r.shot("personal-chat")
+	// 主对话借用某个项目时，不当成那个项目的旧会话。
+	r.wantNo("以前的会话，回到「示例项目」的对话")
 	for _, text := range []string{"等你处理 2", "没做成：连接超时", "接下来", "Biny 替你记着", "给妈妈打电话", "明天 18:05", "定期会做的", "睡前收尾", "任务输入"} {
 		r.want(text)
 	}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,21 @@ func (r *rig) clickSide(name string) {
 	r.t.Fatalf("侧栏里没有「%s」", name)
 }
 
+// unfoldWork 在侧栏里展开项目，列出没了结的事。
+func (r *rig) unfoldWork() {
+	r.t.Helper()
+	if !r.store.side.openWorks.PeekHas("p1") {
+		open := r.store.side.openWork("p1")
+		needs := r.store.work.overview.Peek()["p1"].Attention
+		label := fmt.Sprintf("展开项目里的事，%d 件", len(open))
+		if needs > 0 {
+			label += fmt.Sprintf("，%d 件等你", needs)
+		}
+		r.clickSide(label)
+	}
+	r.Advance(time.Second)
+}
+
 // listed 表示侧栏里看得到这条会话，收起的不算。
 func (r *rig) listed(title string) bool {
 	info, ok := r.AccessByRole(ui.RoleButton, title)
@@ -87,18 +103,22 @@ func (r *rig) showPast() {
 
 func (r *rig) setWork(items ...params) {
 	working, attention, line := 0, 0, ""
+	var needs, open []params
 	for _, item := range items {
+		brief := params{"workId": item["workId"], "title": item["title"], "status": item["status"]}
 		switch item["status"] {
 		case "queued", "running":
+			open = append(open, brief)
 			working++
 			line = firstOf(line, "在做："+item["title"].(string))
 		case "waiting", "review", "failed", "interrupted":
+			needs = append(needs, brief)
 			attention++
 			line = "等你：" + item["title"].(string)
 		}
 	}
 	r.backend.set("projectWork", params{"mainSessionId": "main", "items": items})
-	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "mainSessionId": "main", "working": working, "attention": attention, "line": line}})
+	r.backend.set("projectWorkOverview", []params{{"projectId": "p1", "mainSessionId": "main", "working": working, "attention": attention, "line": line, "open": append(needs, open...)}})
 }
 
 func TestProjectConversation(t *testing.T) {
@@ -106,7 +126,9 @@ func TestProjectConversation(t *testing.T) {
 	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" || calls[0].Params["paged"] != true {
 		t.Fatalf("没有打开项目对话 %+v", calls)
 	}
-	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "2 件事等你处理", "等你 2", "在做 2", "以前的会话")
+	r.want("登录按钮改成深蓝，在做", "正在跑登录页的测试", "导出文件名带上日期，等你看", "项目里的事：4 件事 · 1 件在做 · 1 件排队 · 2 件等你", "以前的会话")
+	// 右侧一栏平时收着，侧栏里的项目也只占一行。
+	r.wantNo("关闭项目里的事")
 	// 旧会话收起在最下面，项目对话本身不列进去。
 	if r.listed("会话一") {
 		t.Fatal("旧会话应当先收起")
@@ -119,14 +141,14 @@ func TestProjectConversation(t *testing.T) {
 	}
 	r.shot("project-history")
 
-	// 右侧平时是列表；点开卡片看经过和结果，对话还在。
+	// 点开卡片在右侧看经过和结果，对话还在。
 	r.clickSide("以前的会话")
 	r.click("导出文件名带上日期，等你看")
-	r.Advance(time.Second)
+	r.unfoldWork()
 	r.want("结果", "你说的", "biny/export-date", "合并到项目", "没问题", "打开完整对话", "交给「导出文件名带上日期」", "三件事分开做")
 	// 右侧和侧栏里写着正在做什么的文字，隐私截图时一并遮住。
-	if marks := len(r.store.capture.marks.titles); marks != 2 {
-		t.Fatalf("应当遮住侧栏和详情里的两处标题，实际 %d 处", marks)
+	if marks := len(r.store.capture.marks.titles); marks != 7 {
+		t.Fatalf("应当遮住侧栏上面两件、项目下面四件和详情的标题，实际 %d 处", marks)
 	}
 	r.shot("project-detail")
 
@@ -178,14 +200,18 @@ func TestProjectWorkFailuresKeepWhatWasTyped(t *testing.T) {
 
 func TestProjectWorkSessionLeadsBackToTheConversation(t *testing.T) {
 	r := projectRig(t, 1480, 920)
-	r.click("查看 补上导入失败的提示")
+	r.unfoldWork()
+	r.clickSide("补上导入失败的提示，等你定")
 	r.click("去看看要同意什么")
 	r.timeline("wd", 1, 1, params{"reset": true, "rows": demoRows()})
 	r.settle()
 	if here := r.store.here(); here.SessionID != "wd" {
 		t.Fatalf("没有打开做这件事的对话：%v", here)
 	}
-	r.click("回到项目对话 示例项目")
+	r.Advance(time.Second)
+	r.want("由「示例项目」统筹")
+	r.shot("project-work-session")
+	r.click("由「示例项目」统筹")
 	r.timeline("main", 2, 1, params{"reset": true, "rows": []any{workRow("a", "登录按钮改成深蓝")}})
 	r.settle()
 	if here := r.store.here(); here != projectMainRef {
@@ -240,10 +266,14 @@ func TestProjectFollowUpNamesItsWork(t *testing.T) {
 func TestProjectConversationKeepsEarlyNavigation(t *testing.T) {
 	r := newRig(t, 1000, 700)
 	r.backend.set("projectMain", projectMainRef)
+	// 打开会话的请求可能赶在 ready 之前就有回复，先备好项目数据。
+	early := sessionOne
+	early.ProjectID = "p1"
+	r.backend.set("selectProject", testWorkspace(early))
 	r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
 	r.ready(sessionOne)
 	r.timeline("s1", 1, 1, params{"reset": true, "rows": []RowData{{Key: "a", Kind: "assistant", Turn: "t", Done: true, Text: "原来的内容"}}})
-	r.want("原来的内容")
+	r.until("早先点开的会话", func() bool { return r.has("原来的内容") })
 	if calls := r.backend.named("projectMain"); len(calls) != 0 {
 		t.Fatalf("又被拉回了项目对话 %+v", calls)
 	}
@@ -252,6 +282,7 @@ func TestProjectConversationKeepsEarlyNavigation(t *testing.T) {
 	r = newRig(t, 1000, 700)
 	r.backend.set("projectMain", projectMainRef)
 	r.ready(sessionOne)
+	r.request("session.open", 0)
 	if calls := r.backend.named("session.open"); len(calls) != 1 || calls[0].Params["sessionId"] != "main" {
 		t.Fatalf("启动后没有进入项目对话 %+v", calls)
 	}
