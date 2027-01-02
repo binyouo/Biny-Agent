@@ -22,7 +22,8 @@ import {
 import { CapabilityInvocationCancelledError, CapabilityOutcomeUnknownError } from "../runtime/CapabilityStore.js";
 import { DiagnosticsRunner, formatDiagnostics } from "../tools/diagnostics.js";
 import { HookRunner, readHookCompletionEvidence } from "../tools/hooks.js";
-import { validateJsonSchema } from "../tools/schema.js";
+import { toolArgumentsError, validateJsonSchema } from "../tools/schema.js";
+import { StringEditNotFoundError } from "../tools/file/stringEdit.js";
 import { ToolScheduler } from "../tools/scheduler.js";
 import { isCodeModeReadTool, isCodeModeTool } from "../tools/registry.js";
 import type {
@@ -639,7 +640,12 @@ export class ToolExecutionCoordinator {
           });
 
           signal?.throwIfAborted();
-          const permissionSnapshot = await this.buildPermissionSnapshot(call, prepared.args, prepared.execution, toolDefinition.risk, signal);
+          let permissionSnapshot: PermissionSnapshot;
+          try {
+            permissionSnapshot = await this.buildPermissionSnapshot(call, prepared.args, prepared.execution, toolDefinition.risk, signal);
+          } catch (error) {
+            throw await this.withReadableEditHint(error, prepared.execution.fileChange?.path);
+          }
           const permissionRequest = permissionSnapshot.request;
           signal?.throwIfAborted();
           const gate = await this.context.toolGate?.(call.name, toolDefinition.capability, prepared.args);
@@ -1172,7 +1178,7 @@ export class ToolExecutionCoordinator {
     try {
       const schemaValidation = validateJsonSchema(toolDefinition.parameters, call.args);
       if (!schemaValidation.ok) {
-        const message = `Invalid tool arguments for ${call.name}: ${schemaValidation.errors.join("; ")}`;
+        const message = toolArgumentsError(call.name, toolDefinition.parameters, call.args, schemaValidation.errors);
         return { ok: false, validationFailure: true, result: { error: message, validation: true }, errorMessage: message };
       }
       const args = toolDefinition.schema.parse(call.args);
@@ -1460,6 +1466,19 @@ export class ToolExecutionCoordinator {
       throw new Error("The target changed while the permission preview was being generated. Retry the tool call to review the current contents.");
     }
     return { request, baseline: after, targetPath };
+  }
+
+  /** 预览先于授权判定运行。只有模型本来就能直接 Read 该文件时，才在报错里附上相近内容。 */
+  private async withReadableEditHint(error: unknown, filePath: string | undefined): Promise<unknown> {
+    if (!(error instanceof StringEditNotFoundError) || !error.closest || !filePath) return error;
+    if (this.allowedToolNames && !this.allowedToolNames.has("Read")) return error;
+    const args = { path: filePath };
+    const request = analyzePermissionRequest({
+      toolName: "Read", args, sessionId: this.context.recorder.sessionId, projectRoot: this.context.workspaceRoot, toolRisk: "read"
+    });
+    if (this.permissionManager.evaluate(request).decision !== "allow") return error;
+    if (await this.context.toolGate?.("Read", "filesystem.read", args)) return error;
+    return new Error(`${error.message} ${error.closest}`);
   }
 
   private resolvePermissionTarget(execution: RunnableToolExecution): string | undefined {

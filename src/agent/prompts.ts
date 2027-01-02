@@ -419,7 +419,7 @@ function renderDateAwareness(now: Date): string {
   const rendered = ["<biny_date_context>",
     `- Authoritative local date: ${date}`, `- Weekday: ${weekday}`, `- Timezone: ${timezone} (${resolveLocalTimeZone()})`,
     "This runtime clock update supersedes earlier current-date context. It is not a user message or a new task.",
-    'When the user says "today/昨天/明天/this year/今年", anchor to this date. Never guess or hardcode an old year. Historical relative dates remain anchored to the original message date and timezone.',
+    'When the user says "today/昨天/明天/this year/今年", anchor to this date. Never guess or hardcode an old year. Historical relative dates remain anchored to the original message date and timezone. Dates and times written in the task or its input data stand as given; do not replace them with this clock.',
     "</biny_date_context>"].join("\n");
   cachedDateAwareness = { key: cacheKey, rendered };
   return rendered;

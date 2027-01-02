@@ -42,3 +42,19 @@ function omissionMarker(bytes: number): string {
 function isContinuation(byte: number): boolean {
   return (byte & 0xc0) === 0x80;
 }
+
+const maxShownRedraws = 3;
+
+/** 进度条用回车反复重画同一行。重画超过几次时只留最后的画面，避免挤掉真正的输出。 */
+export function collapseRedraws(value: string): { text: string; omitted: number } {
+  if (!value.includes("\r")) return { text: value, omitted: 0 };
+  let omitted = 0;
+  const text = value.split("\n").map((line) => {
+    const ending = /\r+$/u.exec(line)?.[0] ?? "";
+    const frames = line.slice(0, line.length - ending.length).split("\r").filter((frame) => frame.trim());
+    if (frames.length <= maxShownRedraws) return line;
+    omitted += frames.length - 1;
+    return `${frames.at(-1)!} [${String(frames.length - 1)} earlier redraws of this line omitted]${ending}`;
+  }).join("\n");
+  return { text, omitted };
+}

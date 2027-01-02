@@ -18,7 +18,7 @@ const schemas: Record<string, JSONSchema7> = {
     type: "object",
     properties: {
       command: { type: "string", minLength: 1 },
-      timeoutMs: { type: "integer", minimum: 1 }
+      timeoutMs: { type: "integer", minimum: 1, maximum: 600_000 }
     },
     required: ["command"],
     additionalProperties: false
@@ -96,6 +96,18 @@ assert.deepEqual(JSON.parse(booleanCoerced?.input ?? ""), { path: "a", old_strin
 
 const enumFixed = await repair("Edit", '{"path":"a","operation":"Update","old_string":"x","new_string":"y"}', inputError("Edit", '{"path":"a","operation":"Update","old_string":"x","new_string":"y"}'));
 assert.deepEqual(JSON.parse(enumFixed?.input ?? ""), { path: "a", operation: "update", old_string: "x", new_string: "y" });
+
+const timeoutSchema = { command: "ls" };
+for (const [input, timeoutMs] of [
+  [{ timeoutSeconds: 30 }, 30_000], [{ timeout_seconds: "30" }, 30_000], [{ timeout_ms: 5000 }, 5000],
+  [{ timeout: 30 }, 30_000], [{ timeout: 600 }, 600_000], [{ timeout: 120_000 }, 120_000], [{ timeoutSeconds: 3600 }, 600_000]
+] as const) {
+  const raw = JSON.stringify({ ...timeoutSchema, ...input });
+  const repaired = await repair("Bash", raw, inputError("Bash", raw));
+  assert.deepEqual(JSON.parse(repaired?.input ?? "null"), { command: "ls", timeoutMs }, raw);
+}
+const twoTimeouts = '{"command":"ls","timeoutMs":1000,"timeout":30}';
+assert.equal(await repair("Bash", twoTimeouts, inputError("Bash", twoTimeouts)), null, "两个超时值冲突时不替模型选择");
 
 const unmapped = await repair("Read", '{"path":"notes.md","bogus":1}', inputError("Read", '{"path":"notes.md","bogus":1}'));
 assert.equal(unmapped, null);

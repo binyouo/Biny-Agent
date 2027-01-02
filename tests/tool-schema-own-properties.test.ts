@@ -159,7 +159,7 @@ for (const key of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
     try {
       const result = await fixture.agentTool.execute("invalid-extra", transported({ path: "fixture", ...specialInput(key, "extra") }));
       assert.equal(result.isError, true);
-      assert.deepEqual(result.details, { error: `Invalid tool arguments for mcp_fixture_inspect: arguments.${key} is not allowed`, validation: true });
+      assert.deepEqual(result.details, { error: `Invalid tool arguments for mcp_fixture_inspect: arguments.${key} is not allowed. Accepted parameters: path.`, validation: true });
       assert.deepEqual(fixture.resolved, []);
       assert.deepEqual(fixture.permissionIds, []);
       assert.deepEqual(fixture.executions, []);

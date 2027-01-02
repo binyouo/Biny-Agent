@@ -5,7 +5,7 @@ import type { JSONSchema7 } from "@ai-sdk/provider";
 import { assistantSnapshot, type VercelLoopState } from "./vercelAgentLoop.js";
 import type { AgentToolResult } from "./types.js";
 import { errorMessage, isRecord } from "./vercelAgentUtils.js";
-import { normalizeToolParameters, openAiCompatibleToolParameters, validateJsonSchema, type JsonObjectSchema } from "../../tools/schema.js";
+import { normalizeToolParameters, openAiCompatibleToolParameters, toolArgumentsError, validateJsonSchema, type JsonObjectSchema } from "../../tools/schema.js";
 import { stableAgentTools } from "../../llm/promptCache.js";
 import type { AgentTool } from "./types.js";
 
@@ -38,7 +38,7 @@ function cachedToolInputSchema(agentTool: AgentTool, openAiCompatible: boolean):
         const validation = validateJsonSchema(parameters, value);
         return validation.ok
           ? { success: true, value }
-          : { success: false, error: new Error(`Invalid tool arguments for ${agentTool.name}: ${validation.errors.join("; ")}`) };
+          : { success: false, error: new Error(toolArgumentsError(agentTool.name, parameters, value, validation.errors)) };
       }
     })
   };
